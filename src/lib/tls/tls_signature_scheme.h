@@ -79,6 +79,11 @@ class BOTAN_PUBLIC_API(3, 0) Signature_Scheme final {
 
          EDDSA_25519 = 0x0807,
          EDDSA_448 = 0x0808,
+
+         // draft-ietf-tls-mldsa
+         ML_DSA_44 = 0x0904,
+         ML_DSA_65 = 0x0905,
+         ML_DSA_87 = 0x0906,
       };
 
    public:

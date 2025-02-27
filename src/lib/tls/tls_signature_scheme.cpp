@@ -26,6 +26,12 @@ const std::vector<Signature_Scheme>& Signature_Scheme::all_available_schemes() {
    */
    static const std::vector<Signature_Scheme> all_schemes = {
 
+#if defined(BOTAN_HAS_ML_DSA)
+      ML_DSA_65,
+      ML_DSA_87,
+      ML_DSA_44,
+#endif
+
       // EdDSA 25519 is currently not supported as a signature scheme for certificates
       // certificate authentication.
       // See: https://github.com/randombit/botan/pull/2958#discussion_r851294715
@@ -105,6 +111,16 @@ Signature_Scheme Signature_Scheme::from_string(std::string_view str) {
       return ECDSA_BRAINPOOL512R1_TLS13_SHA512;
    }
 
+   if(str == "ML_DSA_44") {
+      return ML_DSA_44;
+   }
+   if(str == "ML_DSA_65") {
+      return ML_DSA_65;
+   }
+   if(str == "ML_DSA_87") {
+      return ML_DSA_87;
+   }
+
    // Parse signature schemes passed as hexadecimal code points (e.g. "0x081A")
    if(str.size() == 6 && str.starts_with("0x")) {
       try {
@@ -143,6 +159,11 @@ bool Signature_Scheme::is_available() const noexcept {
       case ECDSA_SECP384R1_TLS13_SHA384:
       case ECDSA_SECP521R1_TLS13_SHA512:
       case ECDSA_SECP256R1_TLS13_SHA256:
+#if defined(BOTAN_HAS_ML_DSA)
+      case ML_DSA_44:
+      case ML_DSA_65:
+      case ML_DSA_87:
+#endif
          return true;
       default:
          return false;
@@ -192,12 +213,20 @@ std::string Signature_Scheme::to_string() const {
       case EDDSA_448:
          return "EDDSA_448";
 
+      case ML_DSA_44:
+         return "ML_DSA_44";
+      case ML_DSA_65:
+         return "ML_DSA_65";
+      case ML_DSA_87:
+         return "ML_DSA_87";
+
       default:
          return "Unknown signature scheme: " + std::to_string(m_code);
    }
 }
 
 std::string Signature_Scheme::hash_function_name() const {
+   // TODO(Botan4) this function should return an optional
    switch(m_code) {
       case RSA_PKCS1_SHA1:
       case ECDSA_SHA1:
@@ -223,7 +252,11 @@ std::string Signature_Scheme::hash_function_name() const {
 
       case EDDSA_25519:
       case EDDSA_448:
-         return "Pure";
+      case ML_DSA_44:
+      case ML_DSA_65:
+      case ML_DSA_87:
+         // TODO(Botan4) should be nullopt
+         return "";
 
       default:
          return "Unknown hash function";
@@ -231,6 +264,7 @@ std::string Signature_Scheme::hash_function_name() const {
 }
 
 std::string Signature_Scheme::padding_string() const {
+   // TODO(Botan4) this should return a nullopt
    switch(m_code) {
       case RSA_PKCS1_SHA1:
          return "PKCS1v15(SHA-1)";
@@ -264,8 +298,14 @@ std::string Signature_Scheme::padding_string() const {
       case EDDSA_448:
          return "Pure";
 
+      case ML_DSA_44:
+      case ML_DSA_65:
+      case ML_DSA_87:
+         return "";
+
       default:
-         return "Unknown padding";
+         // TODO(Botan4) throw or return nullopt
+         return "Unknown padding scheme";
    }
 }
 
@@ -295,12 +335,18 @@ std::string Signature_Scheme::algorithm_name() const {
       case EDDSA_448:
          return "Ed448";
 
+      case ML_DSA_44:
+      case ML_DSA_65:
+      case ML_DSA_87:
+         return "ML-DSA";
+
       default:
          return "Unknown algorithm";
    }
 }
 
 AlgorithmIdentifier Signature_Scheme::key_algorithm_identifier() const {
+   // TODO(Botan4) this should throw rather than returning an empty AlgorithmIdentifier
    const auto der_encode_oid = [](const std::string_view oid_name) {
       try {
          if(auto oid = OID::from_name(oid_name)) {
@@ -340,12 +386,20 @@ AlgorithmIdentifier Signature_Scheme::key_algorithm_identifier() const {
       case RSA_PSS_SHA512:
          return {"RSA", AlgorithmIdentifier::USE_NULL_PARAM};
 
+      case ML_DSA_44:
+         return {"ML-DSA-4x4", AlgorithmIdentifier::USE_EMPTY_PARAM};
+      case ML_DSA_65:
+         return {"ML-DSA-6x5", AlgorithmIdentifier::USE_EMPTY_PARAM};
+      case ML_DSA_87:
+         return {"ML-DSA-8x7", AlgorithmIdentifier::USE_EMPTY_PARAM};
+
       default:
          return AlgorithmIdentifier();
    }
 }
 
 AlgorithmIdentifier Signature_Scheme::algorithm_identifier() const {
+   // TODO(Botan4) this should throw rather than returning an empty AlgorithmIdentifier
    switch(m_code) {
       case RSA_PKCS1_SHA1:
          return AlgorithmIdentifier(OID::from_string("RSA/PKCS1v15(SHA-1)"), AlgorithmIdentifier::USE_NULL_PARAM);
@@ -375,6 +429,13 @@ AlgorithmIdentifier Signature_Scheme::algorithm_identifier() const {
       case RSA_PSS_SHA512:
          return AlgorithmIdentifier(OID::from_string("RSA/PSS"), PSS_Params("SHA-512", 64).serialize());
 
+      case ML_DSA_44:
+         return AlgorithmIdentifier(OID::from_string("ML-DSA-4x4"), AlgorithmIdentifier::USE_EMPTY_PARAM);
+      case ML_DSA_65:
+         return AlgorithmIdentifier(OID::from_string("ML-DSA-6x5"), AlgorithmIdentifier::USE_EMPTY_PARAM);
+      case ML_DSA_87:
+         return AlgorithmIdentifier(OID::from_string("ML-DSA-8x7"), AlgorithmIdentifier::USE_EMPTY_PARAM);
+
       default:
          // Note that Ed25519 and Ed448 end up here
          return AlgorithmIdentifier();
@@ -382,18 +443,8 @@ AlgorithmIdentifier Signature_Scheme::algorithm_identifier() const {
 }
 
 std::optional<Signature_Format> Signature_Scheme::format() const noexcept {
+   // TODO(Botan4) there is no reason for this function to return an optional
    switch(m_code) {
-      case RSA_PKCS1_SHA1:
-      case RSA_PKCS1_SHA256:
-      case RSA_PKCS1_SHA384:
-      case RSA_PKCS1_SHA512:
-      case RSA_PSS_SHA256:
-      case RSA_PSS_SHA384:
-      case RSA_PSS_SHA512:
-      case EDDSA_25519:
-      case EDDSA_448:
-         return Signature_Format::Standard;
-
       case ECDSA_SHA1:
       case ECDSA_SECP256R1_TLS13_SHA256:
       case ECDSA_SECP384R1_TLS13_SHA384:
@@ -404,7 +455,7 @@ std::optional<Signature_Format> Signature_Scheme::format() const noexcept {
          return Signature_Format::DerSequence;
 
       default:
-         return std::nullopt;
+         return Signature_Format::Standard;
    }
 }
 
@@ -418,14 +469,25 @@ bool Signature_Scheme::is_compatible_with(const Protocol_Version& protocol_versi
       return false;
    }
 
-   // RFC 8446 4.4.3:
-   //   RSA signatures MUST use an RSASSA-PSS algorithm, regardless of whether
-   //   RSASSA-PKCS1-v1_5 algorithms appear in "signature_algorithms".
-   //
-   // Note that this is enforced for TLS 1.3 and above only.
-   if(!protocol_version.is_pre_tls_13() && (m_code == RSA_PKCS1_SHA1 || m_code == RSA_PKCS1_SHA256 ||
-                                            m_code == RSA_PKCS1_SHA384 || m_code == RSA_PKCS1_SHA512)) {
-      return false;
+   // For the purposes of this function defined as anything 1.2 or earlier
+   const bool is_old_tls = protocol_version.is_pre_tls_13();
+
+   if(is_old_tls) {
+      // ML-DSA is TLS 1.3 only
+      if(m_code == ML_DSA_44 || m_code == ML_DSA_65 || m_code == ML_DSA_87) {
+         return false;
+      }
+   } else {
+      // RFC 8446 4.4.3:
+      //   RSA signatures MUST use an RSASSA-PSS algorithm, regardless of whether
+      //   RSASSA-PKCS1-v1_5 algorithms appear in "signature_algorithms".
+      //
+      // Note that this is enforced for TLS 1.3 and above only.
+
+      if((m_code == RSA_PKCS1_SHA1 || m_code == RSA_PKCS1_SHA256 || m_code == RSA_PKCS1_SHA384 ||
+          m_code == RSA_PKCS1_SHA512)) {
+         return false;
+      }
    }
 
    // RFC 8734 defines these code points for TLS 1.3 only
@@ -441,6 +503,11 @@ bool Signature_Scheme::is_compatible_with(const Protocol_Version& protocol_versi
 bool Signature_Scheme::is_suitable_for(const Private_Key& private_key) const {
    if(algorithm_name() != private_key.algo_name()) {
       return false;
+   }
+
+   // Each ML-DSA scheme names the parameter set of the key
+   if(algorithm_name() == "ML-DSA") {
+      return key_algorithm_identifier() == private_key.algorithm_identifier();
    }
 
    // Keys this small are not suitable for any scheme
