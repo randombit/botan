@@ -106,6 +106,12 @@ std::string Whirlpool::provider() const {
    }
 #endif
 
+#if defined(BOTAN_HAS_WHIRLPOOL_VPERM)
+   if(auto feat = CPUID::check(CPUID::Feature::SIMD_4X32)) {
+      return *feat;
+   }
+#endif
+
    return "base";
 }
 
@@ -122,6 +128,12 @@ void Whirlpool::compress_n(digest_type& digest, std::span<const uint8_t> input, 
 #if defined(BOTAN_HAS_WHIRLPOOL_SIMD8X32)
    if(CPUID::has(CPUID::Feature::SIMD_8X32)) {
       return compress_n_simd8x32(digest, input, blocks);
+   }
+#endif
+
+#if defined(BOTAN_HAS_WHIRLPOOL_VPERM)
+   if(CPUID::has(CPUID::Feature::SIMD_4X32)) {
+      return compress_n_vperm(digest, input, blocks);
    }
 #endif
 

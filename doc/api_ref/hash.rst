@@ -428,7 +428,8 @@ A 512-bit hash function standardized by ISO and NESSIE. Relatively slow.
    The baseline implementation of Whirlpool uses table lookups indexed by the
    data being hashed, and is thus likely vulnerable to cache based side channel
    attacks if used to process secret data. Constant time implementations are
-   used instead on processors with AVX2 or AVX-512.
+   used instead on processors with a SIMD instruction set (SSSE3/NEON, AVX2,
+   or AVX-512).
 
 Algorithm specification name: ``Whirlpool``
 

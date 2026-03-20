@@ -1,5 +1,5 @@
 
-#test cpuid avx512 avx2
+#test cpuid avx512 avx2 ssse3 neon altivec lsx simd128
 
 [Whirlpool]
 In = 

@@ -36,6 +36,10 @@ class Whirlpool final : public HashFunction {
       static void compress_n_simd8x32(digest_type& digest, std::span<const uint8_t> input, size_t blocks);
 #endif
 
+#if defined(BOTAN_HAS_WHIRLPOOL_VPERM)
+      static void compress_n_vperm(digest_type& digest, std::span<const uint8_t> input, size_t blocks);
+#endif
+
    public:
       std::string name() const override { return "Whirlpool"; }
 
