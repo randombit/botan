@@ -23,9 +23,8 @@ system, echo will be disabled while reading the passphrase.
 Most arguments that take a path to a file will also accept the literal ``-``
 to mean the file content should be read from STDIN instead.
 
-All options for the command line are displayed in the summary line,
-and in the help output. All options are, as the name suggests,
-optional, and the default values are shown. For example ``hash file``
+The summary line and help output list the options and their default
+values. For example ``hash file``
 prints the SHA-256 of the file encoded as hex, while
 ``hash --format=base64 --algo=SHA-384 file`` prints the base64 encoded
 SHA-384 hash of the same file.
@@ -253,6 +252,76 @@ X.509
 
 ``trust_roots --dn --dn-only --display``
   List the certificates in the system trust store.
+
+.. _cms_cli:
+
+CMS Signatures and Encryption
+----------------------------------------------
+
+The CMS commands work with binary messages, X.509 certificates and PKCS #8
+private keys. Use ``--output=FILE`` to save the result to a file. Otherwise
+the command writes to standard output. See :ref:`cms` for the C++ API and
+:ref:`cms_formats` for supported algorithms.
+
+``cms_sign --key= --cert= --hash= --detached file``
+  Sign *file* with the private key and matching certificate. By default
+  the message contains the file, signature and certificate. Use
+  ``--detached`` to keep the file separate. Omit ``--hash`` to let Botan
+  choose a digest for the signing key.
+
+``cms_verify --content= --trusted= --signatures-only file``
+  Verify every signature and print the signers' names. For a detached
+  signature, pass the original file with ``--content``. For an attached
+  signature, omit this option. The command reports the signers without
+  extracting the attached file.
+
+  Specify exactly one of ``--trusted`` and ``--signatures-only``.
+  ``--trusted`` takes a trusted CA certificate or a directory of trusted
+  certificates. Check that the signer is the one you expected.
+  ``--signatures-only`` skips certificate validation, so the displayed
+  names are untrusted. A verification failure gives a nonzero exit status.
+
+For example, to distribute ``report.pdf`` with a separate signature,
+sign it with the sender's key. The recipient needs both files and a
+trusted CA certificate obtained independently.
+
+.. code-block:: sh
+
+   botan cms_sign --key=signer.key --cert=signer.pem --detached \
+       --output=report.p7s report.pdf
+   botan cms_verify --trusted=root.pem --content=report.pdf report.p7s
+
+``cms_encrypt --cipher=AES-256/GCM --derive-content-key recipient_cert file``
+  Encrypt *file* for the holder of *recipient_cert*. Botan selects RSA-OAEP
+  or a key encapsulation mechanism according to the certificate. Enable
+  ``--derive-content-key`` if the recipient supports :rfc:`9709`.
+
+``cms_decrypt --key= --cert= --allow-unauthenticated --allow-pkcs1v15 file``
+  Decrypt *file* using the recipient's certificate and matching private key.
+  By default, Botan requires authenticated content and, for RSA, OAEP
+  padding. For older messages, ``--allow-unauthenticated`` permits AES-CBC
+  and ``--allow-pkcs1v15`` permits RSA PKCS #1 v1.5 key transport. Read
+  :ref:`cms_legacy` before enabling these options.
+
+To send a confidential copy of the report, encrypt it with the recipient's
+certificate. Only the recipient needs the private key.
+
+.. code-block:: sh
+
+   botan cms_encrypt --output=report.p7m recipient.pem report.pdf
+   botan cms_decrypt --key=recipient.key --cert=recipient.pem \
+       --output=received.pdf report.p7m
+
+When using OpenSSL to encrypt for an RSA recipient, select AES-GCM and
+OAEP explicitly so that Botan can decrypt with its default settings.
+``-binary`` preserves the file bytes and ``-outform DER`` selects binary CMS
+output.
+
+.. code-block:: sh
+
+   openssl cms -encrypt -binary -in report.pdf -outform DER -out report.p7m \
+       -aes-256-gcm -recip recipient.pem -keyopt rsa_padding_mode:oaep \
+       -keyopt rsa_oaep_md:sha256
 
 PKCS#12
 ----------------------------------------------

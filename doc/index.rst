@@ -36,6 +36,7 @@ are listed below:
 * :ref:`HTTPS Client <https_client_example>`
 * :ref:`TLS Server <tls_server_example>`
 * :ref:`X.509 <x509_certificates_example>`
+* :ref:`CMS signatures and encryption <cms>`
 
 You'll find additional examples of usage in the
 `src/examples <https://github.com/randombit/botan/tree/master/src/examples>`_ directory.
