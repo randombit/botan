@@ -8,6 +8,7 @@
 
 #if defined(BOTAN_HAS_BIGINT_MP)
    #include <botan/rng.h>
+   #include <botan/internal/fmt.h>
    #include <botan/internal/mp_core.h>
 #endif
 
@@ -32,6 +33,7 @@ class MP_Unit_Tests final : public Test {
          results.push_back(test_cnd_abs());
          results.push_back(test_reciprocal_word(rng()));
          results.push_back(test_divide_precomp(rng()));
+         results.push_back(test_basecase_mul_sqr(rng()));
    #if defined(BOTAN_HAS_BIGINT)
          results.push_back(test_monty_mul(rng()));
    #endif
@@ -224,6 +226,79 @@ class MP_Unit_Tests final : public Test {
             result.test_u64_eq("Swap y5", y5[i], static_cast<Botan::word>(i));
          }
          result.test_u64_eq("Not touched", y5[4], 9);
+
+         return result;
+      }
+
+      static Result test_basecase_mul_sqr(Botan::RandomNumberGenerator& rng) {
+         Result result("basecase_mul/basecase_sqr");
+
+         const auto random_words = [&](size_t n) {
+            std::vector<Botan::word> r(n);
+            for(auto& w : r) {
+               w = random_word<Botan::word>(rng);
+            }
+            return r;
+         };
+
+         const auto max_words = [](size_t n) { return std::vector<Botan::word>(n, ~static_cast<Botan::word>(0)); };
+
+         // Reference: schoolbook multiplication with row accumulation
+         const auto ref_mul = [](const std::vector<Botan::word>& x, const std::vector<Botan::word>& y, size_t z_size) {
+            std::vector<Botan::word> z(z_size);
+            for(size_t i = 0; i != y.size(); ++i) {
+               Botan::word carry = 0;
+               for(size_t j = 0; j != x.size(); ++j) {
+                  z[i + j] = Botan::word_madd3(x[j], y[i], z[i + j], &carry);
+               }
+               z[x.size() + i] = carry;
+            }
+            return z;
+         };
+
+         // The output is prefilled with all-ones so any word left unwritten is detected
+         const auto test_mul = [&](const std::vector<Botan::word>& x, const std::vector<Botan::word>& y, size_t pad) {
+            const size_t z_size = x.size() + y.size() + pad;
+            std::vector<Botan::word> z(z_size, static_cast<Botan::word>(-1));
+            Botan::basecase_mul(z.data(), z_size, x.data(), x.size(), y.data(), y.size());
+            result.test_is_true(Botan::fmt("basecase_mul {}x{} matches schoolbook", x.size(), y.size()),
+                                z == ref_mul(x, y, z_size));
+         };
+
+         const auto test_sqr = [&](const std::vector<Botan::word>& x, size_t pad) {
+            const size_t z_size = 2 * x.size() + pad;
+            std::vector<Botan::word> z(z_size, static_cast<Botan::word>(-1));
+            Botan::basecase_sqr(z.data(), z_size, x.data(), x.size());
+            result.test_is_true(Botan::fmt("basecase_sqr {} matches schoolbook", x.size()), z == ref_mul(x, x, z_size));
+         };
+
+         // Every combination of operand sizes, with random and with all-ones (maximal carry) inputs
+         constexpr size_t MaxWords = 40;
+
+         for(size_t x_size = 1; x_size <= MaxWords; ++x_size) {
+            test_sqr(random_words(x_size), x_size % 3);
+            test_sqr(max_words(x_size), x_size % 3);
+
+            for(size_t y_size = 1; y_size <= MaxWords; ++y_size) {
+               const size_t pad = (x_size + y_size) % 3;
+               test_mul(random_words(x_size), random_words(y_size), pad);
+               test_mul(max_words(x_size), max_words(y_size), pad);
+            }
+         }
+
+         // Zero length operands produce a zeroed output
+         const auto x = random_words(4);
+         std::vector<Botan::word> z(4, static_cast<Botan::word>(-1));
+         Botan::basecase_mul(z.data(), z.size(), x.data(), 4, nullptr, 0);
+         result.test_is_true("mul by empty is zero", z == std::vector<Botan::word>(4));
+
+         z.assign(4, static_cast<Botan::word>(-1));
+         Botan::basecase_sqr(z.data(), z.size(), nullptr, 0);
+         result.test_is_true("sqr of empty is zero", z == std::vector<Botan::word>(4));
+
+         result.test_throws("basecase_mul checks z_size",
+                            [&]() { Botan::basecase_mul(z.data(), 3, x.data(), 4, x.data(), 4); });
+         result.test_throws("basecase_sqr checks z_size", [&]() { Botan::basecase_sqr(z.data(), 3, x.data(), 4); });
 
          return result;
       }

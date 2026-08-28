@@ -200,13 +200,18 @@ class GenericCurveParams final {
 
       bool order_is_less_than_field() const { return m_order_is_lt_field; }
 
+      // Smaller fields use the next larger Comba size; the words above m_words are always zero
+      static_assert(N >= 9);
+
       void mul(std::array<word, 2 * N>& z, const std::array<word, N>& x, const std::array<word, N>& y) const {
          clear_mem(z);
 
-         if(m_words == 4) {
+         if(m_words <= 4) {
             bigint_comba_mul4(z.data(), x.data(), y.data());
-         } else if(m_words == 6) {
+         } else if(m_words <= 6) {
             bigint_comba_mul6(z.data(), x.data(), y.data());
+         } else if(m_words == 7) {
+            bigint_comba_mul7(z.data(), x.data(), y.data());
          } else if(m_words == 8) {
             bigint_comba_mul8(z.data(), x.data(), y.data());
          } else if(m_words == 9) {
@@ -219,10 +224,12 @@ class GenericCurveParams final {
       void sqr(std::array<word, 2 * N>& z, const std::array<word, N>& x) const {
          clear_mem(z);
 
-         if(m_words == 4) {
+         if(m_words <= 4) {
             bigint_comba_sqr4(z.data(), x.data());
-         } else if(m_words == 6) {
+         } else if(m_words <= 6) {
             bigint_comba_sqr6(z.data(), x.data());
+         } else if(m_words == 7) {
+            bigint_comba_sqr7(z.data(), x.data());
          } else if(m_words == 8) {
             bigint_comba_sqr8(z.data(), x.data());
          } else if(m_words == 9) {

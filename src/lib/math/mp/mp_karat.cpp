@@ -11,36 +11,65 @@
 #include <botan/exceptn.h>
 #include <botan/internal/ct_utils.h>
 #include <botan/internal/mem_utils.h>
+#include <utility>
 
 namespace Botan {
 
+namespace {
+
 /*
-* Simple O(N^2) Multiplication
+* Accumulate a product column: sum of x[k] * y[-k] for k in [0,len)
+*/
+BOTAN_FORCE_INLINE void mul_column(word3<word>& accum, const word x[], const word y[], size_t len) {
+   for(size_t k = 0; k != len; ++k) {
+      accum.mul(x[k], *(y - k));
+   }
+}
+
+}  // namespace
+
+/*
+* Simple O(N^2) Multiplication, in product scanning form
 */
 void basecase_mul(word z[], size_t z_size, const word x[], size_t x_size, const word y[], size_t y_size) {
    if(z_size < x_size + y_size) {
       throw Invalid_Argument("basecase_mul z_size too small");
    }
 
-   const size_t x_size_8 = x_size - (x_size % 8);
-
-   zeroize_buffer(z, z_size);
-
-   for(size_t i = 0; i != y_size; ++i) {
-      const word y_i = y[i];
-
-      word carry = 0;
-
-      for(size_t j = 0; j != x_size_8; j += 8) {
-         carry = word8_madd3(z + i + j, x + j, y_i, carry);
-      }
-
-      for(size_t j = x_size_8; j != x_size; ++j) {
-         z[i + j] = word_madd3(x[j], y_i, z[i + j], &carry);
-      }
-
-      z[x_size + i] = carry;
+   if(x_size == 0 || y_size == 0) {
+      zeroize_buffer(z, z_size);
+      return;
    }
+
+   // Ensure x is the longer operand
+   if(x_size < y_size) {
+      std::swap(x, y);
+      std::swap(x_size, y_size);
+   }
+
+   word3<word> accum;
+
+   // Columns using the low words of x, of increasing length
+   for(size_t i = 0; i != y_size; ++i) {
+      mul_column(accum, x, y + i, i + 1);
+      z[i] = accum.extract();
+   }
+
+   // Columns using all of y
+   for(size_t i = y_size; i != x_size; ++i) {
+      mul_column(accum, x + (i - y_size + 1), y + y_size - 1, y_size);
+      z[i] = accum.extract();
+   }
+
+   // Columns using the high words of x, of decreasing length
+   for(size_t i = x_size; i != x_size + y_size - 1; ++i) {
+      mul_column(accum, x + (i - y_size + 1), y + y_size - 1, x_size + y_size - 1 - i);
+      z[i] = accum.extract();
+   }
+
+   z[x_size + y_size - 1] = accum.extract();
+
+   zeroize_buffer(z + x_size + y_size, z_size - x_size - y_size);
 }
 
 void basecase_sqr(word z[], size_t z_size, const word x[], size_t x_size) {
@@ -48,25 +77,54 @@ void basecase_sqr(word z[], size_t z_size, const word x[], size_t x_size) {
       throw Invalid_Argument("basecase_sqr z_size too small");
    }
 
-   const size_t x_size_8 = x_size - (x_size % 8);
-
-   zeroize_buffer(z, z_size);
-
-   for(size_t i = 0; i != x_size; ++i) {
-      const word x_i = x[i];
-
-      word carry = 0;
-
-      for(size_t j = 0; j != x_size_8; j += 8) {
-         carry = word8_madd3(z + i + j, x + j, x_i, carry);
-      }
-
-      for(size_t j = x_size_8; j != x_size; ++j) {
-         z[i + j] = word_madd3(x[j], x_i, z[i + j], &carry);
-      }
-
-      z[x_size + i] = carry;
+   if(x_size == 0) {
+      zeroize_buffer(z, z_size);
+      return;
    }
+
+   const size_t n = x_size;
+
+   if(n == 1) {
+      word hi = 0;
+      z[0] = word_madd2(x[0], x[0], &hi);
+      z[1] = hi;
+      zeroize_buffer(z + 2, z_size - 2);
+      return;
+   }
+
+   /*
+   * First sum the off-diagonal columns, counting each x[j]*x[k] (j < k)
+   * just once, then double the entire product, then add the diagonal
+   * squares x[j]^2 with a carry chain.
+   */
+   word3<word> accum;
+   z[0] = 0;
+   for(size_t i = 1; i != 2 * n - 2; ++i) {
+      const size_t lo = (i >= n) ? (i - n + 1) : 0;
+      const size_t len = (i - 1) / 2 - lo + 1;
+      mul_column(accum, x + lo, x + (i - lo), len);
+      z[i] = accum.extract();
+   }
+   z[2 * n - 2] = accum.extract();
+   z[2 * n - 1] = accum.extract();
+
+   // Double; this cannot carry out since the off-diagonal sum is < x^2 / 2
+   word carry = 0;
+   for(size_t i = 0; i != 2 * n; ++i) {
+      const word w = z[i];
+      z[i] = (w << 1) | carry;
+      carry = w >> (WordInfo<word>::bits - 1);
+   }
+
+   word cd = 0;
+   for(size_t j = 0; j != n; ++j) {
+      word hi = 0;
+      const word lo = word_madd2(x[j], x[j], &hi);
+      z[2 * j] = word_add(z[2 * j], lo, &cd);
+      z[2 * j + 1] = word_add(z[2 * j + 1], hi, &cd);
+   }
+
+   zeroize_buffer(z + 2 * n, z_size - 2 * n);
 }
 
 namespace {
