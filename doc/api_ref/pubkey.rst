@@ -113,7 +113,7 @@ removed in a future major release.
 
    .. cpp:function:: bool stateful_operation() const;
 
-      Returns true for XMSS and HSS-LMS. Signing with these keys
+      Returns true for XMSS, XMSS^MT and HSS-LMS. Signing with these keys
       advances their state. See :ref:`stateful_signatures` for how to keep
       a persistent key up to date.
 
@@ -328,6 +328,13 @@ XMSS
 XMSS is a stateful, hash-based post-quantum signature scheme. The height of
 its Merkle tree determines how many messages a key can sign. Read
 :ref:`stateful_signatures` before using XMSS.
+
+XMSS^MT
+~~~~~~~~~
+
+XMSS^MT is the multi-tree variant of XMSS. It supports more signatures per
+key by combining smaller trees into a hierarchy. The same
+:ref:`state management requirements <stateful_signatures>` apply.
 
 HSS-LMS
 ~~~~~~~
@@ -1457,7 +1464,7 @@ encoding, and so on.
 Managing Stateful Signature Keys
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-An XMSS or HSS-LMS private key can sign many messages. Each
+An XMSS, XMSS^MT or HSS-LMS private key can sign many messages. Each
 signature consumes a different one-time signing key. Botan keeps the
 index of the next unused key in memory. Even a failed signing attempt
 can advance this index. :cpp:func:`Private_Key::remaining_operations`
@@ -1556,8 +1563,8 @@ Signature Options
       as checksums, MD4, MD5, or hashes with a very short output, are rejected.
       (As an exception, MD5 can still be used with RSA ``PKCS1v15``.)
 
-      Schemes where the hash is fixed by the key (XMSS, HSS-LMS, SLH-DSA) accept
-      this option only if it names the hash the operation uses, as reported by
+      Schemes where the hash is fixed by the key (XMSS, XMSS^MT, HSS-LMS, SLH-DSA)
+      accept this option only if it names the hash the operation uses, as reported by
       :cpp:func:`PK_Signer::hash_function`; so that name can always be passed
       to a verifier. Note that for SLH-DSA this is the function used to hash
       the message, which for the larger parameter sets is not the one named in
@@ -1592,7 +1599,7 @@ Signature Options
       key and the message and not on the random number generator.
 
       Some schemes are always deterministic (for example RSA PKCS #1 v1.5,
-      Ed25519, XMSS, HSS-LMS); these accept the option as it is trivially
+      Ed25519, XMSS, XMSS^MT, HSS-LMS); these accept the option as it is trivially
       satisfied. DSA and ECDSA are randomized by default but can produce
       deterministic signatures using the RFC 6979 nonce derivation; this
       requires the ``rfc6979`` module, and if it is not included in the build
@@ -1724,10 +1731,10 @@ option not listed is rejected when the signer or verifier is constructed.
   signature (they are always deterministic).
 - **ML-DSA** (and Dilithium): accept a deterministic signature, and a salt size
   equal to the scheme's randomness length. ML-DSA also accepts a context.
-- **SLH-DSA**, **XMSS**, **HSS-LMS**: accept a hash only if it names the hash
-  the operation reports. SLH-DSA accepts a context and uses randomized
-  signatures by default, with an option for deterministic signing. XMSS and
-  HSS-LMS are always deterministic.
+- **SLH-DSA**, **XMSS**, **XMSS^MT**, **HSS-LMS**: accept a hash only if it names
+  the hash the operation reports. SLH-DSA accepts a context and uses randomized
+  signatures by default, with an option for deterministic signing. XMSS, XMSS^MT
+  and HSS-LMS are always deterministic.
 
 Signing and Verifying
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -1921,6 +1928,7 @@ equivalent options are listed in :ref:`pk_signature_options`.
    SLH-DSA accepts an application context of up to 255 bytes via
    ``PK_Signature_Options::with_context``. SPHINCS+ does not support a context.
 #. XMSS. Takes no parameter.
+#. XMSSMT. Takes no parameter.
 #. HSS-LMS. Takes no parameter.
 
 .. _ecdsa_example:
@@ -2701,6 +2709,107 @@ public/private key pair and how to use these keys to create and verify a
 signature:
 
 .. literalinclude:: /../src/examples/xmss.cpp
+   :language: cpp
+
+Multi-Tree XMSS (XMSS^MT)
+----------------------------------------
+
+Botan implements the multi-tree version of the eXtended Merkle Signature
+Scheme (XMSS^MT) using Winternitz One Time Signatures+ (WOTS+). The implementation
+is based on `RFC 8391 "XMSS: eXtended Merkle Signature Scheme"
+<https://tools.ietf.org/html/rfc8391>`_
+and `Recommendation for Stateful Hash-Based Signature Schemes
+<https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-208.pdf>`_.
+
+.. warning::
+
+   Each XMSS^MT signature consumes one WOTS+ key in the bottom layer.
+   If you store the private key, :ref:`save its updated state <stateful_signatures>`
+   durably before releasing the signature. Reusing a WOTS+ key can allow
+   forgeries.
+
+XMSS^MT uses the Botan interfaces for public key cryptography.
+The following algorithms are implemented:
+
+1. XMSSMT-SHA2_20/2_256
+#. XMSSMT-SHA2_20/4_256
+#. XMSSMT-SHA2_40/2_256
+#. XMSSMT-SHA2_40/4_256
+#. XMSSMT-SHA2_40/8_256
+#. XMSSMT-SHA2_60/3_256
+#. XMSSMT-SHA2_60/6_256
+#. XMSSMT-SHA2_60/12_256
+#. XMSSMT-SHA2_20/2_512
+#. XMSSMT-SHA2_20/4_512
+#. XMSSMT-SHA2_40/2_512
+#. XMSSMT-SHA2_40/4_512
+#. XMSSMT-SHA2_40/8_512
+#. XMSSMT-SHA2_60/3_512
+#. XMSSMT-SHA2_60/6_512
+#. XMSSMT-SHA2_60/12_512
+#. XMSSMT-SHAKE_20/2_256
+#. XMSSMT-SHAKE_20/4_256
+#. XMSSMT-SHAKE_40/2_256
+#. XMSSMT-SHAKE_40/4_256
+#. XMSSMT-SHAKE_40/8_256
+#. XMSSMT-SHAKE_60/3_256
+#. XMSSMT-SHAKE_60/6_256
+#. XMSSMT-SHAKE_60/12_256
+#. XMSSMT-SHAKE_20/2_512
+#. XMSSMT-SHAKE_20/4_512
+#. XMSSMT-SHAKE_40/2_512
+#. XMSSMT-SHAKE_40/4_512
+#. XMSSMT-SHAKE_40/8_512
+#. XMSSMT-SHAKE_60/3_512
+#. XMSSMT-SHAKE_60/6_512
+#. XMSSMT-SHAKE_60/12_512
+#. XMSSMT-SHA2_20/2_192
+#. XMSSMT-SHA2_20/4_192
+#. XMSSMT-SHA2_40/2_192
+#. XMSSMT-SHA2_40/4_192
+#. XMSSMT-SHA2_40/8_192
+#. XMSSMT-SHA2_60/3_192
+#. XMSSMT-SHA2_60/6_192
+#. XMSSMT-SHA2_60/12_192
+#. XMSSMT-SHAKE256_20/2_256
+#. XMSSMT-SHAKE256_20/4_256
+#. XMSSMT-SHAKE256_40/2_256
+#. XMSSMT-SHAKE256_40/4_256
+#. XMSSMT-SHAKE256_40/8_256
+#. XMSSMT-SHAKE256_60/3_256
+#. XMSSMT-SHAKE256_60/6_256
+#. XMSSMT-SHAKE256_60/12_256
+#. XMSSMT-SHAKE256_20/2_192
+#. XMSSMT-SHAKE256_20/4_192
+#. XMSSMT-SHAKE256_40/2_192
+#. XMSSMT-SHAKE256_40/4_192
+#. XMSSMT-SHAKE256_40/8_192
+#. XMSSMT-SHAKE256_60/3_192
+#. XMSSMT-SHAKE256_60/6_192
+#. XMSSMT-SHAKE256_60/12_192
+
+The algorithm name contains the hash function name, tree height, number of layers,
+and digest width defined by the corresponding parameter set. Choosing `XMSSMT-SHA2_20/2_256`
+for instance will use the SHA2-256 hash function to generate a tree of height
+twenty, divided into two layers (of equal height).
+
+Besides the secret, the private key encoding holds nodes and signatures of the
+trees in use (one per layer), which avoids recomputing them when signing, at the
+cost of between 7 and 430 KiB of encoding. The first signature by a new key, and
+the first one after all leaves of a tree were used, must compute a new tree and so
+take much longer. For parameter sets with layers of height twenty (`40/2` and
+`60/3`) this can take minutes.
+
+.. _xmssmt_example:
+
+Code Example: XMSS^MT
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+The following code snippet shows a minimum example on how to create an XMSS^MT
+public/private key pair and how to use these keys to create and verify a
+signature:
+
+.. literalinclude:: /../src/examples/xmssmt.cpp
    :language: cpp
 
 

@@ -2253,7 +2253,7 @@ class XMSS_Path_Validation_Tests final : public Test {
          const Botan::calendar_point legacy_certs_valid_at(2019, 10, 8, 4, 45, 0);
          const Botan::calendar_point rfc9802_cert_valid_at(2026, 5, 8, 4, 45, 0);
 
-         return {
+         std::vector<Test::Result> results = {
             validate_self_signed("XMSS path validation with certificate created by ISARA corp",
                                  "xmss_isara_root.pem",
                                  legacy_certs_valid_at),
@@ -2261,7 +2261,14 @@ class XMSS_Path_Validation_Tests final : public Test {
                                  "xmss_bouncycastle_sha256_10_root.pem",
                                  legacy_certs_valid_at),
             validate_self_signed(
-               "XMSS path validation with certificate from RFC 9802", "xmss_rfc9802_root.pem", rfc9802_cert_valid_at)};
+               "XMSS path validation with certificate from RFC 9802", "xmss_rfc9802_root.pem", rfc9802_cert_valid_at),
+      #if defined(BOTAN_HAS_XMSSMT_RFC8391)
+            validate_self_signed("XMSS^MT path validation with certificate from RFC 9802",
+                                 "xmssmt_rfc9802_root.pem",
+                                 rfc9802_cert_valid_at),
+      #endif
+         };
+         return results;
       }
 };
 

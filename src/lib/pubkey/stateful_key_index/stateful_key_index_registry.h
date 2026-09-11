@@ -29,7 +29,7 @@ namespace Botan {
  * tracked independently, since the parameters are part of the key
  * identity. The maximum operation count is a function of the identity.
  *
- * Used by XMSS and HSS-LMS.
+ * Used by XMSS, XMSS^MT and HSS-LMS.
  *
  * If this registry or a key identity is inherited across fork(), it fails
  * closed and refuses to issue further indices in the child process.

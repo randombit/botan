@@ -119,7 +119,7 @@ Public Key Cryptography
 
   .. warning::
 
-     For XMSS and HSS-LMS, ``sign`` replaces the private key file
+     For XMSS, XMSS^MT and HSS-LMS, ``sign`` replaces the private key file
      with the updated key before printing the signature. It does not lock
      the file or guarantee that the update survives power loss. Never run
      concurrent signing commands with the same key or restore an older
@@ -210,7 +210,7 @@ Public Key Cryptography
 X.509
 ----------------------------------------------
 
-When signing a certificate or certificate request with XMSS or
+When signing a certificate or certificate request with XMSS, XMSS^MT or
 HSS-LMS, the CLI also replaces the signing key file. The same precautions
 for :ref:`stateful keys <stateful_signatures>` apply as for ``sign``.
 

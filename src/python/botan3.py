@@ -2380,7 +2380,7 @@ class PrivateKey(_NonCopyable):
 
     def stateful_operation(self) -> bool:
         """Return whether signing advances the private key's state.
-        See :ref:`stateful_signatures` for XMSS and HSS-LMS."""
+        See :ref:`stateful_signatures` for XMSS, XMSS^MT and HSS-LMS."""
         r = c_int(0)
         _DLL.botan_privkey_stateful_operation(self.__obj, byref(r))
         return r.value != 0

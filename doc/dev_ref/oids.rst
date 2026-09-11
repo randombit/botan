@@ -88,6 +88,7 @@ Values currently assigned are::
   HSS-LMS-Private-Key OBJECT IDENTIFIER ::= { publicKey 19 }
 
   XMSS-Private-Key OBJECT IDENTIFIER ::= { publicKey 20 }
+  XMSSMT-Private-Key OBJECT IDENTIFIER ::= { publicKey 21 }
 
   mceliece OBJECT IDENTIFIER ::= { publicKey 18 }
 
