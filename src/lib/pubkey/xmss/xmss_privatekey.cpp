@@ -31,6 +31,7 @@
 #include <botan/internal/stateful_key_index_registry.h>
 #include <botan/internal/xmss_hash.h>
 #include <botan/internal/xmss_signature_operation.h>
+#include <botan/internal/xmss_tools.h>
 #include <botan/internal/xmss_tree_builder.h>
 #include <algorithm>
 #include <array>
@@ -47,7 +48,7 @@ namespace {
 constexpr uint32_t XMSS_SECTION_TREETOP = 1;
 
 enum class XMSS_PrivateKey_Format : uint8_t {
-   /** The fields up to the WOTS+ derivation method only, wrapped in an OCTET STRING (OID XMSS) */
+   /** The fields up to the WOTS+ derivation method only, wrapped in an OCTET STRING (OID XMSS-draft-vangeest) */
    // TODO(Botan4) Remove the legacy format
    Legacy,
    /** Additionally the cached tree data (OID XMSS-Private-Key) */
@@ -66,7 +67,7 @@ XMSS_PrivateKey_Format private_key_format(const AlgorithmIdentifier& alg_id) {
    const auto& oid = alg_id.oid();
    if(oid.empty()) {
       return XMSS_PrivateKey_Format::Either;
-   } else if(oid == OID::from_string("XMSS")) {
+   } else if(oid == OID::from_string("XMSS-draft-vangeest")) {
       return XMSS_PrivateKey_Format::Legacy;
    } else if(oid == OID::from_string("XMSS-Private-Key")) {
       return XMSS_PrivateKey_Format::Current;
@@ -75,14 +76,9 @@ XMSS_PrivateKey_Format private_key_format(const AlgorithmIdentifier& alg_id) {
    }
 }
 
-// The raw key starts with the OID of the XMSS parameters, so its first byte is never 0x04
-bool is_wrapped_in_octet_string(std::span<const uint8_t> key_bits) {
-   return !key_bits.empty() && key_bits[0] == static_cast<uint8_t>(ASN1_Type::OctetString);
-}
-
 // TODO(Botan4) Remove the legacy format
 bool is_legacy_encoding(std::span<const uint8_t> key_bits) {
-   if(is_wrapped_in_octet_string(key_bits)) {
+   if(xmss_key_is_wrapped_in_octet_string(key_bits)) {
       return true;
    }
    if(key_bits.size() < sizeof(uint32_t)) {
@@ -93,9 +89,11 @@ bool is_legacy_encoding(std::span<const uint8_t> key_bits) {
    return key_bits.size() == params._raw_private_key_size() || key_bits.size() == params._raw_legacy_private_key_size();
 }
 
-// fall back to raw decoding for previous versions, which did not encode an OCTET STRING
-secure_vector<uint8_t> extract_raw_legacy_private_key(std::span<const uint8_t> key_bits) {
-   if(is_wrapped_in_octet_string(key_bits)) {
+// Under the legacy OID the key was always wrapped in an OCTET STRING; only raw
+// bytes, which carry no OID, may hold the legacy format without it
+secure_vector<uint8_t> extract_raw_legacy_private_key(XMSS_PrivateKey_Format format,
+                                                      std::span<const uint8_t> key_bits) {
+   if(format == XMSS_PrivateKey_Format::Legacy || xmss_key_is_wrapped_in_octet_string(key_bits)) {
       secure_vector<uint8_t> raw_key;
       BER_Decoder(key_bits, BER_Decoder::Limits::DER()).decode(raw_key, ASN1_Type::OctetString).verify_end();
       return raw_key;
@@ -146,8 +144,8 @@ XMSS_Encoded_Private_Key decode_private_key(const AlgorithmIdentifier& alg_id, s
    const bool legacy = format == XMSS_PrivateKey_Format::Legacy ||
                        (format == XMSS_PrivateKey_Format::Either && is_legacy_encoding(key_bits));
 
-   const secure_vector<uint8_t> raw_key =
-      legacy ? extract_raw_legacy_private_key(key_bits) : secure_vector<uint8_t>(key_bits.begin(), key_bits.end());
+   const secure_vector<uint8_t> raw_key = legacy ? extract_raw_legacy_private_key(format, key_bits)
+                                                 : secure_vector<uint8_t>(key_bits.begin(), key_bits.end());
 
    BufferSlicer s(raw_key);
 

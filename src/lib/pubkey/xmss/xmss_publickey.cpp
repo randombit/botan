@@ -1,13 +1,18 @@
 /*
  * XMSS Public Key
  * An XMSS: Extended Hash-Based Signature public key.
- * The XMSS public key does not support the X509 standard. Instead the
- * raw format described in [1] is used.
+ * The raw key format described in [1] is used. When embedded in a
+ * SubjectPublicKeyInfo, the raw key is placed in the BIT STRING without
+ * any further ASN.1 wrapping, as specified in [2].
  *
  * [1] XMSS: Extended Hash-Based Signatures,
  *     Request for Comments: 8391
  *     Release: May 2018.
  *     https://datatracker.ietf.org/doc/rfc8391/
+ * [2] Use of the HSS and XMSS Hash-Based Signature Algorithms in
+ *     Internet X.509 Public Key Infrastructure,
+ *     Request for Comments: 9802
+ *     https://datatracker.ietf.org/doc/rfc9802/
  *
  * (C) 2016,2017 Matthias Gierlings
  *
@@ -17,13 +22,13 @@
 #include <botan/xmss.h>
 
 #include <botan/ber_dec.h>
-#include <botan/der_enc.h>
 #include <botan/pk_options.h>
 #include <botan/rng.h>
 #include <botan/internal/buffer_slicer.h>
 #include <botan/internal/concat_util.h>
 #include <botan/internal/loadstor.h>
 #include <botan/internal/pk_options_impl.h>
+#include <botan/internal/xmss_tools.h>
 #include <botan/internal/xmss_verification_operation.h>
 
 namespace Botan {
@@ -44,27 +49,50 @@ XMSS_Parameters::xmss_algorithm_t deserialize_xmss_oid(std::span<const uint8_t> 
    return static_cast<XMSS_Parameters::xmss_algorithm_t>(raw_id);
 }
 
-// fall back to raw decoding for previous versions, which did not encode an OCTET STRING
-std::vector<uint8_t> extract_raw_public_key(std::span<const uint8_t> key_bits) {
+std::vector<uint8_t> unwrap_octet_string(std::span<const uint8_t> key_bits) {
    std::vector<uint8_t> raw_key;
-   try {
-      BER_Decoder(key_bits, BER_Decoder::Limits::DER()).decode(raw_key, ASN1_Type::OctetString).verify_end();
+   BER_Decoder(key_bits, BER_Decoder::Limits::DER()).decode(raw_key, ASN1_Type::OctetString).verify_end();
+   return raw_key;
+}
 
-      // Smoke check the decoded key. Valid raw keys might be decodable as BER
-      // and they might be either a sole public key or a concatenation of public
-      // and private key (with the optional WOTS+ derivation identifier).
-      const XMSS_Parameters params = XMSS_Parameters::from_id(deserialize_xmss_oid(raw_key));
-      if(raw_key.size() != params._raw_public_key_size() && raw_key.size() != params._raw_private_key_size() &&
-         raw_key.size() != params._raw_legacy_private_key_size()) {
-         throw Decoding_Error("unpacked XMSS key does not have the correct length");
-      }
-   } catch(Decoding_Error&) {
-      raw_key.assign(key_bits.begin(), key_bits.end());
-   } catch(Not_Implemented&) {
-      raw_key.assign(key_bits.begin(), key_bits.end());
+/*
+* RFC 9802 places the raw XMSS public key directly into the SubjectPublicKeyInfo
+* BIT STRING. draft-vangeest-x509-hash-sigs, which earlier Botan versions and
+* some other implementations followed, used a different OID and wrapped the raw
+* key in an OCTET STRING. The OID therefore determines the encoding.
+*/
+std::vector<uint8_t> unwrap_public_key_bits(const AlgorithmIdentifier& alg_id, std::span<const uint8_t> key_bits) {
+   // The XMSS parameter set is carried in the key bits; no AlgorithmIdentifier parameters are defined
+   if(!alg_id.parameters_are_empty()) {
+      throw Decoding_Error("Unexpected parameters for XMSS public key");
    }
 
-   return raw_key;
+   const auto& oid = alg_id.oid();
+
+   if(oid == OID::from_string("XMSS")) {
+      return std::vector<uint8_t>(key_bits.begin(), key_bits.end());
+   } else if(oid == OID::from_string("XMSS-draft-vangeest")) {
+      return unwrap_octet_string(key_bits);
+   } else if(oid.empty()) {
+      // Without an OID either encoding is accepted, since public_key_bits() of
+      // Botan versions before 3.15 returned the key wrapped in an OCTET STRING
+      // TODO(Botan4) Accept only the raw key
+      if(xmss_key_is_wrapped_in_octet_string(key_bits)) {
+         return unwrap_octet_string(key_bits);
+      }
+      return std::vector<uint8_t>(key_bits.begin(), key_bits.end());
+   } else {
+      throw Decoding_Error("Unexpected AlgorithmIdentifier for XMSS public key");
+   }
+}
+
+XMSS_Parameters parameters_from_raw_key(std::span<const uint8_t> raw_key) {
+   const auto xmss_oid = deserialize_xmss_oid(raw_key);
+   try {
+      return XMSS_Parameters::from_id(xmss_oid);
+   } catch(const Not_Implemented&) {
+      throw Decoding_Error("Unknown XMSS algorithm id in encoded key");
+   }
 }
 
 }  // namespace
@@ -113,14 +141,8 @@ XMSS_PublicKey::XMSS_PublicKey(const AlgorithmIdentifier& alg_id, std::span<cons
 XMSS_PublicKey::XMSS_PublicKey(const AlgorithmIdentifier& alg_id,
                                std::span<const uint8_t> key_bits,
                                Key_Encoding encoding) {
-   // The XMSS parameter set is carried in the key bits; no AlgorithmIdentifier parameters are defined
-   if(!alg_id.parameters_are_empty()) {
-      throw Decoding_Error("Unexpected parameters for XMSS public key");
-   }
-
-   const auto raw_key = extract_raw_public_key(key_bits);
-   const auto xmss_oid = deserialize_xmss_oid(raw_key);
-   const auto params = XMSS_Parameters::from_id(xmss_oid);
+   const auto raw_key = unwrap_public_key_bits(alg_id, key_bits);
+   const auto params = parameters_from_raw_key(raw_key);
 
    if(encoding == Key_Encoding::PublicKey) {
       if(raw_key.size() != params._raw_public_key_size()) {
@@ -189,7 +211,10 @@ std::unique_ptr<PK_Ops::Verification> XMSS_PublicKey::_create_verification_op(
 std::unique_ptr<PK_Ops::Verification> XMSS_PublicKey::create_x509_verification_op(const AlgorithmIdentifier& alg_id,
                                                                                   std::string_view provider) const {
    if(provider == "base" || provider.empty()) {
-      if(alg_id != this->algorithm_identifier()) {
+      // Signatures created with the legacy OID from draft-vangeest-x509-hash-sigs
+      // remain verifiable
+      const AlgorithmIdentifier legacy_alg_id("XMSS-draft-vangeest", AlgorithmIdentifier::USE_EMPTY_PARAM);
+      if(alg_id != this->algorithm_identifier() && alg_id != legacy_alg_id) {
          throw Decoding_Error("Unexpected AlgorithmIdentifier for XMSS X509 signature");
       }
       return std::make_unique<XMSS_Verification_Operation>(*this);
@@ -202,9 +227,8 @@ std::vector<uint8_t> XMSS_PublicKey::raw_public_key_bits() const {
 }
 
 std::vector<uint8_t> XMSS_PublicKey::public_key_bits() const {
-   std::vector<uint8_t> output;
-   DER_Encoder(output).encode(raw_public_key_bits(), ASN1_Type::OctetString);
-   return output;
+   // RFC 9802 Section 5.2: the raw XMSS public key is used without ASN.1 wrapping
+   return raw_public_key_bits();
 }
 
 std::vector<uint8_t> XMSS_PublicKey::raw_public_key() const {

@@ -49,19 +49,23 @@ class BOTAN_PUBLIC_API(2, 0) XMSS_PublicKey : public virtual Public_Key {
       /**
        * Loads a public key from an X.509 SubjectPublicKeyInfo.
        *
-       * Public key must be encoded as in draft-vangeest-x509-hash-sigs-03.
+       * The OID of @p alg_id selects the encoding of @p key_bits: the raw
+       * public key for the RFC 9802 OID, or the raw public key wrapped in an
+       * OCTET STRING for the OID of draft-vangeest-x509-hash-sigs-03, which
+       * Botan versions before 3.15 emitted. An AlgorithmIdentifier without an
+       * OID accepts either encoding.
        *
        * @param alg_id the X.509 AlgorithmIdentifier
-       * @param key_bits DER encoded public key bits
+       * @param key_bits the public key bits
        */
       XMSS_PublicKey(const AlgorithmIdentifier& alg_id, std::span<const uint8_t> key_bits);
 
       /**
        * Loads a public key.
        *
-       * Public key must be encoded as in draft-vangeest-x509-hash-sigs-03.
-       *
-       * @param key_bits DER encoded public key bits
+       * @param key_bits the raw public key as returned by raw_public_key_bits(),
+       *        or the raw public key wrapped in an OCTET STRING, as returned by
+       *        public_key_bits() of Botan versions before 3.15
        */
       BOTAN_DEPRECATED("Use the constructor taking an AlgorithmIdentifier")
       BOTAN_FUTURE_EXPLICIT XMSS_PublicKey(std::span<const uint8_t> key_bits);
@@ -100,8 +104,10 @@ class BOTAN_PUBLIC_API(2, 0) XMSS_PublicKey : public virtual Public_Key {
       std::vector<uint8_t> raw_public_key_bits() const override;
 
       /**
-       * Returns the encoded public key as defined in RFC
-       * draft-vangeest-x509-hash-sigs-03.
+       * Returns the public key as placed in a SubjectPublicKeyInfo, which per
+       * RFC 9802 is the raw public key of raw_public_key_bits() without any
+       * further encoding. Botan versions before 3.15 wrapped it in an OCTET
+       * STRING, as specified by draft-vangeest-x509-hash-sigs-03.
        *
        * @return encoded public key bits
        **/
@@ -180,8 +186,9 @@ enum class WOTS_Derivation_Method : uint8_t {
  * recomputed.
  *
  * Keys in the legacy format, which ends with the WOTS+ derivation method (or
- * before it, for keys created by Botan 2), identified by the OID XMSS and
- * wrapped in an OCTET STRING, are also accepted. Raw key bytes, which carry no
+ * before it, for keys created by Botan 2), identified by the OID
+ * XMSS-draft-vangeest (0.4.0.127.0.15.1.1.13.0) and wrapped in an OCTET
+ * STRING, are also accepted. Raw key bytes, which carry no
  * OID, are taken to be in the legacy format if they are wrapped in an OCTET
  * STRING or nothing follows the WOTS+ derivation method.
  *
@@ -214,8 +221,12 @@ class BOTAN_PUBLIC_API(2, 0) XMSS_PrivateKey final : public virtual XMSS_PublicK
       /**
        * Loads a private key from a PKCS #8 PrivateKeyInfo.
        *
+       * The OID of @p alg_id selects the format of @p key_bits, as described
+       * above. An AlgorithmIdentifier without an OID accepts raw key bytes in
+       * either format.
+       *
        * @param alg_id the PKCS #8 AlgorithmIdentifier
-       * @param key_bits An XMSS private key serialized using raw_private_key().
+       * @param key_bits the private key bits
        **/
       XMSS_PrivateKey(const AlgorithmIdentifier& alg_id, std::span<const uint8_t> key_bits);
 

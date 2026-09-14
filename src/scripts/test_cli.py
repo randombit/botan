@@ -836,7 +836,7 @@ def cli_xmss_sign_tests(tmp_dir):
 
     test_cli("pkcs8", "--pub-out --output=%s %s" % (pub_key, priv_key), "")
     test_cli("fingerprint", ['--no-fsname', pub_key],
-             "7B:9F:20:23:A8:FC:A7:BD:BA:F4:DE:58:3C:D8:68:52:D1:8E:16:C8:B4:33:B0:34:FE:42:37:16:AE:95:7B:83")
+             "8D:27:70:6E:20:D8:64:3C:F3:FD:54:B8:87:3C:01:32:7B:BA:54:7D:AD:A0:ED:B9:8C:F3:5B:A2:64:74:2B:EE")
 
     # verify the key is updated after each signature:
     test_cli("sign", [priv_key, msg, "--output=%s" % (sig1)], "")
@@ -855,7 +855,7 @@ def cli_xmss_sign_tests(tmp_dir):
     # private key updates, public key is unchanged:
     test_cli("pkcs8", "--pub-out --output=%s %s" % (pub_key2, priv_key), "")
     test_cli("fingerprint", ['--no-fsname', pub_key2],
-             "7B:9F:20:23:A8:FC:A7:BD:BA:F4:DE:58:3C:D8:68:52:D1:8E:16:C8:B4:33:B0:34:FE:42:37:16:AE:95:7B:83")
+             "8D:27:70:6E:20:D8:64:3C:F3:FD:54:B8:87:3C:01:32:7B:BA:54:7D:AD:A0:ED:B9:8C:F3:5B:A2:64:74:2B:EE")
 
     # verify that key is updated when creating a self-signed certificate
     test_cli("gen_self_signed",
