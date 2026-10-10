@@ -11,8 +11,8 @@
 #include <botan/credentials_manager.h>
 #include <botan/dl_group.h>
 #include <botan/rng.h>
-#include <botan/rsa.h>
 #include <botan/tls_callbacks.h>
+#include <botan/tls_crypto_operations.h>
 #include <botan/tls_extensions.h>
 #include <botan/tls_policy.h>
 #include <botan/internal/ct_utils.h>
@@ -150,11 +150,11 @@ Client_Key_Exchange::Client_Key_Exchange(Handshake_IO& io,
             }
          }();
 
-         const auto private_key = state.callbacks().tls_generate_ephemeral_key(group, rng);
+         const auto private_key = state.crypto().tls12_generate_ephemeral_dh_key(group, rng);
          m_pre_master =
-            state.callbacks().tls_ephemeral_key_agreement(group, *private_key, peer_public_value, rng, policy);
+            state.crypto().tls12_ephemeral_dh_key_agreement(group, *private_key, peer_public_value, rng, policy);
          strip_leading_zeros(m_pre_master);
-         append_tls_length_value(m_key_material, private_key->public_value(), 2);
+         append_tls_length_value(m_key_material, private_key->raw_public_key_bits(), 2);
       } else if(kex_algo == Kex_Algo::ECDH || kex_algo == Kex_Algo::ECDHE_PSK) {
          const uint8_t curve_type = reader.get_byte();
          if(curve_type != 3) {
@@ -187,9 +187,9 @@ Client_Key_Exchange::Client_Key_Exchange(Handshake_IO& io,
                const auto pubkey_point_format = state.server_hello().prefers_compressed_ec_points()
                                                    ? EC_Point_Format::Compressed
                                                    : EC_Point_Format::Uncompressed;
-               return state.callbacks().tls12_generate_ephemeral_ecdh_key(curve_id, rng, pubkey_point_format);
+               return state.crypto().tls12_generate_ephemeral_ecdh_key(curve_id, rng, pubkey_point_format);
             } else {
-               return state.callbacks().tls_generate_ephemeral_key(curve_id, rng);
+               return state.crypto().generate_ephemeral_key(curve_id, rng);
             }
          }();
 
@@ -198,7 +198,7 @@ Client_Key_Exchange::Client_Key_Exchange(Handshake_IO& io,
          }
 
          auto shared_secret =
-            state.callbacks().tls_ephemeral_key_agreement(curve_id, *private_key, peer_public_value, rng, policy);
+            state.crypto().ephemeral_key_agreement(curve_id, *private_key, peer_public_value, rng, policy);
 
          if(kex_algo == Kex_Algo::ECDH) {
             m_pre_master = std::move(shared_secret);
@@ -227,16 +227,15 @@ Client_Key_Exchange::Client_Key_Exchange(Handshake_IO& io,
          throw Internal_Error("No server public key for RSA exchange");
       }
 
-      if(const auto* rsa_pub = dynamic_cast<const RSA_PublicKey*>(server_public_key)) {
+      if(server_public_key->algo_name() == "RSA") {
          const Protocol_Version offered_version = state.client_hello().legacy_version();
 
          rng.random_vec(m_pre_master, 48);
          m_pre_master[0] = offered_version.major_version();
          m_pre_master[1] = offered_version.minor_version();
 
-         const PK_Encryptor_EME encryptor(*rsa_pub, rng, "PKCS1v15");
-
-         const std::vector<uint8_t> encrypted_key = encryptor.encrypt(m_pre_master, rng);
+         const std::vector<uint8_t> encrypted_key =
+            state.crypto().tls12_rsa_encrypt_pre_master_secret(*server_public_key, m_pre_master, rng);
 
          append_tls_length_value(m_key_material, encrypted_key, 2);
       } else {
@@ -276,41 +275,33 @@ Client_Key_Exchange::Client_Key_Exchange(std::span<const uint8_t> contents,
       const std::vector<uint8_t> encrypted_pre_master = reader.get_range<uint8_t>(2, 1, 65535);
       reader.assert_done();
 
-      const PK_Decryptor_EME decryptor(*server_rsa_kex_key, rng, "PKCS1v15");
-
-      const uint8_t client_major = state.client_hello().legacy_version().major_version();
-      const uint8_t client_minor = state.client_hello().legacy_version().minor_version();
-
-      /*
-      * PK_Decryptor::decrypt_or_random will return a random value if
-      * either the length does not match the expected value or if the
-      * version number embedded in the PMS does not match the one sent
-      * in the client hello.
-      */
-      const size_t expected_plaintext_size = 48;
-      const size_t expected_content_size = 2;
-      const uint8_t expected_content_bytes[expected_content_size] = {client_major, client_minor};
-      const uint8_t expected_content_pos[expected_content_size] = {0, 1};
-
       // RFC 5246 7.4.7.1
       //    In any case, a TLS server MUST NOT generate an alert if processing an
       //    RSA-encrypted premaster secret message fails, or the version number
       //    is not as expected.  Instead, it MUST continue the handshake with a
       //    randomly generated premaster secret.
       //
-      // decrypt_or_random throws if the ciphertext is invalid based on public
-      // information alone (such as its length), so this reveals nothing.
-      try {
-         m_pre_master = decryptor.decrypt_or_random(encrypted_pre_master.data(),
-                                                    encrypted_pre_master.size(),
-                                                    expected_plaintext_size,
-                                                    rng,
-                                                    expected_content_bytes,
-                                                    expected_content_pos,
-                                                    expected_content_size);
-      } catch(Decoding_Error&) {
-         m_pre_master = rng.random_vec(expected_plaintext_size);
+      // The decryption returns 48 random bytes if the ciphertext is invalid.
+      m_pre_master = state.crypto().tls12_rsa_decrypt_pre_master_secret(*server_rsa_kex_key, encrypted_pre_master, rng);
+
+      if(m_pre_master.size() != 48) {
+         throw Internal_Error("RSA pre-master secret decryption returned the wrong length");
       }
+
+      // RFC 5246 7.4.7.1
+      //    3. If the PKCS#1 padding is not correct, or the length of message
+      //       M is not exactly 48 bytes:
+      //          pre_master_secret = ClientHello.client_version || R
+      //       [...]
+      //       else:
+      //          pre_master_secret = ClientHello.client_version || M[2..47]
+      //
+      //    Note that explicitly constructing the pre_master_secret with the
+      //    ClientHello.client_version produces an invalid master_secret if the
+      //    client has sent the wrong version in the original pre_master_secret.
+      const Protocol_Version client_version = state.client_hello().legacy_version();
+      m_pre_master[0] = client_version.major_version();
+      m_pre_master[1] = client_version.minor_version();
    } else {
       TLS_Data_Reader reader("ClientKeyExchange", contents);
 
@@ -341,7 +332,7 @@ Client_Key_Exchange::Client_Key_Exchange(std::span<const uint8_t> contents,
          append_tls_length_value(m_pre_master, zeros, 2);
          append_tls_length_value(m_pre_master, psk.bits_of(), 2);
       } else if(kex_algo == Kex_Algo::DH || kex_algo == Kex_Algo::ECDH || kex_algo == Kex_Algo::ECDHE_PSK) {
-         const PK_Key_Agreement_Key& ka_key = state.server_kex().server_kex_key();
+         const Private_Key& ka_key = state.server_kex().server_kex_key();
 
          const std::vector<uint8_t> client_pubkey = (ka_key.algo_name() == "DH")
                                                        ? reader.get_range<uint8_t>(2, 1, 65535)
@@ -352,7 +343,7 @@ Client_Key_Exchange::Client_Key_Exchange(std::span<const uint8_t> contents,
 
          try {
             auto shared_secret =
-               state.callbacks().tls_ephemeral_key_agreement(shared_group.value(), ka_key, client_pubkey, rng, policy);
+               state.crypto().ephemeral_key_agreement(shared_group.value(), ka_key, client_pubkey, rng, policy);
 
             if(ka_key.algo_name() == "DH") {
                strip_leading_zeros(shared_secret);
@@ -375,7 +366,7 @@ Client_Key_Exchange::Client_Key_Exchange(std::span<const uint8_t> contents,
             * failure condition, randomize the pre-master output and carry on,
             * allowing the protocol to fail later in the finished checks.
             */
-            rng.random_vec(m_pre_master, ka_key.public_value().size());
+            rng.random_vec(m_pre_master, ka_key.raw_public_key_bits().size());
          }
 
          reader.assert_done();

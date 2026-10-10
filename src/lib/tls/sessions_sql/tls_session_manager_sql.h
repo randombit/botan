@@ -18,6 +18,8 @@ class RandomNumberGenerator;
 
 namespace TLS {
 
+class CryptoOperations;
+
 /**
 * An implementation of Session_Manager that saves values in a SQL
 * database file, with the session data encrypted using a passphrase.
@@ -39,11 +41,14 @@ class BOTAN_PUBLIC_API(3, 0) Session_Manager_SQL : public Session_Manager {
       * @param max_sessions the maximum number of sessions kept in the
       *        database; whenever a session is stored, the oldest sessions
       *        beyond this limit are permanently deleted. (If zero, don't cap)
+      * @param crypto cryptographic operations used to encrypt and decrypt
+      *        the sessions; if null, the library's implementations are used
       */
       Session_Manager_SQL(std::shared_ptr<SQL_Database> db,
                           std::string_view passphrase,
                           const std::shared_ptr<RandomNumberGenerator>& rng,
-                          size_t max_sessions = 1000);
+                          size_t max_sessions = 1000,
+                          std::shared_ptr<CryptoOperations> crypto = nullptr);
 
       Session_Manager_SQL(const Session_Manager_SQL&) = delete;
       Session_Manager_SQL& operator=(const Session_Manager_SQL&) = delete;
@@ -92,6 +97,7 @@ class BOTAN_PUBLIC_API(3, 0) Session_Manager_SQL : public Session_Manager {
 
    private:
       std::shared_ptr<SQL_Database> m_db;
+      std::shared_ptr<CryptoOperations> m_crypto;
       SymmetricKey m_session_key;
       size_t m_max_sessions;
 };

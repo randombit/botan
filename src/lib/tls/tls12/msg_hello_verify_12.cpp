@@ -15,8 +15,9 @@ Hello_Verify_Request::Hello_Verify_Request(std::span<const uint8_t> client_hello
                                            std::string_view client_identity,
                                            std::span<const uint8_t> cookie_secret,
                                            std::chrono::system_clock::time_point now,
+                                           const CryptoOperations& crypto,
                                            std::span<const uint8_t> association) {
-   m_cookie = calculate_cookie(client_hello_bits, client_identity, cookie_secret, now, association);
+   m_cookie = calculate_cookie(client_hello_bits, client_identity, cookie_secret, now, crypto, association);
 }
 
 std::vector<uint8_t> Hello_Verify_Request::serialize() const {

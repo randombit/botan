@@ -25,13 +25,13 @@
 
 namespace Botan {
 
-enum class Signature_Format : uint8_t;
 class Public_Key;
 class KDF;
 
 namespace TLS {
 
 class Callbacks;
+class CryptoOperations;
 class Policy;
 class Signature_Scheme;
 
@@ -61,7 +61,7 @@ class Finished_12;
 */
 class Handshake_State {
    public:
-      Handshake_State(std::unique_ptr<Handshake_IO> io, Callbacks& callbacks);
+      Handshake_State(std::unique_ptr<Handshake_IO> io, Callbacks& callbacks, CryptoOperations& crypto);
       virtual ~Handshake_State();
 
       Handshake_State(const Handshake_State& other) = delete;
@@ -95,16 +95,21 @@ class Handshake_State {
 
       Session_Ticket session_ticket() const;
 
-      std::pair<std::string, Signature_Format> parse_sig_format(const Public_Key& key,
-                                                                Signature_Scheme scheme,
-                                                                const std::vector<Signature_Scheme>& offered_schemes,
-                                                                bool for_client_auth,
-                                                                const Policy& policy) const;
+      /**
+      * Check that the scheme the peer used for a signature is acceptable, throwing if not
+      */
+      void check_signature_scheme(const Public_Key& key,
+                                  Signature_Scheme scheme,
+                                  const std::vector<Signature_Scheme>& offered_schemes,
+                                  bool for_client_auth,
+                                  const Policy& policy) const;
 
-      std::pair<std::string, Signature_Format> choose_sig_format(const Private_Key& key,
-                                                                 Signature_Scheme& scheme,
-                                                                 bool for_client_auth,
-                                                                 const Policy& policy) const;
+      /**
+      * Choose the scheme to sign with, throwing if none is acceptable to both sides
+      */
+      Signature_Scheme choose_signature_scheme(const Private_Key& key,
+                                               bool for_client_auth,
+                                               const Policy& policy) const;
 
       std::unique_ptr<KDF> protocol_specific_prf() const;
 
@@ -238,6 +243,8 @@ class Handshake_State {
 
       Callbacks& callbacks() const { return m_callbacks; }
 
+      CryptoOperations& crypto() const { return m_crypto; }
+
       void compute_session_keys();
 
       void compute_session_keys(const secure_vector<uint8_t>& resume_master_secret);
@@ -256,6 +263,7 @@ class Handshake_State {
       }
 
       Callbacks& m_callbacks;
+      CryptoOperations& m_crypto;
 
       std::unique_ptr<Handshake_IO> m_handshake_io;
 

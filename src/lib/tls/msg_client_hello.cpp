@@ -29,11 +29,14 @@
 
 namespace Botan::TLS {
 
-std::vector<uint8_t> make_hello_random(RandomNumberGenerator& rng, Callbacks& cb, const Policy& policy) {
+std::vector<uint8_t> make_hello_random(RandomNumberGenerator& rng,
+                                       Callbacks& cb,
+                                       const Policy& policy,
+                                       const CryptoOperations& crypto) {
    auto buf = rng.random_vec<std::vector<uint8_t>>(32);
 
    if(policy.hash_hello_random()) {
-      auto sha256 = HashFunction::create_or_throw("SHA-256");
+      auto sha256 = crypto.create_hash("SHA-256", CryptoOperations::Hash_Usage::HelloRandom);
       sha256->update(buf);
       sha256->final(buf);
    }
@@ -81,7 +84,8 @@ uint64_t dtls_cookie_timestamp(std::chrono::system_clock::time_point when) {
 }
 
 CookieAssociationTag dtls_cookie_association_tag(std::span<const uint8_t> association,
-                                                 std::span<const uint8_t> cookie_secret) {
+                                                 std::span<const uint8_t> cookie_secret,
+                                                 const CryptoOperations& crypto) {
    /* If there is no association info just use an all-zero tag */
    if(association.empty()) {
       return CookieAssociationTag{};
@@ -89,7 +93,7 @@ CookieAssociationTag dtls_cookie_association_tag(std::span<const uint8_t> associ
 
    BOTAN_ARG_CHECK(!cookie_secret.empty(), "DTLS cookie secret must not be empty");
 
-   auto hmac = MessageAuthenticationCode::create_or_throw("HMAC(SHA-256)");
+   auto hmac = crypto.create_mac("HMAC(SHA-256)", CryptoOperations::MAC_Usage::DtlsCookie);
    hmac->set_key(cookie_secret);
 
    /*
@@ -114,12 +118,13 @@ CookieMacBytes dtls_cookie_mac(uint64_t timestamp,
                                std::span<const uint8_t, DTLS_COOKIE_ASSOCIATION_BYTES> association_tag,
                                std::span<const uint8_t> client_hello_bits,
                                std::string_view client_identity,
-                               std::span<const uint8_t> cookie_secret) {
+                               std::span<const uint8_t> cookie_secret,
+                               const CryptoOperations& crypto) {
    BOTAN_ARG_CHECK(!cookie_secret.empty(), "DTLS cookie secret must not be empty");
 
    BOTAN_ARG_CHECK(!client_identity.empty(), "DTLS cookie calculation requires the peer identity be set");
 
-   auto hmac = MessageAuthenticationCode::create_or_throw("HMAC(SHA-256)");
+   auto hmac = crypto.create_mac("HMAC(SHA-256)", CryptoOperations::MAC_Usage::DtlsCookie);
    hmac->set_key(cookie_secret);
 
    hmac->update_be(timestamp);
@@ -139,10 +144,12 @@ std::vector<uint8_t> calculate_cookie(std::span<const uint8_t> client_hello_bits
                                       std::string_view client_identity,
                                       std::span<const uint8_t> cookie_secret,
                                       std::chrono::system_clock::time_point now,
+                                      const CryptoOperations& crypto,
                                       std::span<const uint8_t> association) {
    const uint64_t timestamp = dtls_cookie_timestamp(now);
-   const auto association_tag = dtls_cookie_association_tag(association, cookie_secret);
-   const auto cookie = dtls_cookie_mac(timestamp, association_tag, client_hello_bits, client_identity, cookie_secret);
+   const auto association_tag = dtls_cookie_association_tag(association, cookie_secret, crypto);
+   const auto cookie =
+      dtls_cookie_mac(timestamp, association_tag, client_hello_bits, client_identity, cookie_secret, crypto);
    return concat<std::vector<uint8_t>>(store_be(timestamp), association_tag, cookie);
 }
 
@@ -151,7 +158,8 @@ bool verify_dtls_cookie(std::span<const uint8_t> cookie,
                         std::string_view client_identity,
                         std::span<const uint8_t> cookie_secret,
                         std::chrono::system_clock::time_point now,
-                        std::optional<std::chrono::seconds> lifetime) {
+                        std::optional<std::chrono::seconds> lifetime,
+                        const CryptoOperations& crypto) {
    // Either an unexpected cookie size or a CH without a cookie set; either way
    // reject without wasting time on the MAC
    if(cookie.size() != DTLS_COOKIE_BYTES) {
@@ -176,7 +184,7 @@ bool verify_dtls_cookie(std::span<const uint8_t> cookie,
    }
 
    const auto association_tag = cookie.subspan<DTLS_COOKIE_TIMESTAMP_BYTES, DTLS_COOKIE_ASSOCIATION_BYTES>();
-   const auto mac = dtls_cookie_mac(issued, association_tag, client_hello_bits, client_identity, cookie_secret);
+   const auto mac = dtls_cookie_mac(issued, association_tag, client_hello_bits, client_identity, cookie_secret, crypto);
    return CT::is_equal<uint8_t>(cookie.last(DTLS_COOKIE_MAC_BYTES), mac).as_bool();
 }
 
@@ -186,21 +194,24 @@ bool verify_dtls_cookie_for_association(std::span<const uint8_t> cookie,
                                         std::span<const uint8_t> cookie_secret,
                                         std::chrono::system_clock::time_point now,
                                         std::optional<std::chrono::seconds> lifetime,
+                                        const CryptoOperations& crypto,
                                         std::span<const uint8_t> association) {
    // Else the tag asked for would be the one of a cookie naming no association
    BOTAN_ARG_CHECK(!association.empty(), "DTLS association must be identified");
 
-   if(!verify_dtls_cookie(cookie, client_hello_bits, client_identity, cookie_secret, now, lifetime)) {
+   if(!verify_dtls_cookie(cookie, client_hello_bits, client_identity, cookie_secret, now, lifetime, crypto)) {
       return false;
    }
 
    const auto cookie_assoc = cookie.subspan(DTLS_COOKIE_TIMESTAMP_BYTES, DTLS_COOKIE_ASSOCIATION_BYTES);
-   const auto association_tag = dtls_cookie_association_tag(association, cookie_secret);
+   const auto association_tag = dtls_cookie_association_tag(association, cookie_secret, crypto);
 
    return CT::is_equal<uint8_t>(cookie_assoc, association_tag).as_bool();
 }
 
-Client_Hello_Internal::Client_Hello_Internal(std::span<const uint8_t> buf, TLS_Flavor flavor) {
+Client_Hello_Internal::Client_Hello_Internal(std::span<const uint8_t> buf,
+                                             TLS_Flavor flavor,
+                                             const CryptoOperations& crypto) {
    /*
    Minimum possible client hello
 
@@ -241,7 +252,7 @@ Client_Hello_Internal::Client_Hello_Internal(std::span<const uint8_t> buf, TLS_F
    m_session_id = Session_ID(reader.get_range<uint8_t>(1, 0, 32));
 
    if(m_legacy_version.is_datagram_protocol()) {
-      auto sha256 = HashFunction::create_or_throw("SHA-256");
+      auto sha256 = crypto.create_hash("SHA-256", CryptoOperations::Hash_Usage::DtlsCookie);
       sha256->update(reader.get_data_read_so_far());
 
       m_hello_cookie = reader.get_range<uint8_t>(1, 0, 255);

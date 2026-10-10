@@ -10,6 +10,7 @@
 #define BOTAN_TLS_MESSAGES_12_H_
 
 #include <botan/secmem.h>
+#include <botan/tls_crypto_operations.h>
 #include <botan/tls_messages.h>
 #include <chrono>
 
@@ -17,11 +18,7 @@
    #include <botan/tls_messages_13.h>
 #endif
 
-namespace Botan {
-
-class PK_Key_Agreement_Key;
-
-namespace TLS {
+namespace Botan::TLS {
 
 /**
 * DTLS Hello Verify Request
@@ -42,6 +39,7 @@ class BOTAN_UNSTABLE_API Hello_Verify_Request final : public Hello_Verify_Reques
                            std::string_view client_identity,
                            std::span<const uint8_t> cookie_secret,
                            std::chrono::system_clock::time_point now,
+                           const CryptoOperations& crypto = CryptoOperations(),
                            std::span<const uint8_t> association = {});
 
       std::vector<uint8_t> serialize() const override;
@@ -82,7 +80,9 @@ class BOTAN_UNSTABLE_API Client_Hello_12 final : public Client_Hello_12_Shim {
                       const Session_with_Handle& session_and_handle,
                       std::vector<std::string> next_protocols);
 
-      explicit Client_Hello_12(std::span<const uint8_t> buf, TLS_Flavor flavor);
+      explicit Client_Hello_12(std::span<const uint8_t> buf,
+                               TLS_Flavor flavor,
+                               const CryptoOperations& crypto = CryptoOperations());
 
 #if defined(BOTAN_HAS_TLS_DOWNGRADE_SUPPORT)
       /**
@@ -367,7 +367,7 @@ class BOTAN_UNSTABLE_API Server_Key_Exchange final : public Handshake_Message {
       bool verify(const Public_Key& server_key, const Handshake_State& state, const Policy& policy) const;
 
       // Only valid for certain kex types
-      const PK_Key_Agreement_Key& server_kex_key() const;
+      const Private_Key& server_kex_key() const;
 
       /**
        * @returns the agreed upon KEX group or std::nullopt if the KEX type does
@@ -397,7 +397,7 @@ class BOTAN_UNSTABLE_API Server_Key_Exchange final : public Handshake_Message {
    private:
       std::vector<uint8_t> serialize() const override;
 
-      std::unique_ptr<PK_Key_Agreement_Key> m_kex_key;
+      std::unique_ptr<Private_Key> m_kex_key;
       std::optional<Group_Params> m_shared_group;
 
       std::vector<uint8_t> m_params;
@@ -457,7 +457,6 @@ class BOTAN_UNSTABLE_API Change_Cipher_Spec final : public Handshake_Message {
       std::vector<uint8_t> serialize() const override { return std::vector<uint8_t>(1, 1); }
 };
 
-}  // namespace TLS
-}  // namespace Botan
+}  // namespace Botan::TLS
 
 #endif

@@ -11,10 +11,12 @@
 #include <botan/kdf.h>
 #include <botan/pkix_types.h>
 #include <botan/tls_callbacks.h>
+#include <botan/tls_crypto_operations.h>
 #include <botan/tls_messages_12.h>
 #include <botan/tls_policy.h>
 #include <botan/tls_signature_scheme.h>
 #include <botan/internal/stl_util.h>
+#include <botan/internal/tls_messages_internal.h>
 #include <botan/internal/tls_record.h>
 
 namespace Botan::TLS {
@@ -28,8 +30,12 @@ std::string Handshake_Message::type_string() const {
 */
 Handshake_State::~Handshake_State() = default;
 
-Handshake_State::Handshake_State(std::unique_ptr<Handshake_IO> io, Callbacks& cb) :
-      m_callbacks(cb), m_handshake_io(std::move(io)), m_version(m_handshake_io->initial_record_version()) {}
+Handshake_State::Handshake_State(std::unique_ptr<Handshake_IO> io, Callbacks& cb, CryptoOperations& crypto) :
+      m_callbacks(cb),
+      m_crypto(crypto),
+      m_handshake_io(std::move(io)),
+      m_version(m_handshake_io->initial_record_version()),
+      m_handshake_hash(crypto) {}
 
 void Handshake_State::note_message(const Handshake_Message& msg) {
    m_callbacks.tls_inspect_handshake_msg(msg);
@@ -189,19 +195,20 @@ Session_Ticket Handshake_State::session_ticket() const {
 }
 
 std::unique_ptr<KDF> Handshake_State::protocol_specific_prf() const {
-   return m_callbacks.tls12_protocol_specific_kdf(ciphersuite().prf_algo());
+   return m_crypto.create_kdf(tls12_prf_name(ciphersuite().prf_algo()), CryptoOperations::KDF_Usage::KeySchedule);
 }
 
-std::pair<std::string, Signature_Format> Handshake_State::choose_sig_format(const Private_Key& key,
-                                                                            Signature_Scheme& chosen_scheme,
-                                                                            bool for_client_auth,
-                                                                            const Policy& policy) const {
+Signature_Scheme Handshake_State::choose_signature_scheme(const Private_Key& key,
+                                                          bool for_client_auth,
+                                                          const Policy& policy) const {
    const std::string sig_algo = key.algo_name();
 
    const std::vector<Signature_Scheme> allowed = policy.allowed_signature_schemes();
 
    std::vector<Signature_Scheme> requested =
       (for_client_auth) ? cert_req().signature_schemes() : client_hello().signature_schemes();
+
+   Signature_Scheme chosen_scheme;
 
    for(const Signature_Scheme scheme : allowed) {
       if(!scheme.is_available() || !scheme.is_compatible_with(version())) {
@@ -227,11 +234,7 @@ std::pair<std::string, Signature_Format> Handshake_State::choose_sig_format(cons
       throw TLS_Exception(Alert::HandshakeFailure, "Policy refuses to accept signing with any hash supported by peer");
    }
 
-   if(!chosen_scheme.format().has_value()) {
-      throw Invalid_Argument(sig_algo + " is invalid/unknown for TLS signatures");
-   }
-
-   return std::make_pair(chosen_scheme.padding_string(), chosen_scheme.format().value());
+   return chosen_scheme;
 }
 
 namespace {
@@ -248,12 +251,11 @@ bool supported_algos_include(const std::vector<Signature_Scheme>& schemes, Signa
 
 }  // namespace
 
-std::pair<std::string, Signature_Format> Handshake_State::parse_sig_format(
-   const Public_Key& key,
-   Signature_Scheme scheme,
-   const std::vector<Signature_Scheme>& offered_schemes,
-   bool for_client_auth,
-   const Policy& policy) const {
+void Handshake_State::check_signature_scheme(const Public_Key& key,
+                                             Signature_Scheme scheme,
+                                             const std::vector<Signature_Scheme>& offered_schemes,
+                                             bool for_client_auth,
+                                             const Policy& policy) const {
    const std::string key_type = key.algo_name();
 
    if(!policy.allowed_signature_method(key_type)) {
@@ -293,12 +295,6 @@ std::pair<std::string, Signature_Format> Handshake_State::parse_sig_format(
    if(!value_exists(policy.acceptable_signature_schemes(), scheme)) {
       throw TLS_Exception(Alert::IllegalParameter, "Peer sent " + scheme.to_string() + " signature rejected by policy");
    }
-
-   if(!scheme.format().has_value()) {
-      throw Invalid_Argument(key_type + " is invalid/unknown for TLS signatures");
-   }
-
-   return std::make_pair(scheme.padding_string(), scheme.format().value());
 }
 
 }  // namespace Botan::TLS

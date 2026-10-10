@@ -56,6 +56,7 @@ class Channel_Impl_12 : public Channel_Impl {
       *        values just mean reallocations and copies are more likely.
       */
       explicit Channel_Impl_12(const std::shared_ptr<Callbacks>& callbacks,
+                               const std::shared_ptr<CryptoOperations>& crypto,
                                const std::shared_ptr<Session_Manager>& session_manager,
                                const std::shared_ptr<RandomNumberGenerator>& rng,
                                const std::shared_ptr<const Policy>& policy,
@@ -203,6 +204,8 @@ class Channel_Impl_12 : public Channel_Impl {
 
       TLS_Flavor flavor() const { return m_flavor; }
 
+      CryptoOperations& crypto() const final { return *m_crypto; }
+
       /**
       * Called with the contents of each unprotected (epoch zero) handshake
       * record that arrives while a DTLS association is established, before
@@ -250,6 +253,7 @@ class Channel_Impl_12 : public Channel_Impl {
       */
       virtual std::shared_ptr<Channel_Impl> create_dtls_restart_successor(
          const std::shared_ptr<Callbacks>& callbacks,
+         const std::shared_ptr<CryptoOperations>& crypto,
          const std::shared_ptr<Session_Manager>& session_manager,
          const std::shared_ptr<const Policy>& policy,
          const std::shared_ptr<RandomNumberGenerator>& rng,
@@ -305,6 +309,7 @@ class Channel_Impl_12 : public Channel_Impl {
 
       /* callbacks */
       std::shared_ptr<Callbacks> m_callbacks;
+      std::shared_ptr<CryptoOperations> m_crypto;
 
       /* external state */
       std::shared_ptr<Session_Manager> m_session_manager;
