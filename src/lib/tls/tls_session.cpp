@@ -13,15 +13,14 @@
 #include <botan/der_enc.h>
 #include <botan/mac.h>
 #include <botan/pem.h>
-#include <botan/pk_algs.h>
 #include <botan/rng.h>
 #include <botan/tls_callbacks.h>
+#include <botan/tls_crypto_operations.h>
 #include <botan/x509cert.h>
 #include <botan/internal/buffer_slicer.h>
 #include <botan/internal/ct_utils.h>
 #include <botan/internal/loadstor.h>
 #include <botan/internal/stl_util.h>
-#include <botan/internal/tls_messages_internal.h>
 
 #if defined(BOTAN_HAS_TLS_13)
    #include <botan/tls_extensions_13.h>
@@ -90,27 +89,6 @@ std::optional<Session_Ticket> Session_Handle::ticket() const {
    return std::nullopt;
 }
 
-// RFC 7250 3.
-//    The SubjectPublicKeyInfo value in the Certificate payload MUST
-//    contain the DER encoding [X.690] of the SubjectPublicKeyInfo.
-std::unique_ptr<Public_Key> decode_raw_public_key(std::span<const uint8_t> spki) {
-   AlgorithmIdentifier alg_id;
-   std::vector<uint8_t> key_bits;
-
-   BER_Decoder(spki, BER_Decoder::Limits::DER())
-      .start_sequence()
-      .decode(alg_id)
-      .decode_octet_aligned_bitstring(key_bits)
-      .end_cons()
-      .verify_end();
-
-   if(key_bits.empty()) {
-      throw Decoding_Error("Empty raw public key");
-   }
-
-   return load_public_key(alg_id, key_bits);
-}
-
 Session_Base::Session_Base() = default;
 
 Session_Base::~Session_Base() = default;
@@ -167,7 +145,7 @@ std::shared_ptr<const Public_Key> Session_Base::peer_raw_public_key() const {
    if(m_peer_raw_public_key_info.empty()) {
       return nullptr;
    }
-   return decode_raw_public_key(m_peer_raw_public_key_info);
+   return CryptoOperations().load_public_key(m_peer_raw_public_key_info);
 }
 
 Ciphersuite Session_Base::ciphersuite() const {
@@ -557,7 +535,13 @@ const size_t TLS_SESSION_CRYPT_OVERHEAD = TLS_SESSION_CRYPT_HDR_LEN + TLS_SESSIO
 }  // namespace
 
 std::vector<uint8_t> Session::encrypt(const SymmetricKey& key, RandomNumberGenerator& rng) const {
-   auto hmac = MessageAuthenticationCode::create_or_throw(TLS_SESSION_CRYPT_HMAC);
+   return encrypt(key, rng, CryptoOperations());
+}
+
+std::vector<uint8_t> Session::encrypt(const SymmetricKey& key,
+                                      RandomNumberGenerator& rng,
+                                      const CryptoOperations& crypto) const {
+   auto hmac = crypto.create_mac(TLS_SESSION_CRYPT_HMAC, CryptoOperations::MAC_Usage::SessionProtection);
    hmac->set_key(key);
 
    // First derive the "key name"
@@ -586,7 +570,8 @@ std::vector<uint8_t> Session::encrypt(const SymmetricKey& key, RandomNumberGener
    buf += key_seed;
    buf += aead_nonce;
 
-   auto aead = AEAD_Mode::create_or_throw(TLS_SESSION_CRYPT_AEAD, Cipher_Dir::Encryption);
+   auto aead = crypto.create_aead(
+      TLS_SESSION_CRYPT_AEAD, Cipher_Dir::Encryption, CryptoOperations::AEAD_Usage::SessionProtection);
    BOTAN_ASSERT_NOMSG(aead->valid_nonce_length(TLS_SESSION_CRYPT_AEAD_NONCE_LEN));
    BOTAN_ASSERT_NOMSG(aead->tag_size() == TLS_SESSION_CRYPT_AEAD_TAG_SIZE);
    aead->set_key(aead_key);
@@ -600,6 +585,10 @@ std::vector<uint8_t> Session::encrypt(const SymmetricKey& key, RandomNumberGener
 }
 
 Session Session::decrypt(std::span<const uint8_t> in, const SymmetricKey& key) {
+   return decrypt(in, key, CryptoOperations());
+}
+
+Session Session::decrypt(std::span<const uint8_t> in, const SymmetricKey& key, const CryptoOperations& crypto) {
    try {
       const size_t min_session_size = 48 + 4;  // serious under-estimate
       if(in.size() < TLS_SESSION_CRYPT_OVERHEAD + min_session_size) {
@@ -617,7 +606,7 @@ Session Session::decrypt(std::span<const uint8_t> in, const SymmetricKey& key) {
          throw Decoding_Error("Missing expected magic numbers");
       }
 
-      auto hmac = MessageAuthenticationCode::create_or_throw(TLS_SESSION_CRYPT_HMAC);
+      auto hmac = crypto.create_mac(TLS_SESSION_CRYPT_HMAC, CryptoOperations::MAC_Usage::SessionProtection);
       hmac->set_key(key);
 
       // First derive and check the "key name"
@@ -632,7 +621,8 @@ Session Session::decrypt(std::span<const uint8_t> in, const SymmetricKey& key) {
       hmac->update(key_seed, TLS_SESSION_CRYPT_AEAD_KEY_SEED_LEN);
       const secure_vector<uint8_t> aead_key = hmac->final();
 
-      auto aead = AEAD_Mode::create_or_throw(TLS_SESSION_CRYPT_AEAD, Cipher_Dir::Decryption);
+      auto aead = crypto.create_aead(
+         TLS_SESSION_CRYPT_AEAD, Cipher_Dir::Decryption, CryptoOperations::AEAD_Usage::SessionProtection);
       aead->set_key(aead_key);
       aead->set_associated_data(in.data(), TLS_SESSION_CRYPT_HDR_LEN);
       aead->start(aead_nonce, TLS_SESSION_CRYPT_AEAD_NONCE_LEN);

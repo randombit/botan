@@ -158,7 +158,7 @@ void TLS::Callbacks::tls_verify_raw_public_key(std::span<const uint8_t> raw_publ
                                                Usage_Type usage,
                                                std::string_view hostname,
                                                const TLS::Policy& policy) {
-   const auto raw_public_key = decode_raw_public_key(raw_public_key_info);
+   const auto raw_public_key = CryptoOperations().load_public_key(raw_public_key_info);
    tls_verify_raw_public_key(*raw_public_key, usage, hostname, policy);
 }
 

@@ -48,11 +48,14 @@ class BOTAN_PUBLIC_API(3, 0) Session_Manager_Hybrid final : public Session_Manag
        * @param prefer_tickets for TLS 1.3 connections, servers need to choose
        *                       whether to go for self-contained tickets or
        *                       short database handles
+       * @param crypto cryptographic operations used to encrypt and decrypt
+       *        tickets; if null, the library's implementations are used
        */
       Session_Manager_Hybrid(std::unique_ptr<Session_Manager> stateful_manager,
                              const std::shared_ptr<Credentials_Manager>& credentials_manager,
                              const std::shared_ptr<RandomNumberGenerator>& rng,
-                             bool prefer_tickets = true);
+                             bool prefer_tickets = true,
+                             std::shared_ptr<CryptoOperations> crypto = nullptr);
 
       std::optional<Session_Handle> establish(const Session& session,
                                               const std::optional<Session_ID>& id = std::nullopt,

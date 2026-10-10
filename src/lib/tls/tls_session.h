@@ -30,6 +30,8 @@ class X509_Certificate;
 
 namespace Botan::TLS {
 
+class CryptoOperations;
+
 class Server_Hello_13;
 class Callbacks;
 
@@ -373,6 +375,10 @@ class BOTAN_PUBLIC_API(3, 0) Session final : public Session_Base {
       */
       std::vector<uint8_t> encrypt(const SymmetricKey& key, RandomNumberGenerator& rng) const;
 
+      std::vector<uint8_t> encrypt(const SymmetricKey& key,
+                                   RandomNumberGenerator& rng,
+                                   const CryptoOperations& crypto) const;
+
       /**
       * Decrypt a session created by encrypt
       * @param ctext the ciphertext returned by encrypt
@@ -389,6 +395,8 @@ class BOTAN_PUBLIC_API(3, 0) Session final : public Session_Base {
       * @param key the same key used by the encrypting side
       */
       static Session decrypt(std::span<const uint8_t> ctext, const SymmetricKey& key);
+
+      static Session decrypt(std::span<const uint8_t> ctext, const SymmetricKey& key, const CryptoOperations& crypto);
 
       /**
       * Encode this session data for storage

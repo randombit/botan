@@ -12,6 +12,7 @@
 #include <botan/hex.h>
 #include <botan/pwdhash.h>
 #include <botan/rng.h>
+#include <botan/tls_crypto_operations.h>
 #include <botan/tls_session.h>
 #include <botan/internal/loadstor.h>
 
@@ -20,8 +21,12 @@ namespace Botan::TLS {
 Session_Manager_SQL::Session_Manager_SQL(std::shared_ptr<SQL_Database> db,
                                          std::string_view passphrase,
                                          const std::shared_ptr<RandomNumberGenerator>& rng,
-                                         size_t max_sessions) :
-      Session_Manager(rng), m_db(std::move(db)), m_max_sessions(max_sessions) {
+                                         size_t max_sessions,
+                                         std::shared_ptr<CryptoOperations> crypto) :
+      Session_Manager(rng),
+      m_db(std::move(db)),
+      m_crypto(crypto ? std::move(crypto) : std::make_shared<CryptoOperations>()),
+      m_max_sessions(max_sessions) {
    BOTAN_ARG_CHECK(m_db != nullptr, "Database must not be null");
    create_or_migrate_and_open(passphrase);
 }
@@ -186,7 +191,7 @@ void Session_Manager_SQL::store(const Session& session, const Session_Handle& ha
    stmt->bind(3, session.start_time());
    stmt->bind(4, session.server_info().hostname());
    stmt->bind(5, session.server_info().port());
-   stmt->bind(6, session.encrypt(m_session_key, *m_rng));
+   stmt->bind(6, session.encrypt(m_session_key, *m_rng, *m_crypto));
 
    stmt->spin();
 
@@ -206,7 +211,7 @@ std::optional<Session> Session_Manager_SQL::retrieve_one(const Session_Handle& h
 
       while(stmt->step()) {
          try {
-            auto session = Session::decrypt(stmt->get_blob(0), m_session_key);
+            auto session = Session::decrypt(stmt->get_blob(0), m_session_key, *m_crypto);
             // Sessions stored by the client role are not subject to server-side lookup
             if(session.side() == Connection_Side::Server) {
                return session;
@@ -248,7 +253,7 @@ std::vector<Session_with_Handle> Session_Manager_SQL::find_some(const Server_Inf
             }
          }();
 
-         auto session = Session::decrypt(stmt->get_blob(2), m_session_key);
+         auto session = Session::decrypt(stmt->get_blob(2), m_session_key, *m_crypto);
 
          // The hostname and port columns are not authenticated, so make sure
          // the session actually belongs to the requested server.

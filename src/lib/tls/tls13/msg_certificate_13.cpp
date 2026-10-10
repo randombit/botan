@@ -14,13 +14,13 @@
 #include <botan/pk_keys.h>
 #include <botan/tls_alert.h>
 #include <botan/tls_callbacks.h>
+#include <botan/tls_crypto_operations.h>
 #include <botan/tls_exceptn.h>
 #include <botan/tls_extensions.h>
 #include <botan/tls_extensions_13.h>
 #include <botan/tls_policy.h>
 #include <botan/x509cert.h>
 #include <botan/internal/stl_util.h>
-#include <botan/internal/tls_messages_internal.h>
 #include <botan/internal/tls_reader.h>
 #include <algorithm>
 #include <iterator>
@@ -304,7 +304,8 @@ Certificate_13::Certificate_13(const Client_Hello_13& client_hello,
 Certificate_13::Certificate_Entry::Certificate_Entry(TLS_Data_Reader& reader,
                                                      Connection_Side side,
                                                      Certificate_Type cert_type,
-                                                     bool is_leaf) {
+                                                     bool is_leaf,
+                                                     const CryptoOperations& crypto) {
    if(cert_type == Certificate_Type::X509) {
       // RFC 8446 4.2.2
       //    [...] each CertificateEntry contains a DER-encoded X.509
@@ -315,7 +316,7 @@ Certificate_13::Certificate_Entry::Certificate_Entry(TLS_Data_Reader& reader,
 
          // We only need the public key for the leaf
          if(is_leaf) {
-            m_raw_public_key = m_certificate->subject_public_key();
+            m_raw_public_key = crypto.load_public_key(m_certificate->subject_public_key_info());
          }
       } catch(Exception& e) {
          // bad_certificate would make more sense but BoGo expects decoding_error
@@ -328,7 +329,7 @@ Certificate_13::Certificate_Entry::Certificate_Entry(TLS_Data_Reader& reader,
       //    SubjectPublicKeyInfo structure is reused.
       try {
          m_raw_public_key_info = reader.get_tls_length_value(3);
-         m_raw_public_key = decode_raw_public_key(m_raw_public_key_info);
+         m_raw_public_key = crypto.load_public_key(m_raw_public_key_info);
       } catch(Exception& e) {
          throw TLS_Exception(Alert::DecodeError, e.what());
       }
@@ -411,7 +412,8 @@ std::vector<uint8_t> Certificate_13::Certificate_Entry::serialize() const {
 Certificate_13::Certificate_13(std::span<const uint8_t> buf,
                                const Policy& policy,
                                Connection_Side side,
-                               Certificate_Type cert_type) :
+                               Certificate_Type cert_type,
+                               const CryptoOperations& crypto) :
       m_side(side) {
    TLS_Data_Reader reader("cert message reader", buf);
 
@@ -444,7 +446,7 @@ Certificate_13::Certificate_13(std::span<const uint8_t> buf,
          throw TLS_Exception(Alert::IllegalParameter, "Certificate message contained more than one RawPublicKey");
       }
 
-      m_entries.emplace_back(reader, side, cert_type, is_leaf);
+      m_entries.emplace_back(reader, side, cert_type, is_leaf, crypto);
    }
 
    // RFC 8446 4.4.2

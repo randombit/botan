@@ -127,6 +127,11 @@ class Channel_Impl : public std::enable_shared_from_this<Channel_Impl> {
       virtual std::vector<uint8_t> peer_raw_public_key_info() const = 0;
 
       /**
+      * @return the cryptographic operations used by this connection
+      */
+      virtual CryptoOperations& crypto() const = 0;
+
+      /**
        * @return identity of the PSK used for this connection
        *         or std::nullopt if no PSK was used.
        */
@@ -249,6 +254,7 @@ class Channel_Impl : public std::enable_shared_from_this<Channel_Impl> {
             std::optional<Epoch0_SequenceNumbers> epoch0_sequence_numbers;  // only relevant in DTLS
 
             std::shared_ptr<Callbacks> callbacks;
+            std::shared_ptr<CryptoOperations> crypto;
             std::shared_ptr<Session_Manager> session_manager;
             std::shared_ptr<Credentials_Manager> creds;
             std::shared_ptr<RandomNumberGenerator> rng;

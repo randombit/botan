@@ -256,13 +256,14 @@ TLS_Handshake_Layer::CopyDataResult TLS_Handshake_Layer::copy_data(const Policy&
 }
 
 std::optional<Handshake_Message_13> Handshake_Layer::next_message(const Policy& policy,
-                                                                  Transcript_Hash_State& transcript_hash) {
+                                                                  Transcript_Hash_State& transcript_hash,
+                                                                  const CryptoOperations& crypto) {
    const auto raw_msg = take_next_message();
    if(!raw_msg.has_value()) {
       return std::nullopt;
    }
 
-   auto msg = parse_handshake_message(*raw_msg, policy);
+   auto msg = parse_handshake_message(*raw_msg, policy, crypto);
 
    // RFC 9846 5.1
    //    Handshake messages MUST NOT span key changes.  Implementations
@@ -376,13 +377,15 @@ std::optional<Handshake_Layer::Message> TLS_Handshake_Layer::take_next_message()
    return msg;
 }
 
-Handshake_Message_13 Handshake_Layer::parse_handshake_message(const Message& message, const Policy& policy) const {
+Handshake_Message_13 Handshake_Layer::parse_handshake_message(const Message& message,
+                                                              const Policy& policy,
+                                                              const CryptoOperations& crypto) const {
    switch(message.type) {
       // Client Hello and Server Hello messages are ambiguous. Both may come
       // from non-TLS 1.3 peers. Hence, their parsing is somewhat different.
       case Handshake_Type::ClientHello:
          // ... might be TLS 1.2 Client Hello or TLS 1.3 Client Hello
-         return generalize_to<Handshake_Message_13>(Client_Hello_13::parse(message.payload, tls_flavor()));
+         return generalize_to<Handshake_Message_13>(Client_Hello_13::parse(message.payload, tls_flavor(), crypto));
       case Handshake_Type::ServerHello:
          // ... might be TLS 1.2 Server Hello or TLS 1.3 Server Hello or
          // a TLS 1.3 Hello Retry Request disguising as a Server Hello
@@ -392,7 +395,7 @@ Handshake_Message_13 Handshake_Layer::parse_handshake_message(const Message& mes
       case Handshake_Type::EncryptedExtensions:
          return Encrypted_Extensions(message.payload);
       case Handshake_Type::Certificate:
-         return Certificate_13(message.payload, policy, peer(), certificate_type());
+         return Certificate_13(message.payload, policy, peer(), certificate_type(), crypto);
       case Handshake_Type::CertificateRequest:
          return Certificate_Request_13(message.payload, peer());
       case Handshake_Type::CertificateVerify:

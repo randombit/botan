@@ -37,11 +37,14 @@ class BOTAN_PUBLIC_API(3, 0) Session_Manager_SQLite final : public Session_Manag
       * @param max_sessions the maximum number of sessions kept in the
       *        database; whenever a session is stored, the oldest sessions
       *        beyond this limit are permanently deleted. (If zero, don't cap)
+      * @param crypto cryptographic operations used to encrypt and decrypt
+      *        the sessions; if null, the library's implementations are used
       */
       Session_Manager_SQLite(std::string_view passphrase,
                              const std::shared_ptr<RandomNumberGenerator>& rng,
                              std::string_view db_filename,
-                             size_t max_sessions = 1000);
+                             size_t max_sessions = 1000,
+                             std::shared_ptr<CryptoOperations> crypto = nullptr);
 };
 
 }  // namespace TLS

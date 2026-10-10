@@ -31,7 +31,8 @@ namespace Botan::TLS {
 
 class Server_Handshake_State final : public Handshake_State {
    public:
-      Server_Handshake_State(std::unique_ptr<Handshake_IO> io, Callbacks& cb) : Handshake_State(std::move(io), cb) {}
+      Server_Handshake_State(std::unique_ptr<Handshake_IO> io, Callbacks& cb, CryptoOperations& crypto) :
+            Handshake_State(std::move(io), cb, crypto) {}
 
       Private_Key* server_rsa_kex_key() { return m_server_rsa_kex_key.get(); }
 
@@ -190,7 +191,8 @@ std::optional<Session> check_for_resume(const Session_Handle& handle_to_resume,
 uint16_t choose_ciphersuite(const Policy& policy,
                             Protocol_Version version,
                             const std::map<std::string, std::vector<X509_Certificate>>& cert_chains,
-                            const Client_Hello_12& client_hello) {
+                            const Client_Hello_12& client_hello,
+                            const CryptoOperations& crypto) {
    const bool our_choice = policy.server_uses_own_ciphersuite_preferences();
    const std::vector<uint16_t>& client_suites = client_hello.ciphersuites();
    const std::vector<uint16_t> server_suites = policy.ciphersuite_list(version);
@@ -214,7 +216,7 @@ uint16_t choose_ciphersuite(const Policy& policy,
       if(chain == cert_chains.end() || chain->second.empty()) {
          return false;
       }
-      const auto key = chain->second.front().subject_public_key();
+      const auto key = crypto.load_public_key(chain->second.front().subject_public_key_info());
       const auto* ec_key = dynamic_cast<const EC_PublicKey*>(key.get());
       if(ec_key == nullptr) {
          return false;
@@ -341,7 +343,10 @@ uint16_t choose_ciphersuite(const Policy& policy,
 }
 
 std::map<std::string, std::vector<X509_Certificate>> get_server_certs(
-   std::string_view hostname, const std::vector<Signature_Scheme>& cert_sig_schemes, Credentials_Manager& creds) {
+   std::string_view hostname,
+   const std::vector<Signature_Scheme>& cert_sig_schemes,
+   Credentials_Manager& creds,
+   const CryptoOperations& crypto) {
    const std::vector<std::string> cert_types = {"RSA", "ECDSA"};
 
    std::map<std::string, std::vector<X509_Certificate>> cert_chains;
@@ -351,7 +356,7 @@ std::map<std::string, std::vector<X509_Certificate>> get_server_certs(
          cert_type, to_algorithm_identifiers(cert_sig_schemes), "tls-server", std::string(hostname));
 
       // The credentials manager might return a chain of another type than requested
-      if(!certs.empty() && certs.front().subject_public_key()->algo_name() == cert_type) {
+      if(!certs.empty() && crypto.load_public_key(certs.front().subject_public_key_info())->algo_name() == cert_type) {
          cert_chains[cert_type] = certs;
       }
    }
@@ -362,6 +367,7 @@ std::map<std::string, std::vector<X509_Certificate>> get_server_certs(
 }  // namespace
 
 std::shared_ptr<Server_Impl_12> Server_Impl_12::create(const std::shared_ptr<Callbacks>& callbacks,
+                                                       const std::shared_ptr<CryptoOperations>& crypto,
                                                        const std::shared_ptr<Session_Manager>& session_manager,
                                                        const std::shared_ptr<Credentials_Manager>& creds,
                                                        const std::shared_ptr<const Policy>& policy,
@@ -370,7 +376,7 @@ std::shared_ptr<Server_Impl_12> Server_Impl_12::create(const std::shared_ptr<Cal
                                                        size_t reserved_io_buffer_size)  //
 {
    return std::make_shared<Server_Impl_12>(
-      Private{}, callbacks, session_manager, creds, policy, rng, flavor, reserved_io_buffer_size);
+      Private{}, callbacks, crypto, session_manager, creds, policy, rng, flavor, reserved_io_buffer_size);
 }
 
 bool Server_Impl_12::dtls_epoch0_restart_enabled() const {
@@ -383,7 +389,7 @@ bool Server_Impl_12::dtls_epoch0_restart_enabled() const {
 }
 
 std::unique_ptr<Handshake_State> Server_Impl_12::new_handshake_state(std::unique_ptr<Handshake_IO> io) {
-   auto state = std::make_unique<Server_Handshake_State>(std::move(io), callbacks());
+   auto state = std::make_unique<Server_Handshake_State>(std::move(io), callbacks(), crypto());
    state->set_expected_next(Handshake_Type::ClientHello);
    return state;
 }
@@ -495,7 +501,7 @@ void Server_Impl_12::process_client_hello_msg(Server_Handshake_State& pending_st
       throw TLS_Exception(Alert::UnexpectedMessage, "Have data remaining in buffer after ClientHello");
    }
 
-   pending_state.client_hello(std::make_unique<Client_Hello_12>(contents, flavor()));
+   pending_state.client_hello(std::make_unique<Client_Hello_12>(contents, flavor(), crypto()));
    const Protocol_Version client_offer = pending_state.client_hello().legacy_version();
    const bool datagram = client_offer.is_datagram_protocol();
 
@@ -561,7 +567,7 @@ void Server_Impl_12::process_client_hello_msg(Server_Handshake_State& pending_st
             "Since Botan 3.13 DTLS server requires tls_peer_network_identity() return a non-empty value");
       }
       const Hello_Verify_Request verify(
-         pending_state.client_hello().cookie_input_data(), client_identity, cookie_secret);
+         pending_state.client_hello().cookie_input_data(), client_identity, cookie_secret, crypto());
 
       if(!CT::is_equal<uint8_t>(pending_state.client_hello().cookie(), verify.cookie()).as_bool()) {
          if(epoch0_restart) {
@@ -974,10 +980,10 @@ void Server_Impl_12::session_create(Server_Handshake_State& pending_state, bool 
    // RFC 8446 4.2.3
    //     TLS 1.2 implementations SHOULD also process this extension.
    const auto cert_signature_schemes = pending_state.client_hello().certificate_signature_schemes();
-   cert_chains = get_server_certs(sni_hostname, cert_signature_schemes, *m_creds);
+   cert_chains = get_server_certs(sni_hostname, cert_signature_schemes, *m_creds, crypto());
 
    if(!sni_hostname.empty() && cert_chains.empty()) {
-      cert_chains = get_server_certs("", cert_signature_schemes, *m_creds);
+      cert_chains = get_server_certs("", cert_signature_schemes, *m_creds, crypto());
 
       /*
       * Only send the unrecognized_name alert if we couldn't
@@ -992,9 +998,9 @@ void Server_Impl_12::session_create(Server_Handshake_State& pending_state, bool 
    }
 
    const uint16_t ciphersuite =
-      choose_ciphersuite(policy(), pending_state.version(), cert_chains, pending_state.client_hello());
+      choose_ciphersuite(policy(), pending_state.version(), cert_chains, pending_state.client_hello(), crypto());
 
-   const Server_Hello_12::Settings srv_settings(Session_ID(make_hello_random(rng(), callbacks(), policy())),
+   const Server_Hello_12::Settings srv_settings(Session_ID(make_hello_random(rng(), callbacks(), policy(), crypto())),
                                                 pending_state.version(),
                                                 ciphersuite,
                                                 session_manager().emits_session_tickets());

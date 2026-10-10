@@ -17,12 +17,17 @@
 
 #if defined(BOTAN_HAS_TLS) && defined(BOTAN_HAS_RSA)
 
+   #include <botan/aead.h>
+   #include <botan/block_cipher.h>
    #include <botan/certstor.h>
    #include <botan/dl_group.h>
+   #include <botan/hash.h>
    #include <botan/kdf.h>
+   #include <botan/mac.h>
    #include <botan/rng.h>
    #include <botan/tls_callbacks.h>
    #include <botan/tls_client.h>
+   #include <botan/tls_crypto_operations.h>
    #include <botan/tls_exceptn.h>
    #include <botan/tls_extensions.h>
    #include <botan/tls_external_psk.h>
@@ -319,13 +324,15 @@ class TLS_Handshake_Test final {
                          const std::shared_ptr<Botan::TLS::Session_Manager>& client_sessions,
                          const std::shared_ptr<Botan::TLS::Session_Manager>& server_sessions,
                          bool expect_client_auth,
-                         std::optional<Botan::TLS::Protocol_Version> expected_version = std::nullopt) :
+                         std::optional<Botan::TLS::Protocol_Version> expected_version = std::nullopt,
+                         std::shared_ptr<Botan::TLS::CryptoOperations> crypto = nullptr) :
             m_offer_version(offer_version),
             m_results(test_descr),
             m_creds(creds),
             m_client_policy(client_policy),
             m_client_sessions(client_sessions),
             m_rng(rng),
+            m_crypto(std::move(crypto)),
             m_client_auth(expect_client_auth) {
          const auto negotiated = expected_version.value_or(offer_version);
          m_server_cb = std::make_shared<Test_Callbacks>(m_results, negotiated, m_s2c, m_server_recv);
@@ -333,8 +340,13 @@ class TLS_Handshake_Test final {
 
          const bool is_dtls = offer_version.is_datagram_protocol();
 
-         m_server =
-            std::make_unique<Botan::TLS::Server>(m_server_cb, server_sessions, m_creds, server_policy, m_rng, is_dtls);
+         if(m_crypto) {
+            m_server = std::make_unique<Botan::TLS::Server>(
+               m_server_cb, m_crypto, server_sessions, m_creds, server_policy, m_rng, is_dtls);
+         } else {
+            m_server = std::make_unique<Botan::TLS::Server>(
+               m_server_cb, server_sessions, m_creds, server_policy, m_rng, is_dtls);
+         }
       }
 
       void go();
@@ -690,6 +702,7 @@ class TLS_Handshake_Test final {
       std::shared_ptr<Botan::TLS::Session_Manager> m_client_sessions;
       std::shared_ptr<Botan::RandomNumberGenerator> m_rng;
 
+      std::shared_ptr<Botan::TLS::CryptoOperations> m_crypto;
       std::shared_ptr<Test_Callbacks> m_client_cb;
 
       std::shared_ptr<Test_Callbacks> m_server_cb;
@@ -720,14 +733,26 @@ void TLS_Handshake_Test::go() {
    bool server_has_written = false;
 
    std::unique_ptr<Botan::TLS::Client> client;
-   client = std::make_unique<Botan::TLS::Client>(m_client_cb,
-                                                 m_client_sessions,
-                                                 m_creds,
-                                                 m_client_policy,
-                                                 m_rng,
-                                                 Botan::TLS::Server_Information("server.example.com"),
-                                                 m_offer_version,
-                                                 protocols_offered);
+   if(m_crypto) {
+      client = std::make_unique<Botan::TLS::Client>(m_client_cb,
+                                                    m_crypto,
+                                                    m_client_sessions,
+                                                    m_creds,
+                                                    m_client_policy,
+                                                    m_rng,
+                                                    Botan::TLS::Server_Information("server.example.com"),
+                                                    m_offer_version,
+                                                    protocols_offered);
+   } else {
+      client = std::make_unique<Botan::TLS::Client>(m_client_cb,
+                                                    m_client_sessions,
+                                                    m_creds,
+                                                    m_client_policy,
+                                                    m_rng,
+                                                    Botan::TLS::Server_Information("server.example.com"),
+                                                    m_offer_version,
+                                                    protocols_offered);
+   }
 
    size_t rounds = 0;
 
@@ -988,6 +1013,147 @@ class HardwareEcdhKey final : public Botan::PK_Key_Agreement_Key {
       Botan::EC_Group m_group;
       Botan::EC_Point_Format m_public_key_format;
       std::unique_ptr<Botan::ECDH_PrivateKey> m_key;
+};
+
+class Counting_Crypto_Operations final : public Botan::TLS::CryptoOperations {
+   public:
+      size_t calls(std::string_view name) const {
+         auto i = m_calls.find(std::string(name));
+         return i == m_calls.end() ? 0 : i->second;
+      }
+
+      std::unique_ptr<Botan::HashFunction> create_hash(std::string_view algorithm, Hash_Usage usage) const override {
+         ++m_calls["create_hash"];
+         return CryptoOperations::create_hash(algorithm, usage);
+      }
+
+      std::unique_ptr<Botan::MessageAuthenticationCode> create_mac(std::string_view algorithm,
+                                                                   MAC_Usage usage) const override {
+         ++m_calls["create_mac"];
+         return CryptoOperations::create_mac(algorithm, usage);
+      }
+
+      std::unique_ptr<Botan::KDF> create_kdf(std::string_view algorithm, KDF_Usage usage) const override {
+         ++m_calls["create_kdf"];
+         if(usage == KDF_Usage::KeySchedule && algorithm.starts_with("TLS-12-PRF(")) {
+            ++m_calls["tls12_prf"];
+         }
+         return CryptoOperations::create_kdf(algorithm, usage);
+      }
+
+      std::unique_ptr<Botan::BlockCipher> create_block_cipher(std::string_view algorithm,
+                                                              Block_Cipher_Usage usage) const override {
+         ++m_calls["create_block_cipher"];
+         return CryptoOperations::create_block_cipher(algorithm, usage);
+      }
+
+      std::unique_ptr<Botan::AEAD_Mode> create_aead(std::string_view algorithm,
+                                                    Botan::Cipher_Dir direction,
+                                                    AEAD_Usage usage) const override {
+         ++m_calls["create_aead"];
+         return CryptoOperations::create_aead(algorithm, direction, usage);
+      }
+
+      std::unique_ptr<Botan::Public_Key> load_public_key(
+         std::span<const uint8_t> subject_public_key_info) const override {
+         ++m_calls["load_public_key"];
+         return CryptoOperations::load_public_key(subject_public_key_info);
+      }
+
+      std::vector<uint8_t> sign_message(const Botan::Private_Key& key,
+                                        Botan::RandomNumberGenerator& rng,
+                                        std::string_view padding,
+                                        Botan::Signature_Format format,
+                                        std::span<const uint8_t> msg) override {
+         ++m_calls["sign_message"];
+         return CryptoOperations::sign_message(key, rng, padding, format, msg);
+      }
+
+      bool verify_message(const Botan::Public_Key& key,
+                          std::string_view padding,
+                          Botan::Signature_Format format,
+                          std::span<const uint8_t> msg,
+                          std::span<const uint8_t> sig) override {
+         ++m_calls["verify_message"];
+         return CryptoOperations::verify_message(key, padding, format, msg, sig);
+      }
+
+      std::unique_ptr<Botan::Private_Key> generate_ephemeral_key(Botan::TLS::Group_Params group,
+                                                                 Botan::RandomNumberGenerator& rng) override {
+         ++m_calls["generate_ephemeral_key"];
+         return CryptoOperations::generate_ephemeral_key(group, rng);
+      }
+
+      std::unique_ptr<Botan::Private_Key> tls12_generate_ephemeral_dh_key(const Botan::DL_Group& group,
+                                                                          Botan::RandomNumberGenerator& rng) override {
+         ++m_calls["tls12_generate_ephemeral_dh_key"];
+         return CryptoOperations::tls12_generate_ephemeral_dh_key(group, rng);
+      }
+
+      std::unique_ptr<Botan::Public_Key> deserialize_peer_public_key(Botan::TLS::Group_Params group,
+                                                                     std::span<const uint8_t> key_bits) override {
+         ++m_calls["deserialize_peer_public_key"];
+         return CryptoOperations::deserialize_peer_public_key(group, key_bits);
+      }
+
+      std::unique_ptr<Botan::Public_Key> tls12_deserialize_peer_dh_public_key(
+         const Botan::DL_Group& group, std::span<const uint8_t> key_bits) override {
+         ++m_calls["tls12_deserialize_peer_dh_public_key"];
+         return CryptoOperations::tls12_deserialize_peer_dh_public_key(group, key_bits);
+      }
+
+      Botan::KEM_Encapsulation kem_encapsulate(Botan::TLS::Group_Params group,
+                                               std::span<const uint8_t> encoded_public_key,
+                                               Botan::RandomNumberGenerator& rng,
+                                               const Botan::TLS::Policy& policy) override {
+         ++m_calls["kem_encapsulate"];
+         return CryptoOperations::kem_encapsulate(group, encoded_public_key, rng, policy);
+      }
+
+      Botan::secure_vector<uint8_t> kem_decapsulate(Botan::TLS::Group_Params group,
+                                                    const Botan::Private_Key& private_key,
+                                                    std::span<const uint8_t> encapsulated_bytes,
+                                                    Botan::RandomNumberGenerator& rng,
+                                                    const Botan::TLS::Policy& policy) override {
+         ++m_calls["kem_decapsulate"];
+         return CryptoOperations::kem_decapsulate(group, private_key, encapsulated_bytes, rng, policy);
+      }
+
+      Botan::secure_vector<uint8_t> ephemeral_key_agreement(Botan::TLS::Group_Params group,
+                                                            const Botan::Private_Key& private_key,
+                                                            std::span<const uint8_t> public_value,
+                                                            Botan::RandomNumberGenerator& rng,
+                                                            const Botan::TLS::Policy& policy) override {
+         ++m_calls["ephemeral_key_agreement"];
+         return CryptoOperations::ephemeral_key_agreement(group, private_key, public_value, rng, policy);
+      }
+
+      Botan::secure_vector<uint8_t> tls12_ephemeral_dh_key_agreement(const Botan::DL_Group& group,
+                                                                     const Botan::Private_Key& private_key,
+                                                                     std::span<const uint8_t> public_value,
+                                                                     Botan::RandomNumberGenerator& rng,
+                                                                     const Botan::TLS::Policy& policy) override {
+         ++m_calls["tls12_ephemeral_dh_key_agreement"];
+         return CryptoOperations::tls12_ephemeral_dh_key_agreement(group, private_key, public_value, rng, policy);
+      }
+
+      std::vector<uint8_t> tls12_rsa_encrypt_pre_master_secret(const Botan::Public_Key& key,
+                                                               std::span<const uint8_t> pre_master_secret,
+                                                               Botan::RandomNumberGenerator& rng) override {
+         ++m_calls["tls12_rsa_encrypt_pre_master_secret"];
+         return CryptoOperations::tls12_rsa_encrypt_pre_master_secret(key, pre_master_secret, rng);
+      }
+
+      Botan::secure_vector<uint8_t> tls12_rsa_decrypt_pre_master_secret(
+         const Botan::Private_Key& key,
+         std::span<const uint8_t> encrypted_pre_master_secret,
+         Botan::RandomNumberGenerator& rng) override {
+         ++m_calls["tls12_rsa_decrypt_pre_master_secret"];
+         return CryptoOperations::tls12_rsa_decrypt_pre_master_secret(key, encrypted_pre_master_secret, rng);
+      }
+
+   private:
+      mutable std::map<std::string, size_t> m_calls;
 };
 
 class TLS_Unit_Tests final : public Test {
@@ -1878,6 +2044,212 @@ class TLS_Unit_Tests final : public Test {
             }
       };
 
+      void test_crypto_operations(std::vector<Test::Result>& results,
+                                  const std::shared_ptr<Credentials_Manager_Test>& creds,
+                                  const std::shared_ptr<Botan::RandomNumberGenerator>& rng) {
+         using PV = Botan::TLS::Protocol_Version;
+         auto make_policy = [](std::span<const PV> versions) {
+            auto policy = std::make_shared<Test_Policy>();
+            policy->set("ciphers", "AES-128/GCM");
+            policy->set("macs", "AEAD");
+            policy->set("key_exchange_methods", "ECDH");
+            policy->set("key_exchange_groups", "secp256r1 secp384r1");
+            set_allowed_versions(policy, versions);
+            return policy;
+         };
+
+         auto exercise = [&](const std::string& name,
+                             PV offer,
+                             PV negotiated,
+                             const std::shared_ptr<Test_Policy>& client_policy,
+                             const std::shared_ptr<Test_Policy>& server_policy) {
+            auto crypto = std::make_shared<Counting_Crypto_Operations>();
+            auto client_sessions = std::make_shared<Botan::TLS::Session_Manager_In_Memory>(rng);
+            auto server_sessions = std::make_shared<Botan::TLS::Session_Manager_In_Memory>(rng);
+            TLS_Handshake_Test handshake(name,
+                                         offer,
+                                         creds,
+                                         client_policy,
+                                         server_policy,
+                                         rng,
+                                         client_sessions,
+                                         server_sessions,
+                                         false,
+                                         negotiated,
+                                         crypto);
+            handshake.go();
+            auto& result = handshake.results();
+            for(const auto* operation : {"create_hash",
+                                         "create_kdf",
+                                         "create_aead",
+                                         "load_public_key",
+                                         "sign_message",
+                                         "verify_message",
+                                         "generate_ephemeral_key",
+                                         "deserialize_peer_public_key",
+                                         "ephemeral_key_agreement"}) {
+               result.test_sz_gt(std::string("uses custom ") + operation, crypto->calls(operation), 0);
+            }
+            result.test_sz_gte("custom AEADs on both endpoints", crypto->calls("create_aead"), 4);
+            if(negotiated.is_tls_13_or_later()) {
+               for(const auto* operation : {"create_mac", "kem_encapsulate", "kem_decapsulate"}) {
+                  result.test_sz_gt(std::string("uses custom ") + operation, crypto->calls(operation), 0);
+               }
+            } else {
+               result.test_sz_gt("custom TLS 1.2 PRF", crypto->calls("tls12_prf"), 0);
+               if(negotiated.is_datagram_protocol()) {
+                  result.test_sz_gt("custom DTLS cookie MAC", crypto->calls("create_mac"), 0);
+               }
+            }
+            results.push_back(result);
+
+            // Resumption creates fresh transcript and record state through the same provider.
+            const auto hashes_before = crypto->calls("create_hash");
+            const auto aeads_before = crypto->calls("create_aead");
+            TLS_Handshake_Test resumed(name + " resumed",
+                                       offer,
+                                       creds,
+                                       client_policy,
+                                       server_policy,
+                                       rng,
+                                       client_sessions,
+                                       server_sessions,
+                                       false,
+                                       negotiated,
+                                       crypto);
+            resumed.expect_session_resumption();
+            resumed.go();
+            resumed.results().test_sz_gt("resumption uses custom hashes", crypto->calls("create_hash"), hashes_before);
+            resumed.results().test_sz_gte(
+               "resumption uses custom AEADs", crypto->calls("create_aead"), aeads_before + 4);
+            results.push_back(resumed.results());
+         };
+
+         for(const auto version : available_versions()) {
+            const std::array versions = {version};
+            exercise("CryptoOperations " + version.to_string(),
+                     version,
+                     version,
+                     make_policy(versions),
+                     make_policy(versions));
+         }
+
+   #if defined(BOTAN_HAS_TLS_13)
+         const std::array<PV, 1> modern = {PV::TLS_V13};
+         auto client = make_policy(modern);
+         auto server = make_policy(modern);
+         client->set("key_exchange_groups_to_offer", "secp256r1");
+         server->set("key_exchange_groups", "secp384r1");
+         exercise("CryptoOperations HelloRetryRequest", PV::TLS_V13, PV::TLS_V13, client, server);
+   #endif
+
+   #if defined(BOTAN_HAS_TLS_12) && defined(BOTAN_HAS_TLS_13)
+         const std::array<PV, 1> legacy = {PV::TLS_V12};
+         const std::array<PV, 2> both = {PV::TLS_V12, PV::TLS_V13};
+         exercise(
+            "CryptoOperations client downgrade", PV::TLS_V13, PV::TLS_V12, make_policy(both), make_policy(legacy));
+         exercise(
+            "CryptoOperations server downgrade", PV::TLS_V12, PV::TLS_V12, make_policy(legacy), make_policy(both));
+   #endif
+
+   #if defined(BOTAN_HAS_TLS_12)
+         {
+            const std::array<PV, 1> tls12 = {PV::TLS_V12};
+            const auto policy = make_policy(tls12);
+            policy->set("key_exchange_methods", "RSA");
+            policy->set("signature_methods", "IMPLICIT");
+            const auto crypto = std::make_shared<Counting_Crypto_Operations>();
+            const auto sessions = std::make_shared<Botan::TLS::Session_Manager_Noop>();
+            TLS_Handshake_Test handshake("CryptoOperations RSA key exchange",
+                                         PV::TLS_V12,
+                                         creds,
+                                         policy,
+                                         policy,
+                                         rng,
+                                         sessions,
+                                         sessions,
+                                         false,
+                                         PV::TLS_V12,
+                                         crypto);
+            handshake.go();
+            handshake.results().test_sz_eq(
+               "client uses custom RSA encryption", crypto->calls("tls12_rsa_encrypt_pre_master_secret"), 1);
+            handshake.results().test_sz_eq(
+               "server uses custom RSA decryption", crypto->calls("tls12_rsa_decrypt_pre_master_secret"), 1);
+            results.push_back(handshake.results());
+         }
+   #endif
+
+   #if defined(BOTAN_HAS_TLS_12) && defined(BOTAN_HAS_DIFFIE_HELLMAN)
+         {
+            // The server picks a named group, the client sees explicit group parameters
+            const std::array<PV, 1> tls12 = {PV::TLS_V12};
+            const auto policy = make_policy(tls12);
+            policy->set("key_exchange_methods", "DH");
+            policy->set("key_exchange_groups", "ffdhe/ietf/2048");
+            const auto crypto = std::make_shared<Counting_Crypto_Operations>();
+            const auto sessions = std::make_shared<Botan::TLS::Session_Manager_Noop>();
+            TLS_Handshake_Test handshake("CryptoOperations finite field DH",
+                                         PV::TLS_V12,
+                                         creds,
+                                         policy,
+                                         policy,
+                                         rng,
+                                         sessions,
+                                         sessions,
+                                         false,
+                                         PV::TLS_V12,
+                                         crypto);
+            handshake.go();
+            auto& result = handshake.results();
+            result.test_sz_eq("server generates for the named group", crypto->calls("generate_ephemeral_key"), 1);
+            result.test_sz_eq("server agrees for the named group", crypto->calls("ephemeral_key_agreement"), 1);
+            result.test_sz_eq("server loads the client key", crypto->calls("deserialize_peer_public_key"), 1);
+            result.test_sz_eq(
+               "client generates for explicit parameters", crypto->calls("tls12_generate_ephemeral_dh_key"), 1);
+            result.test_sz_eq(
+               "client agrees for explicit parameters", crypto->calls("tls12_ephemeral_dh_key_agreement"), 1);
+            result.test_sz_eq("client loads the server key", crypto->calls("tls12_deserialize_peer_dh_public_key"), 1);
+            results.push_back(result);
+         }
+   #endif
+      }
+
+      static void test_tls12_rsa_pre_master_secret(std::vector<Test::Result>& results,
+                                                   Botan::RandomNumberGenerator& rng) {
+         Test::Result result("CryptoOperations TLS 1.2 RSA pre-master secret");
+         Botan::TLS::CryptoOperations crypto;
+         const Botan::RSA_PrivateKey key(rng, 1024);
+
+         const auto pms = rng.random_vec<std::vector<uint8_t>>(48);
+         const auto ctext = crypto.tls12_rsa_encrypt_pre_master_secret(key, pms, rng);
+         result.test_bin_eq(
+            "decrypts the pre-master secret", crypto.tls12_rsa_decrypt_pre_master_secret(key, ctext, rng), pms);
+
+         auto corrupted = ctext;
+         corrupted[corrupted.size() / 2] ^= 0x01;
+         auto too_long = ctext;
+         too_long.push_back(0x00);
+         const std::vector<uint8_t> too_short(ctext.begin(), ctext.end() - 1);
+         const auto wrong_length = crypto.tls12_rsa_encrypt_pre_master_secret(key, std::span{pms}.first(47), rng);
+
+         const std::vector<std::pair<std::string, std::vector<uint8_t>>> invalid = {
+            {"corrupted", corrupted}, {"too long", too_long}, {"too short", too_short}, {"wrong length", wrong_length}};
+
+         for(const auto& entry : invalid) {
+            // Not structured bindings, since Clang 14 cannot capture those in a lambda
+            const std::string& what = entry.first;
+            const std::vector<uint8_t>& bad = entry.second;
+            result.test_no_throw(what + " ciphertext is not an error", [&] {
+               const auto decrypted = crypto.tls12_rsa_decrypt_pre_master_secret(key, bad, rng);
+               result.test_sz_eq(what + " ciphertext gives 48 bytes", decrypted.size(), 48);
+               result.test_bin_ne(what + " ciphertext gives random bytes", decrypted, pms);
+            });
+         }
+
+         results.push_back(result);
+      }
+
       void test_custom_kdf_provider(std::vector<Test::Result>& results,
                                     const std::shared_ptr<Credentials_Manager_Test>& creds,
                                     const std::shared_ptr<Botan::RandomNumberGenerator>& rng) {
@@ -1913,6 +2285,87 @@ class TLS_Unit_Tests final : public Test {
          test.results().test_is_true("custom KDF was used on client side", client_custom_kdf_called);
          test.results().test_is_true("custom KDF was used on server side", server_custom_kdf_called);
          results.push_back(test.results());
+      }
+
+      class Recording_PRF_Callbacks final : public Botan::TLS::Callbacks {
+         public:
+            void tls_emit_data(std::span<const uint8_t> /*data*/) override {}
+
+            void tls_record_received(uint64_t /*seq*/, std::span<const uint8_t> /*data*/) override {}
+
+            void tls_alert(Botan::TLS::Alert /*alert*/) override {}
+
+            std::unique_ptr<Botan::KDF> tls12_protocol_specific_kdf(std::string_view prf_algo) const override {
+               m_prf_algos.emplace_back(prf_algo);
+               return Botan::TLS::Callbacks::tls12_protocol_specific_kdf(prf_algo);
+            }
+
+            const std::vector<std::string>& prf_algos() const { return m_prf_algos; }
+
+         private:
+            mutable std::vector<std::string> m_prf_algos;
+      };
+
+      static void test_tls12_prf_callback_forwarding(std::vector<Test::Result>& results) {
+         Test::Result result("DefaultCryptoOperations forwards the TLS 1.2 PRF to the callback");
+         using KDF_Usage = Botan::TLS::CryptoOperations::KDF_Usage;
+
+         const auto callbacks = std::make_shared<Recording_PRF_Callbacks>();
+         const Botan::TLS::DefaultCryptoOperations crypto(callbacks);
+
+         const auto prf = crypto.create_kdf("TLS-12-PRF(SHA-256)", KDF_Usage::KeySchedule);
+         result.test_str_eq("PRF from the callback", prf->name(), "TLS-12-PRF(HMAC(SHA-256))");
+
+         // Not the TLS 1.2 key schedule, so the callback is not involved
+         crypto.create_kdf("TLS-12-PRF(SHA-256)", KDF_Usage::PskImport);
+   #if defined(BOTAN_HAS_HKDF)
+         crypto.create_kdf("HKDF-Expand(SHA-256)", KDF_Usage::KeySchedule);
+   #endif
+
+         result.test_sz_eq("only the TLS 1.2 PRF reaches the callback", callbacks->prf_algos().size(), 1);
+         if(callbacks->prf_algos().size() == 1) {
+            result.test_str_eq("callback receives the PRF hash", callbacks->prf_algos().front(), "SHA-256");
+         }
+
+         const auto legacy = callbacks->Botan::TLS::Callbacks::tls12_protocol_specific_kdf("SHA-1");
+         result.test_str_eq("SHA-1 suites use the SHA-256 PRF", legacy->name(), "TLS-12-PRF(HMAC(SHA-256))");
+
+         results.push_back(result);
+      }
+
+      static void test_load_public_key_requires_der(std::vector<Test::Result>& results) {
+         Test::Result result("CryptoOperations::load_public_key accepts only DER");
+         const Botan::TLS::CryptoOperations crypto;
+
+         // RFC 8410 10.1, in DER and in PEM
+         const auto ed25519_spki = Botan::hex_decode(
+            "302A300506032B657003210019BF44096984CDFE8541BAC167DC3B96C85086AA30B6B6CB0C5C38AD703166E1");
+         const std::string ed25519_pem =
+            "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAGb9ECWmEzf6FQbrBZ9w7lshQhqowtrbLDFw4rXAxZuE=\n-----END PUBLIC KEY-----\n";
+
+   #if defined(BOTAN_HAS_ED25519)
+         result.test_str_eq("DER is accepted", crypto.load_public_key(ed25519_spki)->algo_name(), "Ed25519");
+   #endif
+
+         const std::vector<uint8_t> pem_bytes(ed25519_pem.begin(), ed25519_pem.end());
+         result.test_throws<Botan::Decoding_Error>("PEM is rejected", [&] { crypto.load_public_key(pem_bytes); });
+
+         auto trailing = ed25519_spki;
+         trailing.push_back(0x00);
+         result.test_throws<Botan::Decoding_Error>("trailing data is rejected",
+                                                   [&] { crypto.load_public_key(trailing); });
+
+         const auto empty_key = Botan::hex_decode("300A300506032B6570030100");
+         result.test_throws<Botan::Decoding_Error>("empty key is rejected", [&] { crypto.load_public_key(empty_key); });
+
+         // An RSA key whose modulus bytes contain the PEM above, assembled by hand
+         const auto rsa_spki = Botan::hex_decode(
+            "30818F300D06092A864886F70D0101010500037E00307B02747F0A2D2D2D2D2D424547494E205055424C4943204B45592D2D2D2D2D0A4D436F77425159444B325677417945414762394543576D457A663646516272425A3977376C73685168716F777472624C44467734725841785A75453D0A2D2D2D2D2D454E44205055424C4943204B45592D2D2D2D2D0A010203010001");
+         const auto rsa_key = crypto.load_public_key(rsa_spki);
+         result.test_str_eq("PEM inside a DER key is not decoded", rsa_key->algo_name(), "RSA");
+         result.test_sz_eq("outer RSA modulus is used", rsa_key->key_length(), 927);
+
+         results.push_back(result);
       }
 
       class Useless_Record_Callbacks final : public Botan::TLS::Callbacks {
@@ -3139,11 +3592,18 @@ class TLS_Unit_Tests final : public Test {
          test_sent_alert_validation(results, creds, rng, Botan::TLS::Protocol_Version::TLS_V13);
    #endif
 
+         test_crypto_operations(results, creds, rng);
+         test_load_public_key_requires_der(results);
+   #if defined(BOTAN_HAS_TLS_12)
+         test_tls12_rsa_pre_master_secret(results, *rng);
+   #endif
+
          // Test using a custom KDF instead of the original TLS 1.2 KDF
          // (this is a TLS 1.2 specific feature)
 
    #if defined(BOTAN_HAS_TLS_12)
          test_custom_kdf_provider(results, creds, rng);
+         test_tls12_prf_callback_forwarding(results);
    #endif
 
          return results;
