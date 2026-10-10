@@ -18,6 +18,7 @@
 #include <chrono>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -138,6 +139,12 @@ BOTAN_TEST_API bool verify_dtls_cookie_for_association(std::span<const uint8_t> 
                                                        std::chrono::system_clock::time_point now,
                                                        std::optional<std::chrono::seconds> lifetime,
                                                        std::span<const uint8_t> association);
+
+/**
+ * Name of the TLS 1.2 PRF, as passed to CryptoOperations::create_kdf(), for
+ * a ciphersuite's prf_algo()
+ */
+std::string tls12_prf_name(std::string_view prf_algo);
 
 /**
  * Parse a "status_request" extension. In a ClientHello, a request for any

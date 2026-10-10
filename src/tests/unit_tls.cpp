@@ -19,6 +19,7 @@
 
    #include <botan/certstor.h>
    #include <botan/dl_group.h>
+   #include <botan/kdf.h>
    #include <botan/rng.h>
    #include <botan/tls_callbacks.h>
    #include <botan/tls_client.h>

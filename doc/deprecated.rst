@@ -84,6 +84,10 @@ in a future major release:
   variants taking or returning the encoded SubjectPublicKeyInfo instead. Note
   that compilers do not warn when overriding the deprecated callback.
 
+- ``TLS::Callbacks`` currently offers cryptography hooks such as ``tls_ephemeral_key_agreement``
+  and ``tls12_protocol_specific_kdf``. These are deprecated, instead ``TLS::CryptoOperations``
+  should be used for custom cryptography integrations.
+
 Elliptic Curve Deprecations
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
