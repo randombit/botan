@@ -15,6 +15,8 @@
 #include <botan/tls_session.h>
 #include <botan/tls_version.h>
 #include <botan/internal/hex_array.h>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace Botan {
@@ -89,6 +91,12 @@ bool group_may_be_ecc(Group_Params group);
 std::vector<uint8_t> calculate_cookie(std::span<const uint8_t> client_hello_bits,
                                       std::string_view client_identity,
                                       std::span<const uint8_t> cookie_secret);
+
+/**
+ * Name of the TLS 1.2 PRF, as passed to CryptoOperations::create_kdf(), for
+ * a ciphersuite's prf_algo()
+ */
+std::string tls12_prf_name(std::string_view prf_algo);
 
 /**
  * Decode the DER encoded SubjectPublicKeyInfo of a raw public key (RFC 7250)
