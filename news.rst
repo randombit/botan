@@ -298,7 +298,7 @@ Version 3.14.0, 2026-11-04
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 General Notes
--------------
+----------------------------------------
 
 * Botan4 is expected to be released in May 2027. This new major release will
   remove significant deprecated functionality.  Please consult the deprecation
