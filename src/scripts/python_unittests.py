@@ -17,6 +17,7 @@ sys.path.append("../..") # Botan repo root
 from configure import (  # pylint: disable=wrong-import-position
     AmalgamationHelper,
     ModulesChooser,
+    process_command_line,
 )
 
 
@@ -220,6 +221,13 @@ class ModulesChooserResolveDependencies(unittest.TestCase):
         ok, modules = ModulesChooser.resolve_dependencies(available_modules, table, "G")
         self.assertTrue(ok)
         self.assertEqual(modules, {"G", "A", "C", "E"})
+
+
+class ConfigureCommandLine(unittest.TestCase):
+    def test_a_separate_value_may_start_with_a_dash(self):
+        for option in ["--cxxflags", "--cxxflag"]:
+            self.assertEqual(process_command_line([option, "-O2"]).cxxflags, "-O2")
+            self.assertEqual(process_command_line([option + "=-O2"]).cxxflags, "-O2")
 
 
 if __name__ == '__main__':
