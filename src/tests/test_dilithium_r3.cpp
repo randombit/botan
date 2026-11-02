@@ -34,8 +34,8 @@ namespace Botan_Tests {
 
 namespace {
 
-#if(defined(BOTAN_HAS_DILITHIUM) || defined(BOTAN_HAS_DILITHIUM_AES)) && defined(BOTAN_HAS_AES) && \
-   defined(BOTAN_HAS_SHA3)
+#if(defined(BOTAN_HAS_DILITHIUM) || defined(BOTAN_HAS_DILITHIUM_AES)) && defined(BOTAN_HAS_CTR_DRBG) && \
+   defined(BOTAN_HAS_AES) && defined(BOTAN_HAS_SHA3)
 
 struct Dilithium_R3_KAT_Input {
       std::vector<uint8_t> seed;
@@ -48,12 +48,12 @@ struct Dilithium_R3_KAT_Input {
 std::vector<Dilithium_R3_KAT_Input> dilithium_r3_kat_inputs() {
    std::array<uint8_t, 48> entropy_input{};
    std::iota(entropy_input.begin(), entropy_input.end(), uint8_t(0));
-   CTR_DRBG_AES256 rng(entropy_input);
+   auto rng = make_pqc_kat_drbg(entropy_input);
 
    std::vector<Dilithium_R3_KAT_Input> inputs;
    for(size_t count = 0; count != 100; ++count) {
-      auto seed = rng.random_vec<std::vector<uint8_t>>(48);
-      auto msg = rng.random_vec<std::vector<uint8_t>>(33 * (count + 1));
+      auto seed = rng->random_vec<std::vector<uint8_t>>(48);
+      auto msg = rng->random_vec<std::vector<uint8_t>>(33 * (count + 1));
       inputs.push_back({std::move(seed), std::move(msg)});
    }
    return inputs;
@@ -77,7 +77,7 @@ class Dilithium_R3_KAT_Tests : public Text_Based_Test {
 
          auto sha3_256 = Botan::HashFunction::create_or_throw("SHA-3(256)");
 
-         auto dilithium_test_rng = std::make_unique<CTR_DRBG_AES256>(ref_seed);
+         auto dilithium_test_rng = make_pqc_kat_drbg(ref_seed);
 
          const Botan::ML_DSA_PrivateKey priv_key(*dilithium_test_rng, DerivedT::mode);
 
