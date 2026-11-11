@@ -174,14 +174,13 @@ class Running_Pool_Work final {
 };
 
 std::optional<size_t> global_thread_pool_size() {
-   std::string var;
-   if(OS::read_env_variable(var, "BOTAN_THREAD_POOL_SIZE")) {
-      if(var == "none") {
+   if(const auto var = OS::read_env_variable("BOTAN_THREAD_POOL_SIZE")) {
+      if(*var == "none") {
          return std::nullopt;
       }
 
       // Try to convert to an integer if possible:
-      if(const auto sz = parse_sz(var)) {
+      if(const auto sz = parse_sz(*var)) {
          return sz;
       }
 

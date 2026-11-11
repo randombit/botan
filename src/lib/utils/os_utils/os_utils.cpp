@@ -424,7 +424,7 @@ size_t OS::get_memory_locking_limit() {
    */
 #if defined(RLIMIT_MEMLOCK) && defined(BOTAN_TARGET_OS_HAS_POSIX1) && defined(BOTAN_TARGET_OS_HAS_POSIX_MLOCK)
    const size_t mlock_requested =
-      std::min<size_t>(read_env_variable_sz("BOTAN_MLOCK_POOL_SIZE", max_locked_kb), max_locked_kb);
+      std::min<size_t>(read_env_variable_sz("BOTAN_MLOCK_POOL_SIZE").value_or(max_locked_kb), max_locked_kb);
 
    if(mlock_requested > 0) {
       struct ::rlimit limits {};
@@ -442,7 +442,7 @@ size_t OS::get_memory_locking_limit() {
 
 #elif defined(BOTAN_TARGET_OS_HAS_VIRTUAL_LOCK)
    const size_t mlock_requested =
-      std::min<size_t>(read_env_variable_sz("BOTAN_MLOCK_POOL_SIZE", max_locked_kb), max_locked_kb);
+      std::min<size_t>(read_env_variable_sz("BOTAN_MLOCK_POOL_SIZE").value_or(max_locked_kb), max_locked_kb);
 
    SIZE_T working_min = 0, working_max = 0;
    if(!::GetProcessWorkingSetSize(::GetCurrentProcess(), &working_min, &working_max)) {
@@ -468,11 +468,9 @@ size_t OS::get_memory_locking_limit() {
    return 0;
 }
 
-bool OS::read_env_variable(std::string& value_out, std::string_view name_view) {
-   value_out = "";
-
+std::optional<std::string> OS::read_env_variable(std::string_view name_view) {
    if(running_in_privileged_state()) {
-      return false;
+      return std::nullopt;
    }
 
 #if defined(BOTAN_TARGET_OS_HAS_WIN32) && \
@@ -482,37 +480,32 @@ bool OS::read_env_variable(std::string& value_out, std::string_view name_view) {
    // First query the required buffer size; req_size is 0 if the variable is not set
    size_t req_size = 0;
    if(getenv_s(&req_size, nullptr, 0, name.c_str()) != 0 || req_size == 0) {
-      return false;
+      return std::nullopt;
    }
 
    // The reported size includes the terminating \0
    std::string val(req_size, '\0');
    if(getenv_s(&req_size, val.data(), val.size(), name.c_str()) != 0) {
-      return false;
+      return std::nullopt;
    }
 
-   value_out = std::string(val.c_str());
-   return true;
+   return std::string(val.c_str());
 #else
    const std::string name(name_view);
    if(const char* val = std::getenv(name.c_str())) {
-      value_out = val;
-      return true;
+      return std::string(val);
    }
 #endif
 
-   return false;
+   return std::nullopt;
 }
 
-size_t OS::read_env_variable_sz(std::string_view name, size_t def) {
-   std::string value;
-   if(read_env_variable(value, name) && !value.empty()) {
-      if(const auto sz = parse_sz(value)) {
-         return *sz;
-      }
+std::optional<size_t> OS::read_env_variable_sz(std::string_view name) {
+   if(const auto value = read_env_variable(name)) {
+      return parse_sz(*value);
    }
 
-   return def;
+   return std::nullopt;
 }
 
 #if defined(BOTAN_TARGET_OS_HAS_POSIX1) && defined(BOTAN_TARGET_OS_HAS_POSIX_MLOCK)
@@ -523,16 +516,13 @@ int get_locked_fd() {
    #if defined(BOTAN_TARGET_OS_IS_IOS) || defined(BOTAN_TARGET_OS_IS_MACOS)
    // On Darwin, tagging anonymous pages allows vmmap to track these.
    // Allowed from 240 to 255 for userland applications
-   static constexpr int default_locked_fd = 255;
-   int locked_fd = default_locked_fd;
+   static constexpr size_t default_locked_fd = 255;
 
-   if(size_t locked_fdl = OS::read_env_variable_sz("BOTAN_LOCKED_FD", default_locked_fd)) {
-      if(locked_fdl < 240 || locked_fdl > 255) {
-         locked_fdl = default_locked_fd;
-      }
-      locked_fd = static_cast<int>(locked_fdl);
+   size_t locked_fd = OS::read_env_variable_sz("BOTAN_LOCKED_FD").value_or(default_locked_fd);
+   if(locked_fd < 240 || locked_fd > 255) {
+      locked_fd = default_locked_fd;
    }
-   return VM_MAKE_TAG(locked_fd);
+   return VM_MAKE_TAG(static_cast<int>(locked_fd));
    #else
    return -1;
    #endif

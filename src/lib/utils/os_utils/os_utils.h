@@ -151,21 +151,21 @@ size_t get_memory_locking_limit();
 size_t system_page_size();
 
 /**
-* Read the value of an environment variable, setting it to value_out if it
-* exists.  Returns false and sets value_out to empty string if no such variable
-* is set. If the process seems to be running in a privileged state (such as
-* setuid) then always returns false and does not examine the environment.
+* Read the value of an environment variable. Returns nullopt if no such
+* variable is set. If the process seems to be running in a privileged state
+* (such as setuid) then always returns nullopt and does not examine the
+* environment, similar to glibc's secure_getenv.
 */
-bool read_env_variable(std::string& value_out, std::string_view var_name);
+std::optional<std::string> read_env_variable(std::string_view var_name);
 
 /**
 * Read the value of an environment variable and convert it to an
-* integer. If not set or conversion fails, returns the default value.
+* integer. Returns nullopt if not set or if conversion fails.
 *
 * If the process seems to be running in a privileged state (such as setuid)
-* then always returns nullptr, similar to glibc's secure_getenv.
+* then always returns nullopt, similar to glibc's secure_getenv.
 */
-size_t read_env_variable_sz(std::string_view var_name, size_t def_value = 0);
+std::optional<size_t> read_env_variable_sz(std::string_view var_name);
 
 /**
 * Request count pages of RAM which are locked into memory using mlock,

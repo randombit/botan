@@ -63,9 +63,8 @@ uint32_t cleared_cpuid_bits() {
    uint32_t cleared = 0;
 
    #if defined(BOTAN_HAS_OS_UTILS)
-   std::string clear_cpuid_env;
-   if(OS::read_env_variable(clear_cpuid_env, "BOTAN_CLEAR_CPUID")) {
-      std::string_view rest = clear_cpuid_env;
+   if(const auto clear_cpuid_env = OS::read_env_variable("BOTAN_CLEAR_CPUID")) {
+      std::string_view rest = *clear_cpuid_env;
       while(!rest.empty()) {
          const auto comma = rest.find(',');
          const auto cpuid = rest.substr(0, comma);
