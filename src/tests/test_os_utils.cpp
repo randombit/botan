@@ -32,16 +32,6 @@ namespace Botan_Tests {
 
 namespace {
 
-/*
-uint32_t get_process_id();
-uint64_t get_cpu_cycle_counter();
-uint64_t get_system_timestamp_ns();
-size_t get_memory_locking_limit();
-void* allocate_locked_pages(size_t length);
-void free_locked_pages(void* ptr, size_t length);
-int run_cpu_instruction_probe(std::function<int ()> probe_fn);
-*/
-
 class OS_Utils_Tests final : public Test {
    public:
       std::vector<Test::Result> run() override {
@@ -68,15 +58,17 @@ class OS_Utils_Tests final : public Test {
       static Test::Result test_get_process_id() {
          Test::Result result("OS::get_process_id");
 
-         const uint32_t pid1 = Botan::OS::get_process_id();
-         const uint32_t pid2 = Botan::OS::get_process_id();
+         const auto pid1 = Botan::OS::get_process_id();
+         const auto pid2 = Botan::OS::get_process_id();
 
-         result.test_u32_eq("PID same across calls", pid1, pid2);
+         result.test_is_true("PID same across calls", pid1 == pid2);
 
    #if defined(BOTAN_TARGET_OS_IS_LLVM) || defined(BOTAN_TARGET_OS_IS_NONE)
-         result.test_u32_eq("PID is expected to be zero on this platform", pid1, 0);
+         result.test_is_false("No PID on this platform", pid1.has_value());
    #else
-         result.test_sz_ne("PID is non-zero on systems with processes", pid1, 0);
+         if(result.test_is_true("PID available on systems with processes", pid1.has_value())) {
+            result.test_sz_ne("PID is non-zero", *pid1, 0);
+         }
    #endif
 
          return result;
@@ -146,11 +138,11 @@ class OS_Utils_Tests final : public Test {
 
          Test::Result result("OS::get_cpu_cycle_counter");
 
-         const uint64_t proc_ts1 = Botan::OS::get_cpu_cycle_counter();
+         const auto proc_ts1 = Botan::OS::get_cpu_cycle_counter();
 
-         if(proc_ts1 == 0) {
-            const uint64_t proc_ts2 = Botan::OS::get_cpu_cycle_counter();
-            result.test_u64_eq("Disabled processor timestamp stays at zero", proc_ts1, proc_ts2);
+         if(!proc_ts1.has_value()) {
+            const auto proc_ts2 = Botan::OS::get_cpu_cycle_counter();
+            result.test_is_false("Disabled processor timestamp stays unavailable", proc_ts2.has_value());
             return result;
          }
 
@@ -174,7 +166,9 @@ class OS_Utils_Tests final : public Test {
 
          // TODO better tests
          const auto hr_ts1 = Botan::OS::get_high_resolution_clock();
-         result.test_is_true("high resolution timestamp value is never zero", hr_ts1 != 0);
+         if(!result.test_is_true("high resolution clock is available", hr_ts1.has_value())) {
+            return result;
+         }
 
          for(size_t trials = 0; trials < max_trials; ++trials) {
             if(hr_ts1 < Botan::OS::get_high_resolution_clock()) {

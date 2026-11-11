@@ -75,13 +75,13 @@
 
 namespace Botan {
 
-uint32_t OS::get_process_id() {
+std::optional<uint32_t> OS::get_process_id() {
 #if defined(BOTAN_TARGET_OS_HAS_POSIX1)
    return ::getpid();
 #elif defined(BOTAN_TARGET_OS_HAS_WIN32)
    return ::GetCurrentProcessId();
 #elif defined(BOTAN_TARGET_OS_IS_LLVM) || defined(BOTAN_TARGET_OS_IS_NONE)
-   return 0;  // truly no meaningful value
+   return std::nullopt;  // truly no meaningful value
 #else
    #error "Missing get_process_id"
 #endif
@@ -167,13 +167,11 @@ bool running_in_privileged_state() {
 
 }  // namespace
 
-uint64_t OS::get_cpu_cycle_counter() {
-   uint64_t rtc = 0;
-
+std::optional<uint64_t> OS::get_cpu_cycle_counter() {
 #if defined(BOTAN_TARGET_OS_HAS_WIN32)
    LARGE_INTEGER tv;
    ::QueryPerformanceCounter(&tv);
-   rtc = tv.QuadPart;
+   return static_cast<uint64_t>(tv.QuadPart);
 
 #elif defined(BOTAN_USE_GCC_INLINE_ASM)
 
@@ -184,7 +182,7 @@ uint64_t OS::get_cpu_cycle_counter() {
    uint32_t rtc_low = 0;   // NOLINT(*-const-correctness) clang-tidy doesn't understand inline asm
    uint32_t rtc_high = 0;  // NOLINT(*-const-correctness) clang-tidy doesn't understand inline asm
    asm volatile("rdtsc" : "=d"(rtc_high), "=a"(rtc_low));
-   rtc = (static_cast<uint64_t>(rtc_high) << 32) | rtc_low;
+   return (static_cast<uint64_t>(rtc_high) << 32) | rtc_low;
 
    #elif defined(BOTAN_TARGET_ARCH_IS_X86_FAMILY) && defined(BOTAN_HAS_CPUID)
 
@@ -192,8 +190,9 @@ uint64_t OS::get_cpu_cycle_counter() {
       uint32_t rtc_low = 0;
       uint32_t rtc_high = 0;
       asm volatile("rdtsc" : "=d"(rtc_high), "=a"(rtc_low));
-      rtc = (static_cast<uint64_t>(rtc_high) << 32) | rtc_low;
+      return (static_cast<uint64_t>(rtc_high) << 32) | rtc_low;
    }
+   return std::nullopt;
 
    #elif defined(BOTAN_TARGET_ARCH_IS_PPC64)
 
@@ -206,36 +205,30 @@ uint64_t OS::get_cpu_cycle_counter() {
       asm volatile("mftbu %0" : "=r"(rtc_high2));
 
       if(rtc_high == rtc_high2) {
-         rtc = (static_cast<uint64_t>(rtc_high) << 32) | rtc_low;
-         break;
+         return (static_cast<uint64_t>(rtc_high) << 32) | rtc_low;
       }
    }
 
-   #elif defined(BOTAN_TARGET_ARCH_IS_ALPHA)
-   asm volatile("rpcc %0" : "=r"(rtc));
-
    #elif defined(BOTAN_TARGET_ARCH_IS_SPARC64) && !defined(BOTAN_TARGET_OS_IS_OPENBSD)
    // OpenBSD does not trap access to the %tick register so we avoid it there
+   uint64_t rtc = 0;
    asm volatile("rd %%tick, %0" : "=r"(rtc));
-
-   #elif defined(BOTAN_TARGET_ARCH_IS_IA64)
-   asm volatile("mov %0=ar.itc" : "=r"(rtc));
+   return rtc;
 
    #elif defined(BOTAN_TARGET_ARCH_IS_S390X)
+   uint64_t rtc = 0;
    asm volatile("stck 0(%0)" : : "a"(&rtc) : "memory", "cc");
-
-   #elif defined(BOTAN_TARGET_ARCH_IS_HPPA)
-   asm volatile("mfctl 16,%0" : "=r"(rtc));  // 64-bit only?
+   return rtc;
 
    #else
-      //#warning "OS::get_cpu_cycle_counter not implemented"
+   return std::nullopt;
    #endif
 
    // NOLINTEND(*-no-assembler)
 
+#else
+   return std::nullopt;
 #endif
-
-   return rtc;
 }
 
 size_t OS::get_cpu_available() {
@@ -270,8 +263,8 @@ size_t OS::get_cpu_available() {
    return 1;
 }
 
-uint64_t OS::get_high_resolution_clock() {
-   if(const uint64_t cpu_clock = OS::get_cpu_cycle_counter()) {
+std::optional<uint64_t> OS::get_high_resolution_clock() {
+   if(const auto cpu_clock = OS::get_cpu_cycle_counter()) {
       return cpu_clock;
    }
 
@@ -321,7 +314,7 @@ uint64_t OS::get_high_resolution_clock() {
    const auto now = std::chrono::high_resolution_clock::now().time_since_epoch();
    return std::chrono::duration_cast<std::chrono::nanoseconds>(now).count();
 #else
-   return 0;
+   return std::nullopt;
 #endif
 }
 
@@ -668,14 +661,10 @@ void OS::page_prohibit_access(void* page) {
 namespace {
 
 // NOLINTNEXTLINE(*-avoid-non-const-global-variables,*-static-definition-in-anon*)
-static uint64_t g_fork_generation = 1;
+static uint64_t g_fork_generation = 0;
 
 void atfork_in_child() {
    g_fork_generation += 1;
-   // Leave generation 0 reserved for "no forks possible on this system"
-   if(g_fork_generation == 0) {
-      g_fork_generation = 1;
-   }
 }
 
 void setup_atfork() {
@@ -691,13 +680,13 @@ void setup_atfork() {
 }  // namespace
 #endif
 
-uint64_t OS::get_fork_generation() {
+std::optional<uint64_t> OS::get_fork_generation() {
 #if defined(BOTAN_TARGET_OS_HAS_POSIX1)
    static std::once_flag g_atfork_initialized;
    std::call_once(g_atfork_initialized, setup_atfork);
    return g_fork_generation;
 #else
-   return 0;
+   return std::nullopt;
 #endif
 }
 

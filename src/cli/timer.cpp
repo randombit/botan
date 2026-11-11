@@ -56,7 +56,7 @@ uint64_t Timer::timestamp_ns() {
 
 uint64_t Timer::cycle_counter() {
 #if defined(BOTAN_HAS_OS_UTILS)
-   return Botan::OS::get_cpu_cycle_counter();
+   return Botan::OS::get_cpu_cycle_counter().value_or(0);
 #else
    return 0;
 #endif

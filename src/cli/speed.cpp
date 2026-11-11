@@ -446,7 +446,7 @@ class Speed final : public Command {
          }();
 
 #if defined(BOTAN_HAS_OS_UTILS)
-         if(clock_speed != 0 && Botan::OS::get_cpu_cycle_counter() != 0) {
+         if(clock_speed != 0 && Botan::OS::get_cpu_cycle_counter().has_value()) {
             error_output() << "The --cpu-clock-speed option is only intended to be used on "
                               "platforms without access to a cycle counter.\n"
                               "Expect incorrect results\n\n";

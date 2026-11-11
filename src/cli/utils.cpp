@@ -227,7 +227,7 @@ class Cycle_Counter final : public Command {
       std::string description() const override { return "Estimate the speed of the CPU cycle counter"; }
 
       void go() override {
-         if(Botan::OS::get_cpu_cycle_counter() == 0) {
+         if(!Botan::OS::get_cpu_cycle_counter().has_value()) {
             output() << "No CPU cycle counter on this machine\n";
             return;
          }
@@ -239,7 +239,7 @@ class Cycle_Counter final : public Command {
             return;
          }
 
-         const uint64_t cc_start = Botan::OS::get_cpu_cycle_counter();
+         const uint64_t cc_start = Botan::OS::get_cpu_cycle_counter().value_or(0);
          const uint64_t ns_start = Botan::OS::get_system_timestamp_ns();
 
          uint64_t cc_end = 0;
@@ -247,7 +247,7 @@ class Cycle_Counter final : public Command {
 
          while((ns_end - ns_start) < test_duration_ns) {
             ns_end = Botan::OS::get_system_timestamp_ns();
-            cc_end = Botan::OS::get_cpu_cycle_counter();
+            cc_end = Botan::OS::get_cpu_cycle_counter().value_or(0);
          }
 
          if(cc_end <= cc_start) {

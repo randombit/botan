@@ -36,9 +36,9 @@ namespace Botan::OS {
 * On Unix and Windows systems, this always returns a result
 *
 * On systems where there is no processes to speak of (for example on baremetal
-* systems or within a unikernel), this function returns zero.
+* systems or within a unikernel), this function returns nullopt.
 */
-uint32_t BOTAN_TEST_API get_process_id();
+std::optional<uint32_t> BOTAN_TEST_API get_process_id();
 
 /**
 * @return CPU processor clock, if available
@@ -46,10 +46,9 @@ uint32_t BOTAN_TEST_API get_process_id();
 * On Windows, calls QueryPerformanceCounter.
 *
 * Under GCC or Clang on supported platforms the hardware cycle counter is queried.
-* Currently supported processors are x86, PPC, Alpha, SPARC, IA-64, S/390x, and HP-PA.
-* If no CPU cycle counter is available on this system, returns zero.
+* If no CPU cycle counter is available on this system, returns nullopt.
 */
-uint64_t BOTAN_TEST_API get_cpu_cycle_counter();
+std::optional<uint64_t> BOTAN_TEST_API get_cpu_cycle_counter();
 
 size_t BOTAN_TEST_API get_cpu_available();
 
@@ -73,9 +72,9 @@ std::optional<std::pair<unsigned long, unsigned long>> get_auxval_hwcap();
 *
 * As a final fallback std::chrono::high_resolution_clock is used.
 *
-* On systems that are lacking a real time clock, this may return 0
+* On systems that are lacking any clock, returns nullopt
 */
-uint64_t BOTAN_TEST_API get_high_resolution_clock();
+std::optional<uint64_t> BOTAN_TEST_API get_high_resolution_clock();
 
 /**
 * @return system clock (reflecting wall clock) with best resolution
@@ -98,9 +97,9 @@ std::optional<uint64_t> BOTAN_TEST_API get_thread_cpu_time_ns();
 /**
 * @return an integer which increments every time the process forks.
 *
-* If the system does not have any notion of fork() this returns constant 0
+* If the system does not have any notion of fork() this returns nullopt
 */
-uint64_t BOTAN_TEST_API get_fork_generation();
+std::optional<uint64_t> BOTAN_TEST_API get_fork_generation();
 
 /**
 * Detects if the address space of this process may have been duplicated,
@@ -125,8 +124,8 @@ class BOTAN_TEST_API Fork_Detector final {
       bool fork_detected() const;
 
    private:
-      uint32_t m_process_id;
-      uint64_t m_fork_generation;
+      std::optional<uint32_t> m_process_id;
+      std::optional<uint64_t> m_fork_generation;
 };
 
 /**
