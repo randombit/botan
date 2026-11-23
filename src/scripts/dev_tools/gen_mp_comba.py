@@ -59,7 +59,7 @@ def comba_square_code(N):
         print("   z[%d] = accum.extract();" % (rnd))
 
 # Sizes with a MULX/ADX implementation, see gen_mp_mulx.py
-MULX_SIZES = [4, 6, 8, 9]
+MULX_SIZES = [4, 6, 7, 8, 9]
 
 def mulx_dispatch(call):
     print("#if defined(BOTAN_HAS_MP_MULX)")

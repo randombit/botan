@@ -25,6 +25,7 @@ void fuzz(std::span<const uint8_t> in) {
 
    word z4[2 * 4] = {0};
    word z6[2 * 6] = {0};
+   word z7[2 * 7] = {0};
    word z8[2 * 8] = {0};
    word z9[2 * 9] = {0};
    word z16[2 * 16] = {0};
@@ -39,6 +40,9 @@ void fuzz(std::span<const uint8_t> in) {
    }
    if(words <= 12) {
       Botan::bigint_comba_mul6(z6, x, y);
+   }
+   if(words <= 14) {
+      Botan::bigint_comba_mul7(z7, x, y);
    }
    if(words <= 16) {
       Botan::bigint_comba_mul8(z8, x, y);
@@ -57,7 +61,10 @@ void fuzz(std::span<const uint8_t> in) {
       compare_word_vec(z4, 2 * 4, z6, 2 * 6, "mul4 vs mul6");
    }
    if(words <= 12) {
-      compare_word_vec(z6, 2 * 6, z8, 2 * 8, "mul6 vs mul8");
+      compare_word_vec(z6, 2 * 6, z7, 2 * 7, "mul6 vs mul7");
+   }
+   if(words <= 14) {
+      compare_word_vec(z7, 2 * 7, z8, 2 * 8, "mul7 vs mul8");
    }
    if(words <= 16) {
       compare_word_vec(z8, 2 * 8, z9, 2 * 9, "mul8 vs mul9");
