@@ -8,6 +8,7 @@
 
 use crate::gf::*;
 use crate::parameters::{PARAM_GF_MUL_ORDER, PARAM_M};
+use crate::secmem::SecretVec;
 
 /// Computes the basis of betas (omitting 1) used in the additive FFT and its transpose.
 ///
@@ -109,9 +110,8 @@ pub fn radix(f0: &mut [u16], f1: &mut [u16], f: &[u16], m_f: u32) {
 /// Generalized radix step when the polynomial size `2^m_f` exceeds
 /// the small-case thresholds (handled in `radix()`).
 ///
-/// This function operates only on public FFT basis / polynomial data
-/// — no secret-dependent branches or memory accesses; the recursion
-/// structure depends solely on `m_f`, a public parameter.
+/// The polynomial coefficients can be secret. The recursion structure depends
+/// solely on `m_f`, a public parameter.
 ///
 /// # Arguments
 /// * `f`   - Input slice of size `2^m_f`.
@@ -121,8 +121,8 @@ pub fn radix(f0: &mut [u16], f1: &mut [u16], f: &[u16], m_f: u32) {
 pub fn radix_big(f0: &mut [u16], f1: &mut [u16], f: &[u16], m_f: u32) {
     let n = 1usize << (m_f - 2);
 
-    let mut q = vec![0u16; 2 * n];
-    let mut r = vec![0u16; 2 * n];
+    let mut q = SecretVec::zeroed(2 * n);
+    let mut r = SecretVec::zeroed(2 * n);
 
     q[0..n].copy_from_slice(&f[3 * n..4 * n]);
     q[n..2 * n].copy_from_slice(&f[3 * n..4 * n]);
@@ -133,10 +133,10 @@ pub fn radix_big(f0: &mut [u16], f1: &mut [u16], f: &[u16], m_f: u32) {
         r[n + i] ^= q[i];
     }
 
-    let mut q0 = vec![0u16; n];
-    let mut q1 = vec![0u16; n];
-    let mut r0 = vec![0u16; n];
-    let mut r1 = vec![0u16; n];
+    let mut q0 = SecretVec::zeroed(n);
+    let mut q1 = SecretVec::zeroed(n);
+    let mut r0 = SecretVec::zeroed(n);
+    let mut r1 = SecretVec::zeroed(n);
 
     radix(&mut q0, &mut q1, &q, m_f - 1);
     radix(&mut r0, &mut r1, &r, m_f - 1);
@@ -161,7 +161,7 @@ pub fn radix_big(f0: &mut [u16], f1: &mut [u16], f: &[u16], m_f: u32) {
 pub fn fft_rec(w: &mut [u16], f: &mut [u16], f_coeffs: usize, m: u8, m_f: u32, betas: &[u16]) {
     // Step 1: base case
     if m_f == 1 {
-        let mut tmp = vec![0u16; m as usize];
+        let mut tmp = SecretVec::zeroed(m as usize);
         for i in 0..m as usize {
             tmp[i] = gf_mul(betas[i], f[1]);
         }
@@ -188,8 +188,8 @@ pub fn fft_rec(w: &mut [u16], f: &mut [u16], f_coeffs: usize, m: u8, m_f: u32, b
 
     // Step 3: radix
     let half = 1usize << (m_f - 1);
-    let mut f0 = vec![0u16; half];
-    let mut f1 = vec![0u16; half];
+    let mut f0 = SecretVec::zeroed(half);
+    let mut f1 = SecretVec::zeroed(half);
     radix(&mut f0, &mut f1, f, m_f);
 
     // Step 4: compute gammas and deltas
@@ -207,7 +207,7 @@ pub fn fft_rec(w: &mut [u16], f: &mut [u16], f_coeffs: usize, m: u8, m_f: u32, b
     compute_subset_sums(&gammas, &mut gammas_sums);
 
     // Step 5
-    let mut u = vec![0u16; 1usize << mm1];
+    let mut u = SecretVec::zeroed(1usize << mm1);
     fft_rec(&mut u, &mut f0, (f_coeffs + 1) / 2, m - 1, m_f - 1, &deltas);
 
     let k: usize = 1usize << mm1;
@@ -221,7 +221,7 @@ pub fn fft_rec(w: &mut [u16], f: &mut [u16], f_coeffs: usize, m: u8, m_f: u32, b
             w[k + i] = w[i] ^ f1[0];
         }
     } else {
-        let mut v = vec![0u16; 1usize << mm1];
+        let mut v = SecretVec::zeroed(1usize << mm1);
         fft_rec(&mut v, &mut f1, f_coeffs / 2, m - 1, m_f - 1, &deltas);
 
         // Step 6
@@ -247,8 +247,7 @@ pub fn fft_rec(w: &mut [u16], f: &mut [u16], f_coeffs: usize, m: u8, m_f: u32, b
 ///
 /// On this first call (as opposed to recursive `fft_rec` calls), gammas
 /// equal betas, so the first gammas subset sums are the subset sums of
-/// betas (except 1). `f` is not altered here (a local copy is passed
-/// to `radix`, matching the `const` C signature).
+/// betas (except 1). The radix split reads directly from `f`.
 ///
 /// Constant-time with respect to the coefficients of `f`: all structure
 /// (loop bounds, recursion depth) depends only on public compile-time
@@ -264,6 +263,12 @@ pub fn fft_rec(w: &mut [u16], f: &mut [u16], f_coeffs: usize, m: u8, m_f: u32, b
 /// # Returns
 /// Output array `w` of `2^PARAM_M` field evaluations.
 pub fn fft(f: &[u16], f_coeffs: usize, fft_exp: usize) -> Vec<u16> {
+    let mut w = vec![0u16; 1 << PARAM_M];
+    fft_into(&mut w, f, f_coeffs, fft_exp);
+    w
+}
+
+pub(crate) fn fft_into(w: &mut [u16], f: &[u16], f_coeffs: usize, fft_exp: usize) {
     let betas = compute_fft_betas(); // [u16; PARAM_M - 1]
 
     // Compute betas subset sums
@@ -272,10 +277,9 @@ pub fn fft(f: &[u16], f_coeffs: usize, fft_exp: usize) -> Vec<u16> {
 
     // Step 3: radix split
     let half = 1usize << (fft_exp - 1);
-    let mut f0 = vec![0u16; half];
-    let mut f1 = vec![0u16; half];
-    let f_copy = f.to_vec(); // radix takes f by reference, no mutation needed here
-    radix(&mut f0, &mut f1, &f_copy, fft_exp as u32);
+    let mut f0 = SecretVec::zeroed(half);
+    let mut f1 = SecretVec::zeroed(half);
+    radix(&mut f0, &mut f1, f, fft_exp as u32);
 
     // Step 4: compute deltas
     let mut deltas = vec![0u16; PARAM_M - 1];
@@ -284,8 +288,8 @@ pub fn fft(f: &[u16], f_coeffs: usize, fft_exp: usize) -> Vec<u16> {
     }
 
     // Step 5
-    let mut u = vec![0u16; 1usize << (PARAM_M - 1)];
-    let mut v = vec![0u16; 1usize << (PARAM_M - 1)];
+    let mut u = SecretVec::zeroed(1usize << (PARAM_M - 1));
+    let mut v = SecretVec::zeroed(1usize << (PARAM_M - 1));
     fft_rec(
         &mut u,
         &mut f0,
@@ -304,7 +308,6 @@ pub fn fft(f: &[u16], f_coeffs: usize, fft_exp: usize) -> Vec<u16> {
     );
 
     let k: usize = 1usize << (PARAM_M - 1);
-    let mut w = vec![0u16; 2 * k];
 
     // Step 6, 7 and error polynomial computation
     w[k..k + k].copy_from_slice(&v[..k]);
@@ -318,8 +321,6 @@ pub fn fft(f: &[u16], f_coeffs: usize, fft_exp: usize) -> Vec<u16> {
         w[i] = u[i] ^ gf_mul(betas_sums[i], v[i]);
         w[k + i] ^= w[i];
     }
-
-    w
 }
 
 /// Retrieves the error polynomial from the evaluations `w` of the ELP
