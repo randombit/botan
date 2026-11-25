@@ -1,6 +1,6 @@
-use crate::fft::{fft, fft_retrieve_error_poly};
+use crate::fft::{fft_into, fft_retrieve_error_poly};
 use crate::gf::{gf_inverse, gf_mul, GF_EXP, GF_LOG};
-use crate::secmem::{zeroize_slice, SecretVec};
+use crate::secmem::SecretVec;
 use crate::parameters::{HqcParameters, PARAM_GF_MUL_ORDER, PARAM_M};
 
 
@@ -50,8 +50,23 @@ pub fn print_generator_poly(p: &HqcParameters) {
     println!("{:?}", poly);
 }
 
-/// Reed-Solomon generator polynomial coefficients as u16 (for gf_mul).
-/// Encodes a message of `p.k` bits to a Reed-Solomon codeword of
+fn unpack_words(words: &[u64], bytes: &mut [u8]) {
+    for (i, chunk) in bytes.chunks_mut(8).enumerate() {
+        chunk.copy_from_slice(&words[i].to_le_bytes()[..chunk.len()]);
+    }
+}
+
+fn pack_words(bytes: &[u8]) -> SecretVec<u64> {
+    let mut words = SecretVec::zeroed(bytes.len().div_ceil(8));
+    for (word, chunk) in words.iter_mut().zip(bytes.chunks(8)) {
+        for (i, &byte) in chunk.iter().enumerate() {
+            *word |= u64::from(byte) << (8 * i);
+        }
+    }
+    words
+}
+
+/// Encodes a message of `p.k` bytes to a Reed-Solomon codeword of
 /// `p.n1` bytes.
 ///
 /// Following Lin & Costello, "Error Control Coding" (Chapter 4 - Cyclic
@@ -64,42 +79,27 @@ pub fn print_generator_poly(p: &HqcParameters) {
 ///
 /// # Returns
 /// Encoded codeword of `p.vec_n1_size_64` 64-bit words.
-pub fn reed_solomon_encode(p: &HqcParameters, msg: &[u64]) -> Vec<u64> {
-    // Extract p.k message bytes from the u64 words (little-endian)
-    let msg_bytes_full: Vec<u8> = msg.iter().flat_map(|w| w.to_le_bytes()).collect();
-    let msg_bytes = &msg_bytes_full[..p.k];
-
-    let mut cdw_bytes = vec![0u8; p.n1];
-    let mut tmp = vec![0u16; p.g];
-
-    let shift_len = p.n1 - p.k; // number of shift-register stages
+pub fn reed_solomon_encode(p: &HqcParameters, msg: &[u64]) -> SecretVec<u64> {
+    let mut cdw_bytes = SecretVec::zeroed(p.n1);
+    let shift_len = p.n1 - p.k;
+    let (parity, msg_bytes) = cdw_bytes.split_at_mut(shift_len);
+    unpack_words(msg, msg_bytes);
+    let mut tmp = SecretVec::zeroed(p.g);
 
     for i in 0..p.k {
-        let gate_value: u8 = msg_bytes[p.k - 1 - i] ^ cdw_bytes[shift_len - 1];
+        let gate_value: u8 = msg_bytes[p.k - 1 - i] ^ parity[shift_len - 1];
 
         for j in 0..p.g {
             tmp[j] = gf_mul(gate_value as u16, p.rs_poly[j]);
         }
 
         for k in (1..shift_len).rev() {
-            cdw_bytes[k] = cdw_bytes[k - 1] ^ (tmp[k] as u8);
+            parity[k] = parity[k - 1] ^ (tmp[k] as u8);
         }
-        cdw_bytes[0] = tmp[0] as u8;
+        parity[0] = tmp[0] as u8;
     }
 
-    // Append the message bytes after the parity bytes
-    cdw_bytes[shift_len..shift_len + p.k].copy_from_slice(msg_bytes);
-
-    // Repack cdw_bytes into u64 words (little-endian), zero-padding the tail
-    let word_count = p.vec_n1_size_64;
-    let mut cdw = vec![0u64; word_count];
-    for (i, chunk) in cdw_bytes.chunks(8).enumerate() {
-        let mut buf = [0u8; 8];
-        buf[..chunk.len()].copy_from_slice(chunk);
-        cdw[i] = u64::from_le_bytes(buf);
-    }
-
-    cdw
+    pack_words(&cdw_bytes)
 }
 
 /// Computes `2 * p.delta` syndromes.
@@ -137,9 +137,10 @@ pub fn compute_syndromes(p: &HqcParameters, cdw: &[u8]) -> SecretVec<u16> {
 /// # Returns
 /// A tuple `(sigma, deg_sigma)`: the ELP coefficients and its degree.
 pub fn compute_elp(p: &HqcParameters, syndromes: &[u16]) -> (SecretVec<u16>, u16) {
-    let mut sigma = SecretVec::<u16>::zeroed(p.delta + 1);
-    let mut sigma_copy = vec![0u16; p.delta + 1];
-    let mut x_sigma_p = vec![0u16; p.delta + 1];
+    // The FFT reads the locator polynomial padded to a power of two.
+    let mut sigma = SecretVec::<u16>::zeroed(1 << p.fft_exp);
+    let mut sigma_copy = SecretVec::zeroed(p.delta + 1);
+    let mut x_sigma_p = SecretVec::zeroed(p.delta + 1);
     x_sigma_p[1] = 1;
 
     let mut deg_sigma: u16 = 0;
@@ -210,7 +211,8 @@ pub fn compute_elp(p: &HqcParameters, syndromes: &[u16]) -> (SecretVec<u16>, u16
 /// * `sigma` - Array of `2^p.fft_exp` elements storing the error locator polynomial.
 /// * `error` - Output array of `2^PARAM_M` elements receiving the error polynomial.
 pub fn compute_roots(p: &HqcParameters, error: &mut [u8], sigma: &[u16]) {
-    let w = fft(sigma, p.delta + 1, p.fft_exp);
+    let mut w = SecretVec::zeroed(1 << PARAM_M);
+    fft_into(&mut w, sigma, p.delta + 1, p.fft_exp);
     fft_retrieve_error_poly(error, &w);
 }
 
@@ -280,8 +282,8 @@ fn mask_nonzero_i32(x: i32) -> u16 {
 /// # Returns
 /// Array of `p.n1` elements containing the error values.
 pub fn compute_error_values(p: &HqcParameters, z: &[u16], error: &[u8]) -> SecretVec<u16> {
-    let mut beta_j = vec![0u16; p.delta];
-    let mut e_j = vec![0u16; p.delta];
+    let mut beta_j = SecretVec::<u16>::zeroed(p.delta);
+    let mut e_j = SecretVec::zeroed(p.delta);
     let mut error_values = SecretVec::<u16>::zeroed(p.n1);
 
     // Compute the beta_{j_i}
@@ -367,22 +369,18 @@ pub fn correct_errors(p: &HqcParameters, cdw: &mut [u8], error_values: &[u16]) {
 ///
 /// # Returns
 /// Decoded message of `p.vec_k_size_64` 64-bit words.
-pub fn reed_solomon_decode(p: &HqcParameters, cdw: &[u64]) -> Vec<u64> {
-    // Copy the vector into an array of bytes
-    let cdw_bytes_full: Vec<u8> = cdw.iter().flat_map(|w| w.to_le_bytes()).collect();
-    let mut cdw_bytes: Vec<u8> = cdw_bytes_full[..p.n1].to_vec();
+pub fn reed_solomon_decode(p: &HqcParameters, cdw: &[u64]) -> SecretVec<u64> {
+    let mut cdw_bytes = SecretVec::zeroed(p.n1);
+    unpack_words(cdw, &mut cdw_bytes);
 
     // Step 1: compute the 2*p.delta syndromes
     let syndromes = compute_syndromes(p, &cdw_bytes);
 
     // Step 2: compute the error locator polynomial sigma
-    // Sigma's degree is at most p.delta but the FFT requires the extra room
-    let (sigma_short, deg) = compute_elp(p, &syndromes);
-    let mut sigma = vec![0u16; 1usize << p.fft_exp];
-    sigma[..sigma_short.len()].copy_from_slice(&sigma_short);
+    let (sigma, deg) = compute_elp(p, &syndromes);
 
     // Step 3: compute the error polynomial `error` (roots of sigma via FFT)
-    let mut error = vec![0u8; 1usize << PARAM_M];
+    let mut error = SecretVec::zeroed(1 << PARAM_M);
     compute_roots(p, &mut error, &sigma);
 
     // Step 4: compute the polynomial z(x)
@@ -397,17 +395,5 @@ pub fn reed_solomon_decode(p: &HqcParameters, cdw: &[u64]) -> Vec<u64> {
     // Retrieve the message from the decoded codeword
     let msg_bytes = &cdw_bytes[(p.g - 1)..(p.g - 1) + p.k];
 
-    // Repack into u64 words
-    let word_count = p.vec_k_size_64;
-    let mut msg = vec![0u64; word_count];
-    for (i, chunk) in msg_bytes.chunks(8).enumerate() {
-        let mut buf = [0u8; 8];
-        buf[..chunk.len()].copy_from_slice(chunk);
-        msg[i] = u64::from_le_bytes(buf);
-    }
-
-    // Zeroize sensitive data TODO use specific zerorization crate
-    zeroize_slice(&mut cdw_bytes);
-
-    msg
+    pack_words(msg_bytes)
 }

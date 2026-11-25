@@ -1,4 +1,5 @@
 use crate::parameters::*;
+use crate::secmem::SecretVec;
 
 /// Input size in words below which schoolbook_mul is used.
 const KARATSUBA_THRESHOLD: usize = 16;
@@ -177,8 +178,8 @@ pub fn vect_mul(p: &HqcParameters, a1: &[u64], a2: &[u64]) -> Vec<u64> {
     assert_eq!(a1.len(), p.vec_n_size_64);
     assert_eq!(a2.len(), p.vec_n_size_64);
     // Step 1: Multiply via Karatsuba into unreduced buffer
-    let mut unreduced = vec![0u64; 2 * p.vec_n_size_64];
-    let mut tmp_buffer = vec![0u64; tmp_buffer_words(p)];
+    let mut unreduced = SecretVec::zeroed(2 * p.vec_n_size_64);
+    let mut tmp_buffer = SecretVec::zeroed(tmp_buffer_words(p));
     karatsuba_mul(&mut unreduced, a1, a2, p.vec_n_size_64, &mut tmp_buffer);
 
     // Step 2: Reduce modulo X^n - 1

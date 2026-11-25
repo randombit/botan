@@ -15,10 +15,7 @@ mod reed_solomon;
 /// # Returns
 /// Encoded codeword of `p.vec_n1n2_size_64` 64-bit words.
 pub fn code_encode(p: &HqcParameters, m: &[u64]) -> SecretVec<u64> {
-    // `tmp` carries the Reed-Solomon codeword of the secret message, so it is
-    // cleared on drop with volatile writes rather than by a hand-rolled loop
-    // the optimiser may elide.
-    let tmp = SecretVec::from_vec(reed_solomon::reed_solomon_encode(p, m));
+    let tmp = reed_solomon::reed_solomon_encode(p, m);
     assert_eq!(tmp.len(), p.vec_n1_size_64);
 
     SecretVec::from_vec(reed_muller::reed_muller_encode(p, &tmp))
@@ -35,7 +32,7 @@ pub fn code_decode(p: &HqcParameters, em: &[u64]) -> SecretVec<u64> {
     assert_eq!(em.len(), p.vec_n1n2_size_64);
 
     let tmp = SecretVec::from_vec(reed_muller::reed_muller_decode(p, em));
-    SecretVec::from_vec(reed_solomon::reed_solomon_decode(p, &tmp))
+    reed_solomon::reed_solomon_decode(p, &tmp)
 }
 
 #[cfg(test)]
