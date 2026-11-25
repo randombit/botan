@@ -6,11 +6,10 @@
 
 #include <botan/internal/hash_engine_keccak.h>
 
-#include <botan/assert.h>
 #include <botan/mem_ops.h>
 #include <botan/internal/algorithm_spec.h>
 #include <botan/internal/fmt.h>
-#include <botan/internal/int_utils.h>
+#include <botan/internal/hash_engine_impl.h>
 #include <botan/internal/loadstor.h>
 #include <algorithm>
 #include <optional>
@@ -27,7 +26,8 @@ namespace {
 class Keccak_MB_Engine final : public Hash_Engine {
    public:
       using permute_fn = void (*)(uint64_t* states);
-      using absorb_fn = void (*)(uint64_t* states, const uint8_t* const* blocks, size_t rate_words, size_t nblocks);
+      using absorb_fn = void (*)(
+         uint64_t* states, const uint64_t* states_in, const uint8_t* const* blocks, size_t rate_words, size_t nblocks);
 
       /// Number of rate blocks per fused absorb call, keeping the
       /// state in registers across that many permutations
@@ -99,10 +99,9 @@ class Keccak_MB_Engine final : public Hash_Engine {
             m_permute(permute),
             m_absorb(absorb),
             m_prefix_full_bytes(common_prefix.size() - common_prefix.size() % m_rate),
-            m_midstate(25),
+            m_initial_states(25 * lanes),
             m_states(25 * lanes),
-            m_block_ptrs(STRIP_BLOCKS * lanes),
-            m_scratch(STRIP_BLOCKS * lanes * m_rate) {
+            m_block_ptrs(STRIP_BLOCKS * lanes) {
          // Absorb any full prefix blocks once, using lane 0 of the kernel
          for(size_t block = 0; block != m_prefix_full_bytes / m_rate; ++block) {
             for(size_t w = 0; w != m_rate / 8; ++w) {
@@ -111,7 +110,9 @@ class Keccak_MB_Engine final : public Hash_Engine {
             m_permute(m_states.data());
          }
          for(size_t w = 0; w != 25; ++w) {
-            m_midstate[w] = m_states[w * m_lanes];
+            for(size_t l = 0; l != m_lanes; ++l) {
+               m_initial_states[w * m_lanes + l] = m_states[w * m_lanes];
+            }
          }
       }
 
@@ -135,66 +136,45 @@ class Keccak_MB_Engine final : public Hash_Engine {
             return;
          }
 
-         // The logical stream absorbed for lane i is
-         //   rem || inputs1[i] || inputs2[i] || padding
-         // where rem is the part of the prefix not covered by the midstate
+         // The part of the prefix not covered by the initial states is
+         // absorbed along with the inputs
          const auto rem = common_prefix().subspan(m_prefix_full_bytes);
-         const size_t r = rem.size();
-         const size_t len1 = inputs1[0].size();
-         const size_t len2 = inputs2.empty() ? 0 : inputs2[0].size();
+         Hash_Engine_Block_Plan plan(m_rate, 1, rem, inputs1, inputs2);
 
-         // Checked so that the padded length and the offsets derived from
-         // it cannot wrap for huge inputs, which matters on 32-bit targets
-         BOTAN_ARG_CHECK(checked_add(r, len1, len2, m_rate).has_value(), "Hash_Engine::batch_hash inputs too long");
+         // The padding is the domain suffix following the message, then a
+         // final bit in the last byte of the last block
+         const uint8_t final_bit[1] = {0x80};
+         plan.init_scratch(m_scratch, m_lanes, m_suffix, final_bit);
 
-         const size_t stream_len = r + len1 + len2;
-         const size_t blocks = stream_len / m_rate + 1;
-
-         // Ranges of blocks lying entirely within one input, which are
-         // absorbed directly from the caller's buffers. All other blocks
-         // are assembled into scratch. The final block always contains
-         // padding and so is always assembled.
-         const size_t d1_lo = (r + m_rate - 1) / m_rate;
-         const size_t d1_hi = (r + len1) / m_rate;
-         const size_t d2_lo = (r + len1 + m_rate - 1) / m_rate;
-         const size_t d2_hi = (r + len1 + len2) / m_rate;
+         const auto steps = plan.steps();
+         const size_t blocks = plan.blocks();
 
          for(size_t base = 0; base < count; base += m_lanes) {
             // Excess lanes of the last batch just recompute the final message
             const auto lane_idx = [&](size_t l) { return std::min(base + l, count - 1); };
 
-            for(size_t w = 0; w != 25; ++w) {
-               for(size_t l = 0; l != m_lanes; ++l) {
-                  m_states[w * m_lanes + l] = m_midstate[w];
-               }
+            for(size_t l = 0; l != m_lanes; ++l) {
+               plan.fill_scratch(l, lane_idx(l));
             }
 
+            size_t si = 0;
             for(size_t b0 = 0; b0 < blocks; b0 += STRIP_BLOCKS) {
                const size_t strip = std::min(STRIP_BLOCKS, blocks - b0);
 
                for(size_t bi = 0; bi != strip; ++bi) {
                   const size_t b = b0 + bi;
+                  while(b >= steps[si].hi) {
+                     ++si;
+                  }
 
                   for(size_t l = 0; l != m_lanes; ++l) {
-                     const size_t idx = lane_idx(l);
-
-                     const uint8_t* src = nullptr;
-                     if(b >= d1_lo && b < d1_hi) {
-                        src = inputs1[idx].data() + (m_rate * b - r);
-                     } else if(b >= d2_lo && b < d2_hi) {
-                        src = inputs2[idx].data() + (m_rate * b - r - len1);
-                     } else {
-                        uint8_t* slot = &m_scratch[(bi * m_lanes + l) * m_rate];
-                        const auto in2 = inputs2.empty() ? std::span<const uint8_t>() : inputs2[idx];
-                        assemble(slot, m_rate * b, m_rate * (b + 1), rem, inputs1[idx], in2, stream_len);
-                        src = slot;
-                     }
-
-                     m_block_ptrs[bi * m_lanes + l] = src;
+                     m_block_ptrs[bi * m_lanes + l] = plan.block(steps[si], b, l, lane_idx(l));
                   }
                }
 
-               m_absorb(m_states.data(), m_block_ptrs.data(), m_rate / 8, strip);
+               // The first strip starts from the initial states
+               const uint64_t* states_in = (b0 == 0) ? m_initial_states.data() : m_states.data();
+               m_absorb(m_states.data(), states_in, m_block_ptrs.data(), m_rate / 8, strip);
             }
 
             const size_t used_lanes = std::min(m_lanes, count - base);
@@ -215,50 +195,19 @@ class Keccak_MB_Engine final : public Hash_Engine {
       }
 
    private:
-      /**
-      * Assemble bytes [lo, hi) of the logical padded stream into dest
-      */
-      void assemble(uint8_t* dest,
-                    size_t lo,
-                    size_t hi,
-                    std::span<const uint8_t> rem,
-                    std::span<const uint8_t> in1,
-                    std::span<const uint8_t> in2,
-                    size_t stream_len) const {
-         clear_mem(dest, hi - lo);
-
-         copy_overlap(dest, lo, hi, rem, 0);
-         copy_overlap(dest, lo, hi, in1, rem.size());
-         copy_overlap(dest, lo, hi, in2, rem.size() + in1.size());
-
-         if(stream_len >= lo && stream_len < hi) {
-            dest[stream_len - lo] ^= m_suffix;
-         }
-
-         // The final padding bit lands in the last byte of the last block
-         if(hi == m_rate * (stream_len / m_rate + 1)) {
-            dest[hi - lo - 1] ^= 0x80;
-         }
-      }
-
-      static void copy_overlap(uint8_t* dest, size_t lo, size_t hi, std::span<const uint8_t> src, size_t offset) {
-         const size_t i0 = std::max(lo, offset);
-         const size_t i1 = std::min(hi, offset + src.size());
-         if(i0 < i1) {
-            copy_mem(dest + (i0 - lo), src.data() + (i0 - offset), i1 - i0);
-         }
-      }
-
       void extract(std::span<uint8_t> out, size_t lane) const {
+         // Locals, since stores through out could otherwise alias the members
+         const uint64_t* states = m_states.data() + lane;
+         const size_t lanes = m_lanes;
          const size_t full_words = out.size() / 8;
 
          for(size_t w = 0; w != full_words; ++w) {
-            store_le(m_states[w * m_lanes + lane], out.data() + 8 * w);
+            store_le(states[w * lanes], out.data() + 8 * w);
          }
 
          if(out.size() % 8 != 0) {
             uint8_t last[8];
-            store_le(m_states[full_words * m_lanes + lane], last);
+            store_le(states[full_words * lanes], last);
             copy_mem(out.data() + 8 * full_words, last, out.size() % 8);
          }
       }
@@ -272,7 +221,7 @@ class Keccak_MB_Engine final : public Hash_Engine {
       permute_fn m_permute;
       absorb_fn m_absorb;
       size_t m_prefix_full_bytes;
-      secure_vector<uint64_t> m_midstate;
+      secure_vector<uint64_t> m_initial_states;
       secure_vector<uint64_t> m_states;
       std::vector<const uint8_t*> m_block_ptrs;
       secure_vector<uint8_t> m_scratch;

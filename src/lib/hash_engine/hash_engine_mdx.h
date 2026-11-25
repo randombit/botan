@@ -10,10 +10,9 @@
 #include <botan/assert.h>
 #include <botan/mem_ops.h>
 #include <botan/internal/hash_engine.h>
-#include <botan/internal/int_utils.h>
+#include <botan/internal/hash_engine_impl.h>
 #include <botan/internal/loadstor.h>
 #include <algorithm>
-#include <array>
 #include <concepts>
 
 namespace Botan {
@@ -88,120 +87,30 @@ class MDx_MB_Engine final : public Hash_Engine {
             return;
          }
 
-         // The logical stream hashed for lane i is
-         //   rem || inputs1[i] || inputs2[i] || padding
-         // where rem is the part of the prefix not covered by the midstate
+         // The part of the prefix not covered by the midstate is hashed
+         // along with the inputs
          const auto rem = common_prefix().subspan(m_prefix_full_bytes);
-         const size_t r = rem.size();
-         const size_t len1 = inputs1[0].size();
-         const size_t len2 = inputs2.empty() ? 0 : inputs2[0].size();
+         Hash_Engine_Block_Plan plan(m_block_bytes, 1 + m_ctr_bytes, rem, inputs1, inputs2);
 
-         // Checked so that the padded length and the offsets derived from
-         // it cannot wrap for huge inputs, which matters on 32-bit targets
-         const auto padded_end = checked_add(r, len1, len2, 1 + m_ctr_bytes + (m_block_bytes - 1));
-         BOTAN_ARG_CHECK(padded_end.has_value(), "Hash_Engine::batch_hash inputs too long");
-
-         const size_t stream_len = r + len1 + len2;
-         const size_t blocks = *padded_end / m_block_bytes;
-         const size_t padded_len = m_block_bytes * blocks;
-         const uint64_t total_bits = 8 * static_cast<uint64_t>(common_prefix().size() + len1 + len2);
-
-         // Ranges of blocks lying entirely within one input are hashed
-         // directly from the caller's buffers. All other blocks are
-         // assembled in scratch, each in its own slot, since everything
-         // in them except the input bytes is the same for every lane.
-         const size_t d1_lo = (r + m_block_bytes - 1) / m_block_bytes;
-         const size_t d1_hi = (r + len1) / m_block_bytes;
-         const size_t d2_lo = (r + len1 + m_block_bytes - 1) / m_block_bytes;
-         const size_t d2_hi = (r + len1 + len2) / m_block_bytes;
-
-         std::array<Step, MAX_STEPS> steps{};
-         size_t nsteps = 0;
-         size_t scratch_blocks = 0;
-
-         for(size_t b = 0; b < blocks;) {
-            BOTAN_ASSERT_NOMSG(nsteps < MAX_STEPS);
-            Step& step = steps[nsteps++];
-
-            if(b >= d1_lo && b < d1_hi) {
-               step = Step{Step::Kind::Direct1, b, d1_hi, 0};
-            } else if(b >= d2_lo && b < d2_hi) {
-               step = Step{Step::Kind::Direct2, b, d2_hi, 0};
-            } else {
-               size_t e = blocks;
-               if(b < d1_lo && d1_lo < d1_hi) {
-                  e = std::min(e, d1_lo);
-               }
-               if(b < d2_lo && d2_lo < d2_hi) {
-                  e = std::min(e, d2_lo);
-               }
-               step = Step{Step::Kind::Scratch, b, e, scratch_blocks};
-               scratch_blocks += e - b;
-            }
-
-            b = step.hi;
-         }
-
-         const size_t lane_stride = scratch_blocks * m_block_bytes;
-         if(m_scratch.size() < m_lanes * lane_stride) {
-            m_scratch.resize(m_lanes * lane_stride);
-         }
-         const auto scratch = [&](size_t lane, const Step& step) {
-            return &m_scratch[lane * lane_stride + step.slot * m_block_bytes];
-         };
-
-         // Write the lane invariant parts of the scratch blocks: the
-         // prefix remainder, the padding byte, zeros and the counter
-         for(size_t i = 0; i != nsteps; ++i) {
-            const Step& step = steps[i];
-            if(step.kind != Step::Kind::Scratch) {
-               continue;
-            }
-            const size_t lo = step.lo * m_block_bytes;
-            const size_t hi = step.hi * m_block_bytes;
-
-            for(size_t l = 0; l != m_lanes; ++l) {
-               uint8_t* dest = scratch(l, step);
-               clear_mem(dest, hi - lo);
-               copy_overlap(dest, lo, hi, rem, 0);
-               if(stream_len >= lo && stream_len < hi) {
-                  dest[stream_len - lo] = 0x80;
-               }
-               // Low 8 bytes of the counter; any high bytes stay zero
-               if(hi == padded_len) {
-                  store_be(total_bits, dest + (padded_len - 8 - lo));
-               }
-            }
-         }
+         // The padding is a 0x80 byte following the message, then the
+         // message length in bits ending the last block. Only the low 8
+         // bytes of the length are written; any high bytes stay zero.
+         const uint64_t total_bits = 8 * (static_cast<uint64_t>(m_prefix_full_bytes) + plan.stream_len());
+         plan.init_scratch(m_scratch, m_lanes, 0x80, store_be(total_bits));
 
          for(size_t base = 0; base < count; base += m_lanes) {
             // Excess lanes of the last batch just recompute the final message
             const auto lane_idx = [&](size_t l) { return std::min(base + l, count - 1); };
 
+            for(size_t l = 0; l != m_lanes; ++l) {
+               plan.fill_scratch(l, lane_idx(l));
+            }
+
             copy_mem(m_states, m_initial_states);
 
-            for(size_t i = 0; i != nsteps; ++i) {
-               const Step& step = steps[i];
-               const size_t lo = step.lo * m_block_bytes;
-               const size_t hi = step.hi * m_block_bytes;
-
-               if(step.kind == Step::Kind::Direct1) {
-                  for(size_t l = 0; l != m_lanes; ++l) {
-                     m_ptrs[l] = inputs1[lane_idx(l)].data() + (lo - r);
-                  }
-               } else if(step.kind == Step::Kind::Direct2) {
-                  for(size_t l = 0; l != m_lanes; ++l) {
-                     m_ptrs[l] = inputs2[lane_idx(l)].data() + (lo - r - len1);
-                  }
-               } else {
-                  for(size_t l = 0; l != m_lanes; ++l) {
-                     uint8_t* dest = scratch(l, step);
-                     copy_overlap(dest, lo, hi, inputs1[lane_idx(l)], r);
-                     if(!inputs2.empty()) {
-                        copy_overlap(dest, lo, hi, inputs2[lane_idx(l)], r + len1);
-                     }
-                     m_ptrs[l] = dest;
-                  }
+            for(const auto& step : plan.steps()) {
+               for(size_t l = 0; l != m_lanes; ++l) {
+                  m_ptrs[l] = plan.block(step, step.lo, l, lane_idx(l));
                }
 
                m_compress(m_states.data(), m_ptrs.data(), step.hi - step.lo);
@@ -211,43 +120,13 @@ class MDx_MB_Engine final : public Hash_Engine {
 
             const size_t used_lanes = std::min(m_lanes, count - base);
             for(size_t l = 0; l != used_lanes; ++l) {
-               copy_mem(outputs[base + l].first(m_output_length),
-                        std::span(m_digests).subspan(l * DIGEST_BYTES, m_output_length));
+               copy_short(outputs[base + l].data(), &m_digests[l * DIGEST_BYTES], m_output_length);
             }
          }
       }
 
    private:
       static constexpr size_t DIGEST_BYTES = 8 * sizeof(W);
-
-      /**
-      * One range of blocks [lo, hi) of the padded stream, either hashed
-      * directly from the first or second input, or from scratch slot
-      * slot onwards
-      */
-      struct Step {
-            enum class Kind : uint8_t { Direct1, Direct2, Scratch };
-
-            Kind kind;
-            size_t lo;
-            size_t hi;
-            size_t slot;
-      };
-
-      // At most scratch, direct1, scratch, direct2, scratch
-      static constexpr size_t MAX_STEPS = 5;
-
-      /**
-      * Copy the part of src (which starts at offset in the stream) that
-      * lies within the stream bytes [lo, hi) to dest
-      */
-      static void copy_overlap(uint8_t* dest, size_t lo, size_t hi, std::span<const uint8_t> src, size_t offset) {
-         const size_t i0 = std::max(lo, offset);
-         const size_t i1 = std::min(hi, offset + src.size());
-         if(i0 < i1) {
-            copy_mem(dest + (i0 - lo), src.data() + (i0 - offset), i1 - i0);
-         }
-      }
 
       std::string m_name;
       std::string m_provider;

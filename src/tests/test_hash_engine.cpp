@@ -13,6 +13,7 @@
    #include <botan/internal/fmt.h>
    #include <botan/internal/hash_engine.h>
    #include <algorithm>
+   #include <utility>
 
 namespace Botan_Tests {
 
@@ -60,9 +61,11 @@ class Hash_Engine_Tests final : public Test {
                                   Botan::RandomNumberGenerator& rng,
                                   Botan::Hash_Engine& engine,
                                   Botan::HashFunction& ref_hash) {
-         // Message sizes chosen to hit various padding edge cases
-         const std::vector<size_t> msg_sizes = {0,   1,   7,   24,  32,  55,  56,  63,  64,  65,  111, 112,
-                                                127, 128, 129, 135, 136, 137, 200, 255, 256, 257, 271, 272};
+         // Message sizes chosen to hit various padding edge cases, and long
+         // enough to span several absorb strips of the Keccak engine
+         const std::vector<size_t> msg_sizes = {0,   1,   7,   24,  32,   55,   56,   63,   64,  65,
+                                                111, 112, 127, 128, 129,  135,  136,  137,  200, 255,
+                                                256, 257, 271, 272, 1087, 1088, 1089, 1344, 2400};
 
          const size_t parallelism = engine.parallelism();
          const size_t output_length = engine.output_length();
@@ -102,7 +105,7 @@ class Hash_Engine_Tests final : public Test {
          const size_t output_length = engine.output_length();
          const size_t count = engine.parallelism() + 3;
 
-         const std::vector<size_t> part_sizes = {0, 1, 22, 32, 55, 64, 111, 137};
+         const std::vector<size_t> part_sizes = {0, 1, 22, 32, 55, 64, 111, 137, 1500};
 
          std::vector<std::vector<uint8_t>> in1_bufs(count);
          std::vector<std::vector<uint8_t>> in2_bufs(count);
@@ -146,6 +149,16 @@ class Hash_Engine_Tests final : public Test {
          const std::vector<size_t> prefix_sizes = {1, 17, 32, 55, 64, 100, 128, 200};
          const std::vector<size_t> msg_sizes = {0, 22, 32, 100};
 
+         // Lengths of the two parts of a message. Those after the first are
+         // 2B and 2B-1 bytes for each block size B of the hashes tested.
+         // Following a prefix that is not a whole number of blocks, each
+         // part then covers a whole block either side of the block the two
+         // share. That splits the message into as many runs of blocks as is
+         // possible: five, alternately assembled by the engine and hashed
+         // directly from the input.
+         const std::vector<std::pair<size_t, size_t>> two_part_sizes = {
+            {13, 19}, {128, 127}, {144, 143}, {256, 255}, {272, 271}, {336, 335}};
+
          const std::string hash_fn = ref_hash.name();
 
          for(const size_t prefix_len : prefix_sizes) {
@@ -186,23 +199,25 @@ class Hash_Engine_Tests final : public Test {
             }
 
             // Also check the two part input form with a prefix
-            for(size_t i = 0; i < count; ++i) {
-               in1_bufs[i].resize(13);
-               in2_bufs[i].resize(19);
-               rng.randomize(in1_bufs[i]);
-               rng.randomize(in2_bufs[i]);
-               in1_spans[i] = in1_bufs[i];
-               in2_spans[i] = in2_bufs[i];
-            }
+            for(const auto& part_sizes : two_part_sizes) {
+               for(size_t i = 0; i < count; ++i) {
+                  in1_bufs[i].resize(part_sizes.first);
+                  in2_bufs[i].resize(part_sizes.second);
+                  rng.randomize(in1_bufs[i]);
+                  rng.randomize(in2_bufs[i]);
+                  in1_spans[i] = in1_bufs[i];
+                  in2_spans[i] = in2_bufs[i];
+               }
 
-            engine->batch_hash(output_spans, in1_spans, in2_spans);
+               engine->batch_hash(output_spans, in1_spans, in2_spans);
 
-            for(size_t i = 0; i < count; ++i) {
-               ref_hash.update(prefix);
-               ref_hash.update(in1_bufs[i]);
-               ref_hash.update(in2_bufs[i]);
-               const auto expected = ref_hash.final_stdvec();
-               result.test_bin_eq("prefixed two part hash", output_bufs[i], expected);
+               for(size_t i = 0; i < count; ++i) {
+                  ref_hash.update(prefix);
+                  ref_hash.update(in1_bufs[i]);
+                  ref_hash.update(in2_bufs[i]);
+                  const auto expected = ref_hash.final_stdvec();
+                  result.test_bin_eq("prefixed two part hash", output_bufs[i], expected);
+               }
             }
          }
       }
