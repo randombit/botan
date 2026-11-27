@@ -16,7 +16,6 @@
    #include <botan/pk_keys.h>
    #include <botan/pkcs8.h>
    #include <botan/rng.h>
-   #include <botan/x509_key.h>
    #include <botan/internal/hpke_kem.h>
 
    #if defined(BOTAN_HAS_X25519)
@@ -540,7 +539,7 @@ Test::Result test_hpke_ec_key_adoption() {
       result.test_str_eq("adopted private key is ECDH", sk.underlying().algo_name(), "ECDH");
       result.test_bin_eq("adopted private key scalar", sk.serialize(), ecdsa.raw_private_key_bits());
 
-      auto loaded_pk = Botan::X509::load_key(ecdsa.subject_public_key());
+      auto loaded_pk = Botan::Public_Key::parse_der(ecdsa.subject_public_key());
       result.test_str_eq("SPKI loads as ECDSA", loaded_pk->algo_name(), "ECDSA");
       const auto pk = Public_Key::from_key(kem_code, std::move(loaded_pk));
       result.test_str_eq("adopted public key is ECDH", pk.underlying().algo_name(), "ECDH");

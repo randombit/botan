@@ -838,7 +838,7 @@ Test::Result test_x509_spki_with_signature_oid() {
    const auto spki = Test::read_binary_data_file("x509/misc/rsa_spki_sigalg_oid.der");
 
    result.test_throws<Botan::Decoding_Error>("signature OID is not a key algorithm",
-                                             [&]() { Botan::X509::load_key(spki); });
+                                             [&]() { Botan::Public_Key::parse_der(spki); });
       #endif
 
    return result;

@@ -9,7 +9,7 @@
 #if defined(BOTAN_HAS_ECDSA)
    #include <botan/ec_group.h>
    #include <botan/ecdsa.h>
-   #include <botan/x509_key.h>
+   #include <botan/pk_keys.h>
 #endif
 
 namespace Botan_Tests {
@@ -29,7 +29,7 @@ class ECC_Explicit_Curve_Tests final : public Text_Based_Test {
          const auto expected_result = vars.get_req_str("Result");
 
          try {
-            const auto pk = Botan::X509::load_key(pubkey);
+            const auto pk = Botan::Public_Key::parse_der(pubkey);
 
             const auto* ecdsa = dynamic_cast<const Botan::ECDSA_PublicKey*>(pk.get());
             if(ecdsa != nullptr) {

@@ -11,7 +11,6 @@
    #include <botan/pk_algs.h>
    #include <botan/pkcs8.h>
    #include <botan/rng.h>
-   #include <botan/x509_key.h>
    #include <botan/internal/fmt.h>
 #endif
 
@@ -57,7 +56,7 @@ class PerfTest_PKKeyParsing final : public PerfTest {
 
             auto pk_parse = config.make_timer(nm, 1, "public key parse");
             const auto pk_bytes = pk->subject_public_key();
-            pk_parse->run_until_elapsed(runtime, [&]() { Botan::X509::load_key(pk_bytes); });
+            pk_parse->run_until_elapsed(runtime, [&]() { Botan::Public_Key::parse_der(pk_bytes); });
             config.record_result(*pk_parse);
 
             auto sk_parse = config.make_timer(nm, 1, "private key parse");

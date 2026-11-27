@@ -11,7 +11,6 @@
 #include <botan/pubkey.h>
 #include <botan/x509_ca.h>
 #include <botan/x509_ext.h>
-#include <botan/x509_key.h>
 #include <botan/internal/fmt.h>
 
 namespace Botan {
@@ -82,7 +81,7 @@ X509_Certificate create_self_signed_cert(const X509_Cert_Options& opts,
                                          const Private_Key& key,
                                          std::string_view hash_fn,
                                          RandomNumberGenerator& rng) {
-   const std::vector<uint8_t> pub_key = X509::BER_encode(key);
+   const std::vector<uint8_t> pub_key = key.subject_public_key();
    auto signer = X509_Object::choose_sig_format(key, rng, hash_fn, opts.padding_scheme);
    const AlgorithmIdentifier sig_algo = signer->algorithm_identifier();
    BOTAN_ASSERT_NOMSG(sig_algo.oid().has_value());

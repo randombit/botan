@@ -11,12 +11,12 @@
 #include <botan/asn1_obj.h>
 #include <botan/asn1_time.h>
 #include <botan/ber_dec.h>
+#include <botan/data_src.h>
 #include <botan/hash.h>
 #include <botan/hex.h>
 #include <botan/pk_keys.h>
 #include <botan/uri.h>
 #include <botan/x509_ext.h>
-#include <botan/x509_key.h>
 #include <botan/internal/asn1_utils.h>
 #include <botan/internal/charset.h>
 #include <sstream>
@@ -952,7 +952,7 @@ std::string X509_Certificate::to_string() const {
    try {
       auto pubkey = this->subject_public_key();
       out << "Public Key [" << pubkey->algo_name() << "-" << pubkey->key_length() << "]\n\n";
-      out << X509::PEM_encode(*pubkey) << "\n";
+      out << pubkey->to_pem() << "\n";
    } catch(const Decoding_Error& ex) {
       const AlgorithmIdentifier& alg_id = this->subject_public_key_algo();
       out << "Public Key Invalid!\n"

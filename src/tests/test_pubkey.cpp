@@ -19,7 +19,6 @@
    #include <botan/pk_algs.h>
    #include <botan/pkcs8.h>
    #include <botan/pubkey.h>
-   #include <botan/x509_key.h>
    #include <botan/internal/fmt.h>
    #include <botan/internal/stl_util.h>
 
@@ -223,7 +222,7 @@ Test::Result PK_Signature_Generation_Test::run_one_test(const std::string& pad_h
    result.test_is_true("private key claims to support signatures",
                        privkey->supports_operation(Botan::PublicKeyOperation::Signature));
 
-   auto pubkey = Botan::X509::load_key(Botan::X509::BER_encode(*privkey->public_key()));
+   auto pubkey = Botan::Public_Key::parse_der(privkey->public_key()->subject_public_key());
 
    result.test_is_true("public key claims to support signatures",
                        pubkey->supports_operation(Botan::PublicKeyOperation::Signature));
@@ -779,8 +778,7 @@ std::vector<Test::Result> PK_Key_Generation_Test::run() {
 
          result.test_str_eq("public_key has same name", public_key->algo_name(), key.algo_name());
 
-         result.test_str_eq(
-            "public_key has same encoding", Botan::X509::PEM_encode(key), Botan::X509::PEM_encode(*public_key));
+         result.test_bin_eq("public_key has same encoding", key.subject_public_key(), public_key->subject_public_key());
 
          // Test generation of another key pair from a given (abstract) asymmetric key
          // KEX algorithms must support that (so that we can generate ephemeral keys in
@@ -830,33 +828,21 @@ std::vector<Test::Result> PK_Key_Generation_Test::run() {
             }
          }
 
-         // Test PEM public key round trips OK
          try {
-            Botan::DataSource_Memory data_src(Botan::X509::PEM_encode(*public_key));
-            auto loaded = Botan::X509::load_key(data_src);
+            const auto der = public_key->subject_public_key();
+            const auto from_der = Botan::Public_Key::parse_der(der);
+            result.test_str_eq("parse_der gives same type", from_der->algo_name(), key.algo_name());
+            result.test_bin_eq("parse_der gives same encoding", from_der->subject_public_key(), der);
 
-            result.test_is_true("recovered public key from private", loaded != nullptr);
-            result.test_str_eq("public key has same type", loaded->algo_name(), key.algo_name());
+            const auto from_pem = Botan::Public_Key::parse_pem(public_key->to_pem());
+            result.test_bin_eq("parse_pem gives same encoding", from_pem->subject_public_key(), der);
 
             try {
-               result.test_is_true("public key passes checks", loaded->check_key(this->rng(), false));
+               result.test_is_true("public key passes checks", from_pem->check_key(this->rng(), false));
             } catch(Botan::Lookup_Error&) {}
             result.test_str_eq("to_pem of the private key is its public key", key.to_pem(), public_key->to_pem());
          } catch(std::exception& e) {
-            result.test_failure("roundtrip PEM public key", e.what());
-         }
-
-         // Test DER public key round trips OK
-         try {
-            const auto ber = public_key->subject_public_key();
-            Botan::DataSource_Memory data_src(ber);
-            auto loaded = Botan::X509::load_key(data_src);
-
-            result.test_is_true("recovered public key from private", loaded != nullptr);
-            result.test_str_eq("public key has same type", loaded->algo_name(), key.algo_name());
-            result.test_bin_eq("public key has same encoding", loaded->subject_public_key(), ber);
-         } catch(std::exception& e) {
-            result.test_failure("roundtrip BER public key", e.what());
+            result.test_failure("Public_Key::parse_der/parse_pem round trip", e.what());
          }
 
          // Test PEM private key round trips OK
@@ -1017,7 +1003,7 @@ class PK_API_Sign_Test : public Text_Based_Test {
             return result;
          }
 
-         auto pubkey = Botan::X509::load_key(Botan::X509::BER_encode(*privkey->public_key()));
+         auto pubkey = Botan::Public_Key::parse_der(privkey->public_key()->subject_public_key());
          result.test_is_true("Storing and loading public key works", pubkey != nullptr);
 
          result.test_is_true("private key claims to support signatures",

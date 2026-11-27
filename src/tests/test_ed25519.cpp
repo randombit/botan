@@ -11,11 +11,11 @@
    #include <botan/bigint.h>
    #include <botan/data_src.h>
    #include <botan/ed25519.h>
+   #include <botan/pk_keys.h>
    #include <botan/pk_options.h>
    #include <botan/pkcs8.h>
    #include <botan/pubkey.h>
    #include <botan/rng.h>
-   #include <botan/x509_key.h>
    #include <botan/internal/ed25519_scalar.h>
    #include <algorithm>
 #endif
@@ -141,8 +141,7 @@ class Ed25519_Curdle_Format_Tests final : public Test {
          const auto priv_key = Botan::PKCS8::load_key(priv_data);
          result.test_is_true("Private key loaded", priv_key != nullptr);
 
-         Botan::DataSource_Memory pub_data(pub_key_str);
-         const auto pub_key = Botan::X509::load_key(pub_data);
+         const auto pub_key = Botan::Public_Key::parse_pem(pub_key_str);
          result.test_is_true("Public key loaded", pub_key != nullptr);
 
          Botan::PK_Signer signer(*priv_key, this->rng(), Botan::PK_Signature_Options());

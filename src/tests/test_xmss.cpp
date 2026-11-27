@@ -18,10 +18,10 @@
    #include <botan/hash.h>
    #include <botan/hex.h>
    #include <botan/pem.h>
+   #include <botan/pk_keys.h>
    #include <botan/pk_options.h>
    #include <botan/pkcs8.h>
    #include <botan/pubkey.h>
-   #include <botan/x509_key.h>
    #include <botan/xmss.h>
    #include <botan/internal/buffer_slicer.h>
    #include <botan/internal/concat_util.h>
@@ -89,7 +89,7 @@ class XMSS_Signature_Tests final : public Text_Based_Test {
          result.test_bin_eq(
             "generated expected signature hash", sha256->process(signature), vars.get_req_bin("HashSig"));
 
-         const auto pub_key = Botan::X509::load_key(Botan::X509::BER_encode(*priv_key.public_key()));
+         const auto pub_key = Botan::Public_Key::parse_der(priv_key.public_key()->subject_public_key());
          Botan::PK_Verifier verifier(*pub_key, Botan::PK_Signature_Options());
          check_verification(result, "signature verifies", verifier, msg, signature, true, this->rng());
          result.test_is_false("modified signature rejected",
@@ -1393,7 +1393,7 @@ std::vector<Test::Result> xmss_x509_encoding() {
                result.test_is_true("AlgorithmIdentifier parameters are absent", alg_id.parameters_are_empty());
                result.test_bin_eq("BIT STRING holds the raw public key without ASN.1 wrapping", key_bits, raw_pk);
 
-               const auto loaded = Botan::X509::load_key(spki);
+               const auto loaded = Botan::Public_Key::parse_der(spki);
                result.test_str_eq("reloaded key algorithm", loaded->algo_name(), "XMSS");
                result.test_bin_eq("reloaded key matches", loaded->raw_public_key_bits(), raw_pk);
             }),
@@ -1423,7 +1423,7 @@ std::vector<Test::Result> xmss_x509_encoding() {
                std::vector<uint8_t> wrapped_raw_pk;
                Botan::BER_Decoder(key_bits).decode(wrapped_raw_pk, Botan::ASN1_Type::OctetString).verify_end();
 
-               const auto loaded = Botan::X509::load_key(legacy_spki);
+               const auto loaded = Botan::Public_Key::parse_der(legacy_spki);
                result.test_str_eq("legacy key algorithm", loaded->algo_name(), "XMSS");
                result.test_bin_eq(
                   "legacy key matches the OCTET STRING content", loaded->raw_public_key_bits(), wrapped_raw_pk);
@@ -1450,22 +1450,23 @@ std::vector<Test::Result> xmss_x509_encoding() {
                };
 
                // RFC 9802 OID: the SubjectPublicKeyInfo carries the raw public key
-               const auto rfc_pk = Botan::X509::load_key(read_pem("xmss_rfc9802_pubkey.pem", "PUBLIC KEY"));
+               const auto rfc_pk = Botan::Public_Key::parse_der(read_pem("xmss_rfc9802_pubkey.pem", "PUBLIC KEY"));
                result.test_str_eq("RFC 9802 public key algorithm", rfc_pk->algo_name(), "XMSS");
                const auto expected_raw_pk = rfc_pk->raw_public_key_bits();
 
                result.template test_throws<Botan::Decoding_Error>(
-                  "RFC 9802 OID with OCTET STRING wrapped key is rejected",
-                  [&] { Botan::X509::load_key(read_pem("xmss_rfc9802_pubkey_wrapped_invalid.pem", "PUBLIC KEY")); });
+                  "RFC 9802 OID with OCTET STRING wrapped key is rejected", [&] {
+                     Botan::Public_Key::parse_der(read_pem("xmss_rfc9802_pubkey_wrapped_invalid.pem", "PUBLIC KEY"));
+                  });
 
                // draft-vangeest OID: the key must be wrapped in an OCTET STRING
                result.template test_throws<Botan::Decoding_Error>("legacy OID with raw key is rejected", [&] {
-                  Botan::X509::load_key(read_pem("xmss_legacy_pubkey_raw_invalid.pem", "PUBLIC KEY"));
+                  Botan::Public_Key::parse_der(read_pem("xmss_legacy_pubkey_raw_invalid.pem", "PUBLIC KEY"));
                });
 
                // The private arc OID of Botan versions before 2.13 is not an XMSS key anymore
                result.template test_throws<Botan::Decoding_Error>("pre-2.13 OID is rejected", [&] {
-                  Botan::X509::load_key(read_pem("xmss_unknown_oid_pubkey_invalid.pem", "PUBLIC KEY"));
+                  Botan::Public_Key::parse_der(read_pem("xmss_unknown_oid_pubkey_invalid.pem", "PUBLIC KEY"));
                });
                result.template test_throws<Botan::Decoding_Error>("constructor rejects a foreign OID", [&] {
                   const Botan::AlgorithmIdentifier foreign("XMSS-draft12", Botan::AlgorithmIdentifier::USE_EMPTY_PARAM);
