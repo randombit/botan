@@ -17,8 +17,10 @@ int main() {
    end_certs.emplace_back(Botan::X509_Certificate("int2.crt"));  // intermediate 2
    end_certs.emplace_back(Botan::X509_Certificate("int1.crt"));  // intermediate 1
 
-   // Optional: Set up restrictions, e.g. min. key strength, maximum age of OCSP responses
-   const Botan::Path_Validation_Restrictions restrictions;
+   // Optional: Customize the validation policy; any option not set keeps its default.
+   // Here CA keys must provide 128 bit security, except that 2048 bit RSA is still accepted.
+   const auto restrictions =
+      Botan::Path_Validation_Options().with_minimum_key_strength(128).with_accepted_key_algorithm("RSA", 2048);
 
    // Optional: Specify usage type, compared against the key usage in end_certs[0]
    const Botan::Usage_Type usage = Botan::Usage_Type::UNSPECIFIED;
