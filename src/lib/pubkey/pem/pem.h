@@ -10,6 +10,7 @@
 
 #include <botan/encoding_format.h>
 #include <botan/secmem.h>
+#include <functional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -81,6 +82,26 @@ secure_vector<uint8_t> decode_check_label(std::string_view pem, std::string_view
 */
 BOTAN_DEPRECATED("Deprecated no replacement")
 BOTAN_PUBLIC_API(2, 0) bool matches(DataSource& source, std::string_view extra = "", size_t search_range = 4096);
+
+/**
+* Decode every PEM object in a text which has one of the given labels
+*
+* Text around the PEM objects, and the contents of objects with other labels,
+* are ignored.
+*
+* @param pem the PEM encoded objects
+* @param labels the accepted PEM labels
+* @param skip_malformed if true, objects which have no end or cannot be
+*        decoded are skipped instead of rejected, and the search resumes at the
+*        next object
+* @param fn called with the label and contents of each object, in order;
+*        the contents are only valid during the call
+*/
+BOTAN_TEST_API void decode_bundle(
+   std::string_view pem,
+   const std::vector<std::string>& labels,
+   bool skip_malformed,
+   const std::function<void(std::string_view label, std::span<const uint8_t> contents)>& fn);
 
 /**
 * Decode the only PEM object in a text which has one of the given labels

@@ -9,6 +9,7 @@
 #define BOTAN_X509_OBJECT_H_
 
 #include <botan/asn1_obj.h>
+#include <botan/encoding_format.h>
 #include <botan/pkix_enums.h>
 #include <memory>
 #include <span>
@@ -124,7 +125,33 @@ class BOTAN_PUBLIC_API(2, 0) X509_Object : public ASN1_Object {
       */
       void load_data(DataSource& src);
 
+      /**
+      * Decodes exactly one DER encoded object, then calls force_decode()
+      */
+      void load_der(std::span<const uint8_t> der);
+
+      /**
+      * Decodes a DER encoded object, ignoring any data after it, then calls
+      * force_decode()
+      *
+      * TODO(Botan4) remove this along with the deprecated constructors using it
+      */
+      void load_der_prefix(std::span<const uint8_t> der);
+
+      /**
+      * Decodes the only PEM object labelled with PEM_label() or one of
+      * alternate_PEM_labels(), then calls force_decode()
+      */
+      void load_pem(std::string_view pem);
+
+      /**
+      * Reads a file holding either DER, as load_der, or PEM, as load_pem
+      */
+      void load_file(std::string_view path, Encoding_Format format);
+
    private:
+      std::vector<std::string> accepted_PEM_labels() const;
+
       virtual void force_decode() = 0;
 
       class Signed_Data final {

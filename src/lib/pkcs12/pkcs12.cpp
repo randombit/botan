@@ -236,7 +236,7 @@ void parse_safe_contents(BER_Decoder& decoder,
             cert_value.decode(cert_data, ASN1_Type::OctetString);
             cert_value.verify_end();
 
-            cert_entries.push_back({X509_Certificate(cert_data), {}, {}});
+            cert_entries.push_back({X509_Certificate::parse_der(cert_data), {}, {}});
             pushed_cert = true;
          } else {
             // Other certificate types are skipped, but certValue must still be present

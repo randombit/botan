@@ -56,8 +56,7 @@ void add_entropy(Fixed_Output_RNG& rng, const std::vector<uint8_t>& bin) {
 Botan::X509_Certificate server_certificate() {
    // self-signed certificate with an RSA1024 public key valid until:
    //   Jul 30 01:23:59 2026 GMT
-   Botan::DataSource_Memory in(Test::read_data_file("tls_13_rfc8448/server_certificate.pem"));
-   return Botan::X509_Certificate(in);
+   return Botan::X509_Certificate::parse_pem(Test::read_data_file("tls_13_rfc8448/server_certificate.pem"));
 }
 
 Botan::X509_Certificate alternative_server_certificate() {
@@ -66,15 +65,13 @@ Botan::X509_Certificate alternative_server_certificate() {
    //
    // This certificate is presented by the server in the "Client Authentication"
    // test case. Why the certificate differs in that case remains unclear.
-   Botan::DataSource_Memory in(Test::read_data_file("tls_13_rfc8448/server_certificate_client_auth.pem"));
-   return Botan::X509_Certificate(in);
+   return Botan::X509_Certificate::parse_pem(Test::read_data_file("tls_13_rfc8448/server_certificate_client_auth.pem"));
 }
 
 Botan::X509_Certificate client_certificate() {
    // self-signed certificate with an RSA1024 public key valid until:
    //   Jul 30 01:23:59 2026 GMT
-   Botan::DataSource_Memory in(Test::read_data_file("tls_13_rfc8448/client_certificate.pem"));
-   return Botan::X509_Certificate(in);
+   return Botan::X509_Certificate::parse_pem(Test::read_data_file("tls_13_rfc8448/client_certificate.pem"));
 }
 
 std::unique_ptr<Botan::Private_Key> client_raw_public_key_pair() {

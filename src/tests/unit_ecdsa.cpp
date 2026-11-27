@@ -11,6 +11,7 @@
 #include "tests.h"
 
 #if defined(BOTAN_HAS_ECDSA)
+   #include <botan/ber_dec.h>
    #include <botan/data_src.h>
    #include <botan/ec_group.h>
    #include <botan/ecdsa.h>
@@ -35,7 +36,8 @@ Test::Result test_decode_ecdsa_X509() {
 
    if(Botan::EC_Group::supports_application_specific_group()) {
       try {
-         const Botan::X509_Certificate cert(Test::data_file("x509/ecc/CSCA.CSCA.csca-germany.1.crt"));
+         const auto cert =
+            Botan::X509_Certificate::parse_file(Test::data_file("x509/ecc/CSCA.CSCA.csca-germany.1.crt"));
 
          result.test_opt_str_eq(
             "correct signature oid", cert.signature_algorithm().oid().registered_name(), "ECDSA/SHA-224");
@@ -62,8 +64,14 @@ Test::Result test_decode_ver_link_SHA256() {
 
    if(Botan::EC_Group::supports_application_specific_group()) {
       try {
-         const Botan::X509_Certificate root_cert(Test::data_file("x509/ecc/root2_SHA256.cer"));
-         const Botan::X509_Certificate link_cert(Test::data_file("x509/ecc/link_SHA256.cer"));
+         // Each of these files holds two copies of the certificate
+         const auto first_cert = [](const std::string& file) {
+            Botan::X509_Certificate cert;
+            Botan::BER_Decoder(Test::read_binary_data_file(file)).decode(cert);
+            return cert;
+         };
+         const auto root_cert = first_cert("x509/ecc/root2_SHA256.cer");
+         const auto link_cert = first_cert("x509/ecc/link_SHA256.cer");
 
          const auto pubkey = root_cert.subject_public_key();
          result.test_is_true("verified self-signed signature", link_cert.check_signature(*pubkey));
@@ -80,8 +88,8 @@ Test::Result test_decode_ver_link_SHA1() {
 
    if(Botan::EC_Group::supports_application_specific_group()) {
       try {
-         const Botan::X509_Certificate root_cert(Test::data_file("x509/ecc/root_SHA1.163.crt"));
-         const Botan::X509_Certificate link_cert(Test::data_file("x509/ecc/link_SHA1.166.crt"));
+         const auto root_cert = Botan::X509_Certificate::parse_file(Test::data_file("x509/ecc/root_SHA1.163.crt"));
+         const auto link_cert = Botan::X509_Certificate::parse_file(Test::data_file("x509/ecc/link_SHA1.166.crt"));
 
          const auto pubkey = root_cert.subject_public_key();
 

@@ -47,8 +47,7 @@ const char* const fixed_ecdsa_cert =
 class Fuzzer_TLS_Server_Creds : public Botan::Credentials_Manager {
    public:
       Fuzzer_TLS_Server_Creds() {
-         Botan::DataSource_Memory cert_in(fixed_ecdsa_cert);
-         m_ecdsa_cert = std::make_unique<Botan::X509_Certificate>(cert_in);
+         m_ecdsa_cert = std::make_unique<Botan::X509_Certificate>(Botan::X509_Certificate::parse_pem(fixed_ecdsa_cert));
 
          Botan::DataSource_Memory key_in(fixed_ecdsa_key);
          m_ecdsa_key.reset(Botan::PKCS8::load_key(key_in).release());

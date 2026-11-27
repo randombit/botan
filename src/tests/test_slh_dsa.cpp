@@ -406,7 +406,8 @@ class SLH_DSA_X509_Tests : public Test {
    private:
       static Test::Result test_cert_verifies() {
          Test::Result result("SLH-DSA-X.509");
-         const Botan::X509_Certificate cert(Test::data_file("x509/slh-dsa/slh-dsa-rfc-9909-cert.pem"));
+         const auto cert =
+            Botan::X509_Certificate::parse_file(Test::data_file("x509/slh-dsa/slh-dsa-rfc-9909-cert.pem"));
          const auto ver_res = cert.verify_signature(*cert.subject_public_key());
          result.test_is_true("signature of certificate verifies", ver_res.first == Botan::Certificate_Status_Code::OK);
          return result;
@@ -414,7 +415,8 @@ class SLH_DSA_X509_Tests : public Test {
 
       static Test::Result test_null_params_rejected() {
          Test::Result result("SLH-DSA-X.509 NULL parameters");
-         const Botan::X509_Certificate cert(Test::data_file("x509/slh-dsa/slh-dsa-rfc-9909-cert.pem"));
+         const auto cert =
+            Botan::X509_Certificate::parse_file(Test::data_file("x509/slh-dsa/slh-dsa-rfc-9909-cert.pem"));
          auto pub_key = cert.subject_public_key();
          const Botan::AlgorithmIdentifier with_null(pub_key->object_identifier(),
                                                     Botan::AlgorithmIdentifier::USE_NULL_PARAM);
@@ -431,9 +433,9 @@ class SLH_DSA_X509_Tests : public Test {
             return result;
          }
 
-         const Botan::X509_Certificate ee(Test::data_file("x509/slh-dsa/slh-dsa-leaf.pem"));
+         const auto ee = Botan::X509_Certificate::parse_file(Test::data_file("x509/slh-dsa/slh-dsa-leaf.pem"));
          Botan::Certificate_Store_In_Memory store;
-         store.add_certificate(Botan::X509_Certificate(Test::data_file("x509/slh-dsa/slh-dsa-root.pem")));
+         store.add_certificate(Botan::X509_Certificate::parse_file(Test::data_file("x509/slh-dsa/slh-dsa-root.pem")));
 
          const Botan::Path_Validation_Options restrictions;
          const auto path_result = Botan::x509_path_validate(ee, restrictions, store);

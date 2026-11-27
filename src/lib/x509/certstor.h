@@ -102,8 +102,13 @@ class BOTAN_PUBLIC_API(2, 0) Certificate_Store_In_Memory final : public Certific
    public:
 #if defined(BOTAN_TARGET_OS_HAS_FILESYSTEM)
       /**
-      * Attempt to parse all files in dir (including subdirectories)
-      * as certificates. Ignores errors.
+      * Load the certificates in every file in dir (including
+      * subdirectories). Ignores errors.
+      *
+      * A file starting with 0x30 is read as DER certificates back to back,
+      * up to the first that fails to decode. Any other file is read as PEM:
+      * malformed objects and objects not labelled CERTIFICATE or
+      * X509 CERTIFICATE are skipped.
       */
       explicit Certificate_Store_In_Memory(std::string_view dir);
 #endif

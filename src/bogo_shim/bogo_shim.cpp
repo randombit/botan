@@ -55,6 +55,7 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <iterator>
 #include <map>
 #include <memory>
 #include <optional>
@@ -146,7 +147,7 @@ std::string map_to_bogo_error(const std::string& e, std::string_view test_name) 
       {"Empty cookie extension is illegal", ":DECODE_ERROR:"},
       {"Bad size (1) for TLS alert message", ":BAD_ALERT:"},
       {"Bad size (4) for TLS alert message", ":BAD_ALERT:"},
-      {"CERTIFICATE decoding failed with PEM: No PEM header found", ":CANNOT_PARSE_LEAF_CERT:"},
+      {"CERTIFICATE decoding failed with BER: Value truncated", ":CANNOT_PARSE_LEAF_CERT:"},
       {"Certificate usage constraints do not allow signing", ":KEY_USAGE_BIT_INCORRECT:"},
       {"Can't agree on a ciphersuite with client", ":NO_SHARED_CIPHER:"},
       {"Can't interleave application and handshake data", ":UNEXPECTED_RECORD:"},
@@ -1685,9 +1686,8 @@ class Shim_Credentials final : public Botan::Credentials_Manager {
          }
 
          if(m_args.option_used("trust-cert") && !m_args.get_string_opt("trust-cert").empty()) {
-            Botan::DataSource_Stream cert_stream(m_args.get_string_opt("trust-cert"));
             try {
-               m_trust_roots.add_certificate(Botan::X509_Certificate(cert_stream));
+               m_trust_roots.add_certificate(Botan::X509_Certificate::parse_file(m_args.get_string_opt("trust-cert")));
             } catch(const std::exception& ex) {
                throw Shim_Exception("Failed to load trusted root certificate: " + std::string(ex.what()));
             }
@@ -1706,12 +1706,9 @@ class Shim_Credentials final : public Botan::Credentials_Manager {
          cred.key.reset(Botan::PKCS8::load_key(key_stream).release());
 
          if(cred.kind == Shim_Credential::Kind::X509) {
-            Botan::DataSource_Stream cert_stream(cred.cert_file);
-            while(!cert_stream.end_of_data()) {
-               try {
-                  cred.cert_chain.emplace_back(cert_stream);
-               } catch(...) {}
-            }
+            std::ifstream in(cred.cert_file, std::ios::binary);
+            const std::string chain(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>{});
+            cred.cert_chain = Botan::X509_Certificate::parse_pem_bundle(chain);
          } else {
             // RPK: derive the public key from the loaded private key.
             cred.raw_public_key = cred.key->public_key();
@@ -2513,14 +2510,9 @@ class Shim_Callbacks final : public Botan::TLS::Callbacks {
          }
 
          if(m_args.option_used("expect-peer-cert-file")) {
-            std::vector<Botan::X509_Certificate> expected;
-            Botan::DataSource_Stream in(m_args.get_string_opt("expect-peer-cert-file"));
-            while(!in.end_of_data()) {
-               try {
-                  expected.emplace_back(in);
-               } catch(...) {}
-            }
-            if(session.peer_certs() != expected) {
+            std::ifstream in(m_args.get_string_opt("expect-peer-cert-file"), std::ios::binary);
+            const std::string chain(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>{});
+            if(session.peer_certs() != Botan::X509_Certificate::parse_pem_bundle(chain)) {
                shim_exit_with_error("The peer's certificate chain did not match -expect-peer-cert-file");
             }
          }

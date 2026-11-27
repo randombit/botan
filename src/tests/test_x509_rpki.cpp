@@ -179,7 +179,7 @@ Test::Result test_x509_ip_addr_blocks_extension_decode() {
 
    {
       const std::string filename("ip_canonical.pem");
-      const Botan::X509_Certificate cert(Test::data_file("x509/rfc3779/" + filename));
+      const auto cert = Botan::X509_Certificate::parse_file(Test::data_file("x509/rfc3779/" + filename));
       const auto* ip_addr_blocks = cert.v3_extensions().get_extension_object_as<IPAddressBlocks>();
 
       if(ip_addr_blocks == nullptr) {
@@ -233,7 +233,7 @@ Test::Result test_x509_ip_addr_blocks_extension_decode() {
    }
    {
       const std::string filename("ip_safi.pem");
-      const Botan::X509_Certificate cert(Test::data_file("x509/rfc3779/" + filename));
+      const auto cert = Botan::X509_Certificate::parse_file(Test::data_file("x509/rfc3779/" + filename));
       const auto* ip_addr_blocks = cert.v3_extensions().get_extension_object_as<IPAddressBlocks>();
 
       if(ip_addr_blocks == nullptr) {
@@ -288,7 +288,7 @@ Test::Result test_x509_ip_addr_blocks_extension_decode() {
    // IPAddrBlocksAll has its IPv6 entries in non-canonical (unsorted) order
    // IPAddrBlocksUnsorted has unsorted and repeated families plus unmerged adjacent ranges
    for(const std::string filename : {"InvalidIPAddrBlocks.pem", "IPAddrBlocksAll.pem", "IPAddrBlocksUnsorted.pem"}) {
-      const Botan::X509_Certificate cert(Test::data_file("x509/x509test/" + filename));
+      const auto cert = Botan::X509_Certificate::parse_file(Test::data_file("x509/x509test/" + filename));
 
       result.test_is_true("extension is present in " + filename,
                           cert.v3_extensions().extension_set(IPAddressBlocks::static_oid()));
@@ -307,7 +307,7 @@ Test::Result test_x509_as_blocks_extension_decode() {
    using Botan::Cert_Extension::ASBlocks;
 
    const auto with_as_identifiers = [&](const std::string& filename, auto&& fn) {
-      const Botan::X509_Certificate cert(Test::data_file("x509/rfc3779/" + filename));
+      const auto cert = Botan::X509_Certificate::parse_file(Test::data_file("x509/rfc3779/" + filename));
       const auto* as_blocks = cert.v3_extensions().get_extension_object_as<ASBlocks>();
       if(as_blocks == nullptr) {
          result.test_failure(filename + " is missing the ASBlocks extension");
@@ -357,7 +357,7 @@ Test::Result test_x509_as_blocks_extension_decode() {
    // These all contain a full 0-4294967295 entry overlapping the other asnum/rdi
    // entries, which strict decoding rejects
    for(const std::string filename : {"ASNumberCert.pem", "ASNumberOnly.pem", "ASRdiOnly.pem", "ASNumberInherit.pem"}) {
-      const Botan::X509_Certificate cert(Test::data_file("x509/x509test/" + filename));
+      const auto cert = Botan::X509_Certificate::parse_file(Test::data_file("x509/x509test/" + filename));
 
       result.test_is_true("extension is present in " + filename,
                           cert.v3_extensions().extension_set(ASBlocks::static_oid()));

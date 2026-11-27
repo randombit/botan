@@ -14,7 +14,7 @@ int main() {
    Botan::PKCS11::Session session(slot, false);
 
    // load existing certificate
-   const Botan::X509_Certificate root("test.crt");
+   const auto root = Botan::X509_Certificate::parse_file("test.crt");
 
    // set props
    Botan::PKCS11::X509_CertificateProperties props(root.subject_dn().DER_encode(), root.BER_encode());

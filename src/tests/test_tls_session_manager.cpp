@@ -1687,7 +1687,8 @@ std::vector<Test::Result> tls_session_manager_oversized_ticket() {
          "sessions too large to fit into a ticket are not issued as tickets",
          [&](auto& result) {
             // A client certificate chain of about 100 kB
-            const Botan::X509_Certificate cert(Test::data_file("x509/bsi/common_14/common_14_sub_ca.ca.pem.crt"));
+            const auto cert =
+               Botan::X509_Certificate::parse_file(Test::data_file("x509/bsi/common_14/common_14_sub_ca.ca.pem.crt"));
             const std::vector<Botan::X509_Certificate> chain(100, cert);
 
             const Botan::TLS::Session session(Botan::secure_vector<uint8_t>(48, 0x42),

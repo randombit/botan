@@ -8,9 +8,11 @@
 #include "cli.h"
 #include <algorithm>
 #include <memory>
+#include <span>
 
 #if defined(BOTAN_HAS_X509_CERTIFICATES) && defined(BOTAN_TARGET_OS_HAS_FILESYSTEM)
 
+   #include <botan/ber_dec.h>
    #include <botan/certstor.h>
    #include <botan/data_src.h>
    #include <botan/pk_keys.h>
@@ -47,6 +49,24 @@ std::unique_ptr<Botan::Private_Key> load_private_key(const std::string& key_file
    }
 
    return key;
+}
+
+/*
+* All of the certificates in a file, either PEM or a sequence of DER certificates
+*/
+std::vector<Botan::X509_Certificate> parse_certificates(std::span<const uint8_t> data) {
+   if(!data.empty() && data[0] == 0x30) {
+      std::vector<Botan::X509_Certificate> certs;
+      Botan::BER_Decoder dec(data, Botan::BER_Decoder::Limits::DER());
+      while(dec.more_items()) {
+         Botan::X509_Certificate cert;
+         dec.decode(cert);
+         certs.push_back(std::move(cert));
+      }
+      return certs;
+   }
+
+   return Botan::X509_Certificate::parse_pem_bundle(std::string(data.begin(), data.end()));
 }
 
 void update_stateful_private_key(const Botan::Private_Key& key,
@@ -114,7 +134,7 @@ class Sign_Cert final : public Command {
       std::string description() const override { return "Create a CA-signed X.509 certificate from a PKCS #10 CSR"; }
 
       void go() override {
-         const Botan::X509_Certificate ca_cert(get_arg("ca_cert"));
+         const auto ca_cert = Botan::X509_Certificate::parse_file(get_arg("ca_cert"));
 
          const std::string key_file = get_arg("ca_key");
          const std::string pass = get_passphrase_arg("Password for " + key_file, "ca-key-pass");
@@ -138,7 +158,7 @@ class Sign_Cert final : public Command {
 
          const Botan::X509_CA ca(ca_cert, *key, hash, padding, rng());
 
-         const Botan::PKCS10_Request req(get_arg("pkcs10_req"));
+         const auto req = Botan::PKCS10_Request::parse_file(get_arg("pkcs10_req"));
 
          const auto now = std::chrono::system_clock::now();
 
@@ -166,28 +186,16 @@ class Cert_Info final : public Command {
       std::string description() const override { return "Parse X.509 certificate and display data fields"; }
 
       void go() override {
-         const std::vector<uint8_t> data = slurp_file(get_arg("file"));
-
-         Botan::DataSource_Memory in(data);
-
-         while(!in.end_of_data()) {
+         for(const auto& cert : parse_certificates(slurp_file(get_arg("file")))) {
             try {
-               const Botan::X509_Certificate cert(in);
-
-               try {
-                  output() << cert.to_string() << "\n";
-               } catch(Botan::Exception& e) {
-                  // to_string failed - report the exception and continue
-                  output() << "X509_Certificate::to_string failed: " << e.what() << "\n";
-               }
-
-               if(flag_set("fingerprint")) {
-                  output() << "Fingerprint: " << cert.fingerprint("SHA-256") << "\n";
-               }
+               output() << cert.to_string() << "\n";
             } catch(Botan::Exception& e) {
-               if(!in.end_of_data()) {
-                  output() << "X509_Certificate parsing failed " << e.what() << "\n";
-               }
+               // to_string failed - report the exception and continue
+               output() << "X509_Certificate::to_string failed: " << e.what() << "\n";
+            }
+
+            if(flag_set("fingerprint")) {
+               output() << "Fingerprint: " << cert.fingerprint("SHA-256") << "\n";
             }
          }
       }
@@ -208,8 +216,8 @@ class OCSP_Check final : public Command {
       }
 
       void go() override {
-         const Botan::X509_Certificate subject(get_arg("subject"));
-         const Botan::X509_Certificate issuer(get_arg("issuer"));
+         const auto subject = Botan::X509_Certificate::parse_file(get_arg("subject"));
+         const auto issuer = Botan::X509_Certificate::parse_file(get_arg("issuer"));
          const std::chrono::milliseconds timeout(get_arg_sz("timeout"));
 
          Botan::Certificate_Store_In_Memory cas;
@@ -251,11 +259,13 @@ class Cert_Verify final : public Command {
       }
 
       void go() override {
-         const Botan::X509_Certificate subject_cert(get_arg("subject"));
+         const auto subject_cert = Botan::X509_Certificate::parse_file(get_arg("subject"));
          Botan::Certificate_Store_In_Memory trusted;
 
          for(const auto& certfile : get_arg_list("ca_certs")) {
-            trusted.add_certificate(Botan::X509_Certificate(certfile));
+            for(const auto& cert : parse_certificates(slurp_file(certfile))) {
+               trusted.add_certificate(cert);
+            }
          }
 
          const Botan::Path_Validation_Policy restrictions;
@@ -415,7 +425,7 @@ class Create_Cert_for_Key final : public Command {
          const auto key = load_private_key(ca_key_file, passphrase);
          std::unique_ptr<Botan::Public_Key> client_pub_key = Botan::X509::load_key(get_arg("client_public_key"));
 
-         const Botan::X509_Certificate ca_cert(get_arg("ca_cert"));
+         const auto ca_cert = Botan::X509_Certificate::parse_file(get_arg("ca_cert"));
 
          const std::string hash = get_arg("hash");
 

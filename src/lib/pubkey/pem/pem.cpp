@@ -198,48 +198,95 @@ bool matches(DataSource& source, std::string_view extra, size_t search_range) {
    return std::search(search_buf, search_buf + got, PEM_HEADER.begin(), PEM_HEADER.end()) != search_buf + got;
 }
 
-std::pair<std::string, secure_vector<uint8_t>> decode_single(std::string_view text,
+namespace {
+
+struct PEM_Object {
+      std::string_view label;
+      // Unset if the object has no end boundary
+      std::optional<std::string_view> body;
+};
+
+/*
+* Find the next PEM object in text, and remove everything up to its end from
+* text. If the object has no end then only its header is removed, so that the
+* search can resume with whatever follows it.
+*/
+std::optional<PEM_Object> next_object(std::string_view& text) {
+   const std::string_view begin_prefix = "-----BEGIN ";
+   const std::string_view dashes = "-----";
+   const size_t max_label_length = 128;
+
+   while(true) {
+      const size_t begin = text.find(begin_prefix);
+      if(begin == std::string_view::npos) {
+         return std::nullopt;
+      }
+      text.remove_prefix(begin + begin_prefix.size());
+
+      // Text which only starts like a boundary is skipped like any other text
+      const size_t label_length = text.substr(0, max_label_length + dashes.size()).find(dashes);
+      if(label_length == std::string_view::npos ||
+         text.substr(0, label_length).find_first_of("\r\n") != std::string_view::npos) {
+         continue;
+      }
+
+      PEM_Object object{text.substr(0, label_length), std::nullopt};
+      text.remove_prefix(label_length + dashes.size());
+
+      // The body may be anything, such as the Proc-Type and DEK-Info headers of
+      // RFC 1421, except that an object must end before the next one begins
+      const auto body = text.substr(0, text.find(begin_prefix));
+      const std::string end_boundary = fmt("-----END {}-----", object.label);
+      const size_t body_length = body.find(end_boundary);
+      if(body_length != std::string_view::npos) {
+         object.body = body.substr(0, body_length);
+         text.remove_prefix(body_length + end_boundary.size());
+      }
+      return object;
+   }
+}
+
+}  // namespace
+
+void decode_bundle(std::string_view pem,
+                   const std::vector<std::string>& labels,
+                   bool skip_malformed,
+                   const std::function<void(std::string_view label, std::span<const uint8_t> contents)>& fn) {
+   while(const auto object = next_object(pem)) {
+      std::optional<secure_vector<uint8_t>> contents;
+
+      try {
+         if(!object->body.has_value()) {
+            throw Decoding_Error(fmt("PEM: {} object with no end", object->label));
+         }
+         if(std::find(labels.begin(), labels.end(), object->label) != labels.end()) {
+            contents = decode_body(*object->body);
+         }
+      } catch(const Decoding_Error&) {
+         if(!skip_malformed) {
+            throw;
+         }
+      }
+
+      // Called outside of the try, so that exceptions from fn are never skipped
+      if(contents.has_value()) {
+         fn(object->label, *contents);
+      }
+   }
+}
+
+std::pair<std::string, secure_vector<uint8_t>> decode_single(std::string_view pem,
                                                              const std::vector<std::string>& labels,
                                                              std::string_view source) {
    BOTAN_ARG_CHECK(!labels.empty(), "No PEM labels given");
 
    std::optional<std::pair<std::string, secure_vector<uint8_t>>> found;
-
-   const std::string_view begin_prefix = "-----BEGIN ";
-   const std::string_view dashes = "-----";
-   const size_t max_label_length = 128;
-
-   size_t pos = 0;
-   while((pos = text.find(begin_prefix, pos)) != std::string_view::npos) {
-      const size_t label_start = pos + begin_prefix.size();
-
-      // Text which only starts like a boundary is skipped like any other text
-      const size_t label_length = text.substr(label_start, max_label_length + dashes.size()).find(dashes);
-      if(label_length == std::string_view::npos ||
-         text.substr(label_start, label_length).find_first_of("\r\n") != std::string_view::npos) {
-         pos = label_start;
-         continue;
-      }
-      const auto label = text.substr(label_start, label_length);
-
-      // Objects are skipped by finding their end boundary, since their contents
-      // may be anything, such as the Proc-Type and DEK-Info headers of RFC 1421
-      const size_t body_start = label_start + label_length + dashes.size();
-      const std::string end_boundary = fmt("-----END {}-----", label);
-      const size_t body_end = text.find(end_boundary, body_start);
-      if(body_end == std::string_view::npos) {
-         throw Decoding_Error(fmt("PEM: {} contains a {} object with no end", source, label));
-      }
-      pos = body_end + end_boundary.size();
-
-      if(std::find(labels.begin(), labels.end(), label) == labels.end()) {
-         continue;
-      }
+   decode_bundle(pem, labels, false, [&](std::string_view label, std::span<const uint8_t> contents) {
       if(found.has_value()) {
          throw Decoding_Error(fmt("PEM: {} contains more than one {} object", source, labels.front()));
       }
-      found.emplace(std::string(label), decode_body(text.substr(body_start, body_end - body_start)));
-   }
+      found.emplace(std::string(label), secure_vector<uint8_t>(contents.begin(), contents.end()));
+   });
 
    if(!found.has_value()) {
       throw Decoding_Error(fmt("PEM: {} contains no {} object", source, labels.front()));

@@ -11,10 +11,17 @@
    #include <botan/exceptn.h>
    #include <botan/hex.h>
    #include <botan/pem.h>
+   #include <botan/internal/fmt.h>
    #include <botan/internal/mem_utils.h>
 
    #if defined(BOTAN_HAS_PUBLIC_KEY_CRYPTO)
       #include <botan/pk_keys.h>
+   #endif
+
+   #if defined(BOTAN_HAS_X509_CERTIFICATES)
+      #include <botan/pkcs10.h>
+      #include <botan/x509_crl.h>
+      #include <botan/x509cert.h>
    #endif
 
 namespace Botan_Tests {
@@ -60,6 +67,54 @@ class PEM_Tests : public Test {
          return result;
       }
 
+      static Test::Result test_decode_bundle() {
+         Test::Result result("PEM bundle");
+
+         const auto decode = [](std::string_view input, bool skip_malformed) {
+            std::string out;
+            Botan::PEM_Code::decode_bundle(
+               input, {"A", "B"}, skip_malformed, [&](std::string_view label, std::span<const uint8_t> contents) {
+                  out += Botan::fmt("{}:{} ", label, Botan::hex_encode(contents));
+               });
+            return out;
+         };
+
+         const std::string a = Botan::PEM_Code::encode(std::vector<uint8_t>{1, 2, 3}, "A");
+         const std::string b = Botan::PEM_Code::encode(std::vector<uint8_t>{4, 5}, "B");
+         const std::string other = "-----BEGIN OTHER-----\nnot-base64!\n-----END OTHER-----\n";
+
+         const std::string mixed = "text\n" + b + other + "-----BEGINNING OF REPORT-----\n" + a + a;
+         for(const bool skip_malformed : {false, true}) {
+            result.test_str_eq("no objects", decode("just text\n", skip_malformed), "");
+            result.test_str_eq("objects in order", decode(mixed, skip_malformed), "B:0405 A:010203 A:010203 ");
+         }
+
+         const std::vector<std::pair<std::string, std::string>> malformed = {
+            {"bad base64", "-----BEGIN A-----\nQR==\n-----END A-----\n"},
+            {"no end", "-----BEGIN A-----\nAQID\n"},
+            {"other object with no end", "-----BEGIN OTHER-----\nAQID\n"},
+            {"mismatched end", "-----BEGIN A-----\nAQID\n-----END B-----\n"},
+         };
+
+         for(const auto& [what, bad] : malformed) {
+            const std::string between = Botan::fmt("{}{}{}", b, bad, a);
+            result.test_throws<Botan::Decoding_Error>(what + " is rejected", [&]() { decode(between, false); });
+            result.test_str_eq(what + " is skipped", decode(between, true), "B:0405 A:010203 ");
+            result.test_str_eq(what + " is skipped at the end", decode(Botan::fmt("{}{}", b, bad), true), "B:0405 ");
+         }
+
+         for(const bool skip_malformed : {false, true}) {
+            result.test_throws<Test_Error>("exceptions from the callback are not skipped", [&]() {
+               Botan::PEM_Code::decode_bundle(
+                  a, {"A"}, skip_malformed, [](std::string_view /*label*/, std::span<const uint8_t> /*contents*/) {
+                     throw Test_Error("callback");
+                  });
+            });
+         }
+
+         return result;
+      }
+
    #if defined(BOTAN_TARGET_OS_HAS_FILESYSTEM) && defined(BOTAN_HAS_PUBLIC_KEY_CRYPTO)
       static Test::Result test_parse_file_of_directory() {
          Test::Result result("parse_file of a directory");
@@ -67,6 +122,11 @@ class PEM_Tests : public Test {
          // libstdc++ throws std::ios_base::failure when reading a directory, while libc++ reads nothing
          const std::string dir = Test::data_dir("x509");
          result.test_throws<Botan::Exception>("Public_Key", [&]() { Botan::Public_Key::parse_file(dir); });
+      #if defined(BOTAN_HAS_X509_CERTIFICATES)
+         result.test_throws<Botan::Exception>("X509_Certificate", [&]() { Botan::X509_Certificate::parse_file(dir); });
+         result.test_throws<Botan::Exception>("X509_CRL", [&]() { Botan::X509_CRL::parse_file(dir); });
+         result.test_throws<Botan::Exception>("PKCS10_Request", [&]() { Botan::PKCS10_Request::parse_file(dir); });
+      #endif
 
          return result;
       }
@@ -110,7 +170,7 @@ class PEM_Tests : public Test {
             Botan::PEM_Code::decode_check_label(malformed_pem2, "BUNNY");
          });
 
-         std::vector<Test::Result> results = {result, test_decode_der_or_pem()};
+         std::vector<Test::Result> results = {result, test_decode_der_or_pem(), test_decode_bundle()};
    #if defined(BOTAN_TARGET_OS_HAS_FILESYSTEM) && defined(BOTAN_HAS_PUBLIC_KEY_CRYPTO)
          results.push_back(test_parse_file_of_directory());
    #endif

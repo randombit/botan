@@ -310,7 +310,7 @@ Certificate_13::Certificate_Entry::Certificate_Entry(TLS_Data_Reader& reader,
       //    certificate.
       const auto cert_bytes = reader.get_tls_length_value(3);
       try {
-         m_certificate = std::make_unique<X509_Certificate>(cert_bytes);
+         m_certificate = std::make_unique<X509_Certificate>(X509_Certificate::parse_der(cert_bytes));
 
          // We only need the public key for the leaf
          if(is_leaf) {

@@ -28,7 +28,7 @@ namespace {
 class OCSP_Tests final : public Test {
    private:
       static Botan::X509_Certificate load_test_X509_cert(const std::string& path) {
-         return Botan::X509_Certificate(Test::data_file(path));
+         return Botan::X509_Certificate::parse_file(Test::data_file(path));
       }
 
       static Botan::OCSP::Response load_test_OCSP_resp(const std::string& path) {
@@ -312,8 +312,8 @@ class OCSP_Tests final : public Test {
       static Test::Result test_request_encoding() {
          Test::Result result("OCSP request encoding");
 
-         const Botan::X509_Certificate end_entity(Test::data_file("x509/ocsp/gmail.pem"));
-         const Botan::X509_Certificate issuer(Test::data_file("x509/ocsp/google_g2.pem"));
+         const auto end_entity = Botan::X509_Certificate::parse_file(Test::data_file("x509/ocsp/gmail.pem"));
+         const auto issuer = Botan::X509_Certificate::parse_file(Test::data_file("x509/ocsp/google_g2.pem"));
 
          try {
             const Botan::OCSP::Request bogus(end_entity, issuer);

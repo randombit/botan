@@ -7,7 +7,6 @@
 
 #include <botan/tls_messages_12.h>
 
-#include <botan/data_src.h>
 #include <botan/tls_alert.h>
 #include <botan/tls_exceptn.h>
 #include <botan/tls_extensions.h>
@@ -62,9 +61,8 @@ Certificate_12::Certificate_12(std::span<const uint8_t> buf, const Policy& polic
          throw Decoding_Error("Certificate: Message malformed");
       }
 
-      DataSource_Memory cert_buf(&certs[3], cert_size);
       try {
-         m_certs.push_back(X509_Certificate(cert_buf));
+         m_certs.push_back(X509_Certificate::parse_der(std::span{&certs[3], cert_size}));
       } catch(Exception& e) {
          // bad_certificate would make more sense but BoGo expects decoding_error
          throw TLS_Exception(Alert::DecodeError, e.what());

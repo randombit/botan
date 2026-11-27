@@ -191,6 +191,7 @@ int botan_x509_cert_load_file(botan_x509_cert_t* cert_obj, const char* cert_path
 #if defined(BOTAN_HAS_X509_CERTIFICATES) && defined(BOTAN_TARGET_OS_HAS_FILESYSTEM)
 
    return ffi_guard_thunk(__func__, [=]() -> int {
+      // TODO(Botan4) uses a deprecated constructor, which guesses whether the input is DER or PEM
       auto c = std::make_unique<Botan::X509_Certificate>(cert_path);
       return ffi_new_object(cert_obj, std::move(c));
    });
@@ -225,6 +226,7 @@ int botan_x509_cert_load(botan_x509_cert_t* cert_obj, const uint8_t cert_bits[],
 
 #if defined(BOTAN_HAS_X509_CERTIFICATES)
    return ffi_guard_thunk(__func__, [=]() -> int {
+      // TODO(Botan4) uses a deprecated constructor, which guesses whether the input is DER or PEM
       Botan::DataSource_Memory bits(cert_bits, cert_bits_len);
       auto c = std::make_unique<Botan::X509_Certificate>(bits);
       return ffi_new_object(cert_obj, std::move(c));
@@ -1050,6 +1052,7 @@ int botan_x509_crl_load_file(botan_x509_crl_t* crl_obj, const char* crl_path) {
 #if defined(BOTAN_HAS_X509_CERTIFICATES) && defined(BOTAN_TARGET_OS_HAS_FILESYSTEM)
 
    return ffi_guard_thunk(__func__, [=]() -> int {
+      // TODO(Botan4) uses a deprecated constructor, which guesses whether the input is DER or PEM
       auto c = std::make_unique<Botan::X509_CRL>(crl_path);
       return ffi_new_object(crl_obj, std::move(c));
    });
@@ -1066,6 +1069,7 @@ int botan_x509_crl_load(botan_x509_crl_t* crl_obj, const uint8_t crl_bits[], siz
 
 #if defined(BOTAN_HAS_X509_CERTIFICATES)
    return ffi_guard_thunk(__func__, [=]() -> int {
+      // TODO(Botan4) uses a deprecated constructor, which guesses whether the input is DER or PEM
       Botan::DataSource_Memory bits(crl_bits, crl_bits_len);
       auto c = std::make_unique<Botan::X509_CRL>(bits);
       return ffi_new_object(crl_obj, std::move(c));

@@ -15,7 +15,7 @@ X509_Certificate_Cache::X509_Certificate_Cache(size_t max_entries) : m_max_entri
 
 X509_Certificate X509_Certificate_Cache::find_or_insert(std::span<const uint8_t> encoding) {
    if(m_max_entries == 0) {
-      return X509_Certificate(encoding);
+      return X509_Certificate::parse_der(encoding);
    }
 
    // Hash the DER
@@ -33,7 +33,7 @@ X509_Certificate X509_Certificate_Cache::find_or_insert(std::span<const uint8_t>
    }
 
    // Deserialize the certificate
-   X509_Certificate cert(encoding);
+   auto cert = X509_Certificate::parse_der(encoding);
 
    // Lock again
    const lock_guard_type<mutex_type> lock(m_mutex);

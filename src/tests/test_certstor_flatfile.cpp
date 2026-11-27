@@ -248,6 +248,49 @@ Test::Result find_cert_by_issuer_dn_and_serial_number() {
    return result;
 }
 
+std::vector<std::string> subject_cns(const Botan::Flatfile_Certificate_Store& store) {
+   std::vector<std::string> cns;
+   for(const auto& dn : store.all_subjects()) {
+      cns.push_back(dn.get_first_attribute("CN"));
+   }
+   std::sort(cns.begin(), cns.end());
+   return cns;
+}
+
+Test::Result trusted_certificates() {
+   Test::Result result("Flatfile Certificate Store - TRUSTED CERTIFICATE objects");
+
+   try {
+      const Botan::Flatfile_Certificate_Store certstore(Test::data_file("x509/misc/certstor/trusted_ca_bundle.pem"));
+      const auto cns = subject_cns(certstore);
+      result.test_sz_eq("all four roots loaded", cns.size(), 4);
+      result.test_is_true("generated root loaded", std::find(cns.begin(), cns.end(), "Generated Root") != cns.end());
+   } catch(std::exception& e) {
+      result.test_failure(e.what());
+   }
+
+   return result;
+}
+
+Test::Result mixed_bundle() {
+   Test::Result result("Flatfile Certificate Store - malformed and foreign objects are skipped");
+
+   try {
+      const Botan::Flatfile_Certificate_Store certstore(Test::data_file("x509/misc/certstor/mixed_ca_bundle.pem"));
+      const auto cns = subject_cns(certstore);
+      // The three roots of valid_ca_bundle.pem, but not the generated root,
+      // which only appears with malformed trust settings or a truncated body
+      result.test_sz_eq("three roots loaded", cns.size(), 3);
+      result.test_is_true("generated root skipped", std::find(cns.begin(), cns.end(), "Generated Root") == cns.end());
+      result.test_is_true("X509 CERTIFICATE label accepted",
+                          std::find(cns.begin(), cns.end(), "D-TRUST Root Class 3 CA 2 EV 2009") != cns.end());
+   } catch(std::exception& e) {
+      result.test_failure(e.what());
+   }
+
+   return result;
+}
+
 class Certstor_Flatfile_Tests final : public Test {
    public:
       std::vector<Test::Result> run() override {
@@ -263,6 +306,8 @@ class Certstor_Flatfile_Tests final : public Test {
          results.push_back(no_certificate_matches());
          results.push_back(certstore_contains_user_certificate());
          results.push_back(find_cert_by_issuer_dn_and_serial_number());
+         results.push_back(trusted_certificates());
+         results.push_back(mixed_bundle());
 
          return results;
       }

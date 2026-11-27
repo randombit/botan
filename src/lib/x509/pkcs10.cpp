@@ -38,9 +38,26 @@ PKCS10_Request::PKCS10_Request(DataSource& src) {
    load_data(src);
 }
 
+PKCS10_Request PKCS10_Request::parse_der(std::span<const uint8_t> der) {
+   PKCS10_Request req;
+   req.load_der(der);
+   return req;
+}
+
+PKCS10_Request PKCS10_Request::parse_pem(std::string_view pem) {
+   PKCS10_Request req;
+   req.load_pem(pem);
+   return req;
+}
+
+PKCS10_Request PKCS10_Request::parse_file(std::string_view path, Encoding_Format format) {
+   PKCS10_Request req;
+   req.load_file(path, format);
+   return req;
+}
+
 PKCS10_Request::PKCS10_Request(const std::vector<uint8_t>& vec) {
-   DataSource_Memory src(vec.data(), vec.size());
-   load_data(src);
+   load_der_prefix(vec);
 }
 
 #if defined(BOTAN_TARGET_OS_HAS_FILESYSTEM)
@@ -86,7 +103,7 @@ PKCS10_Request PKCS10_Request::create(const Private_Key& key,
 
    const std::vector<uint8_t> req = X509_Object::make_signed(*signer, rng, sig_algo, tbs_req.get_contents_unlocked());
 
-   return PKCS10_Request(req);
+   return PKCS10_Request::parse_der(req);
 }
 
 /*

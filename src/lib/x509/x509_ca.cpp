@@ -143,7 +143,7 @@ X509_Certificate X509_CA::make_cert(PK_Signer& signer,
    const size_t X509_CERT_VERSION = 3;
 
    // clang-format off
-   return X509_Certificate(X509_Object::make_signed(
+   return X509_Certificate::parse_der(X509_Object::make_signed(
       signer, rng, sig_algo,
       DER_Encoder().start_sequence()
          .start_explicit(0)
@@ -251,7 +251,7 @@ X509_CRL X509_CA::make_crl(const std::vector<CRL_Entry>& revoked,
       .get_contents_unlocked());
    // clang-format on
 
-   return X509_CRL(crl);
+   return X509_CRL::parse_der(crl);
 }
 
 }  // namespace Botan

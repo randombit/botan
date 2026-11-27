@@ -5,7 +5,7 @@
 #include <iostream>
 
 int main() {
-   const Botan::X509_Certificate cert("cert.pem");
+   const auto cert = Botan::X509_Certificate::parse_file("cert.pem");
    Botan::AutoSeeded_RNG rng;
    auto key = cert.subject_public_key();
    if(!key->check_key(rng, false)) {

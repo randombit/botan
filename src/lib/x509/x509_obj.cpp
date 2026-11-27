@@ -23,7 +23,8 @@ namespace Botan {
 */
 void X509_Object::load_data(DataSource& in) {
    try {
-      if(ASN1::maybe_BER(in) && !PEM_Code::matches(in)) {
+      // DER is not searched for PEM, since DER objects can contain PEM text
+      if(ASN1::maybe_BER(in)) {
          BER_Decoder dec(in, BER_Decoder::Limits::DER());
          decode_from(dec);
          // Call to verify_end omitted here since we have to sometimes decode
@@ -54,6 +55,53 @@ void X509_Object::load_data(DataSource& in) {
    } catch(Decoding_Error& e) {
       throw Decoding_Error(PEM_label() + " decoding", e);
    }
+}
+
+void X509_Object::load_der(std::span<const uint8_t> der) {
+   try {
+      BER_Decoder dec(der, BER_Decoder::Limits::DER());
+      decode_from(dec);
+      dec.verify_end();
+   } catch(Decoding_Error& e) {
+      throw Decoding_Error(PEM_label() + " decoding", e);
+   }
+}
+
+void X509_Object::load_der_prefix(std::span<const uint8_t> der) {
+   try {
+      BER_Decoder dec(der, BER_Decoder::Limits::DER());
+      decode_from(dec);
+   } catch(Decoding_Error& e) {
+      throw Decoding_Error(PEM_label() + " decoding", e);
+   }
+}
+
+std::vector<std::string> X509_Object::accepted_PEM_labels() const {
+   std::vector<std::string> labels = {PEM_label()};
+   for(auto&& alt_label : alternate_PEM_labels()) {
+      labels.push_back(alt_label);
+   }
+   return labels;
+}
+
+void X509_Object::load_pem(std::string_view pem) {
+   secure_vector<uint8_t> der;
+   try {
+      der = PEM_Code::decode_single(pem, accepted_PEM_labels(), "input").second;
+   } catch(Decoding_Error& e) {
+      throw Decoding_Error(PEM_label() + " decoding", e);
+   }
+   load_der(der);
+}
+
+void X509_Object::load_file(std::string_view path, Encoding_Format format) {
+   secure_vector<uint8_t> der;
+   try {
+      der = PEM_Code::decode_file(path, accepted_PEM_labels(), format).second;
+   } catch(Decoding_Error& e) {
+      throw Decoding_Error(PEM_label() + " decoding", e);
+   }
+   load_der(der);
 }
 
 const std::vector<uint8_t>& X509_Object::signature() const {

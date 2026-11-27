@@ -57,6 +57,7 @@
 #include <fstream>
 #include <functional>
 #include <iostream>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
@@ -513,20 +514,9 @@ class Shim_Credentials final : public Botan::Credentials_Manager {
       };
 
       static std::vector<Botan::X509_Certificate> read_chain(const std::string& path) {
-         std::vector<Botan::X509_Certificate> certs;
-         Botan::DataSource_Stream cert_stream(path);
-         uint8_t b = 0;
-         while(!cert_stream.end_of_data() && cert_stream.peek_byte(b) > 0) {
-            if(b == ' ' || b == '\n' || b == '\r' || b == '\t') {
-               cert_stream.discard_next(1);
-            } else {
-               certs.emplace_back(cert_stream);
-            }
-         }
-         if(certs.empty()) {
-            throw std::runtime_error("empty certificate file " + path);
-         }
-         return certs;
+         std::ifstream in(path, std::ios::binary);
+         return Botan::X509_Certificate::parse_pem_bundle(
+            std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>{}));
       }
 
       // The runner's key-type name for a loaded chain, from the leaf.
@@ -1592,9 +1582,8 @@ int main(int argc, char* argv[]) {
       try {
          bool all_pss = true;
          for(const auto& ch : cfg.credentials.chains) {
-            Botan::DataSource_Stream cert_stream(ch.cert_file);
-            const Botan::X509_Certificate leaf(cert_stream);
-            if(leaf.subject_public_key_algo().oid() != Botan::OID("1.2.840.113549.1.1.10")) {
+            const auto chain = Shim_Credentials::read_chain(ch.cert_file);
+            if(chain.front().subject_public_key_algo().oid() != Botan::OID("1.2.840.113549.1.1.10")) {
                all_pss = false;
             }
          }
