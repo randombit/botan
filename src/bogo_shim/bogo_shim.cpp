@@ -15,6 +15,7 @@
 #include <botan/chacha_rng.h>
 #include <botan/credentials_manager.h>
 #include <botan/data_src.h>
+#include <botan/dl_group.h>
 #include <botan/hash.h>
 #include <botan/hex.h>
 #include <botan/mem_ops.h>
@@ -39,7 +40,12 @@
 #include <botan/internal/stl_util.h>
 #include <botan/internal/target_info.h>
 
+#if defined(BOTAN_HAS_TLS_12)
+   #include <botan/tls_messages_12.h>
+#endif
+
 #if defined(BOTAN_HAS_TLS_13)
+   #include <botan/tls_messages_13.h>
    #include <botan/tls_psk_13.h>
 #endif
 
@@ -53,6 +59,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <sstream>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -657,6 +664,30 @@ class Shim_Arguments final {
          return Botan::to_u32bit(get_opt(key));
       }
 
+      // For int options which may be negative (eg -1 for "no credential")
+      int64_t get_signed_int_opt(const std::string& key) const {
+         if(!m_int_opts.contains(key)) {
+            throw Shim_Exception("Unknown int key " + key);
+         }
+         return std::stoll(get_opt(key));
+      }
+
+      /*
+      * BoGo's -on-initial-X and -on-resume-X override -X for the initial or
+      * resumption connections. Returns the name of the option or flag that
+      * applies to this connection.
+      */
+      std::string resolve_for_connection(const std::string& key, bool is_resume_connection) const {
+         std::string prefixed = (is_resume_connection ? "on-resume-" : "on-initial-") + key;
+         if(m_flags.contains(prefixed) && m_parsed_flags.contains(prefixed)) {
+            return prefixed;
+         }
+         if(m_all_options.contains(prefixed) && option_used(prefixed)) {
+            return prefixed;
+         }
+         return key;
+      }
+
       std::vector<size_t> get_int_vec_opt(const std::string& key) const {
          if(!m_int_vec_opts.contains(key)) {
             throw Shim_Exception("Unknown int vec key " + key);
@@ -725,6 +756,9 @@ struct Shim_Credential {
       enum class Kind : uint8_t { X509, RPK, PSK };
 
       Kind kind = Kind::X509;
+      // Position in the list of `-new-*-credential` blocks, as BoringSSL numbers
+      // them for -expect-selected-credential; -1 for the legacy -cert-file/-key-file
+      int number = -1;
       std::string cert_file;
       std::string key_file;
       Botan::secure_vector<uint8_t> psk_key;
@@ -752,6 +786,8 @@ std::vector<Shim_Credential> parse_credential_blocks(const std::vector<std::stri
       }
    };
 
+   int next_number = 0;
+
    for(size_t i = 1; i < argv.size(); ++i) {
       const auto& arg = argv[i];
 
@@ -759,6 +795,7 @@ std::vector<Shim_Credential> parse_credential_blocks(const std::vector<std::stri
          flush();
          Shim_Credential block;
          block.kind = k;
+         block.number = next_number++;
          current = std::move(block);
       };
 
@@ -768,9 +805,14 @@ std::vector<Shim_Credential> parse_credential_blocks(const std::vector<std::stri
          start_block(Shim_Credential::Kind::RPK);
       } else if(arg == "-new-psk-credential") {
          start_block(Shim_Credential::Kind::PSK);
-      } else if(arg.starts_with("-on-resume-new-") || arg.starts_with("-new-")) {
-         // Unsupported credential block kind (resume, SPAKE2+, delegated, etc.).
+      } else if(arg.starts_with("-on-resume-new-")) {
+         // Unsupported resumption credential block
          flush();
+      } else if(arg.starts_with("-new-")) {
+         // Unsupported credential block kind (SPAKE2+, delegated, etc.); it still
+         // takes a position in BoringSSL's numbering of the credentials
+         flush();
+         next_number++;
       } else if(current.has_value()) {
          const auto take_arg = [&]() -> std::optional<std::string> {
             if(i + 1 < argv.size()) {
@@ -806,8 +848,8 @@ std::vector<Shim_Credential> parse_credential_blocks(const std::vector<std::stri
          } else if(arg == "-psk-importer-sha384") {
             current->psk_hash = "SHA-384";
          }
-         // Other per-credential fields (ocsp-response, signing-prefs, must-match-issuer,
-         // signed-cert-timestamps, trust-anchor-id, delegated-credential, pake-*) are
+         // Other per-credential fields (ocsp-response, signing-prefs,
+         // signed-cert-timestamps, delegated-credential, pake-*) are
          // accepted by the global parser but their semantics are not enforced here.
       }
    }
@@ -863,7 +905,7 @@ std::unique_ptr<Shim_Arguments> parse_options(char* argv[]) {
    const std::set<std::string> bogo_shim_flags = {
       "allow-false-start-without-alpn",
       "allow-unknown-alpn-protos",
-      "async",
+      "async",  // BoringSSL non-blocking IO; Botan's API does not block
       "cbc-record-splitting",
       "check-close-notify",
       "decline-alpn",
@@ -879,7 +921,6 @@ std::unique_ptr<Shim_Arguments> parse_options(char* argv[]) {
       "enforce-rsa-key-usage",
       //"expect-accept-early-data",
       "expect-extended-master-secret",
-      "expect-no-offer-early-data",
       "expect-no-peer-cert",
       "expect-no-secure-renegotiation",
       "expect-no-session",
@@ -888,27 +929,25 @@ std::unique_ptr<Shim_Arguments> parse_options(char* argv[]) {
       "expect-secure-renegotiation",
       "expect-session-id",
       "expect-session-miss",
-      "expect-sha256-client-cert",
       "expect-ticket-renewal",
-      "expect-ticket-supports-early-data",
       //"expect-tls13-downgrade",
       "expect-verify-result",
       "expect-no-hrr",
       "expect-hrr",
-      //"export-traffic-secrets",
+      "export-traffic-secrets",
       "fail-cert-callback",
       //"fail-ddos-callback",
       //"fail-early-callback",
       "fail-ocsp-callback",
       "fallback-scsv",
       //"false-start",
-      "forbid-renegotiation-after-handshake",
+      "forbid-renegotiation-after-handshake",  // Botan's default unless renegotiation is enabled
       "handoff",
       "handshake-never-done",
       "handshake-twice",
       "handshaker-resume",
       //"ignore-tls13-downgrade",
-      "implicit-handshake",
+      "implicit-handshake",  // Botan always starts the handshake implicitly
       "install-cert-compression-algs",
       "install-ddos-callback",
       "ipv6",
@@ -919,14 +958,13 @@ std::unique_ptr<Shim_Arguments> parse_options(char* argv[]) {
       "new-psk-credential",
       "new-rpk-credential",
       "new-x509-credential",
-      "must-match-issuer",
       "no-check-client-certificate-type",
       "no-check-ecdsa-curve",
-      "no-op-extra-handshake",
+      "no-op-extra-handshake",  // No equivalent of calling SSL_do_handshake again
       "no-rsa-pss-rsae-certs",
       "no-ticket",
-      "no-tls1",
-      "no-tls11",
+      "no-tls1",   // Botan does not support TLS 1.0
+      "no-tls11",  // Botan does not support TLS 1.1
       "no-tls12",
       "no-tls13",
       "on-resume-expect-no-session",
@@ -934,7 +972,7 @@ std::unique_ptr<Shim_Arguments> parse_options(char* argv[]) {
       "on-resume-no-ticket",
       //"on-resume-psk-importer-sha256",
       //"on-resume-psk-importer-sha384",
-      //"on-resume-verify-fail",
+      "on-resume-verify-fail",
       //"partial-write",
       //"peek-then-read",
       "psk-importer-sha256",
@@ -952,12 +990,12 @@ std::unique_ptr<Shim_Arguments> parse_options(char* argv[]) {
       "send-alert",
       "server",
       "server-preference",
-      "set-ocsp-in-callback",
+      "set-ocsp-in-callback",  // Botan always gets the OCSP response from a callback
       "shim-shuts-down",
       "shim-writes-first",
       //"tls-unique",
       "use-custom-verify-callback",
-      "use-early-callback",
+      "use-early-callback",  // Botan always gets credentials from the Credentials_Manager during the handshake
       "use-export-context",
       "use-exporter-between-reads",
       "use-ocsp-callback",
@@ -980,8 +1018,6 @@ std::unique_ptr<Shim_Arguments> parse_options(char* argv[]) {
       "expect-alpn",
       "expect-client-ca-list",
       "expect-early-data-reason",
-      "expect-late-alpn",
-      "expect-msg-callback",
       //"expect-next-proto",
       "expect-peer-cert-file",
       "expect-server-name",
@@ -1009,7 +1045,6 @@ std::unique_ptr<Shim_Arguments> parse_options(char* argv[]) {
       "expect-peer-rpk-sha256",
       "delegated-credential",
       "signed-cert-timestamps",
-      "trust-anchor-id",
       //"expect-quic-transport-params",
       //"expect-signed-cert-timestamps",
       "ocsp-response",
@@ -1026,17 +1061,12 @@ std::unique_ptr<Shim_Arguments> parse_options(char* argv[]) {
    };
 
    const std::set<std::string> bogo_shim_int_opts{
-      "expect-cipher-aes",
-      "expect-cipher-no-aes",
-      "expect-client-certificate-type",
       "expect-curve-id",
       "expect-selected-credential",
       "on-initial-expect-selected-credential",
       "on-resume-expect-selected-credential",
       "expect-peer-certificate-type",
       "expect-peer-signature-algorithm",
-      "expect-ticket-age-skew",
-      "expect-token-binding-param",
       "expect-total-renegotiations",
       "expect-version",
       //"export-early-keying-material",
@@ -1058,10 +1088,12 @@ std::unique_ptr<Shim_Arguments> parse_options(char* argv[]) {
 
    const std::set<std::string> bogo_shim_int_vec_opts{
       "accepted-peer-cert-types",
+      "available-client-cert-types",
       "curves",
       "expect-peer-verify-pref",
       "key-shares",
       "signing-prefs",
+      "tls13-ciphers",
       "verify-prefs",
    };
 
@@ -1079,6 +1111,10 @@ class Shim_Policy final : public Botan::TLS::Policy {
       explicit Shim_Policy(const Shim_Arguments& args) : m_args(args), m_sessions(0) {}
 
       void incr_session_established() { m_sessions += 1; }
+
+      // Needed for -export-traffic-secrets, which reads the secrets from
+      // Callbacks::tls_ssl_key_log_data
+      bool allow_ssl_key_log_file() const override { return m_args.flag_set("export-traffic-secrets"); }
 
       std::vector<std::string> allowed_ciphers() const override {
          std::vector<std::string> allowed_without_aes = {
@@ -1338,10 +1374,15 @@ class Shim_Policy final : public Botan::TLS::Policy {
          // certificate type on the client side, disable TLS 1.2 so the TLS 1.3
          // ClientHello builder does not filter RawPublicKey out of the
          // advertised certificate_type extension.
-         if(m_args.option_used("accepted-peer-cert-types") && !m_args.flag_set("server")) {
-            for(const size_t t : m_args.get_int_vec_opt("accepted-peer-cert-types")) {
-               if(static_cast<Botan::TLS::Certificate_Type>(t) == Botan::TLS::Certificate_Type::RawPublicKey) {
-                  return false;
+         if(!m_args.flag_set("server")) {
+            for(const auto* opt : {"accepted-peer-cert-types", "available-client-cert-types"}) {
+               if(!m_args.option_used(opt)) {
+                  continue;
+               }
+               for(const size_t t : m_args.get_int_vec_opt(opt)) {
+                  if(static_cast<Botan::TLS::Certificate_Type>(t) == Botan::TLS::Certificate_Type::RawPublicKey) {
+                     return false;
+                  }
                }
             }
          }
@@ -1452,7 +1493,16 @@ class Shim_Policy final : public Botan::TLS::Policy {
             }
             return types;
          }
-         // As a client, advertise the cert types we have credentials for.
+         // As a client, advertise the cert types requested by the test, which
+         // need not match the configured credentials
+         if(m_args.option_used("available-client-cert-types") && !m_args.flag_set("server")) {
+            std::vector<Botan::TLS::Certificate_Type> types;
+            for(const size_t t : m_args.get_int_vec_opt("available-client-cert-types")) {
+               types.push_back(static_cast<Botan::TLS::Certificate_Type>(t));
+            }
+            return types;
+         }
+         // Otherwise, as a client, advertise the cert types we have credentials for.
          if(!m_args.flag_set("server")) {
             if(auto types = configured_credential_types(); !types.empty()) {
                return types;
@@ -1516,6 +1566,14 @@ class Shim_Policy final : public Botan::TLS::Policy {
 
 std::vector<uint16_t> Shim_Policy::ciphersuite_list(Botan::TLS::Protocol_Version version) const {
    std::vector<uint16_t> ciphersuite_codes;
+
+   // -tls13-ciphers gives the TLS 1.3 suites in order of preference
+   if(!version.is_pre_tls_13() && m_args.option_used("tls13-ciphers")) {
+      for(const size_t suite : m_args.get_int_vec_opt("tls13-ciphers")) {
+         ciphersuite_codes.push_back(static_cast<uint16_t>(suite));
+      }
+      return ciphersuite_codes;
+   }
 
    const std::string cipher_limit = m_args.get_string_opt_or_else("cipher", "");
    if(cipher_limit ==
@@ -1626,6 +1684,20 @@ class Shim_Credentials final : public Botan::Credentials_Manager {
       }
 
    public:
+      void reset_selected_credential() { m_selected_credential = -1; }
+
+      // The credential used for this connection, numbered as BoringSSL does
+      int selected_credential(const Botan::TLS::Session_Summary& session) const {
+         if(const auto& psk_identity = session.external_psk_identity()) {
+            const auto i = m_psk_identity_numbers.find(*psk_identity);
+            return (i != m_psk_identity_numbers.end()) ? i->second : -1;
+         }
+         if(session.was_resumption()) {
+            return -1;
+         }
+         return m_selected_credential;
+      }
+
       std::vector<Botan::Certificate_Store*> trusted_certificate_authorities(const std::string& type,
                                                                              const std::string& context) override {
          if(m_args.flag_set("server") && type != "tls-server") {
@@ -1693,6 +1765,7 @@ class Shim_Credentials final : public Botan::Credentials_Manager {
                   continue;
                }
 
+               m_psk_identity_numbers[imported.identity()] = cred.number;
                psks.push_back(std::move(imported));
             }
          }
@@ -1765,6 +1838,7 @@ class Shim_Credentials final : public Botan::Credentials_Manager {
          for(const auto& cred : m_credentials) {
             if(cred.kind == Shim_Credential::Kind::X509 && !cred.cert_chain.empty() &&
                cred.cert_chain.front() == cert) {
+               m_selected_credential = cred.number;
                return cred.key;
             }
          }
@@ -1780,6 +1854,7 @@ class Shim_Credentials final : public Botan::Credentials_Manager {
                continue;
             }
             if(cred.raw_public_key->public_key_bits() == wanted) {
+               m_selected_credential = cred.number;
                return cred.key;
             }
          }
@@ -1792,16 +1867,24 @@ class Shim_Credentials final : public Botan::Credentials_Manager {
       std::optional<std::string> m_psk_identity;
       Botan::Certificate_Store_In_Memory m_trust_roots;
       std::vector<Shim_Credential> m_credentials;
+      int m_selected_credential = -1;
+      std::map<std::string, int> m_psk_identity_numbers;
 };
 
 class Shim_Callbacks final : public Botan::TLS::Callbacks {
    public:
-      Shim_Callbacks(const Shim_Arguments& args, Shim_Socket& socket, Shim_Policy& policy) :
+      Shim_Callbacks(const Shim_Arguments& args,
+                     Shim_Socket& socket,
+                     Shim_Policy& policy,
+                     const Shim_Credentials& creds,
+                     bool is_resume_connection) :
             m_channel(nullptr),
             m_args(args),
             m_policy(policy),
+            m_creds(creds),
             m_socket(socket),
             m_is_datagram(args.flag_set("dtls")),
+            m_is_resume_connection(is_resume_connection),
             m_sessions_established(0),
             m_got_close(false),
             m_hello_retry_request(false),
@@ -1886,7 +1969,11 @@ class Shim_Callbacks final : public Botan::TLS::Callbacks {
             }
          }
 
-         return Botan::TLS::Callbacks::tls_verify_message(key, padding, format, msg, sig);
+         const bool ok = Botan::TLS::Callbacks::tls_verify_message(key, padding, format, msg, sig);
+         if(ok) {
+            m_peer_signature_padding = std::string(padding);
+         }
+         return ok;
       }
 
       void tls_verify_cert_chain(const std::vector<Botan::X509_Certificate>& cert_chain,
@@ -1901,7 +1988,7 @@ class Shim_Callbacks final : public Botan::TLS::Callbacks {
                                             "Simulated OCSP callback failure");
          }
 
-         if(m_args.flag_set("verify-fail")) {
+         if(should_fail_verification()) {
             auto alert = Botan::TLS::Alert::HandshakeFailure;
             if(m_args.flag_set("use-custom-verify-callback")) {
                alert = Botan::TLS::Alert::CertificateUnknown;
@@ -1914,6 +2001,7 @@ class Shim_Callbacks final : public Botan::TLS::Callbacks {
             for(const auto* const roots : trusted_roots) {
                if(roots->contains(cert_chain.front())) {
                   shim_log("Trusting self-signed certificate");
+                  m_peer_verified = true;
                   return;
                }
             }
@@ -1923,13 +2011,14 @@ class Shim_Callbacks final : public Botan::TLS::Callbacks {
 
          Botan::TLS::Callbacks::tls_verify_cert_chain(
             cert_chain, ocsp_responses, trusted_roots, usage, "" /* hostname */, policy);
+         m_peer_verified = true;
       }
 
       void tls_verify_raw_public_key(std::span<const uint8_t> raw_public_key_info,
                                      Botan::Usage_Type /*usage*/,
                                      std::string_view /*hostname*/,
                                      const Botan::TLS::Policy& /*policy*/) override {
-         if(m_args.flag_set("verify-fail")) {
+         if(should_fail_verification()) {
             auto alert = Botan::TLS::Alert::HandshakeFailure;
             if(m_args.flag_set("use-custom-verify-callback")) {
                alert = Botan::TLS::Alert::CertificateUnknown;
@@ -1946,6 +2035,37 @@ class Shim_Callbacks final : public Botan::TLS::Callbacks {
                throw Botan::TLS::TLS_Exception(Botan::TLS::Alert::CertificateUnknown,
                                                "Raw public key SHA-256 did not match -expect-peer-rpk-sha256");
             }
+         }
+
+         m_peer_verified = true;
+      }
+
+      // The TLS 1.2 session summary does not include the key exchange group, so
+      // record it here for -expect-curve-id. (TLS 1.3 uses Session_Summary.)
+      std::unique_ptr<Botan::PK_Key_Agreement_Key> tls_generate_ephemeral_key(
+         const std::variant<Botan::TLS::Group_Params, Botan::DL_Group>& group,
+         Botan::RandomNumberGenerator& rng) override {
+         if(const auto* group_params = std::get_if<Botan::TLS::Group_Params>(&group)) {
+            m_tls12_kex_group = *group_params;
+         }
+         return Botan::TLS::Callbacks::tls_generate_ephemeral_key(group, rng);
+      }
+
+      // In TLS 1.3, new sessions arrive in post-handshake NewSessionTicket messages
+      bool tls_should_persist_resumption_information(const Botan::TLS::Session& session) override {
+         if(!session.version().is_pre_tls_13()) {
+            m_got_new_session = true;
+         }
+         return Botan::TLS::Callbacks::tls_should_persist_resumption_information(session);
+      }
+
+      void tls_ssl_key_log_data(std::string_view label,
+                                std::span<const uint8_t> /*client_random*/,
+                                std::span<const uint8_t> secret) const override {
+         if(label == "CLIENT_TRAFFIC_SECRET_0") {
+            m_client_traffic_secret.assign(secret.begin(), secret.end());
+         } else if(label == "SERVER_TRAFFIC_SECRET_0") {
+            m_server_traffic_secret.assign(secret.begin(), secret.end());
          }
       }
 
@@ -2076,9 +2196,28 @@ class Shim_Callbacks final : public Botan::TLS::Callbacks {
                shim_exit_with_error("Expected extended maseter secret");
             }
          }
+
+         m_session_version = session.version();
+
+         // A TLS 1.2 client gets a new session from a full handshake that
+         // provides a session ID or ticket, or from a resumption where the
+         // server renews the ticket
+         if(!m_args.flag_set("server") && session.version().is_pre_tls_13()) {
+            const auto& ticket = session.session_ticket();
+            const bool new_ticket = ticket.has_value() && !ticket->get().empty();
+            m_got_new_session = new_ticket || (!session.was_resumption() && !session.session_id().empty());
+         }
+
+         // Checked once the session is activated: a TLS 1.3 client reports the
+         // session as established before sending its own certificate
+         m_session_summary.emplace(session);
       }
 
       void tls_session_activated() override {
+         if(m_session_summary.has_value()) {
+            check_session_expectations(*m_session_summary);
+         }
+
          if(m_args.flag_set("send-alert")) {
             m_channel->send_fatal_alert(Botan::TLS::Alert::DecompressionFailure);
             return;
@@ -2086,10 +2225,34 @@ class Shim_Callbacks final : public Botan::TLS::Callbacks {
 
          if(const size_t length = m_args.get_int_opt_or_else("export-keying-material", 0)) {
             const std::string label = m_args.get_string_opt("export-label");
-            const std::string context = m_args.get_string_opt("export-context");
+            // Botan treats an empty context as no context
+            const std::string context =
+               m_args.flag_set("use-export-context") ? m_args.get_string_opt("export-context") : "";
             const auto exported = m_channel->key_material_export(label, context, length);
             shim_log("Sending " + std::to_string(length) + " bytes of key material");
             m_channel->send(exported.bits_of());
+         }
+
+         if(m_args.flag_set("export-traffic-secrets")) {
+            // Send the application traffic secrets as the runner expects them:
+            // a little-endian 16-bit length followed by our read and write secrets
+            const bool is_server = m_args.flag_set("server");
+            const auto& read_secret = is_server ? m_client_traffic_secret : m_server_traffic_secret;
+            const auto& write_secret = is_server ? m_server_traffic_secret : m_client_traffic_secret;
+
+            if(read_secret.empty() || read_secret.size() != write_secret.size() || read_secret.size() > 0xFFFF) {
+               throw Shim_Exception("Application traffic secrets were not exported");
+            }
+
+            const auto secret_len = static_cast<uint16_t>(read_secret.size());
+            const std::vector<uint8_t> len_bytes = {Botan::get_byte<1>(secret_len), Botan::get_byte<0>(secret_len)};
+            m_channel->send(Botan::concat(len_bytes, read_secret, write_secret));
+         }
+
+         if(m_args.flag_set("shim-writes-first") && m_sessions_established == 1) {
+            // BoringSSL's default -shim-initial-write
+            const std::vector<uint8_t> hello = {'h', 'e', 'l', 'l', 'o'};
+            m_channel->send(hello);
          }
 
          const std::string alpn = m_channel->application_protocol();
@@ -2188,9 +2351,198 @@ class Shim_Callbacks final : public Botan::TLS::Callbacks {
          if(msg.type() == Botan::TLS::Handshake_Type::HelloRetryRequest) {
             m_hello_retry_request = true;
          }
+
+         // Record what the peer sent for the -expect-* checks. This callback
+         // may also see our own messages, so only look at the ones the peer sends.
+         if(m_args.flag_set("server")) {
+            if(const auto* client_hello = dynamic_cast<const Botan::TLS::Client_Hello*>(&msg)) {
+               m_peer_verify_prefs = client_hello->signature_schemes();
+               if(auto sni = client_hello->sni_hostname(); !sni.empty()) {
+                  m_sni = std::move(sni);
+               }
+            }
+         } else {
+#if defined(BOTAN_HAS_TLS_12)
+            if(const auto* cert_req = dynamic_cast<const Botan::TLS::Certificate_Request_12*>(&msg)) {
+               m_peer_verify_prefs = cert_req->signature_schemes();
+               m_client_ca_list = cert_req->acceptable_CAs();
+               std::vector<uint8_t> cert_types;
+               for(const auto& type : cert_req->acceptable_cert_types()) {
+                  if(type == "RSA") {
+                     cert_types.push_back(1);  // rsa_sign
+                  } else if(type == "ECDSA") {
+                     cert_types.push_back(64);  // ecdsa_sign
+                  }
+               }
+               m_certificate_types = std::move(cert_types);
+            }
+#endif
+#if defined(BOTAN_HAS_TLS_13)
+            if(const auto* cert_req = dynamic_cast<const Botan::TLS::Certificate_Request_13*>(&msg)) {
+               m_peer_verify_prefs = cert_req->signature_schemes();
+               m_client_ca_list = cert_req->acceptable_CAs();
+            }
+#endif
+         }
+      }
+
+      // Checks that can only be done at the end of the connection
+      void check_end_of_connection() const {
+         if(!m_session_version.has_value() || m_args.flag_set("server")) {
+            return;
+         }
+
+         // TLS 1.3 tickets arrive after the handshake, so this must wait until now
+         const bool expect_no_session =
+            m_args.flag_set(m_args.resolve_for_connection("expect-no-session", m_is_resume_connection));
+         if(expect_no_session && m_got_new_session) {
+            throw Shim_Exception("A new session was cached, but none was expected");
+         }
+
+         if(m_is_resume_connection && m_args.flag_set("expect-ticket-renewal") && m_session_version->is_pre_tls_13() &&
+            !m_got_new_session) {
+            throw Shim_Exception("The session ticket was not renewed");
+         }
       }
 
    private:
+      bool should_fail_verification() const {
+         return m_args.flag_set("verify-fail") || (m_is_resume_connection && m_args.flag_set("on-resume-verify-fail"));
+      }
+
+      // Checks of the -expect-* options which can be done once the handshake is complete
+      void check_session_expectations(const Botan::TLS::Session_Summary& session) const {
+         const auto for_connection = [&](const std::string& name) {
+            return m_args.resolve_for_connection(name, m_is_resume_connection);
+         };
+
+         // The peer's certificate, if it sent one, must have been verified.
+         // Botan stores a session only after verifying the peer, so a resumed
+         // session was verified in an earlier connection.
+         const bool peer_sent_credential = !session.peer_certs().empty() || !session.peer_raw_public_key_info().empty();
+         if(m_args.flag_set("expect-verify-result") && !session.was_resumption() && peer_sent_credential &&
+            !m_peer_verified) {
+            shim_exit_with_error("The peer's certificate was not verified");
+         }
+
+         // tls_verify_message checks the scheme of each signature as it is
+         // verified; also check that there was one
+         if(m_args.option_used("expect-peer-signature-algorithm") && !session.was_resumption() &&
+            !m_peer_signature_padding.has_value()) {
+            shim_exit_with_error("No signature from the peer was verified");
+         }
+
+         if(const auto opt = for_connection("expect-selected-credential"); m_args.option_used(opt)) {
+            const int64_t expected = m_args.get_signed_int_opt(opt);
+            const int selected = m_creds.selected_credential(session);
+            if(selected != expected) {
+               shim_exit_with_error(Botan::fmt("Credential {} was used, wanted {}", selected, expected));
+            }
+         }
+
+         if(const auto opt = for_connection("expect-curve-id"); m_args.option_used(opt)) {
+            const auto expected = Botan::TLS::Group_Params(static_cast<uint16_t>(m_args.get_int_opt(opt)));
+            const std::optional<std::string> group = [&]() -> std::optional<std::string> {
+               if(session.version().is_pre_tls_13()) {
+                  // Not known if the session was resumed, as there was no key exchange
+                  return m_tls12_kex_group.has_value() ? m_tls12_kex_group->to_string() : std::nullopt;
+               }
+               return session.kex_parameters();
+            }();
+
+            if(!group.has_value()) {
+               shim_exit_with_error("The key exchange group is not known");
+            }
+            if(group != expected.to_string()) {
+               shim_exit_with_error(
+                  Botan::fmt("Key exchange group was {}, wanted {}", *group, expected.to_string().value_or("unknown")));
+            }
+         }
+
+         if(m_args.option_used("expect-peer-certificate-type")) {
+            const auto expected = m_args.get_int_opt("expect-peer-certificate-type");
+            const auto peer_type = session.peer_credential_type().value_or(Botan::TLS::Certificate_Type::X509);
+            if(static_cast<size_t>(peer_type) != expected) {
+               shim_exit_with_error(
+                  Botan::fmt("Peer certificate type was {}, wanted {}", static_cast<size_t>(peer_type), expected));
+            }
+         }
+
+         if(m_is_resume_connection && m_args.flag_set("expect-session-miss") && session.was_resumption()) {
+            shim_exit_with_error("The session was unexpectedly resumed");
+         }
+
+         if(m_args.flag_set("expect-no-peer-cert") &&
+            (!session.peer_certs().empty() || !session.peer_raw_public_key_info().empty())) {
+            shim_exit_with_error("Received an unexpected peer certificate");
+         }
+
+         if(m_args.option_used("expect-peer-cert-file")) {
+            std::vector<Botan::X509_Certificate> expected;
+            Botan::DataSource_Stream in(m_args.get_string_opt("expect-peer-cert-file"));
+            while(!in.end_of_data()) {
+               try {
+                  expected.emplace_back(in);
+               } catch(...) {}
+            }
+            if(session.peer_certs() != expected) {
+               shim_exit_with_error("The peer's certificate chain did not match -expect-peer-cert-file");
+            }
+         }
+
+         if(m_args.option_used("expect-server-name")) {
+            // As a client, the name we sent
+            const std::optional<std::string> server_name =
+               m_args.flag_set("server") ? m_sni : m_args.get_string_opt_or_else("host-name", "");
+            if(server_name != m_args.get_string_opt("expect-server-name")) {
+               shim_exit_with_error("The server name did not match -expect-server-name");
+            }
+         }
+
+         if(m_args.option_used("expect-early-data-reason")) {
+            // Botan has no support for 0-RTT, so it is never enabled
+            if(const auto expected = m_args.get_string_opt("expect-early-data-reason"); expected != "disabled") {
+               shim_exit_with_error(Botan::fmt("Early data reason was 'disabled', expected '{}'", expected));
+            }
+         }
+
+         if(m_args.option_used("expect-peer-verify-pref")) {
+            std::vector<size_t> peer_prefs;
+            if(m_peer_verify_prefs.has_value()) {
+               peer_prefs.reserve(m_peer_verify_prefs->size());
+               for(const auto& scheme : *m_peer_verify_prefs) {
+                  peer_prefs.push_back(static_cast<size_t>(scheme.wire_code()));
+               }
+            }
+            if(peer_prefs != m_args.get_int_vec_opt("expect-peer-verify-pref")) {
+               shim_exit_with_error("The peer's signature algorithm preferences did not match");
+            }
+         }
+
+         if(m_args.option_used("expect-client-ca-list")) {
+            // Comma separated hex encoded DER names
+            std::ostringstream names;
+            for(const auto& dn : m_client_ca_list.value_or(std::vector<Botan::X509_DN>{})) {
+               if(names.tellp() > 0) {
+                  names << ",";
+               }
+               names << Botan::hex_encode(dn.DER_encode(), false);
+            }
+            const std::string received = names.str();
+            const std::string expected = m_args.get_string_opt("expect-client-ca-list");
+            if(received != expected) {
+               shim_exit_with_error(
+                  Botan::fmt("The CA list in the CertificateRequest was {}, expected {}", received, expected));
+            }
+         }
+
+         if(m_args.option_used("expect-certificate-types")) {
+            if(m_certificate_types != m_args.get_b64_opt("expect-certificate-types")) {
+               shim_exit_with_error("The certificate types in the CertificateRequest did not match");
+            }
+         }
+      }
+
       struct Deferred_Operation {
             uint64_t deadline_ms;
             std::function<void()> op;
@@ -2203,8 +2555,10 @@ class Shim_Callbacks final : public Botan::TLS::Callbacks {
       Botan::TLS::Channel* m_channel;
       const Shim_Arguments& m_args;
       Shim_Policy& m_policy;
+      const Shim_Credentials& m_creds;
       Shim_Socket& m_socket;
       const bool m_is_datagram;
+      const bool m_is_resume_connection;
       size_t m_sessions_established;
       bool m_got_close;
       bool m_hello_retry_request;
@@ -2213,6 +2567,21 @@ class Shim_Callbacks final : public Botan::TLS::Callbacks {
       // (BoGo's wire unit) to avoid rounding errors
       uint64_t m_dtls_timer_ns = 0;
       std::vector<Deferred_Operation> m_deferred_operations;
+      // Written by the (const) tls_ssl_key_log_data callback
+      mutable std::vector<uint8_t> m_client_traffic_secret;
+      mutable std::vector<uint8_t> m_server_traffic_secret;
+
+      // State recorded during the handshake for the -expect-* checks
+      std::optional<Botan::TLS::Session_Summary> m_session_summary;
+      std::optional<Botan::TLS::Protocol_Version> m_session_version;
+      bool m_peer_verified = false;
+      std::optional<std::string> m_peer_signature_padding;
+      std::optional<Botan::TLS::Group_Params> m_tls12_kex_group;
+      bool m_got_new_session = false;
+      std::optional<std::string> m_sni;
+      std::optional<std::vector<Botan::TLS::Signature_Scheme>> m_peer_verify_prefs;
+      std::optional<std::vector<Botan::X509_DN>> m_client_ca_list;
+      std::optional<std::vector<uint8_t>> m_certificate_types;
 };
 
 }  // namespace
@@ -2268,7 +2637,8 @@ int main(int /*argc*/, char* argv[]) {
             socket.write(shim_id.data(), shim_id.size());
 
             const auto policy = std::make_shared<Shim_Policy>(*args);
-            const auto callbacks = std::make_shared<Shim_Callbacks>(*args, socket, *policy);
+            creds->reset_selected_credential();
+            const auto callbacks = std::make_shared<Shim_Callbacks>(*args, socket, *policy, *creds, i > 0);
 
             if(args->option_used("resumption-delay") && i > 0) {
                shim_log("skewing the clock by " + std::to_string(args->get_int_opt("resumption-delay")) + " seconds");
@@ -2389,6 +2759,8 @@ int main(int /*argc*/, char* argv[]) {
                   throw Shim_Exception("Unexpected SSL_shutdown result: -1 != 1");
                }
             }
+
+            callbacks->check_end_of_connection();
 
             if(args->option_used("expect-total-renegotiations")) {
                const size_t exp = args->get_int_opt("expect-total-renegotiations");
