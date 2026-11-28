@@ -1497,7 +1497,7 @@ class Date_Format_Tests final : public Text_Based_Test {
       Date_Format_Tests() : Text_Based_Test("dates.vec", "Date") {}
 
       static std::vector<uint32_t> parse_date(const std::string& s) {
-         const std::vector<std::string> parts = Botan::split_on(s, ',');
+         const std::vector<std::string> parts = split_on(s, ',');
          if(parts.size() != 6) {
             throw Test_Error("Bad date format '" + s + "'");
          }
@@ -1768,71 +1768,6 @@ class IPv6_Subnet_Parsing_Tests final : public Text_Based_Test {
 BOTAN_REGISTER_TEST("utils", "ipv6_subnet_parse", IPv6_Subnet_Parsing_Tests);
 
 #endif
-
-class ReadKV_Tests final : public Text_Based_Test {
-   public:
-      ReadKV_Tests() : Text_Based_Test("utils/read_kv.vec", "Input,Expected") {}
-
-      Test::Result run_one_test(const std::string& status, const VarMap& vars) override {
-         Test::Result result("read_kv");
-
-         const bool is_valid = (status == "Valid");
-
-         const std::string input = vars.get_req_str("Input");
-         const std::string expected = vars.get_req_str("Expected");
-
-         if(is_valid) {
-            confirm_kv(result, Botan::read_kv(input), split_group(expected));
-         } else {
-            // In this case "expected" is the expected exception message
-            result.test_throws("Invalid key value input throws exception", expected, [&]() { Botan::read_kv(input); });
-         }
-         return result;
-      }
-
-   private:
-      static std::vector<std::string> split_group(const std::string& str) {
-         std::vector<std::string> elems;
-         if(str.empty()) {
-            return elems;
-         }
-
-         std::string substr;
-         for(const char c : str) {
-            if(c == '|') {
-               elems.push_back(substr);
-               substr.clear();
-            } else {
-               substr += c;
-            }
-         }
-
-         if(!substr.empty()) {
-            elems.push_back(substr);
-         }
-
-         return elems;
-      }
-
-      static void confirm_kv(Test::Result& result,
-                             const std::map<std::string, std::string>& kv,
-                             const std::vector<std::string>& expected) {
-         if(!result.test_sz_eq("expected size", expected.size() % 2, size_t(0))) {
-            return;
-         }
-
-         for(size_t i = 0; i != expected.size(); i += 2) {
-            const auto j = kv.find(expected[i]);
-            if(result.test_is_true("Found key", j != kv.end())) {
-               result.test_str_eq("Matching value", j->second, expected[i + 1]);
-            }
-         }
-
-         result.test_sz_eq("KV has same size as expected", kv.size(), expected.size() / 2);
-      }
-};
-
-BOTAN_REGISTER_TEST("utils", "util_read_kv", ReadKV_Tests);
 
 #if defined(BOTAN_HAS_CPUID)
 

@@ -127,19 +127,30 @@
 
 namespace Botan {
 
+namespace {
+
+std::string key_algorithm_name(const AlgorithmIdentifier& alg_id, std::string_view key_type) {
+   auto name = alg_id.oid().registered_name();
+
+   if(!name) {
+      throw Decoding_Error(
+         fmt("{} key decoding failed, no algorithm associated with {}", key_type, alg_id.oid().to_string()));
+   }
+
+   // RFC 4055 Section 1.2: "Regardless of the object identifier used, the RSA public key is
+   // encoded in the same manner in the subject public key information."
+   if(*name == "RSA/PSS" || *name == "RSA/OAEP") {
+      return "RSA";
+   }
+
+   return std::move(*name);
+}
+
+}  // namespace
+
 std::unique_ptr<Public_Key> load_public_key(const AlgorithmIdentifier& alg_id,
                                             [[maybe_unused]] std::span<const uint8_t> key_bits) {
-   const std::string alg_name = [&]() -> std::string {
-      if(const auto name = alg_id.oid().registered_name()) {
-         const std::vector<std::string> alg_info = split_on(*name, '/');
-         if(!alg_info.empty()) {
-            return alg_info[0];
-         }
-      }
-
-      throw Decoding_Error(
-         fmt("Public key decoding failed, no algorithm associated with {}", alg_id.oid().to_string()));
-   }();
+   const std::string alg_name = key_algorithm_name(alg_id, "Public");
 
 #if defined(BOTAN_HAS_RSA)
    if(alg_name == "RSA") {
@@ -296,17 +307,7 @@ std::unique_ptr<Public_Key> load_public_key(const AlgorithmIdentifier& alg_id,
 
 std::unique_ptr<Private_Key> load_private_key(const AlgorithmIdentifier& alg_id,
                                               [[maybe_unused]] std::span<const uint8_t> key_bits) {
-   const std::string alg_name = [&]() -> std::string {
-      if(const auto name = alg_id.oid().registered_name()) {
-         const std::vector<std::string> alg_info = split_on(*name, '/');
-         if(!alg_info.empty()) {
-            return alg_info[0];
-         }
-      }
-
-      throw Decoding_Error(
-         fmt("Private key decoding failed, no algorithm associated with {}", alg_id.oid().to_string()));
-   }();
+   const std::string alg_name = key_algorithm_name(alg_id, "Private");
 
 #if defined(BOTAN_HAS_RSA)
    if(alg_name == "RSA") {
@@ -540,15 +541,15 @@ std::unique_ptr<Private_Key> create_private_key(std::string_view alg_name,
             return {2960, 57};
          }
 
-         const auto mce_params = split_on(params, ',');
+         const auto comma = params.find(',');
+         const auto mce_n = parse_u32(params.substr(0, comma));
+         const auto mce_t = (comma == std::string_view::npos) ? std::nullopt : parse_u32(params.substr(comma + 1));
 
-         if(mce_params.size() != 2) {
+         if(!mce_n || !mce_t) {
             throw Invalid_Argument(fmt("create_private_key: invalid McEliece parameters '{}'", params));
          }
 
-         const size_t mce_n = to_u32bit(mce_params[0]);
-         const size_t mce_t = to_u32bit(mce_params[1]);
-         return {mce_n, mce_t};
+         return {*mce_n, *mce_t};
       }();
 
       return std::make_unique<McEliece_PrivateKey>(rng, n, t);

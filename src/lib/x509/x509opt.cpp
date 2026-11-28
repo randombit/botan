@@ -7,7 +7,7 @@
 
 #include <botan/x509self.h>
 
-#include <botan/internal/parsing.h>
+#include <botan/exceptn.h>
 #include <chrono>
 
 namespace Botan {
@@ -72,24 +72,18 @@ X509_Cert_Options::X509_Cert_Options(std::string_view initial_opts, uint32_t exp
       return;
    }
 
-   std::vector<std::string> parsed = split_on(initial_opts, '/');
-
-   if(parsed.size() > 4) {
-      throw Invalid_Argument("X.509 cert options: Too many names");
+   // Fields are positional, so an empty field leaves that name unset
+   std::string_view rest = initial_opts;
+   for(std::string* field : {&common_name, &country, &organization, &org_unit}) {
+      const auto slash = rest.find('/');
+      *field = rest.substr(0, slash);
+      if(slash == std::string_view::npos) {
+         return;
+      }
+      rest.remove_prefix(slash + 1);
    }
 
-   if(!parsed.empty()) {
-      common_name = parsed[0];
-   }
-   if(parsed.size() >= 2) {
-      country = parsed[1];
-   }
-   if(parsed.size() >= 3) {
-      organization = parsed[2];
-   }
-   if(parsed.size() == 4) {
-      org_unit = parsed[3];
-   }
+   throw Invalid_Argument("X.509 cert options: Too many names");
 }
 
 }  // namespace Botan

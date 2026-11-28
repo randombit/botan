@@ -21,6 +21,7 @@
    #include <botan/telephone_number.h>
    #include <botan/x509_ca.h>
    #include <botan/x509_ext.h>
+   #include <botan/x509_key.h>
    #include <botan/x509path.h>
    #include <botan/x509self.h>
    #include <botan/internal/calendar.h>
@@ -692,6 +693,26 @@ Test::Result test_x509_serial_number_type() {
    return result;
 }
 
+Test::Result test_x509_cert_options_string() {
+   Test::Result result("X509_Cert_Options string parsing");
+
+   const Botan::X509_Cert_Options all("CN/US/Org/Unit");
+   result.test_str_eq("common name", all.common_name, "CN");
+   result.test_str_eq("country", all.country, "US");
+   result.test_str_eq("organization", all.organization, "Org");
+   result.test_str_eq("org unit", all.org_unit, "Unit");
+
+   const Botan::X509_Cert_Options gap("CN//Org");
+   result.test_str_eq("common name with gap", gap.common_name, "CN");
+   result.test_str_eq("empty country is unset", gap.country, "");
+   result.test_str_eq("organization keeps its position", gap.organization, "Org");
+   result.test_str_eq("missing org unit is unset", gap.org_unit, "");
+
+   result.test_throws("five fields are rejected", []() { const Botan::X509_Cert_Options opts("a/b/c/d/e"); });
+
+   return result;
+}
+
    #if defined(BOTAN_TARGET_OS_HAS_FILESYSTEM)
 
 Test::Result test_crl_dn_name() {
@@ -744,6 +765,20 @@ Test::Result test_rsa_oaep() {
    const auto& pk_info = cert.subject_public_key_algo();
 
    result.test_str_eq("RSA-OAEP OID", pk_info.oid().to_string(), Botan::OID::from_string("RSA/OAEP").to_string());
+      #endif
+
+   return result;
+}
+
+Test::Result test_x509_spki_with_signature_oid() {
+   Test::Result result("X509 SPKI with a signature algorithm OID");
+
+      #if defined(BOTAN_HAS_RSA)
+   // An openssl RSA SPKI with rsaEncryption replaced by sha256WithRSAEncryption
+   const auto spki = Test::read_binary_data_file("x509/misc/rsa_spki_sigalg_oid.der");
+
+   result.test_throws<Botan::Decoding_Error>("signature OID is not a key algorithm",
+                                             [&]() { Botan::X509::load_key(spki); });
       #endif
 
    return result;
@@ -2678,6 +2713,7 @@ class X509_Cert_Unit_Tests final : public Test {
          results.push_back(test_rdn_multielement_set_name());
          results.push_back(test_x509_decode_list());
          results.push_back(test_rsa_oaep());
+         results.push_back(test_x509_spki_with_signature_oid());
          results.push_back(test_x509_authority_info_access_extension());
          results.push_back(test_x509_ldap_empty_authority_uris());
          results.push_back(test_crl_issuing_distribution_point_extension());
@@ -2694,6 +2730,7 @@ class X509_Cert_Unit_Tests final : public Test {
          results.push_back(test_x509_tn_auth_list_extension_encode());
          results.push_back(test_x509_tn_auth_list_encompasses());
          results.push_back(test_x509_serial_number_type());
+         results.push_back(test_x509_cert_options_string());
          results.push_back(test_x509_extension());
          results.push_back(test_x509_extension_decode_duplicate());
          results.push_back(test_x509_wrong_context_certificate_extensions());

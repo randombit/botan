@@ -59,7 +59,7 @@ namespace {
          continue;
       }
 
-      std::vector<std::string> parts = Botan::split_on(line, delim);
+      std::vector<std::string> parts = split_on(line, delim);
 
       if(parts.size() != 2) {
          throw Test_Error("Invalid line " + line);

@@ -14,17 +14,8 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <vector>
 
 namespace Botan {
-
-/**
-* Split a string
-* @param str the input string
-* @param delim the delimiter
-* @return string split by delim
-*/
-BOTAN_TEST_API std::vector<std::string> split_on(std::string_view str, char delim);
 
 /**
 * Convert a decimal string to a number, throwing if invalid
@@ -70,24 +61,6 @@ BOTAN_TEST_API std::optional<uint64_t> parse_u64(std::string_view input, bool re
 BOTAN_TEST_API std::optional<size_t> parse_sz(std::string_view input, bool require_canonical = false);
 
 std::map<std::string, std::string> read_cfg(std::istream& is);
-
-/**
-* Accepts key value pairs delimited by commas:
-*
-* "" (returns empty map)
-* "K=V" (returns map {'K': 'V'})
-* "K1=V1,K2=V2"
-* "K1=V1,K2=V2,K3=V3"
-* "K1=V1,K2=V2,K3=a_value\,with\,commas_and_\=equals"
-*
-* Values may be empty, keys must be non-empty and unique. Duplicate
-* keys cause an exception.
-*
-* Within both key and value, comma and equals can be escaped with
-* backslash. Backslash can also be escaped.
-*/
-BOTAN_TEST_API
-std::map<std::string, std::string> read_kv(std::string_view kv);
 
 std::string tolower_string(std::string_view str);
 

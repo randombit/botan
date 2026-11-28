@@ -641,9 +641,7 @@ class MARVIN_Test_Command final : public Command {
                              modulus_bytes));
             }
 
-            const auto parts = Botan::split_on(filename, '/');
-
-            names.push_back(parts[parts.size() - 1]);
+            names.push_back(filename.substr(filename.find_last_of('/') + 1));
             ciphertext_data.insert(ciphertext_data.end(), contents.begin(), contents.end());
          }
 

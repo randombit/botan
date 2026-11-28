@@ -95,6 +95,9 @@ class Argon2_Tests final : public Text_Based_Test {
          if(header == "Verify") {
             const bool accepted = Botan::argon2_check_pwhash(password.data(), password.size(), passhash);
             result.test_is_true("correct hash accepted", accepted);
+         } else if(header == "Reject") {
+            const bool accepted = Botan::argon2_check_pwhash(password.data(), password.size(), passhash);
+            result.test_is_false("malformed hash rejected", accepted);
          } else if(header == "Generate") {
             const std::vector<uint8_t> salt = vars.get_req_bin("Salt");
             const uint8_t y = vars.get_req_u8("Mode");

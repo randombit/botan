@@ -14,9 +14,9 @@
 #include <botan/der_enc.h>
 #include <botan/pwdhash.h>
 #include <botan/rng.h>
+#include <botan/internal/algorithm_spec.h>
 #include <botan/internal/bit_ops.h>
 #include <botan/internal/fmt.h>
-#include <botan/internal/parsing.h>
 
 namespace Botan {
 
@@ -331,8 +331,9 @@ AlgorithmIdentifier Pbes2ScryptParameters::algorithm_identifier(bool include_key
    return AlgorithmIdentifier(OID::from_string("Scrypt"), params);
 }
 
-bool known_pbes_cipher_mode(std::string_view mode) {
-   return (mode == "CBC" || mode == "GCM" || mode == "SIV");
+bool known_pbes_cipher(std::string_view cipher) {
+   const AlgorithmSpec spec(cipher, AlgorithmSpec::Syntax::CipherMode);
+   return spec.matches("CBC|GCM|SIV({cipher})");
 }
 
 /*
@@ -347,9 +348,7 @@ std::pair<AlgorithmIdentifier, std::vector<uint8_t>> pbes2_encrypt_shared(std::s
                                                                           RandomNumberGenerator& rng) {
    auto enc = Cipher_Mode::create(cipher, Cipher_Dir::Encryption);
 
-   const auto cipher_spec = split_on(cipher, '/');
-
-   if(cipher_spec.size() != 2 || !known_pbes_cipher_mode(cipher_spec[1]) || !enc) {
+   if(!enc || !known_pbes_cipher(cipher)) {
       throw Encoding_Error(fmt("PBES2: Invalid or unavailable cipher '{}'", cipher));
    }
 
@@ -438,8 +437,7 @@ secure_vector<uint8_t> pbes2_decrypt(std::span<const uint8_t> key_bits,
 
    const std::string cipher = [&]() -> std::string {
       if(const auto name = enc_algo.oid().registered_name()) {
-         const auto cipher_spec = split_on(*name, '/');
-         if(cipher_spec.size() == 2 && known_pbes_cipher_mode(cipher_spec[1])) {
+         if(known_pbes_cipher(*name)) {
             return *name;
          }
       }
