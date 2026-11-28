@@ -807,7 +807,7 @@ std::vector<Shim_Credential> parse_credential_blocks(const std::vector<std::stri
             current->psk_hash = "SHA-384";
          }
          // Other per-credential fields (ocsp-response, signing-prefs, must-match-issuer,
-         // signed-cert-timestamps, trust-anchor-id, delegated-credential, pake-*) are
+         // signed-cert-timestamps, cert-properties, delegated-credential, pake-*) are
          // accepted by the global parser but their semantics are not enforced here.
       }
    }
@@ -1009,7 +1009,7 @@ std::unique_ptr<Shim_Arguments> parse_options(char* argv[]) {
       "expect-peer-rpk-sha256",
       "delegated-credential",
       "signed-cert-timestamps",
-      "trust-anchor-id",
+      "cert-properties",
       //"expect-quic-transport-params",
       //"expect-signed-cert-timestamps",
       "ocsp-response",
