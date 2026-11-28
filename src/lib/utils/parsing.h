@@ -27,14 +27,6 @@ namespace Botan {
 BOTAN_TEST_API std::vector<std::string> split_on(std::string_view str, char delim);
 
 /**
-* Join a string
-* @param strs strings to join
-* @param delim the delimiter
-* @return string joined by delim
-*/
-std::string string_join(const std::vector<std::string>& strs, char delim);
-
-/**
 * Convert a decimal string to a number, throwing if invalid
 * @param input the string to convert
 * @return number value of the string

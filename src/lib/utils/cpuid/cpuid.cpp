@@ -9,6 +9,7 @@
 
 #include <botan/exceptn.h>
 #include <botan/internal/parsing.h>
+#include <sstream>
 
 #if defined(BOTAN_HAS_OS_UTILS)
    #include <botan/internal/os_utils.h>
@@ -32,19 +33,22 @@ std::string CPUFeature::to_string() const {
 
 //static
 std::string CPUID::to_string() {
-   std::vector<std::string> flags;
+   std::ostringstream out;
 
    const uint32_t bitset = state().bitset();
 
    for(size_t i = 0; i != 32; ++i) {
       const uint32_t b = static_cast<uint32_t>(1) << i;
       if((bitset & b) == b) {
+         if(out.tellp() > 0) {
+            out << " ";
+         }
          // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
-         flags.push_back(CPUFeature(static_cast<CPUFeature::Bit>(b)).to_string());
+         out << CPUFeature(static_cast<CPUFeature::Bit>(b)).to_string();
       }
    }
 
-   return string_join(flags, ' ');
+   return out.str();
 }
 
 //static

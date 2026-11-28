@@ -8,8 +8,8 @@
 #include <botan/pkix_enums.h>
 
 #include <botan/pk_keys.h>
-#include <botan/internal/parsing.h>
-#include <vector>
+#include <sstream>
+#include <string_view>
 
 namespace Botan {
 
@@ -18,52 +18,35 @@ std::string Key_Constraints::to_string() const {
       return "no_constraints";
    }
 
-   std::vector<std::string> str;
+   std::ostringstream out;
 
-   const auto usage_set = [value = m_value](const Key_Constraints::Bits usage) { return ((value & usage) == usage); };
+   const auto add_if_set = [&](const Key_Constraints::Bits usage, std::string_view name) {
+      if((m_value & usage) == usage) {
+         if(out.tellp() > 0) {
+            out << ",";
+         }
+         out << name;
+      }
+   };
 
-   if(usage_set(Key_Constraints::DigitalSignature)) {
-      str.push_back("digital_signature");
-   }
+   add_if_set(Key_Constraints::DigitalSignature, "digital_signature");
+   add_if_set(Key_Constraints::NonRepudiation, "non_repudiation");
+   add_if_set(Key_Constraints::KeyEncipherment, "key_encipherment");
+   add_if_set(Key_Constraints::DataEncipherment, "data_encipherment");
+   add_if_set(Key_Constraints::KeyAgreement, "key_agreement");
+   add_if_set(Key_Constraints::KeyCertSign, "key_cert_sign");
+   add_if_set(Key_Constraints::CrlSign, "crl_sign");
+   add_if_set(Key_Constraints::EncipherOnly, "encipher_only");
+   add_if_set(Key_Constraints::DecipherOnly, "decipher_only");
 
-   if(usage_set(Key_Constraints::NonRepudiation)) {
-      str.push_back("non_repudiation");
-   }
-
-   if(usage_set(Key_Constraints::KeyEncipherment)) {
-      str.push_back("key_encipherment");
-   }
-
-   if(usage_set(Key_Constraints::DataEncipherment)) {
-      str.push_back("data_encipherment");
-   }
-
-   if(usage_set(Key_Constraints::KeyAgreement)) {
-      str.push_back("key_agreement");
-   }
-
-   if(usage_set(Key_Constraints::KeyCertSign)) {
-      str.push_back("key_cert_sign");
-   }
-
-   if(usage_set(Key_Constraints::CrlSign)) {
-      str.push_back("crl_sign");
-   }
-
-   if(usage_set(Key_Constraints::EncipherOnly)) {
-      str.push_back("encipher_only");
-   }
-
-   if(usage_set(Key_Constraints::DecipherOnly)) {
-      str.push_back("decipher_only");
-   }
+   auto result = out.str();
 
    // Not 0 (checked at start) but nothing matched above!
-   if(str.empty()) {
+   if(result.empty()) {
       return "other_unknown_constraints";
    }
 
-   return string_join(str, ',');
+   return result;
 }
 
 /*
