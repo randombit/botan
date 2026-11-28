@@ -238,6 +238,8 @@
         "TrustAnchorGroups-*": "No TrustAnchors extension support",
         "TrustAnchors-ServerSelect-*": "No TrustAnchors extension support",
         "TrustAnchors-ServerReceiveEmptyRequest": "No TrustAnchors extension support",
+        "TrustAnchors-TLS12-Server": "No TrustAnchors extension support, so credentials which must match the issuer are not skipped",
+        "TrustAnchors-NoTrustAnchorNegotiationProperty": "No TrustAnchors extension support",
         "TrustAnchors-ClientRequest*": "No TrustAnchors extension support",
         "TrustAnchors-TLS12-Client": "No TrustAnchors extension support",
         "TrustAnchors-Server-OverrideAvailable*": "No TrustAnchors extension support",
@@ -303,7 +305,12 @@
         "Renegotiate-Client-NoExt-Forbidden": "Botan has no option to refuse servers which do not support secure renegotiation (RFC 5746)",
         "NoLegacyServerConnect-TLS13": "Botan has no option to refuse servers which do not support secure renegotiation (RFC 5746)",
         "KeyUpdate-Requested-UnfinishedWrite": "BoringSSL specific API test",
-        "ExportKeyingMaterial-Server-HalfRTT-*": "No TLS 1.3 Early Data, yet"
+        "ExportKeyingMaterial-Server-HalfRTT-*": "No TLS 1.3 Early Data, yet",
+        "CurveID-Resume-Client": "Botan does not record the key exchange group of a TLS 1.2 session, so cannot report it on resumption",
+        "CurveID-Resume-Server": "Botan does not record the key exchange group of a TLS 1.2 session, so cannot report it on resumption",
+        "ClientCertificateTypes": "Botan ignores CertificateRequest certificate types it does not support, so cannot report them all",
+        "SkipCertificateStatus*": "Checks BoringSSL's message callback trace, which Botan has no equivalent of",
+        "TLS13-CipherPreference-*": "Botan's cipher suite preference does not depend on whether AES is hardware accelerated"
     },
     "ErrorMap": {
         ":CLIENTHELLO_PARSE_FAILED:": [
