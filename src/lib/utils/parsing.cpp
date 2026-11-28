@@ -13,7 +13,6 @@
 #include <botan/internal/fmt.h>
 #include <concepts>
 #include <limits>
-#include <sstream>
 
 namespace Botan {
 
@@ -104,22 +103,6 @@ std::vector<std::string> split_on(std::string_view str, char delim) {
    elems.push_back(substr);
 
    return elems;
-}
-
-/*
-* Join a string
-*/
-std::string string_join(const std::vector<std::string>& strs, char delim) {
-   std::ostringstream out;
-
-   for(size_t i = 0; i != strs.size(); ++i) {
-      if(i != 0) {
-         out << delim;
-      }
-      out << strs[i];
-   }
-
-   return out.str();
 }
 
 std::string tolower_string(std::string_view str) {
