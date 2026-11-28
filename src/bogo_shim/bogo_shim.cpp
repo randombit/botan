@@ -895,7 +895,7 @@ std::unique_ptr<Shim_Arguments> parse_options(char* argv[]) {
       "expect-verify-result",
       "expect-no-hrr",
       "expect-hrr",
-      //"export-traffic-secrets",
+      "export-traffic-secrets",
       "fail-cert-callback",
       //"fail-ddos-callback",
       //"fail-early-callback",
@@ -934,7 +934,7 @@ std::unique_ptr<Shim_Arguments> parse_options(char* argv[]) {
       "on-resume-no-ticket",
       //"on-resume-psk-importer-sha256",
       //"on-resume-psk-importer-sha384",
-      //"on-resume-verify-fail",
+      "on-resume-verify-fail",
       //"partial-write",
       //"peek-then-read",
       "psk-importer-sha256",
@@ -1058,10 +1058,12 @@ std::unique_ptr<Shim_Arguments> parse_options(char* argv[]) {
 
    const std::set<std::string> bogo_shim_int_vec_opts{
       "accepted-peer-cert-types",
+      "available-client-cert-types",
       "curves",
       "expect-peer-verify-pref",
       "key-shares",
       "signing-prefs",
+      "tls13-ciphers",
       "verify-prefs",
    };
 
@@ -1079,6 +1081,10 @@ class Shim_Policy final : public Botan::TLS::Policy {
       explicit Shim_Policy(const Shim_Arguments& args) : m_args(args), m_sessions(0) {}
 
       void incr_session_established() { m_sessions += 1; }
+
+      // Needed for -export-traffic-secrets, which reads the secrets from
+      // Callbacks::tls_ssl_key_log_data
+      bool allow_ssl_key_log_file() const override { return m_args.flag_set("export-traffic-secrets"); }
 
       std::vector<std::string> allowed_ciphers() const override {
          std::vector<std::string> allowed_without_aes = {
@@ -1338,10 +1344,15 @@ class Shim_Policy final : public Botan::TLS::Policy {
          // certificate type on the client side, disable TLS 1.2 so the TLS 1.3
          // ClientHello builder does not filter RawPublicKey out of the
          // advertised certificate_type extension.
-         if(m_args.option_used("accepted-peer-cert-types") && !m_args.flag_set("server")) {
-            for(const size_t t : m_args.get_int_vec_opt("accepted-peer-cert-types")) {
-               if(static_cast<Botan::TLS::Certificate_Type>(t) == Botan::TLS::Certificate_Type::RawPublicKey) {
-                  return false;
+         if(!m_args.flag_set("server")) {
+            for(const auto* opt : {"accepted-peer-cert-types", "available-client-cert-types"}) {
+               if(!m_args.option_used(opt)) {
+                  continue;
+               }
+               for(const size_t t : m_args.get_int_vec_opt(opt)) {
+                  if(static_cast<Botan::TLS::Certificate_Type>(t) == Botan::TLS::Certificate_Type::RawPublicKey) {
+                     return false;
+                  }
                }
             }
          }
@@ -1452,7 +1463,16 @@ class Shim_Policy final : public Botan::TLS::Policy {
             }
             return types;
          }
-         // As a client, advertise the cert types we have credentials for.
+         // As a client, advertise the cert types requested by the test, which
+         // need not match the configured credentials
+         if(m_args.option_used("available-client-cert-types") && !m_args.flag_set("server")) {
+            std::vector<Botan::TLS::Certificate_Type> types;
+            for(const size_t t : m_args.get_int_vec_opt("available-client-cert-types")) {
+               types.push_back(static_cast<Botan::TLS::Certificate_Type>(t));
+            }
+            return types;
+         }
+         // Otherwise, as a client, advertise the cert types we have credentials for.
          if(!m_args.flag_set("server")) {
             if(auto types = configured_credential_types(); !types.empty()) {
                return types;
@@ -1516,6 +1536,14 @@ class Shim_Policy final : public Botan::TLS::Policy {
 
 std::vector<uint16_t> Shim_Policy::ciphersuite_list(Botan::TLS::Protocol_Version version) const {
    std::vector<uint16_t> ciphersuite_codes;
+
+   // -tls13-ciphers gives the TLS 1.3 suites in order of preference
+   if(!version.is_pre_tls_13() && m_args.option_used("tls13-ciphers")) {
+      for(const size_t suite : m_args.get_int_vec_opt("tls13-ciphers")) {
+         ciphersuite_codes.push_back(static_cast<uint16_t>(suite));
+      }
+      return ciphersuite_codes;
+   }
 
    const std::string cipher_limit = m_args.get_string_opt_or_else("cipher", "");
    if(cipher_limit ==
@@ -1796,12 +1824,13 @@ class Shim_Credentials final : public Botan::Credentials_Manager {
 
 class Shim_Callbacks final : public Botan::TLS::Callbacks {
    public:
-      Shim_Callbacks(const Shim_Arguments& args, Shim_Socket& socket, Shim_Policy& policy) :
+      Shim_Callbacks(const Shim_Arguments& args, Shim_Socket& socket, Shim_Policy& policy, bool is_resume_connection) :
             m_channel(nullptr),
             m_args(args),
             m_policy(policy),
             m_socket(socket),
             m_is_datagram(args.flag_set("dtls")),
+            m_is_resume_connection(is_resume_connection),
             m_sessions_established(0),
             m_got_close(false),
             m_hello_retry_request(false),
@@ -1901,7 +1930,7 @@ class Shim_Callbacks final : public Botan::TLS::Callbacks {
                                             "Simulated OCSP callback failure");
          }
 
-         if(m_args.flag_set("verify-fail")) {
+         if(should_fail_verification()) {
             auto alert = Botan::TLS::Alert::HandshakeFailure;
             if(m_args.flag_set("use-custom-verify-callback")) {
                alert = Botan::TLS::Alert::CertificateUnknown;
@@ -1929,7 +1958,7 @@ class Shim_Callbacks final : public Botan::TLS::Callbacks {
                                      Botan::Usage_Type /*usage*/,
                                      std::string_view /*hostname*/,
                                      const Botan::TLS::Policy& /*policy*/) override {
-         if(m_args.flag_set("verify-fail")) {
+         if(should_fail_verification()) {
             auto alert = Botan::TLS::Alert::HandshakeFailure;
             if(m_args.flag_set("use-custom-verify-callback")) {
                alert = Botan::TLS::Alert::CertificateUnknown;
@@ -1946,6 +1975,16 @@ class Shim_Callbacks final : public Botan::TLS::Callbacks {
                throw Botan::TLS::TLS_Exception(Botan::TLS::Alert::CertificateUnknown,
                                                "Raw public key SHA-256 did not match -expect-peer-rpk-sha256");
             }
+         }
+      }
+
+      void tls_ssl_key_log_data(std::string_view label,
+                                std::span<const uint8_t> /*client_random*/,
+                                std::span<const uint8_t> secret) const override {
+         if(label == "CLIENT_TRAFFIC_SECRET_0") {
+            m_client_traffic_secret.assign(secret.begin(), secret.end());
+         } else if(label == "SERVER_TRAFFIC_SECRET_0") {
+            m_server_traffic_secret.assign(secret.begin(), secret.end());
          }
       }
 
@@ -2092,6 +2131,22 @@ class Shim_Callbacks final : public Botan::TLS::Callbacks {
             m_channel->send(exported.bits_of());
          }
 
+         if(m_args.flag_set("export-traffic-secrets")) {
+            // Send the application traffic secrets as the runner expects them:
+            // a little-endian 16-bit length followed by our read and write secrets
+            const bool is_server = m_args.flag_set("server");
+            const auto& read_secret = is_server ? m_client_traffic_secret : m_server_traffic_secret;
+            const auto& write_secret = is_server ? m_server_traffic_secret : m_client_traffic_secret;
+
+            if(read_secret.empty() || read_secret.size() != write_secret.size() || read_secret.size() > 0xFFFF) {
+               throw Shim_Exception("Application traffic secrets were not exported");
+            }
+
+            const auto secret_len = static_cast<uint16_t>(read_secret.size());
+            const std::vector<uint8_t> len_bytes = {Botan::get_byte<1>(secret_len), Botan::get_byte<0>(secret_len)};
+            m_channel->send(Botan::concat(len_bytes, read_secret, write_secret));
+         }
+
          const std::string alpn = m_channel->application_protocol();
 
          if(m_args.option_used("expect-alpn")) {
@@ -2191,6 +2246,10 @@ class Shim_Callbacks final : public Botan::TLS::Callbacks {
       }
 
    private:
+      bool should_fail_verification() const {
+         return m_args.flag_set("verify-fail") || (m_is_resume_connection && m_args.flag_set("on-resume-verify-fail"));
+      }
+
       struct Deferred_Operation {
             uint64_t deadline_ms;
             std::function<void()> op;
@@ -2205,6 +2264,7 @@ class Shim_Callbacks final : public Botan::TLS::Callbacks {
       Shim_Policy& m_policy;
       Shim_Socket& m_socket;
       const bool m_is_datagram;
+      const bool m_is_resume_connection;
       size_t m_sessions_established;
       bool m_got_close;
       bool m_hello_retry_request;
@@ -2213,6 +2273,9 @@ class Shim_Callbacks final : public Botan::TLS::Callbacks {
       // (BoGo's wire unit) to avoid rounding errors
       uint64_t m_dtls_timer_ns = 0;
       std::vector<Deferred_Operation> m_deferred_operations;
+      // Written by the (const) tls_ssl_key_log_data callback
+      mutable std::vector<uint8_t> m_client_traffic_secret;
+      mutable std::vector<uint8_t> m_server_traffic_secret;
 };
 
 }  // namespace
@@ -2268,7 +2331,7 @@ int main(int /*argc*/, char* argv[]) {
             socket.write(shim_id.data(), shim_id.size());
 
             const auto policy = std::make_shared<Shim_Policy>(*args);
-            const auto callbacks = std::make_shared<Shim_Callbacks>(*args, socket, *policy);
+            const auto callbacks = std::make_shared<Shim_Callbacks>(*args, socket, *policy, i > 0);
 
             if(args->option_used("resumption-delay") && i > 0) {
                shim_log("skewing the clock by " + std::to_string(args->get_int_opt("resumption-delay")) + " seconds");
