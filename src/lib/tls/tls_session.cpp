@@ -13,7 +13,7 @@
 #include <botan/der_enc.h>
 #include <botan/mac.h>
 #include <botan/pem.h>
-#include <botan/pk_algs.h>
+#include <botan/pk_keys.h>
 #include <botan/rng.h>
 #include <botan/tls_callbacks.h>
 #include <botan/x509cert.h>
@@ -21,7 +21,6 @@
 #include <botan/internal/ct_utils.h>
 #include <botan/internal/loadstor.h>
 #include <botan/internal/stl_util.h>
-#include <botan/internal/tls_messages_internal.h>
 
 #if defined(BOTAN_HAS_TLS_13)
    #include <botan/tls_extensions_13.h>
@@ -90,27 +89,6 @@ std::optional<Session_Ticket> Session_Handle::ticket() const {
    return std::nullopt;
 }
 
-// RFC 7250 3.
-//    The SubjectPublicKeyInfo value in the Certificate payload MUST
-//    contain the DER encoding [X.690] of the SubjectPublicKeyInfo.
-std::unique_ptr<Public_Key> decode_raw_public_key(std::span<const uint8_t> spki) {
-   AlgorithmIdentifier alg_id;
-   std::vector<uint8_t> key_bits;
-
-   BER_Decoder(spki, BER_Decoder::Limits::DER())
-      .start_sequence()
-      .decode(alg_id)
-      .decode_octet_aligned_bitstring(key_bits)
-      .end_cons()
-      .verify_end();
-
-   if(key_bits.empty()) {
-      throw Decoding_Error("Empty raw public key");
-   }
-
-   return load_public_key(alg_id, key_bits);
-}
-
 Session_Base::Session_Base() = default;
 
 Session_Base::~Session_Base() = default;
@@ -167,7 +145,7 @@ std::shared_ptr<const Public_Key> Session_Base::peer_raw_public_key() const {
    if(m_peer_raw_public_key_info.empty()) {
       return nullptr;
    }
-   return decode_raw_public_key(m_peer_raw_public_key_info);
+   return Public_Key::parse_der(m_peer_raw_public_key_info);
 }
 
 Ciphersuite Session_Base::ciphersuite() const {

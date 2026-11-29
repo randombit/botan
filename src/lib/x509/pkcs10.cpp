@@ -8,11 +8,11 @@
 #include <botan/pkcs10.h>
 
 #include <botan/ber_dec.h>
+#include <botan/data_src.h>
 #include <botan/der_enc.h>
 #include <botan/pem.h>
 #include <botan/pubkey.h>
 #include <botan/x509_ext.h>
-#include <botan/x509_key.h>
 #include <botan/x509cert.h>
 
 namespace Botan {
@@ -203,8 +203,7 @@ const std::vector<uint8_t>& PKCS10_Request::raw_public_key() const {
 * Return the public key of the requestor
 */
 std::unique_ptr<Public_Key> PKCS10_Request::subject_public_key() const {
-   DataSource_Memory source(raw_public_key());
-   return X509::load_key(source);
+   return Public_Key::parse_der(raw_public_key());
 }
 
 /*
