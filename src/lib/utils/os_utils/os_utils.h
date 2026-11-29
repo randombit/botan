@@ -140,8 +140,10 @@ std::string BOTAN_TEST_API format_time(time_t time, const std::string& format);
 * @return maximum amount of memory (in bytes) Botan could/should
 * hypothetically allocate for the memory poool. Reads environment
 * variable "BOTAN_MLOCK_POOL_SIZE", set to "0" to disable pool.
+*
+* Returns nullopt if the value could not be determined
 */
-size_t get_memory_locking_limit();
+std::optional<size_t> get_memory_locking_limit();
 
 /**
 * Return the size of a memory page, if that can be derived on the

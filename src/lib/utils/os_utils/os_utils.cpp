@@ -421,7 +421,7 @@ size_t OS::system_page_size() {
 #endif
 }
 
-size_t OS::get_memory_locking_limit() {
+std::optional<size_t> OS::get_memory_locking_limit() {
    /*
    * Linux defaults to only 64 KiB of mlockable memory per process (too small)
    * but BSDs offer a small fraction of total RAM (more than we need). Bound the
@@ -430,37 +430,52 @@ size_t OS::get_memory_locking_limit() {
    * many useful programs), but small enough that we should not cause problems
    * even if many processes are mlocking on the same machine.
    */
-   const size_t max_locked_kb = 512;
+
+   const size_t mlock_requested_kb = []() {
+      constexpr size_t max_locked_kb = 512;
+
+      // Request via env is denominated in KiB
+      if(const auto req = read_env_variable_sz("BOTAN_MLOCK_POOL_SIZE")) {
+         return std::min<size_t>(*req, max_locked_kb);
+      } else {
+         return max_locked_kb;
+      }
+   }();
+
+   [[maybe_unused]] const size_t mlock_requested = mlock_requested_kb * 1024;
 
    /*
    * If RLIMIT_MEMLOCK is not defined, likely the OS does not support
    * unprivileged mlock calls.
    */
 #if defined(RLIMIT_MEMLOCK) && defined(BOTAN_TARGET_OS_HAS_POSIX1) && defined(BOTAN_TARGET_OS_HAS_POSIX_MLOCK)
-   const size_t mlock_requested =
-      std::min<size_t>(read_env_variable_sz("BOTAN_MLOCK_POOL_SIZE").value_or(max_locked_kb), max_locked_kb);
-
    if(mlock_requested > 0) {
       struct ::rlimit limits {};
 
-      ::getrlimit(RLIMIT_MEMLOCK, &limits);
-
-      if(limits.rlim_cur < limits.rlim_max) {
-         limits.rlim_cur = limits.rlim_max;
-         ::setrlimit(RLIMIT_MEMLOCK, &limits);
-         ::getrlimit(RLIMIT_MEMLOCK, &limits);
+      if(::getrlimit(RLIMIT_MEMLOCK, &limits) < 0) {
+         return std::nullopt;
       }
 
-      return std::min<size_t>(limits.rlim_cur, mlock_requested * 1024);
+      if(limits.rlim_cur < mlock_requested && limits.rlim_cur < limits.rlim_max) {
+         limits.rlim_cur = limits.rlim_max;
+
+         // We ignore setrlimit failing, then call getrlimit again and take whatever
+         // the current limit is
+         ::setrlimit(RLIMIT_MEMLOCK, &limits);
+
+         if(::getrlimit(RLIMIT_MEMLOCK, &limits) < 0) {
+            return std::nullopt;
+         }
+      }
+
+      return std::min<size_t>(limits.rlim_cur, mlock_requested);
    }
 
 #elif defined(BOTAN_TARGET_OS_HAS_VIRTUAL_LOCK)
-   const size_t mlock_requested =
-      std::min<size_t>(read_env_variable_sz("BOTAN_MLOCK_POOL_SIZE").value_or(max_locked_kb), max_locked_kb);
-
-   SIZE_T working_min = 0, working_max = 0;
+   SIZE_T working_min = 0;
+   SIZE_T working_max = 0;
    if(!::GetProcessWorkingSetSize(::GetCurrentProcess(), &working_min, &working_max)) {
-      return 0;
+      return std::nullopt;
    }
 
    // According to Microsoft MSDN:
@@ -472,14 +487,13 @@ size_t OS::get_memory_locking_limit() {
    const size_t overhead = OS::system_page_size() * 11;
    if(working_min > overhead) {
       const size_t lockable_bytes = working_min - overhead;
-      return std::min<size_t>(lockable_bytes, mlock_requested * 1024);
+      return std::min<size_t>(lockable_bytes, mlock_requested);
+   } else {
+      return 0;
    }
-#else
-   // Not supported on this platform
-   BOTAN_UNUSED(max_locked_kb);
 #endif
 
-   return 0;
+   return std::nullopt;
 }
 
 std::optional<std::string> OS::read_env_variable(std::string_view name_view) {
