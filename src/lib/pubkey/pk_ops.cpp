@@ -14,7 +14,6 @@
 #include <botan/rng.h>
 #include <botan/internal/ct_utils.h>
 #include <botan/internal/fmt.h>
-#include <botan/internal/parsing.h>
 #include <botan/internal/pk_options_impl.h>
 
 #if defined(BOTAN_HAS_RAW_HASH_FN)
@@ -174,14 +173,11 @@ PK_Ops::Verification_with_Hash::Verification_with_Hash(const AlgorithmIdentifier
                                                        std::string_view pk_algo,
                                                        bool allow_null_parameters) {
    const auto oid_name = alg_id.oid().registered_name();
-   if(!oid_name) {
-      throw Decoding_Error(
-         fmt("Unexpected AlgorithmIdentifier OID {} in association with {} key", alg_id.oid(), pk_algo));
-   }
 
-   const auto oid_info = split_on(*oid_name, '/');
-
-   if(oid_info.size() != 2 || oid_info[0] != pk_algo) {
+   // Signature algorithm OIDs are named "<pk_algo>/<hash>"
+   const size_t hash_offset = pk_algo.size() + 1;
+   if(!oid_name || oid_name->size() <= hash_offset || !oid_name->starts_with(pk_algo) ||
+      (*oid_name)[pk_algo.size()] != '/') {
       throw Decoding_Error(
          fmt("Unexpected AlgorithmIdentifier OID {} in association with {} key", alg_id.oid(), pk_algo));
    }
@@ -196,7 +192,7 @@ PK_Ops::Verification_with_Hash::Verification_with_Hash(const AlgorithmIdentifier
       }
    }
 
-   m_hash = HashFunction::create_or_throw(oid_info[1]);
+   m_hash = HashFunction::create_or_throw(std::string_view(*oid_name).substr(hash_offset));
 }
 
 void PK_Ops::Verification_with_Hash::update(std::span<const uint8_t> msg) {

@@ -12,7 +12,6 @@
 #include <botan/pk_options_readers.h>
 #include <botan/internal/algorithm_spec.h>
 #include <botan/internal/fmt.h>
-#include <botan/internal/parsing.h>
 #include <botan/internal/pk_options_impl.h>
 #include <tuple>
 
@@ -331,36 +330,27 @@ MechanismWrapper MechanismWrapper::create_ecdh_mechanism(std::string_view params
                                                                       {"SHA-384", KeyDerivation::Sha384Kdf},
                                                                       {"SHA-512", KeyDerivation::Sha512Kdf}};
 
-   const std::vector<std::string> param_parts = split_on(params, ',');
-
-   if(param_parts.empty() || param_parts.size() > 2) {
-      throw Invalid_Argument(fmt("PKCS #11 ECDH key derivation bad params {}", params));
-   }
-
    // TODO(Botan4) remove this cofactor nonsense
+   constexpr std::string_view CofactorPrefix = "Cofactor,";
+   constexpr std::string_view CofactorSuffix = ",Cofactor";
+
    bool use_cofactor = false;
-   std::string kdf_name;
-   for(const auto& part : param_parts) {
-      if(part == "Cofactor") {
-         if(use_cofactor) {
-            throw Invalid_Argument(fmt("PKCS #11 ECDH key derivation bad params {}", params));
-         }
-         use_cofactor = true;
-      } else {
-         if(!kdf_name.empty()) {
-            throw Invalid_Argument(fmt("PKCS #11 ECDH key derivation bad params {}", params));
-         }
-         kdf_name = part;
-      }
+   std::string_view kdf_name = params;
+   if(kdf_name.starts_with(CofactorPrefix)) {
+      use_cofactor = true;
+      kdf_name.remove_prefix(CofactorPrefix.size());
+   } else if(kdf_name.ends_with(CofactorSuffix)) {
+      use_cofactor = true;
+      kdf_name.remove_suffix(CofactorSuffix.size());
    }
 
-   if(kdf_name.empty()) {
+   if(kdf_name.empty() || kdf_name.find(',') != std::string_view::npos) {
       throw Invalid_Argument(fmt("PKCS #11 ECDH key derivation bad params {}", params));
    }
 
    const auto kdf = EcdhHash.find(kdf_name);
    if(kdf == EcdhHash.end()) {
-      throw Lookup_Error("PKCS#11 ECDH key derivation does not support KDF " + kdf_name);
+      throw Lookup_Error(fmt("PKCS#11 ECDH key derivation does not support KDF {}", kdf_name));
    }
    MechanismWrapper mech(use_cofactor ? MechanismType::Ecdh1CofactorDerive : MechanismType::Ecdh1Derive);
    mech.m_parameters = std::make_shared<MechanismParameters>();

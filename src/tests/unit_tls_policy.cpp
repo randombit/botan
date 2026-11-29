@@ -66,11 +66,31 @@ class TLS_Policy_Unit_Tests final : public Test {
          results.push_back(test_dtls_refuses_weak_ciphersuites());
          results.push_back(test_default_groups_are_available());
          results.push_back(test_group_availability_matches_key_generation(this->rng()));
+         results.push_back(test_text_policy_lists());
    #if defined(BOTAN_HAS_TLS_13_PQC) && defined(BOTAN_HAS_ML_KEM) && defined(BOTAN_HAS_X25519)
          results.push_back(test_hybrid_peer_key_acceptable(this->rng()));
    #endif
 
          return results;
+      }
+
+      static Test::Result test_text_policy_lists() {
+         Test::Result result("TLS Text_Policy list parsing");
+
+         Botan::TLS::Text_Policy policy("ciphers =  AES-256/GCM \t ChaCha20Poly1305  AES-128/GCM\n");
+
+         const std::vector<std::string> expected = {"AES-256/GCM", "ChaCha20Poly1305", "AES-128/GCM"};
+         const auto ciphers = policy.allowed_ciphers();
+         if(result.test_sz_eq("runs of whitespace separate names", ciphers.size(), expected.size())) {
+            for(size_t i = 0; i != expected.size(); ++i) {
+               result.test_str_eq("cipher name", ciphers[i], expected[i]);
+            }
+         }
+
+         policy.set("ciphers", "AES-256/GCM ");
+         result.test_sz_eq("trailing space is ignored", policy.allowed_ciphers().size(), 1);
+
+         return result;
       }
 
    #if defined(BOTAN_HAS_TLS_13_PQC) && defined(BOTAN_HAS_ML_KEM) && defined(BOTAN_HAS_X25519)

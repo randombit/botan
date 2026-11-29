@@ -76,63 +76,73 @@ std::string argon2_generate_pwhash(const char* password,
 
 bool argon2_check_pwhash(const char* password, size_t password_len, std::string_view input_hash) {
    try {
-      const std::vector<std::string> parts = split_on(input_hash, '$');
+      // Accept only the format produced by argon2_generate_pwhash
+      std::string_view rest = input_hash;
 
-      if(parts.size() != 5) {
+      const auto consume = [&](std::string_view literal) {
+         if(!rest.starts_with(literal)) {
+            return false;
+         }
+         rest.remove_prefix(literal.size());
+         return true;
+      };
+
+      // Remove and return the non-empty text preceding delim, also consuming delim
+      const auto field = [&](char delim) -> std::optional<std::string_view> {
+         const auto end = rest.find(delim);
+         if(end == 0 || end == std::string_view::npos) {
+            return std::nullopt;
+         }
+         const auto f = rest.substr(0, end);
+         rest.remove_prefix(end + 1);
+         return f;
+      };
+
+      const auto param = [&](std::string_view prefix, char delim) -> std::optional<uint32_t> {
+         if(!consume(prefix)) {
+            return std::nullopt;
+         }
+         if(const auto f = field(delim)) {
+            return parse_u32(*f, true);
+         }
+         return std::nullopt;
+      };
+
+      if(!consume("$argon2")) {
          return false;
       }
 
+      const auto mode = field('$');
       uint8_t family = 0;
-
-      if(parts[0] == "argon2d") {
+      if(mode == "d") {
          family = 0;
-      } else if(parts[0] == "argon2i") {
+      } else if(mode == "i") {
          family = 1;
-      } else if(parts[0] == "argon2id") {
+      } else if(mode == "id") {
          family = 2;
       } else {
          return false;
       }
 
-      if(parts[1] != "v=19") {
+      if(!consume("v=19$")) {
          return false;
       }
 
-      const std::vector<std::string> params = split_on(parts[2], ',');
+      const auto M = param("m=", ',');
+      const auto t = param("t=", ',');
+      const auto p = param("p=", '$');
+      const auto salt_b64 = field('$');
+      const std::string_view hash_b64 = rest;
 
-      if(params.size() != 3) {
+      if(!M || !t || !p || !salt_b64 || hash_b64.empty()) {
          return false;
       }
 
-      size_t M = 0;
-      size_t t = 0;
-      size_t p = 0;
+      std::vector<uint8_t> salt(base64_decode_max_output(salt_b64->size()));
+      salt.resize(base64_decode(salt.data(), *salt_b64, false));
 
-      for(const auto& param_str : params) {
-         const std::vector<std::string> param = split_on(param_str, '=');
-
-         if(param.size() != 2) {
-            return false;
-         }
-
-         const std::string_view key = param[0];
-         const size_t val = to_u32bit(param[1]);
-         if(key == "m") {
-            M = val;
-         } else if(key == "t") {
-            t = val;
-         } else if(key == "p") {
-            p = val;
-         } else {
-            return false;
-         }
-      }
-
-      std::vector<uint8_t> salt(base64_decode_max_output(parts[3].size()));
-      salt.resize(base64_decode(salt.data(), parts[3], false));
-
-      std::vector<uint8_t> hash(base64_decode_max_output(parts[4].size()));
-      hash.resize(base64_decode(hash.data(), parts[4], false));
+      std::vector<uint8_t> hash(base64_decode_max_output(hash_b64.size()));
+      hash.resize(base64_decode(hash.data(), hash_b64, false));
 
       if(hash.size() < 4) {
          return false;
@@ -140,7 +150,7 @@ bool argon2_check_pwhash(const char* password, size_t password_len, std::string_
 
       std::vector<uint8_t> generated(hash.size());
       auto pwdhash_fam = PasswordHashFamily::create_or_throw(argon2_family(family));
-      auto pwdhash = pwdhash_fam->from_params(M, t, p);
+      auto pwdhash = pwdhash_fam->from_params(*M, *t, *p);
 
       pwdhash->derive_key(generated.data(), generated.size(), password, password_len, salt.data(), salt.size());
 

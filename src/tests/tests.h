@@ -52,6 +52,11 @@ class Test_Aborted final : public Test_Error {
       explicit Test_Aborted(std::string_view what) : Test_Error(what) {}
 };
 
+/**
+* Split a string on a delimiter, skipping any empty fields
+*/
+std::vector<std::string> split_on(std::string_view str, char delim);
+
 class Test_Options {
    public:
       Test_Options() = default;

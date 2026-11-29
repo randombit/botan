@@ -702,14 +702,24 @@ class Shim_Arguments final {
       }
 
       std::vector<std::string> get_alpn_string_vec_opt(const std::string& option) const {
-         // hack used for alpn list (relies on all ALPNs being 3 chars long...)
-         const char delim = 0x03;
+         std::vector<std::string> protocols;
 
          if(option_used(option)) {
-            return Botan::split_on(get_string_opt(option), delim);
-         } else {
-            return std::vector<std::string>();
+            // Encoded as in the ALPN extension: each name prefixed by a one byte length
+            const std::string encoded = get_string_opt(option);
+            std::string_view rest = encoded;
+
+            while(!rest.empty()) {
+               const size_t len = static_cast<uint8_t>(rest[0]);
+               if(len == 0 || rest.size() < 1 + len) {
+                  throw Shim_Exception("Invalid ALPN list for option " + option);
+               }
+               protocols.emplace_back(rest.substr(1, len));
+               rest.remove_prefix(1 + len);
+            }
          }
+
+         return protocols;
       }
 
       bool option_used(const std::string& key) const {

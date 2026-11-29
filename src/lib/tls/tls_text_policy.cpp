@@ -18,6 +18,24 @@
 
 namespace Botan::TLS {
 
+namespace {
+
+// Lists are written as names separated by whitespace
+std::vector<std::string_view> split_list(std::string_view list) {
+   constexpr std::string_view ws = " \t";
+
+   std::vector<std::string_view> names;
+   size_t pos = list.find_first_not_of(ws);
+   while(pos != std::string_view::npos) {
+      const size_t end = list.find_first_of(ws, pos);
+      names.push_back(list.substr(pos, end - pos));
+      pos = list.find_first_not_of(ws, end);
+   }
+   return names;
+}
+
+}  // namespace
+
 bool Text_Policy::allow_ssl_key_log_file() const {
    return get_bool("allow_ssl_key_log_file", Policy::allow_ssl_key_log_file());
 }
@@ -291,12 +309,13 @@ std::vector<std::string> Text_Policy::get_list(const std::string& key, const std
       return def;
    }
 
-   return split_on(v, ' ');
+   const auto names = split_list(v);
+   return std::vector<std::string>(names.begin(), names.end());
 }
 
 std::vector<Group_Params> Text_Policy::read_group_list(std::string_view group_str) const {
    std::vector<Group_Params> groups;
-   for(const auto& group_name : split_on(group_str, ' ')) {
+   for(const auto group_name : split_list(group_str)) {
       Group_Params group_id = Group_Params::from_string(group_name).value_or(Group_Params::NONE);
 
       if(!group_id.is_available()) {
@@ -306,7 +325,7 @@ std::vector<Group_Params> Text_Policy::read_group_list(std::string_view group_st
       if(group_id == Group_Params::NONE) {
          try {
             size_t consumed = 0;
-            const unsigned long ll_id = std::stoul(group_name, &consumed, 0);
+            const unsigned long ll_id = std::stoul(std::string(group_name), &consumed, 0);
             if(consumed != group_name.size()) {
                continue;  // some other cruft
             }
@@ -333,8 +352,8 @@ std::vector<Group_Params> Text_Policy::read_group_list(std::string_view group_st
 
 std::vector<Certificate_Type> Text_Policy::read_cert_type_list(const std::string& cert_type_names) const {
    std::vector<Certificate_Type> cert_types;
-   for(const std::string& cert_type_name : split_on(cert_type_names, ' ')) {
-      cert_types.push_back(certificate_type_from_string(cert_type_name));
+   for(const auto cert_type_name : split_list(cert_type_names)) {
+      cert_types.push_back(certificate_type_from_string(std::string(cert_type_name)));
    }
 
    return cert_types;
@@ -342,7 +361,7 @@ std::vector<Certificate_Type> Text_Policy::read_cert_type_list(const std::string
 
 std::vector<Signature_Scheme> Text_Policy::read_sig_scheme_list(std::string_view sig_scheme_str) const {
    std::vector<Signature_Scheme> sig_schemes;
-   for(const auto& sig_scheme_name : split_on(sig_scheme_str, ' ')) {
+   for(const auto sig_scheme_name : split_list(sig_scheme_str)) {
       sig_schemes.push_back(Signature_Scheme::from_string(sig_scheme_name));
    }
    return sig_schemes;

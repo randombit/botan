@@ -79,32 +79,6 @@ uint32_t to_u32bit(std::string_view input) {
    }
 }
 
-std::vector<std::string> split_on(std::string_view str, char delim) {
-   std::vector<std::string> elems;
-   if(str.empty()) {
-      return elems;
-   }
-
-   std::string substr;
-   for(const char c : str) {
-      if(c == delim) {
-         if(!substr.empty()) {
-            elems.push_back(substr);
-         }
-         substr.clear();
-      } else {
-         substr += c;
-      }
-   }
-
-   if(substr.empty()) {
-      throw Invalid_Argument(fmt("Unable to split string '{}", str));
-   }
-   elems.push_back(substr);
-
-   return elems;
-}
-
 std::string tolower_string(std::string_view str) {
    // Locale-independent ASCII fold; the only callers (DNS name canonicalization
    // for SAN/name-constraints) work on ASCII strings per RFC 1035.

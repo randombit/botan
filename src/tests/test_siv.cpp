@@ -10,7 +10,6 @@
    #include <botan/aead.h>
    #include <botan/hex.h>
    #include <botan/rng.h>
-   #include <botan/internal/parsing.h>
 #endif
 
 namespace Botan_Tests {
@@ -28,7 +27,7 @@ class SIV_Tests final : public Text_Based_Test {
          const std::vector<uint8_t> nonce = vars.get_opt_bin("Nonce");
          const std::vector<uint8_t> input = vars.get_req_bin("In");
          const std::vector<uint8_t> expected = vars.get_req_bin("Out");
-         const std::vector<std::string> ad_list = Botan::split_on(vars.get_req_str("ADs"), ',');
+         const std::vector<std::string> ad_list = split_on(vars.get_req_str("ADs"), ',');
 
          const std::string siv_name = algo + "/SIV";
 

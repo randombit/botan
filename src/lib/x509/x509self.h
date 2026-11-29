@@ -183,6 +183,8 @@ class BOTAN_PUBLIC_API(2, 0) X509_Cert_Options final {
       * Construct a new options object
       * @param opts define the common name of this object. An example for this
       * parameter would be "common_name/country/organization/organizational_unit".
+      * Fields are positional; an empty field (as in "common_name//organization")
+      * leaves that name unset.
       * @param expire_time the expiration time (from the current clock in seconds)
       */
       BOTAN_FUTURE_EXPLICIT X509_Cert_Options(std::string_view opts = "", uint32_t expire_time = 365 * 24 * 60 * 60);

@@ -18,7 +18,6 @@
 #include <botan/internal/ct_utils.h>
 #include <botan/internal/fmt.h>
 #include <botan/internal/keypair.h>
-#include <botan/internal/parsing.h>
 #include <botan/internal/pk_ops_impl.h>
 #include <botan/internal/pk_options_impl.h>
 
@@ -52,16 +51,15 @@ std::unique_ptr<HashFunction> eckcdsa_signature_hash(const PK_Signature_Options_
 }
 
 std::unique_ptr<HashFunction> eckcdsa_signature_hash(const AlgorithmIdentifier& alg_id) {
-   if(const auto name = alg_id.oid().registered_name()) {
-      const auto alg_info = split_on(*name, '/');
+   const auto name = alg_id.oid().registered_name();
+   constexpr std::string_view prefix = "ECKCDSA/";
 
-      if(alg_info.size() == 2 && alg_info[0] == "ECKCDSA") {
-         if(!alg_id.parameters_are_empty()) {
-            throw Decoding_Error("Unexpected non-empty AlgorithmIdentifier parameters for ECKCDSA");
-         }
-
-         return HashFunction::create_or_throw(alg_info[1]);
+   if(name && name->size() > prefix.size() && name->starts_with(prefix)) {
+      if(!alg_id.parameters_are_empty()) {
+         throw Decoding_Error("Unexpected non-empty AlgorithmIdentifier parameters for ECKCDSA");
       }
+
+      return HashFunction::create_or_throw(std::string_view(*name).substr(prefix.size()));
    }
 
    throw Decoding_Error(fmt("Unexpected AlgorithmIdentifier OID {} in association with ECKCDSA key", alg_id.oid()));

@@ -52,6 +52,18 @@ namespace Botan_Tests {
 
 Test_Error::Test_Error(std::string_view what) : std::runtime_error(std::string(what)) {}
 
+std::vector<std::string> split_on(std::string_view str, char delim) {
+   std::vector<std::string> fields;
+   while(!str.empty()) {
+      const auto end = str.find(delim);
+      if(end != 0) {
+         fields.emplace_back(str.substr(0, end));
+      }
+      str = (end == std::string_view::npos) ? std::string_view() : str.substr(end + 1);
+   }
+   return fields;
+}
+
 Test::Test() = default;
 
 Test::~Test() = default;
@@ -1164,7 +1176,7 @@ std::vector<std::vector<uint8_t>> VarMap::get_req_bin_list(std::string_view key)
 
    std::vector<std::vector<uint8_t>> bin_list;
 
-   for(auto&& part : Botan::split_on(var, ',')) {
+   for(auto&& part : split_on(var, ',')) {
       try {
          bin_list.push_back(Botan::hex_decode(part));
       } catch(std::exception& e) {
@@ -1299,8 +1311,8 @@ class Text_Based_Test::Text_Based_Test_Data {
             throw Test_Error("Invalid test spec");
          }
 
-         m_required_keys = Botan::split_on(required_keys_str, ',');
-         std::vector<std::string> optional_keys = Botan::split_on(optional_keys_str, ',');
+         m_required_keys = split_on(required_keys_str, ',');
+         std::vector<std::string> optional_keys = split_on(optional_keys_str, ',');
 
          m_all_keys.insert(m_required_keys.begin(), m_required_keys.end());
          m_all_keys.insert(optional_keys.begin(), optional_keys.end());
@@ -1461,7 +1473,7 @@ std::vector<Test::Result> Text_Based_Test::run() {
       }
 
       if(line.starts_with("#test ")) {
-         std::vector<std::string> pragma_tokens = Botan::split_on(line.substr(6), ' ');
+         std::vector<std::string> pragma_tokens = split_on(line.substr(6), ' ');
 
          if(pragma_tokens.empty()) {
             throw Test_Error("Empty pragma found in " + m_data->current_source_name());

@@ -8,7 +8,6 @@
 #include <botan/internal/cpuid.h>
 
 #include <botan/exceptn.h>
-#include <botan/internal/parsing.h>
 #include <sstream>
 
 #if defined(BOTAN_HAS_OS_UTILS)
@@ -66,7 +65,12 @@ uint32_t cleared_cpuid_bits() {
    #if defined(BOTAN_HAS_OS_UTILS)
    std::string clear_cpuid_env;
    if(OS::read_env_variable(clear_cpuid_env, "BOTAN_CLEAR_CPUID")) {
-      for(const auto& cpuid : split_on(clear_cpuid_env, ',')) {
+      std::string_view rest = clear_cpuid_env;
+      while(!rest.empty()) {
+         const auto comma = rest.find(',');
+         const auto cpuid = rest.substr(0, comma);
+         rest = (comma == std::string_view::npos) ? std::string_view() : rest.substr(comma + 1);
+
          if(cpuid == "all") {
             return ~static_cast<uint32_t>(0);
          } else if(auto bit = CPUID::bit_from_string(cpuid)) {

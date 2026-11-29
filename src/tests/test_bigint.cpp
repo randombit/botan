@@ -1384,7 +1384,7 @@ class DSA_ParamGen_Test final : public Text_Based_Test {
          const Botan::BigInt exp_P = vars.get_req_bn("P");
          const Botan::BigInt exp_Q = vars.get_req_bn("Q");
 
-         const std::vector<std::string> header_parts = Botan::split_on(header, ',');
+         const std::vector<std::string> header_parts = split_on(header, ',');
 
          if(header_parts.size() != 2) {
             throw Test_Error("Unexpected header '" + header + "' in DSA param gen test");

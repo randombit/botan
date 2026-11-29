@@ -21,7 +21,6 @@
 #include <botan/internal/monty.h>
 #include <botan/internal/monty_exp.h>
 #include <botan/internal/mp_core.h>
-#include <botan/internal/parsing.h>
 #include <botan/internal/pk_ops_impl.h>
 #include <botan/internal/pk_options_impl.h>
 #include <botan/internal/sig_padding.h>
@@ -1130,21 +1129,10 @@ PK_Signature_Options parse_rsa_signature_algorithm(const AlgorithmIdentifier& al
       throw Decoding_Error("Unknown AlgorithmIdentifier for RSA X.509 signatures");
    }
 
-   const auto sig_info = split_on(*oid_name, '/');
+   // The slash in OID names is an ordinary character in the standard syntax
+   const AlgorithmSpec spec(*oid_name);
 
-   if(sig_info.empty() || sig_info.size() != 2 || sig_info[0] != "RSA") {
-      throw Decoding_Error("Unknown AlgorithmIdentifier for RSA X.509 signatures");
-   }
-
-   const std::string& padding = sig_info[1];
-
-   if(padding != "PSS") {
-      if(!alg_id.parameters_are_null_or_empty()) {
-         throw Decoding_Error("Non-PSS RSA signature algorithm OID has unexpected parameters");
-      }
-   }
-
-   if(padding == "PSS") {
+   if(spec.matches("RSA/PSS")) {
       // "MUST contain RSASSA-PSS-params"
       if(alg_id.parameters().empty()) {
          throw Decoding_Error("PSS params must be provided");
@@ -1176,15 +1164,14 @@ PK_Signature_Options parse_rsa_signature_algorithm(const AlgorithmIdentifier& al
       }
 
       return PK_Signature_Options().with_padding("PSS").with_hash(*hash_algo).with_salt_size(pss_params.salt_length());
-   } else {
-      const AlgorithmSpec spec(padding);
-
-      const auto m = spec.match("PKCS1v15({hash})");
-      if(!m) {
-         throw Decoding_Error("Unexpected OID for RSA signatures");
+   } else if(const auto m = spec.match("RSA/PKCS1v15({hash})")) {
+      if(!alg_id.parameters_are_null_or_empty()) {
+         throw Decoding_Error("Non-PSS RSA signature algorithm OID has unexpected parameters");
       }
 
       return PK_Signature_Options().with_padding("PKCS1v15").with_hash(m->str("hash"));
+   } else {
+      throw Decoding_Error("Unknown AlgorithmIdentifier for RSA X.509 signatures");
    }
 }
 
