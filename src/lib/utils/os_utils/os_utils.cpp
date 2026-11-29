@@ -75,6 +75,24 @@
 
 namespace Botan {
 
+#if defined(BOTAN_TARGET_OS_HAS_CLOCK_GETTIME)
+
+namespace {
+
+std::optional<uint64_t> clock_gettime_ns(clockid_t clock_id) {
+   struct timespec ts {};
+
+   if(::clock_gettime(clock_id, &ts) == 0) {
+      return (static_cast<uint64_t>(ts.tv_sec) * 1000000000) + static_cast<uint64_t>(ts.tv_nsec);
+   } else {
+      return std::nullopt;
+   }
+}
+
+}  // namespace
+
+#endif
+
 std::optional<uint32_t> OS::get_process_id() {
 #if defined(BOTAN_TARGET_OS_HAS_POSIX1)
    return ::getpid();
@@ -234,17 +252,24 @@ std::optional<uint64_t> OS::get_cpu_cycle_counter() {
 size_t OS::get_cpu_available() {
 #if defined(BOTAN_TARGET_OS_HAS_POSIX1)
 
+   const auto sysconf_cpus = [](int name) -> std::optional<size_t> {
+      const long cpu_online = ::sysconf(name);
+      if(cpu_online > 0) {
+         return static_cast<size_t>(cpu_online);
+      } else {
+         return std::nullopt;
+      }
+   };
+
    #if defined(_SC_NPROCESSORS_ONLN)
-   const long cpu_online = ::sysconf(_SC_NPROCESSORS_ONLN);
-   if(cpu_online > 0) {
-      return static_cast<size_t>(cpu_online);
+   if(const auto cpu = sysconf_cpus(_SC_NPROCESSORS_ONLN)) {
+      return *cpu;
    }
    #endif
 
    #if defined(_SC_NPROCESSORS_CONF)
-   const long cpu_conf = ::sysconf(_SC_NPROCESSORS_CONF);
-   if(cpu_conf > 0) {
-      return static_cast<size_t>(cpu_conf);
+   if(const auto cpu = sysconf_cpus(_SC_NPROCESSORS_CONF)) {
+      return *cpu;
    }
    #endif
 
@@ -300,11 +325,9 @@ std::optional<uint64_t> OS::get_high_resolution_clock() {
    #endif
    };
 
-   for(const clockid_t clock : clock_types) {
-      struct timespec ts {};
-
-      if(::clock_gettime(clock, &ts) == 0) {
-         return (static_cast<uint64_t>(ts.tv_sec) * 1000000000) + static_cast<uint64_t>(ts.tv_nsec);
+   for(const clockid_t clock_id : clock_types) {
+      if(const auto ts = clock_gettime_ns(clock_id)) {
+         return ts;
       }
    }
 #endif
@@ -320,10 +343,8 @@ std::optional<uint64_t> OS::get_high_resolution_clock() {
 
 uint64_t OS::get_system_timestamp_ns() {
 #if defined(BOTAN_TARGET_OS_HAS_CLOCK_GETTIME)
-   struct timespec ts {};
-
-   if(::clock_gettime(CLOCK_REALTIME, &ts) == 0) {
-      return (static_cast<uint64_t>(ts.tv_sec) * 1000000000) + static_cast<uint64_t>(ts.tv_nsec);
+   if(const auto ts = clock_gettime_ns(CLOCK_REALTIME)) {
+      return *ts;
    }
 #endif
 
@@ -339,16 +360,16 @@ std::optional<uint64_t> OS::get_thread_cpu_time_ns() {
 #if defined(BOTAN_TARGET_OS_HAS_CLOCK_GETTIME) && defined(CLOCK_THREAD_CPUTIME_ID)
    // Tick-based accounting is useless for timing a single call, so only
    // use this clock if it claims fine resolution
-   static const bool usable = []() {
+   constexpr auto clock_id = CLOCK_THREAD_CPUTIME_ID;
+
+   static const bool usable = [=]() {
       struct timespec res {};
-      return ::clock_getres(CLOCK_THREAD_CPUTIME_ID, &res) == 0 && res.tv_sec == 0 && res.tv_nsec <= 10000;
+      return ::clock_getres(clock_id, &res) == 0 && res.tv_sec == 0 && res.tv_nsec <= 10000;
    }();
 
    if(usable) {
-      struct timespec ts {};
-
-      if(::clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) == 0) {
-         return (static_cast<uint64_t>(ts.tv_sec) * 1000000000) + static_cast<uint64_t>(ts.tv_nsec);
+      if(const auto ts = clock_gettime_ns(clock_id)) {
+         return ts;
       }
    }
 #endif
