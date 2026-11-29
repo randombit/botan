@@ -769,6 +769,7 @@ std::vector<Test::Result> PK_Key_Generation_Test::run() {
             try {
                result.test_is_true("public key passes checks", loaded->check_key(this->rng(), false));
             } catch(Botan::Lookup_Error&) {}
+            result.test_str_eq("to_pem of the private key is its public key", key.to_pem(), public_key->to_pem());
          } catch(std::exception& e) {
             result.test_failure("roundtrip PEM public key", e.what());
          }

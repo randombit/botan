@@ -7,12 +7,16 @@
 
 #include <botan/pem.h>
 
+#include <botan/assert.h>
 #include <botan/base64.h>
 #include <botan/data_src.h>
 #include <botan/exceptn.h>
+#include <botan/mem_ops.h>
+#include <botan/internal/filesystem.h>
 #include <botan/internal/fmt.h>
 #include <algorithm>
 #include <array>
+#include <optional>
 
 namespace Botan::PEM_Code {
 
@@ -45,23 +49,21 @@ std::string encode(const uint8_t der[], size_t length, std::string_view label, s
    return (PEM_HEADER + linewrap(width, base64_encode(der, length)) + PEM_TRAILER);
 }
 
-/*
-* Decode PEM down to raw BER/DER
-*/
-secure_vector<uint8_t> decode_check_label(DataSource& source, std::string_view label_want) {
-   std::string label_got;
-   secure_vector<uint8_t> ber = decode(source, label_got);
-   if(label_got != label_want) {
-      throw Decoding_Error(fmt("PEM: Label mismatch, wanted '{}' got '{}'", label_want, label_got));
-   }
+namespace {
 
-   return ber;
+secure_vector<uint8_t> decode_body(std::span<const char> b64) {
+   try {
+      return base64_decode(b64.data(), b64.size());
+   } catch(const Invalid_Argument& e) {
+      // Such as an invalid character, which base64_decode reports as Invalid_Argument
+      throw Decoding_Error("PEM: Malformed body", e);
+   }
 }
 
 /*
 * Decode PEM down to raw BER/DER
 */
-secure_vector<uint8_t> decode(DataSource& source, std::string& label) {
+secure_vector<uint8_t> decode_lax(DataSource& source, std::string& label) {
    const size_t RANDOM_CHAR_LIMIT = 8;
 
    label.clear();
@@ -126,17 +128,50 @@ secure_vector<uint8_t> decode(DataSource& source, std::string& label) {
       }
    }
 
-   return base64_decode(b64.data(), b64.size());
+   return decode_body(b64);
+}
+
+secure_vector<uint8_t> decode_lax_check_label(DataSource& source, std::string_view label_want) {
+   std::string label_got;
+   secure_vector<uint8_t> ber = decode_lax(source, label_got);
+   if(label_got != label_want) {
+      throw Decoding_Error(fmt("PEM: Label mismatch, wanted '{}' got '{}'", label_want, label_got));
+   }
+
+   return ber;
+}
+
+/*
+* Skip the text before the first encapsulation boundary. decode_lax skips text
+* as well, but rejects text which starts like a boundary, such as
+* "-----BEGINNING OF REPORT-----"
+*/
+std::string_view skip_to_first_boundary(std::string_view pem) {
+   const size_t begin = pem.find("-----BEGIN ");
+   if(begin == std::string_view::npos) {
+      throw Decoding_Error("PEM: No PEM header found");
+   }
+   return pem.substr(begin);
+}
+
+}  // namespace
+
+secure_vector<uint8_t> decode(DataSource& source, std::string& label) {
+   return decode_lax(source, label);
+}
+
+secure_vector<uint8_t> decode_check_label(DataSource& source, std::string_view label_want) {
+   return decode_lax_check_label(source, label_want);
 }
 
 secure_vector<uint8_t> decode_check_label(std::string_view pem, std::string_view label_want) {
-   DataSource_Memory src(pem);
-   return decode_check_label(src, label_want);
+   DataSource_Memory src(skip_to_first_boundary(pem));
+   return decode_lax_check_label(src, label_want);
 }
 
 secure_vector<uint8_t> decode(std::string_view pem, std::string& label) {
-   DataSource_Memory src(pem);
-   return decode(src, label);
+   DataSource_Memory src(skip_to_first_boundary(pem));
+   return decode_lax(src, label);
 }
 
 /*
@@ -161,6 +196,84 @@ bool matches(DataSource& source, std::string_view extra, size_t search_range) {
    }
 
    return std::search(search_buf, search_buf + got, PEM_HEADER.begin(), PEM_HEADER.end()) != search_buf + got;
+}
+
+std::pair<std::string, secure_vector<uint8_t>> decode_single(std::string_view text,
+                                                             const std::vector<std::string>& labels,
+                                                             std::string_view source) {
+   BOTAN_ARG_CHECK(!labels.empty(), "No PEM labels given");
+
+   std::optional<std::pair<std::string, secure_vector<uint8_t>>> found;
+
+   const std::string_view begin_prefix = "-----BEGIN ";
+   const std::string_view dashes = "-----";
+   const size_t max_label_length = 128;
+
+   size_t pos = 0;
+   while((pos = text.find(begin_prefix, pos)) != std::string_view::npos) {
+      const size_t label_start = pos + begin_prefix.size();
+
+      // Text which only starts like a boundary is skipped like any other text
+      const size_t label_length = text.substr(label_start, max_label_length + dashes.size()).find(dashes);
+      if(label_length == std::string_view::npos ||
+         text.substr(label_start, label_length).find_first_of("\r\n") != std::string_view::npos) {
+         pos = label_start;
+         continue;
+      }
+      const auto label = text.substr(label_start, label_length);
+
+      // Objects are skipped by finding their end boundary, since their contents
+      // may be anything, such as the Proc-Type and DEK-Info headers of RFC 1421
+      const size_t body_start = label_start + label_length + dashes.size();
+      const std::string end_boundary = fmt("-----END {}-----", label);
+      const size_t body_end = text.find(end_boundary, body_start);
+      if(body_end == std::string_view::npos) {
+         throw Decoding_Error(fmt("PEM: {} contains a {} object with no end", source, label));
+      }
+      pos = body_end + end_boundary.size();
+
+      if(std::find(labels.begin(), labels.end(), label) == labels.end()) {
+         continue;
+      }
+      if(found.has_value()) {
+         throw Decoding_Error(fmt("PEM: {} contains more than one {} object", source, labels.front()));
+      }
+      found.emplace(std::string(label), decode_body(text.substr(body_start, body_end - body_start)));
+   }
+
+   if(!found.has_value()) {
+      throw Decoding_Error(fmt("PEM: {} contains no {} object", source, labels.front()));
+   }
+   return std::move(*found);
+}
+
+std::pair<std::string, secure_vector<uint8_t>> decode_der_or_pem(std::span<const uint8_t> contents,
+                                                                 const std::vector<std::string>& labels,
+                                                                 std::string_view source) {
+   // The DER encoding of every object read this way is a SEQUENCE, so starts with 0x30
+   if(!contents.empty() && contents[0] == 0x30) {
+      return {std::string(), secure_vector<uint8_t>(contents.begin(), contents.end())};
+   }
+
+   return decode_single({cast_uint8_ptr_to_char(contents.data()), contents.size()}, labels, source);
+}
+
+std::pair<std::string, secure_vector<uint8_t>> decode_file(std::string_view path,
+                                                           const std::vector<std::string>& labels,
+                                                           Encoding_Format format) {
+   const auto contents = read_file_contents(path);
+   const auto source = fmt("'{}'", path);
+
+   switch(format) {
+      case Encoding_Format::Der:
+         return {std::string(), contents};
+      case Encoding_Format::Pem:
+         return decode_single({cast_uint8_ptr_to_char(contents.data()), contents.size()}, labels, source);
+      case Encoding_Format::DerOrPem:
+         return decode_der_or_pem(contents, labels, source);
+   }
+
+   BOTAN_ASSERT_UNREACHABLE();
 }
 
 }  // namespace Botan::PEM_Code

@@ -9,6 +9,7 @@
 #define BOTAN_PK_KEYS_H_
 
 #include <botan/asn1_obj.h>
+#include <botan/encoding_format.h>
 #include <botan/pk_ops_fwd.h>
 #include <botan/secmem.h>
 
@@ -200,6 +201,51 @@ class BOTAN_PUBLIC_API(2, 0) Public_Key : public virtual Asymmetric_Key {
       * This is the subjectPublicKey field plus the algorithm-specific parameters
       */
       std::vector<uint8_t> subject_public_key() const;
+
+      /**
+      * Parse a DER encoded SubjectPublicKeyInfo
+      *
+      * @param der exactly one SubjectPublicKeyInfo, with no trailing data
+      * @throws Decoding_Error if the input is malformed or the algorithm is not supported
+      */
+      static std::unique_ptr<Public_Key> parse_der(std::span<const uint8_t> der);
+
+      /**
+      * Parse a PEM encoded SubjectPublicKeyInfo
+      *
+      * The input must contain exactly one "PUBLIC KEY" object. Text, and other
+      * kinds of PEM object, are ignored.
+      *
+      * @param pem the PEM encoded key
+      * @throws Decoding_Error if the input is malformed, does not contain exactly
+      *         one key, or the algorithm is not supported
+      */
+      static std::unique_ptr<Public_Key> parse_pem(std::string_view pem);
+
+      /**
+      * Read a SubjectPublicKeyInfo from a file in either DER or PEM
+      *
+      * DER is read as by parse_der and PEM as by parse_pem. By default the
+      * file is DER if it starts with a SEQUENCE tag (0x30), and PEM otherwise.
+      *
+      * @param path the file to read
+      * @param format the encoding of the file
+      * @throws Stream_IO_Error if the file cannot be read
+      * @throws Not_Implemented if the system has no filesystem
+      * @throws Decoding_Error if the contents are malformed or the algorithm is not supported
+      */
+      static std::unique_ptr<Public_Key> parse_file(std::string_view path,
+                                                    Encoding_Format format = Encoding_Format::DerOrPem);
+
+      /**
+      * Return the SubjectPublicKeyInfo encoding of this public key, PEM
+      * encoded with the label "PUBLIC KEY"
+      *
+      * For a private key this is its public key.
+      *
+      * TODO(Botan4) remove the private key note above after keys are split
+      */
+      std::string to_pem() const;
 
       /**
        * @return Hash of the subject public key
