@@ -11,6 +11,7 @@
 #include <botan/exceptn.h>
 #include <botan/internal/ct_utils.h>
 #include <botan/internal/mem_utils.h>
+#include <algorithm>
 #include <utility>
 
 namespace Botan {
@@ -256,74 +257,45 @@ void karatsuba_sqr(word z[], const word x[], size_t N, word workspace[]) {
 }
 
 /*
-* Pick a good size for the Karatsuba multiply
+* Returns true if Karatsuba on n words recurses down to one of the Comba base cases
 */
-size_t karatsuba_size(size_t z_size, size_t x_size, size_t x_sw, size_t y_size, size_t y_sw) {
-   if(x_sw > x_size || x_sw > y_size || y_sw > x_size || y_sw > y_size) {
-      return 0;
+bool karatsuba_reaches_comba(size_t n, size_t threshold) {
+   while(n >= threshold && n % 2 == 0) {
+      n /= 2;
    }
-
-   if(((x_size == x_sw) && (x_size % 2 != 0)) || ((y_size == y_sw) && (y_size % 2 != 0))) {
-      return 0;
-   }
-
-   const size_t start = (x_sw > y_sw) ? x_sw : y_sw;
-   const size_t end = (x_size < y_size) ? x_size : y_size;
-
-   if(start == end) {
-      if(start % 2 != 0) {
-         return 0;
-      }
-      return start;
-   }
-
-   for(size_t j = start; j <= end; ++j) {
-      if(j % 2 != 0) {
-         continue;
-      }
-
-      if(2 * j > z_size) {
-         return 0;
-      }
-
-      if(x_sw <= j && j <= x_size && y_sw <= j && j <= y_size) {
-         if(j % 4 == 2 && (j + 2) <= x_size && (j + 2) <= y_size && 2 * (j + 2) <= z_size) {
-            return j + 2;
-         }
-         return j;
-      }
-   }
-
-   return 0;
+   return n == 6 || n == 8 || n == 9 || n == 16 || n == 24;
 }
 
 /*
-* Pick a good size for the Karatsuba squaring
+* Pick a good size for Karatsuba, or return 0 if it cannot be used
+*
+* Any even size from the largest significant word count up to the smallest of
+* the input, output and workspace sizes is possible, as unused high words are zero.
 */
-size_t karatsuba_size(size_t z_size, size_t x_size, size_t x_sw) {
-   if(x_sw == x_size) {
-      if(x_sw % 2 != 0) {
-         return 0;
-      }
-      return x_sw;
+size_t karatsuba_size(
+   size_t z_size, size_t x_size, size_t x_sw, size_t y_size, size_t y_sw, size_t ws_size, size_t threshold) {
+   const size_t start = std::max(x_sw, y_sw);
+   const size_t end = std::min({x_size, y_size, z_size / 2, ws_size / 2});
+
+   const size_t n = start + (start % 2);
+
+   if(n > end) {
+      return 0;
    }
 
-   for(size_t j = x_sw; j <= x_size; ++j) {
-      if(j % 2 != 0) {
-         continue;
+   // A slightly larger size is much faster if it ends in the Comba routines
+   for(size_t c = n; c <= end && c - start <= start / 4; c += 2) {
+      if(karatsuba_reaches_comba(c, threshold)) {
+         return c;
       }
-
-      if(2 * j > z_size) {
-         return 0;
-      }
-
-      if(j % 4 == 2 && (j + 2) <= x_size && 2 * (j + 2) <= z_size) {
-         return j + 2;
-      }
-      return j;
    }
 
-   return 0;
+   // Otherwise prefer a multiple of 4, so that the halves can also be split
+   if(n % 4 == 2 && n + 2 <= end) {
+      return n + 2;
+   }
+
+   return n;
 }
 
 template <size_t SZ>
@@ -369,9 +341,9 @@ void bigint_mul(word z[],
    } else if(x_sw < KARATSUBA_MULTIPLY_THRESHOLD || y_sw < KARATSUBA_MULTIPLY_THRESHOLD || workspace == nullptr) {
       basecase_mul(z, z_size, x, x_sw, y, y_sw);
    } else {
-      const size_t N = karatsuba_size(z_size, x_size, x_sw, y_size, y_sw);
+      const size_t N = karatsuba_size(z_size, x_size, x_sw, y_size, y_sw, ws_size, KARATSUBA_MULTIPLY_THRESHOLD);
 
-      if(N > 0 && z_size >= 2 * N && ws_size >= 2 * N) {
+      if(N > 0) {
          karatsuba_mul(z, x, y, N, workspace);
       } else {
          basecase_mul(z, z_size, x, x_sw, y, y_sw);
@@ -401,12 +373,12 @@ void bigint_sqr(word z[], size_t z_size, const word x[], size_t x_size, size_t x
       bigint_comba_sqr16(z, x);
    } else if(sized_for_comba_sqr<24>(x_sw, x_size, z_size)) {
       bigint_comba_sqr24(z, x);
-   } else if(x_size < KARATSUBA_SQUARE_THRESHOLD || workspace == nullptr) {
+   } else if(x_sw < KARATSUBA_SQUARE_THRESHOLD || workspace == nullptr) {
       basecase_sqr(z, z_size, x, x_sw);
    } else {
-      const size_t N = karatsuba_size(z_size, x_size, x_sw);
+      const size_t N = karatsuba_size(z_size, x_size, x_sw, x_size, x_sw, ws_size, KARATSUBA_SQUARE_THRESHOLD);
 
-      if(N > 0 && z_size >= 2 * N && ws_size >= 2 * N) {
+      if(N > 0) {
          karatsuba_sqr(z, x, N, workspace);
       } else {
          basecase_sqr(z, z_size, x, x_sw);
