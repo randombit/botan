@@ -799,17 +799,68 @@ keys from untrusted sources.
 Serializing Public Keys
 -----------------------------
 
-To import and export public keys, use:
+To parse a public key, use:
+
+.. cpp:function:: static std::unique_ptr<Public_Key> Public_Key::parse_der(std::span<const uint8_t> der)
+
+  .. versionadded:: 3.15.0
+
+  Parses a DER encoded SubjectPublicKeyInfo. The input must be exactly one
+  SubjectPublicKeyInfo, with no trailing data.
+
+.. cpp:function:: static std::unique_ptr<Public_Key> Public_Key::parse_pem(std::string_view pem)
+
+  .. versionadded:: 3.15.0
+
+  Parses a PEM encoded SubjectPublicKeyInfo. The first PEM object in the input
+  must have the label ``PUBLIC KEY``. Text before the object, whitespace within
+  it, and anything after it are ignored.
+
+Unlike the functions below, these never guess whether the input is PEM or DER.
+
+.. cpp:function:: static std::unique_ptr<Public_Key> Public_Key::parse_file(std::string_view path)
+
+  .. versionadded:: 3.15.0
+
+  Read a SubjectPublicKeyInfo from a file holding either DER or PEM. The file
+  is DER if its first byte is a SEQUENCE tag (``0x30``), which every DER
+  encoded key starts with, and PEM otherwise. A PEM file may contain text and
+  other kinds of PEM object, such as a certificate, which are ignored, but must
+  contain exactly one ``PUBLIC KEY`` object.
+
+.. cpp:function:: std::string Public_Key::to_pem() const
+
+  .. versionadded:: 3.15.0
+
+  Return the SubjectPublicKeyInfo (as returned by ``subject_public_key``) PEM
+  encoded with the label ``PUBLIC KEY``. Called on a private key, this returns
+  its public key.
+
+The older import and export functions in ``x509_key.h`` are deprecated, as is
+the header itself:
 
 .. cpp:function:: std::vector<uint8_t> X509::BER_encode(const Public_Key& key)
 
+  .. deprecated:: 3.15.0
+
+     Use ``Public_Key::subject_public_key``, which this calls.
+
 .. cpp:function:: std::string X509::PEM_encode(const Public_Key& key)
+
+  .. deprecated:: 3.15.0
+
+     Use :cpp:func:`Public_Key::to_pem`, which this calls.
 
 .. cpp:function:: std::unique_ptr<Public_Key> X509::load_key(DataSource& in)
 
 .. cpp:function:: std::unique_ptr<Public_Key> X509::load_key(const secure_vector<uint8_t>& buffer)
 
-.. cpp:function:: std::unique_ptr<Public_Key> X509::load_key(const std::string& filename)
+.. cpp:function:: std::unique_ptr<Public_Key> X509::load_key(std::string_view filename)
+
+  .. deprecated:: 3.15.0
+
+     Use :cpp:func:`Public_Key::parse_der`, :cpp:func:`Public_Key::parse_pem`
+     or :cpp:func:`Public_Key::parse_file`.
 
   These functions operate in the same way as the ones described in
   :ref:`serializing_private_keys`, except that no encryption option is

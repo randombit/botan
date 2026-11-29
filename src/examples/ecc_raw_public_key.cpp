@@ -3,7 +3,6 @@
 #include <botan/ec_group.h>
 #include <botan/ecdsa.h>
 #include <botan/hex.h>
-#include <botan/x509_key.h>
 
 #include <iostream>
 #include <string>
@@ -29,6 +28,6 @@ int main() {
    // ECDH_PublicKey would work the same way.
    const auto public_key = Botan::ECDSA_PublicKey(domain, public_point.value());
 
-   std::cout << "Public Key (PEM):\n\n" << Botan::X509::PEM_encode(public_key) << '\n';
+   std::cout << "Public Key (PEM):\n\n" << public_key.to_pem() << '\n';
    return 0;
 }
