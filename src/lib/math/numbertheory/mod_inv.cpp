@@ -309,27 +309,54 @@ BigInt inverse_mod_rsa_public_modulus(const BigInt& x, const BigInt& n) {
 
 namespace {
 
-uint64_t barrett_mod_65537(uint64_t x) {
-   constexpr uint64_t mod = 65537;
-   constexpr size_t s = 32;
-   constexpr uint64_t c = (static_cast<uint64_t>(1) << s) / mod;
+// Return x^-1 mod E for 0 < x < E
+template <size_t E>
+word inverse_mod_fermat_prime(word x) {
+   // The Fermat primes 2^m + 1 used as RSA exponents
+   static_assert(E == 3 || E == 17 || E == 65537, "Unexpected RSA exponent");
+   constexpr size_t m = ctz<size_t>(E - 1);
 
-   const uint64_t q = (x * c) >> s;
-   const uint64_t r = x - q * mod;
+   // Return y mod E for y <= (E-1)^2, using 2^m == -1
+   const auto mod_e = [&](uint64_t y) -> uint64_t {
+      const uint64_t lo = y & ((static_cast<uint64_t>(1) << m) - 1);
+      const uint64_t hi = y >> m;
+      // lo - hi is in [-2^m, 2^m)
+      const uint64_t r = lo - hi;
+      return r + CT::Mask<uint64_t>::expand_top_bit(r).if_set_return(E);
+   };
 
-   const auto r_gt_mod = CT::Mask<uint64_t>::is_gte(r, mod);
-   return r - r_gt_mod.if_set_return(mod);
-}
-
-word inverse_mod_65537(word x) {
+   // By Fermat's little theorem x^-1 = x^(E-2) = x^(2^m - 1), an exponent with all m bits set.
    // Need 64-bit here as accum*accum exceeds 32-bit if accum=0x10000
    uint64_t accum = 1;
-   // Basic square and multiply, with all bits of exponent set
-   for(size_t i = 0; i != 16; ++i) {
-      accum = barrett_mod_65537(accum * accum);
-      accum = barrett_mod_65537(accum * x);
+   for(size_t i = 0; i != m; ++i) {
+      accum = mod_e(accum * accum);
+      accum = mod_e(accum * x);
    }
    return static_cast<word>(accum);
+}
+
+/*
+Arazi's algorithm for inversion of prime x modulo a non-prime
+
+"GCD-Free Algorithms for Computing Modular Inverses"
+Marc Joye and Pascal Paillier, CHES 2003 (LNCS 2779)
+https://marcjoye.github.io/papers/JP03gcdfree.pdf
+*/
+template <size_t E>
+std::optional<BigInt> rsa_secret_exponent_fermat(const BigInt& phi_n) {
+   constexpr word e_w = E;
+
+   const word phi_mod_e = ct_mod_word(phi_n, e_w);
+
+   // E is prime, so if it divides phi_n there is no inverse
+   if(CT::driveby_unpoison(phi_mod_e == 0)) {
+      return std::nullopt;
+   }
+
+   const word inv_phi_mod_e = inverse_mod_fermat_prime<E>(phi_mod_e);
+   BOTAN_DEBUG_ASSERT((static_cast<uint64_t>(inv_phi_mod_e) * phi_mod_e) % e_w == 1);
+   const word neg_inv_phi_mod_e = (e_w - inv_phi_mod_e);
+   return ct_divide_word((phi_n * neg_inv_phi_mod_e) + 1, e_w);
 }
 
 }  // namespace
@@ -343,29 +370,14 @@ std::optional<BigInt> compute_rsa_secret_exponent(const BigInt& e,
    // TODO possibly do something else taking advantage of the special structure here
    BOTAN_UNUSED(p, q);
 
+   if(e == 3) {
+      return rsa_secret_exponent_fermat<3>(phi_n);
+   }
+   if(e == 17) {
+      return rsa_secret_exponent_fermat<17>(phi_n);
+   }
    if(e == 65537) {
-      /*
-      Arazi's algorithm for inversion of prime x modulo a non-prime
-
-      "GCD-Free Algorithms for Computing Modular Inverses"
-      Marc Joye and Pascal Paillier, CHES 2003 (LNCS 2779)
-      https://marcjoye.github.io/papers/JP03gcdfree.pdf
-
-      This could be extended to cover other cases such as e=3 or e=17 but
-      these days 65537 is the standard RSA public exponent
-      */
-
-      constexpr word e_w = 65537;
-
-      const word phi_mod_e = ct_mod_word(phi_n, e_w);
-
-      // If e divides phi_n there is no inverse, which the general path below reports
-      if(CT::driveby_unpoison(phi_mod_e != 0)) {
-         const word inv_phi_mod_e = inverse_mod_65537(phi_mod_e);
-         BOTAN_DEBUG_ASSERT((inv_phi_mod_e * phi_mod_e) % e_w == 1);
-         const word neg_inv_phi_mod_e = (e_w - inv_phi_mod_e);
-         return ct_divide_word((phi_n * neg_inv_phi_mod_e) + 1, e_w);
-      }
+      return rsa_secret_exponent_fermat<65537>(phi_n);
    }
 
    // inverse_mod_general requires its argument to be reduced

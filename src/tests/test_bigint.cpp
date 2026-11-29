@@ -22,6 +22,7 @@
    #include <botan/internal/monty.h>
    #include <botan/internal/parsing.h>
    #include <botan/internal/primality.h>
+   #include <algorithm>
    #include <set>
 #endif
 
@@ -1320,39 +1321,55 @@ BOTAN_REGISTER_TEST("math", "bn_lucas", Lucas_Primality_Test);
 class RSA_Compute_Exp_Test : public Test {
    public:
       std::vector<Test::Result> run() override {
-         const size_t iter = 4000;
-
-         Test::Result result("RSA compute exponent");
-
-         const auto e = Botan::BigInt::from_u64(65537);
-
          /*
          * Rather than create a fresh p/q for each iteration this test creates
          * a pool of primes then selects 2 at random as p/q
          */
+         std::vector<Botan::BigInt> primes;
+         for(size_t i = 0; i != 400; ++i) {
+            const size_t bits = (128 + (i % 1024)) % 4096;
+            primes.push_back(Botan::random_prime(rng(), bits));
+         }
 
-         const auto random_primes = [&]() {
-            std::vector<Botan::BigInt> rp;
-            for(size_t i = 0; i != iter / 10; ++i) {
-               const size_t bits = (128 + (i % 1024)) % 4096;
-               const auto p = Botan::random_prime(rng(), bits);
-               if(gcd(p - 1, e) == 1) {
-                  rp.push_back(p);
-               }
+         std::vector<Test::Result> results;
+
+         // The RSA exponents which are not deprecated, plus one which uses the general inversion
+         for(const uint64_t e : {3, 17, 65537}) {
+            results.push_back(test_exponent(e, primes, 1000));
+         }
+         results.push_back(test_exponent(7, primes, 100));
+
+         results.push_back(test_every_residue());
+
+         return results;
+      }
+
+   private:
+      Test::Result test_exponent(uint64_t e_u64, const std::vector<Botan::BigInt>& primes, size_t iter) {
+         Test::Result result(Botan::fmt("RSA compute exponent e={}", e_u64));
+
+         const auto e = Botan::BigInt::from_u64(e_u64);
+
+         std::vector<Botan::BigInt> coprime;
+         std::vector<Botan::BigInt> not_coprime;
+         for(const auto& p : primes) {
+            if(gcd(p - 1, e) == 1) {
+               coprime.push_back(p);
+            } else {
+               not_coprime.push_back(p);
             }
-            return rp;
-         }();
+         }
 
          for(size_t i = 0; i != iter; ++i) {
-            const size_t p_idx = random_index(rng(), random_primes.size());
-            const size_t q_idx = random_index(rng(), random_primes.size());
+            const size_t p_idx = random_index(rng(), coprime.size());
+            const size_t q_idx = random_index(rng(), coprime.size());
 
             if(p_idx == q_idx) {
                continue;
             }
 
-            const auto& p = random_primes[p_idx];
-            const auto& q = random_primes[q_idx];
+            const auto& p = coprime[p_idx];
+            const auto& q = coprime[q_idx];
 
             const auto phi_n = lcm(p - 1, q - 1);
 
@@ -1362,12 +1379,46 @@ class RSA_Compute_Exp_Test : public Test {
                continue;
             }
 
+            result.test_is_true("compute_rsa_secret_exponent result is reduced", *d < phi_n);
+
             const auto ed_mod_phi_n = (e * *d) % phi_n;
 
             result.test_bn_eq("compute_rsa_secret_exponent returned inverse", ed_mod_phi_n, Botan::BigInt::one());
          }
 
-         return {result};
+         for(size_t i = 0; i != std::min<size_t>(not_coprime.size(), 20); ++i) {
+            const auto& p = not_coprime[i];
+            const auto& q = coprime[i % coprime.size()];
+            const auto d = Botan::compute_rsa_secret_exponent(e, lcm(p - 1, q - 1), p, q);
+            result.test_is_false("No inverse if e divides p-1", d.has_value());
+         }
+
+         return result;
+      }
+
+      // Cover every nonzero value of phi_n mod e, which is the input to the inversion modulo e
+      Test::Result test_every_residue() {
+         Test::Result result("RSA compute exponent for each phi_n mod e");
+
+         for(const uint64_t e_u64 : {3, 17, 65537}) {
+            const auto e = Botan::BigInt::from_u64(e_u64);
+            const auto base =
+               e * Botan::BigInt::random_integer(rng(), Botan::BigInt::power_of_2(127), Botan::BigInt::power_of_2(128));
+
+            for(uint64_t r = 1; r != e_u64; ++r) {
+               const auto phi_n = base + Botan::BigInt::from_u64(r);
+               // Only phi_n is used here, not p or q
+               const auto d = Botan::compute_rsa_secret_exponent(e, phi_n, phi_n, phi_n);
+               const bool ok = d.has_value() && *d < phi_n && (e * *d) % phi_n == 1;
+               if(!ok) {
+                  result.test_failure(Botan::fmt("Wrong exponent for e={} phi_n mod e={}", e_u64, r));
+               }
+            }
+
+            result.test_success(Botan::fmt("Every phi_n mod {}", e_u64));
+         }
+
+         return result;
       }
 };
 
