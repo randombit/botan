@@ -157,12 +157,12 @@ const Montgomery_Exponentiation_State& DL_Group_Data::monty_g() const {
    return *m_monty;
 }
 
-Montgomery_Int DL_Group_Data::monty_power_g_p(const BigInt& k, size_t max_k_bits) const {
+Montgomery_Int DL_Group_Data::monty_power_g_p(std::span<const word> k, size_t max_k_bits) const {
    return monty_execute(monty_g(), k, max_k_bits);
 }
 
 BigInt DL_Group_Data::power_g_p(const BigInt& k, size_t max_k_bits) const {
-   return monty_power_g_p(k, max_k_bits).value();
+   return monty_execute(monty_g(), k, max_k_bits).value();
 }
 
 BigInt DL_Group_Data::power_g_p_vartime(const BigInt& k) const {

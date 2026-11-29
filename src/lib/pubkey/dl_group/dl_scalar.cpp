@@ -73,7 +73,20 @@ DL_Scalar DL_Scalar::from_bigint(const DL_Group& group, const BigInt& x) {
 
 //static
 DL_Scalar DL_Scalar::random(const DL_Group& group, RandomNumberGenerator& rng) {
-   return DL_Scalar::from_bigint(group, BigInt::random_integer(rng, BigInt::one(), group.get_q()));
+   const size_t q_bits = group._data()->q_bits();
+   secure_vector<uint8_t> buf(group._data()->q_bytes());
+
+   // Rejection sampling, consuming the RNG output just as BigInt::random_integer(rng, 1, q) does
+   for(;;) {
+      rng.randomize(buf);
+      if(q_bits % 8 != 0) {
+         buf[0] &= static_cast<uint8_t>(0xFF >> (8 - (q_bits % 8)));
+      }
+
+      if(auto s = DL_Scalar::deserialize(group, buf); s && !s->is_zero()) {
+         return *s;
+      }
+   }
 }
 
 //static
@@ -111,7 +124,7 @@ DL_Scalar DL_Scalar::from_bytes_with_trunc(const DL_Group& group, std::span<cons
 //static
 DL_Scalar DL_Scalar::g_pow_mod_q(const DL_Scalar& k) {
    const auto& data = *k.m_group;
-   const auto gk = data.monty_power_g_p(k.to_bigint(), data.q_bits());
+   const auto gk = data.monty_power_g_p(k.m_v.value_words(), data.q_bits());
    return DL_Scalar(k.m_group, reduce_mod_q(data, gk));
 }
 

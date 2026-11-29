@@ -159,6 +159,11 @@ class BOTAN_TEST_API Montgomery_Int final {
       BigInt value() const;
 
       /**
+      * Return the value in normal mod-p space as p_words() little endian words
+      */
+      secure_vector<word> value_words() const;
+
+      /**
       * Return the Montgomery representation
       */
       const secure_vector<word>& repr() const { return m_v; }

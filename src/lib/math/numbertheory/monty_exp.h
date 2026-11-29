@@ -9,6 +9,7 @@
 
 #include <botan/internal/monty.h>
 #include <memory>
+#include <span>
 
 namespace Botan {
 
@@ -29,13 +30,17 @@ class Montgomery_Exponentiation_State {
 
       /**
       * Return g^k mod p, in time independent of k (assuming k is at most max_k_bits long)
+      *
+      * The exponent k is a little endian sequence of words
       */
-      virtual Montgomery_Int exponentiation(const BigInt& k, size_t max_k_bits) const = 0;
+      virtual Montgomery_Int exponentiation(std::span<const word> k, size_t max_k_bits) const = 0;
 
       /**
       * Return g^k mod p in variable time
+      *
+      * The exponent k is a little endian sequence of words
       */
-      virtual Montgomery_Int exponentiation_vartime(const BigInt& k) const = 0;
+      virtual Montgomery_Int exponentiation_vartime(std::span<const word> k) const = 0;
 
    protected:
       Montgomery_Exponentiation_State() = default;
@@ -63,11 +68,26 @@ BOTAN_TEST_API std::shared_ptr<const Montgomery_Exponentiation_State> monty_prec
    const Montgomery_Params& params_p);
 
 /*
+* Return g^k mod p, where k is a little endian sequence of words
+*/
+BOTAN_TEST_API Montgomery_Int monty_execute(const Montgomery_Exponentiation_State& precomputed_state,
+                                            std::span<const word> k,
+                                            size_t max_k_bits);
+
+/*
 * Return g^k mod p
 */
 BOTAN_TEST_API Montgomery_Int monty_execute(const Montgomery_Exponentiation_State& precomputed_state,
                                             const BigInt& k,
                                             size_t max_k_bits);
+
+/*
+* Return g^k mod p taking variable time depending on k, where k is a little
+* endian sequence of words
+* @warning only use this if k is public
+*/
+BOTAN_TEST_API Montgomery_Int monty_execute_vartime(const Montgomery_Exponentiation_State& precomputed_state,
+                                                    std::span<const word> k);
 
 /*
 * Return g^k mod p taking variable time depending on k

@@ -296,15 +296,21 @@ std::vector<uint8_t> Montgomery_Int::serialize() const {
 }
 
 BigInt Montgomery_Int::value() const {
-   secure_vector<word> ws(m_params.p_words());
+   auto z = value_words();
+   return BigInt::_from_words(z);
+}
+
+secure_vector<word> Montgomery_Int::value_words() const {
+   const size_t p_words = m_params.p_words();
+   secure_vector<word> ws(p_words);
 
    secure_vector<word> z = m_v;
-   z.resize(2 * m_params.p_words());  // zero extend
+   z.resize(2 * p_words);  // zero extend
 
-   bigint_monty_redc_inplace(
-      z.data(), m_params.p()._data(), m_params.p_words(), m_params.p_dash(), ws.data(), ws.size());
+   bigint_monty_redc_inplace(z.data(), m_params.p()._data(), p_words, m_params.p_dash(), ws.data(), ws.size());
 
-   return BigInt::_from_words(z);
+   z.resize(p_words);
+   return z;
 }
 
 Montgomery_Int Montgomery_Int::operator+(const Montgomery_Int& other) const {

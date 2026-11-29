@@ -133,10 +133,10 @@ BigInt crt_recombine(const Montgomery_Int& j1,
 }
 
 /*
-* Compute d + m*(p - 1), with lengths that depend only on the sizes of the
-* inputs, not on their values
+* Compute d + m*(p - 1) as little endian words, with lengths that depend only
+* on the sizes of the inputs, not on their values
 */
-BigInt blind_exponent(const BigInt& d, const BigInt& m, const BigInt& p_minus_1) {
+secure_vector<word> blind_exponent(const BigInt& d, const BigInt& m, const BigInt& p_minus_1) {
    const size_t m_words = m.size();
    const size_t p_words = p_minus_1.size();
 
@@ -147,7 +147,7 @@ BigInt blind_exponent(const BigInt& d, const BigInt& m, const BigInt& p_minus_1)
    const word carry = bigint_add2(z.data(), z.size(), d._data(), d.size());
    BOTAN_ASSERT_NOMSG(CT::driveby_unpoison(carry == 0));
 
-   return BigInt::_from_words(z);
+   return z;
 }
 
 }  // namespace
@@ -188,9 +188,9 @@ class RSA_Private_Data final {
 
       const BigInt& get_d2() const { return m_d2; }
 
-      BigInt blinded_d1(const BigInt& m) const { return blind_exponent(m_d1, m, m_p_minus_1); }
+      secure_vector<word> blinded_d1(const BigInt& m) const { return blind_exponent(m_d1, m, m_p_minus_1); }
 
-      BigInt blinded_d2(const BigInt& m) const { return blind_exponent(m_d2, m, m_q_minus_1); }
+      secure_vector<word> blinded_d2(const BigInt& m) const { return blind_exponent(m_d2, m, m_q_minus_1); }
 
       const BigInt& get_c() const { return m_c; }
 
@@ -850,7 +850,7 @@ class RSA_Private_Operation {
 #if defined(BOTAN_RSA_USE_ASYNC)
          auto future_j1 = Thread_Pool::global_instance().run([this, &m, &d1_mask]() {
 #endif
-            const BigInt masked_d1 = m_private->blinded_d1(d1_mask);
+            const auto masked_d1 = m_private->blinded_d1(d1_mask);
             const auto powm_d1_p =
                monty_precompute(Montgomery_Int::from_wide_int(m_private->monty_p(), m), powm_window);
             auto j1 = monty_execute(*powm_d1_p, masked_d1, m_max_d1_bits);
@@ -862,7 +862,7 @@ class RSA_Private_Operation {
 
          const BigInt d2_mask(m_rng, m_blinding_bits);
          CT::poison(d2_mask);
-         const BigInt masked_d2 = m_private->blinded_d2(d2_mask);
+         const auto masked_d2 = m_private->blinded_d2(d2_mask);
          const auto powm_d2_q = monty_precompute(Montgomery_Int::from_wide_int(m_private->monty_q(), m), powm_window);
          const auto j2 = monty_execute(*powm_d2_q, masked_d2, m_max_d2_bits).value();
 

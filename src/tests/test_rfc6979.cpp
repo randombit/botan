@@ -6,8 +6,11 @@
 
 #include "tests.h"
 
-#if defined(BOTAN_HAS_RFC6979_GENERATOR)
+#if defined(BOTAN_HAS_RFC6979_GENERATOR) && defined(BOTAN_HAS_DL_GROUP)
+   #include <botan/bigint.h>
+   #include <botan/dl_group.h>
    #include <botan/hash.h>
+   #include <botan/internal/dl_scalar.h>
    #include <botan/internal/rfc6979.h>
 #endif
 
@@ -15,7 +18,7 @@ namespace Botan_Tests {
 
 namespace {
 
-#if defined(BOTAN_HAS_RFC6979_GENERATOR)
+#if defined(BOTAN_HAS_RFC6979_GENERATOR) && defined(BOTAN_HAS_DL_GROUP)
 
 class RFC6979_KAT_Tests final : public Text_Based_Test {
    public:
@@ -36,13 +39,18 @@ class RFC6979_KAT_Tests final : public Text_Based_Test {
             return result;
          }
 
-         result.test_bn_eq("vector matches", Botan::generate_rfc6979_nonce(X, Q, H, hash), K);
+         // Nonce generation only depends on q, so any p larger than q will do
+         const Botan::DL_Group group(2 * Q + 1, Q, BigInt::from_word(2));
 
-         Botan::RFC6979_Nonce_Generator gen(hash, Q.bits(), X);
+         const auto x = Botan::DL_Scalar::from_bigint(group, X);
+         const auto h = Botan::DL_Scalar::from_bigint(group, H);
+         const auto h1 = Botan::DL_Scalar::from_bigint(group, H + 1);
 
-         result.test_bn_eq("vector matches", gen.nonce_for(Q, H), K);
-         result.test_bn_ne("different output for H+1", gen.nonce_for(Q, H + 1), K);
-         result.test_bn_eq("vector matches when run again", gen.nonce_for(Q, H), K);
+         Botan::RFC6979_Nonce_Generator gen(hash, Q.bits(), x);
+
+         result.test_bn_eq("vector matches", gen.nonce_for(group, h).to_bigint(), K);
+         result.test_bn_ne("different output for H+1", gen.nonce_for(group, h1).to_bigint(), K);
+         result.test_bn_eq("vector matches when run again", gen.nonce_for(group, h).to_bigint(), K);
 
          return result;
       }

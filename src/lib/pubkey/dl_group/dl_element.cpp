@@ -31,6 +31,12 @@ DL_Element DL_Element::random(const DL_Group& group, RandomNumberGenerator& rng)
 
 //static
 DL_Element DL_Element::g_pow(const DL_Group& group, const BigInt& k, size_t max_k_bits) {
+   BOTAN_ARG_CHECK(k.signum() >= 0, "Invalid exponent");
+   return DL_Element::g_pow(group, k._as_span(), max_k_bits);
+}
+
+//static
+DL_Element DL_Element::g_pow(const DL_Group& group, std::span<const word> k, size_t max_k_bits) {
    const auto& data = group._data();
    return DL_Element(data, data->monty_power_g_p(k, max_k_bits));
 }
@@ -45,6 +51,11 @@ std::optional<DL_Element> DL_Element::inverse_of_g(const DL_Group& group) {
 }
 
 DL_Element DL_Element::pow(const BigInt& k, size_t max_k_bits) const {
+   BOTAN_ARG_CHECK(k.signum() >= 0, "Invalid exponent");
+   return this->pow(k._as_span(), max_k_bits);
+}
+
+DL_Element DL_Element::pow(std::span<const word> k, size_t max_k_bits) const {
    const auto table = monty_precompute(m_v, /*window bits=*/4);
    return DL_Element(m_group, monty_execute(*table, k, max_k_bits));
 }
