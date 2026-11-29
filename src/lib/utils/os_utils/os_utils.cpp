@@ -75,13 +75,31 @@
 
 namespace Botan {
 
-uint32_t OS::get_process_id() {
+#if defined(BOTAN_TARGET_OS_HAS_CLOCK_GETTIME)
+
+namespace {
+
+std::optional<uint64_t> clock_gettime_ns(clockid_t clock_id) {
+   struct timespec ts {};
+
+   if(::clock_gettime(clock_id, &ts) == 0) {
+      return (static_cast<uint64_t>(ts.tv_sec) * 1000000000) + static_cast<uint64_t>(ts.tv_nsec);
+   } else {
+      return std::nullopt;
+   }
+}
+
+}  // namespace
+
+#endif
+
+std::optional<uint32_t> OS::get_process_id() {
 #if defined(BOTAN_TARGET_OS_HAS_POSIX1)
    return ::getpid();
 #elif defined(BOTAN_TARGET_OS_HAS_WIN32)
    return ::GetCurrentProcessId();
 #elif defined(BOTAN_TARGET_OS_IS_LLVM) || defined(BOTAN_TARGET_OS_IS_NONE)
-   return 0;  // truly no meaningful value
+   return std::nullopt;  // truly no meaningful value
 #else
    #error "Missing get_process_id"
 #endif
@@ -167,13 +185,11 @@ bool running_in_privileged_state() {
 
 }  // namespace
 
-uint64_t OS::get_cpu_cycle_counter() {
-   uint64_t rtc = 0;
-
+std::optional<uint64_t> OS::get_cpu_cycle_counter() {
 #if defined(BOTAN_TARGET_OS_HAS_WIN32)
    LARGE_INTEGER tv;
    ::QueryPerformanceCounter(&tv);
-   rtc = tv.QuadPart;
+   return static_cast<uint64_t>(tv.QuadPart);
 
 #elif defined(BOTAN_USE_GCC_INLINE_ASM)
 
@@ -184,7 +200,7 @@ uint64_t OS::get_cpu_cycle_counter() {
    uint32_t rtc_low = 0;   // NOLINT(*-const-correctness) clang-tidy doesn't understand inline asm
    uint32_t rtc_high = 0;  // NOLINT(*-const-correctness) clang-tidy doesn't understand inline asm
    asm volatile("rdtsc" : "=d"(rtc_high), "=a"(rtc_low));
-   rtc = (static_cast<uint64_t>(rtc_high) << 32) | rtc_low;
+   return (static_cast<uint64_t>(rtc_high) << 32) | rtc_low;
 
    #elif defined(BOTAN_TARGET_ARCH_IS_X86_FAMILY) && defined(BOTAN_HAS_CPUID)
 
@@ -192,8 +208,9 @@ uint64_t OS::get_cpu_cycle_counter() {
       uint32_t rtc_low = 0;
       uint32_t rtc_high = 0;
       asm volatile("rdtsc" : "=d"(rtc_high), "=a"(rtc_low));
-      rtc = (static_cast<uint64_t>(rtc_high) << 32) | rtc_low;
+      return (static_cast<uint64_t>(rtc_high) << 32) | rtc_low;
    }
+   return std::nullopt;
 
    #elif defined(BOTAN_TARGET_ARCH_IS_PPC64)
 
@@ -206,52 +223,53 @@ uint64_t OS::get_cpu_cycle_counter() {
       asm volatile("mftbu %0" : "=r"(rtc_high2));
 
       if(rtc_high == rtc_high2) {
-         rtc = (static_cast<uint64_t>(rtc_high) << 32) | rtc_low;
-         break;
+         return (static_cast<uint64_t>(rtc_high) << 32) | rtc_low;
       }
    }
 
-   #elif defined(BOTAN_TARGET_ARCH_IS_ALPHA)
-   asm volatile("rpcc %0" : "=r"(rtc));
-
    #elif defined(BOTAN_TARGET_ARCH_IS_SPARC64) && !defined(BOTAN_TARGET_OS_IS_OPENBSD)
    // OpenBSD does not trap access to the %tick register so we avoid it there
+   uint64_t rtc = 0;
    asm volatile("rd %%tick, %0" : "=r"(rtc));
-
-   #elif defined(BOTAN_TARGET_ARCH_IS_IA64)
-   asm volatile("mov %0=ar.itc" : "=r"(rtc));
+   return rtc;
 
    #elif defined(BOTAN_TARGET_ARCH_IS_S390X)
+   uint64_t rtc = 0;
    asm volatile("stck 0(%0)" : : "a"(&rtc) : "memory", "cc");
-
-   #elif defined(BOTAN_TARGET_ARCH_IS_HPPA)
-   asm volatile("mfctl 16,%0" : "=r"(rtc));  // 64-bit only?
+   return rtc;
 
    #else
-      //#warning "OS::get_cpu_cycle_counter not implemented"
+   return std::nullopt;
    #endif
 
    // NOLINTEND(*-no-assembler)
 
+#else
+   return std::nullopt;
 #endif
-
-   return rtc;
 }
 
 size_t OS::get_cpu_available() {
 #if defined(BOTAN_TARGET_OS_HAS_POSIX1)
 
+   const auto sysconf_cpus = [](int name) -> std::optional<size_t> {
+      const long cpu_online = ::sysconf(name);
+      if(cpu_online > 0) {
+         return static_cast<size_t>(cpu_online);
+      } else {
+         return std::nullopt;
+      }
+   };
+
    #if defined(_SC_NPROCESSORS_ONLN)
-   const long cpu_online = ::sysconf(_SC_NPROCESSORS_ONLN);
-   if(cpu_online > 0) {
-      return static_cast<size_t>(cpu_online);
+   if(const auto cpu = sysconf_cpus(_SC_NPROCESSORS_ONLN)) {
+      return *cpu;
    }
    #endif
 
    #if defined(_SC_NPROCESSORS_CONF)
-   const long cpu_conf = ::sysconf(_SC_NPROCESSORS_CONF);
-   if(cpu_conf > 0) {
-      return static_cast<size_t>(cpu_conf);
+   if(const auto cpu = sysconf_cpus(_SC_NPROCESSORS_CONF)) {
+      return *cpu;
    }
    #endif
 
@@ -270,8 +288,8 @@ size_t OS::get_cpu_available() {
    return 1;
 }
 
-uint64_t OS::get_high_resolution_clock() {
-   if(const uint64_t cpu_clock = OS::get_cpu_cycle_counter()) {
+std::optional<uint64_t> OS::get_high_resolution_clock() {
+   if(const auto cpu_clock = OS::get_cpu_cycle_counter()) {
       return cpu_clock;
    }
 
@@ -307,11 +325,9 @@ uint64_t OS::get_high_resolution_clock() {
    #endif
    };
 
-   for(const clockid_t clock : clock_types) {
-      struct timespec ts {};
-
-      if(::clock_gettime(clock, &ts) == 0) {
-         return (static_cast<uint64_t>(ts.tv_sec) * 1000000000) + static_cast<uint64_t>(ts.tv_nsec);
+   for(const clockid_t clock_id : clock_types) {
+      if(const auto ts = clock_gettime_ns(clock_id)) {
+         return ts;
       }
    }
 #endif
@@ -321,16 +337,14 @@ uint64_t OS::get_high_resolution_clock() {
    const auto now = std::chrono::high_resolution_clock::now().time_since_epoch();
    return std::chrono::duration_cast<std::chrono::nanoseconds>(now).count();
 #else
-   return 0;
+   return std::nullopt;
 #endif
 }
 
 uint64_t OS::get_system_timestamp_ns() {
 #if defined(BOTAN_TARGET_OS_HAS_CLOCK_GETTIME)
-   struct timespec ts {};
-
-   if(::clock_gettime(CLOCK_REALTIME, &ts) == 0) {
-      return (static_cast<uint64_t>(ts.tv_sec) * 1000000000) + static_cast<uint64_t>(ts.tv_nsec);
+   if(const auto ts = clock_gettime_ns(CLOCK_REALTIME)) {
+      return *ts;
    }
 #endif
 
@@ -346,16 +360,16 @@ std::optional<uint64_t> OS::get_thread_cpu_time_ns() {
 #if defined(BOTAN_TARGET_OS_HAS_CLOCK_GETTIME) && defined(CLOCK_THREAD_CPUTIME_ID)
    // Tick-based accounting is useless for timing a single call, so only
    // use this clock if it claims fine resolution
-   static const bool usable = []() {
+   constexpr auto clock_id = CLOCK_THREAD_CPUTIME_ID;
+
+   static const bool usable = [=]() {
       struct timespec res {};
-      return ::clock_getres(CLOCK_THREAD_CPUTIME_ID, &res) == 0 && res.tv_sec == 0 && res.tv_nsec <= 10000;
+      return ::clock_getres(clock_id, &res) == 0 && res.tv_sec == 0 && res.tv_nsec <= 10000;
    }();
 
    if(usable) {
-      struct timespec ts {};
-
-      if(::clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) == 0) {
-         return (static_cast<uint64_t>(ts.tv_sec) * 1000000000) + static_cast<uint64_t>(ts.tv_nsec);
+      if(const auto ts = clock_gettime_ns(clock_id)) {
+         return ts;
       }
    }
 #endif
@@ -407,7 +421,7 @@ size_t OS::system_page_size() {
 #endif
 }
 
-size_t OS::get_memory_locking_limit() {
+std::optional<size_t> OS::get_memory_locking_limit() {
    /*
    * Linux defaults to only 64 KiB of mlockable memory per process (too small)
    * but BSDs offer a small fraction of total RAM (more than we need). Bound the
@@ -416,37 +430,52 @@ size_t OS::get_memory_locking_limit() {
    * many useful programs), but small enough that we should not cause problems
    * even if many processes are mlocking on the same machine.
    */
-   const size_t max_locked_kb = 512;
+
+   const size_t mlock_requested_kb = []() {
+      constexpr size_t max_locked_kb = 512;
+
+      // Request via env is denominated in KiB
+      if(const auto req = read_env_variable_sz("BOTAN_MLOCK_POOL_SIZE")) {
+         return std::min<size_t>(*req, max_locked_kb);
+      } else {
+         return max_locked_kb;
+      }
+   }();
+
+   [[maybe_unused]] const size_t mlock_requested = mlock_requested_kb * 1024;
 
    /*
    * If RLIMIT_MEMLOCK is not defined, likely the OS does not support
    * unprivileged mlock calls.
    */
 #if defined(RLIMIT_MEMLOCK) && defined(BOTAN_TARGET_OS_HAS_POSIX1) && defined(BOTAN_TARGET_OS_HAS_POSIX_MLOCK)
-   const size_t mlock_requested =
-      std::min<size_t>(read_env_variable_sz("BOTAN_MLOCK_POOL_SIZE", max_locked_kb), max_locked_kb);
-
    if(mlock_requested > 0) {
       struct ::rlimit limits {};
 
-      ::getrlimit(RLIMIT_MEMLOCK, &limits);
-
-      if(limits.rlim_cur < limits.rlim_max) {
-         limits.rlim_cur = limits.rlim_max;
-         ::setrlimit(RLIMIT_MEMLOCK, &limits);
-         ::getrlimit(RLIMIT_MEMLOCK, &limits);
+      if(::getrlimit(RLIMIT_MEMLOCK, &limits) < 0) {
+         return std::nullopt;
       }
 
-      return std::min<size_t>(limits.rlim_cur, mlock_requested * 1024);
+      if(limits.rlim_cur < mlock_requested && limits.rlim_cur < limits.rlim_max) {
+         limits.rlim_cur = limits.rlim_max;
+
+         // We ignore setrlimit failing, then call getrlimit again and take whatever
+         // the current limit is
+         ::setrlimit(RLIMIT_MEMLOCK, &limits);
+
+         if(::getrlimit(RLIMIT_MEMLOCK, &limits) < 0) {
+            return std::nullopt;
+         }
+      }
+
+      return std::min<size_t>(limits.rlim_cur, mlock_requested);
    }
 
 #elif defined(BOTAN_TARGET_OS_HAS_VIRTUAL_LOCK)
-   const size_t mlock_requested =
-      std::min<size_t>(read_env_variable_sz("BOTAN_MLOCK_POOL_SIZE", max_locked_kb), max_locked_kb);
-
-   SIZE_T working_min = 0, working_max = 0;
+   SIZE_T working_min = 0;
+   SIZE_T working_max = 0;
    if(!::GetProcessWorkingSetSize(::GetCurrentProcess(), &working_min, &working_max)) {
-      return 0;
+      return std::nullopt;
    }
 
    // According to Microsoft MSDN:
@@ -458,21 +487,18 @@ size_t OS::get_memory_locking_limit() {
    const size_t overhead = OS::system_page_size() * 11;
    if(working_min > overhead) {
       const size_t lockable_bytes = working_min - overhead;
-      return std::min<size_t>(lockable_bytes, mlock_requested * 1024);
+      return std::min<size_t>(lockable_bytes, mlock_requested);
+   } else {
+      return 0;
    }
-#else
-   // Not supported on this platform
-   BOTAN_UNUSED(max_locked_kb);
 #endif
 
-   return 0;
+   return std::nullopt;
 }
 
-bool OS::read_env_variable(std::string& value_out, std::string_view name_view) {
-   value_out = "";
-
+std::optional<std::string> OS::read_env_variable(std::string_view name_view) {
    if(running_in_privileged_state()) {
-      return false;
+      return std::nullopt;
    }
 
 #if defined(BOTAN_TARGET_OS_HAS_WIN32) && \
@@ -482,37 +508,32 @@ bool OS::read_env_variable(std::string& value_out, std::string_view name_view) {
    // First query the required buffer size; req_size is 0 if the variable is not set
    size_t req_size = 0;
    if(getenv_s(&req_size, nullptr, 0, name.c_str()) != 0 || req_size == 0) {
-      return false;
+      return std::nullopt;
    }
 
    // The reported size includes the terminating \0
    std::string val(req_size, '\0');
    if(getenv_s(&req_size, val.data(), val.size(), name.c_str()) != 0) {
-      return false;
+      return std::nullopt;
    }
 
-   value_out = std::string(val.c_str());
-   return true;
+   return std::string(val.c_str());
 #else
    const std::string name(name_view);
    if(const char* val = std::getenv(name.c_str())) {
-      value_out = val;
-      return true;
+      return std::string(val);
    }
 #endif
 
-   return false;
+   return std::nullopt;
 }
 
-size_t OS::read_env_variable_sz(std::string_view name, size_t def) {
-   std::string value;
-   if(read_env_variable(value, name) && !value.empty()) {
-      if(const auto sz = parse_sz(value)) {
-         return *sz;
-      }
+std::optional<size_t> OS::read_env_variable_sz(std::string_view name) {
+   if(const auto value = read_env_variable(name)) {
+      return parse_sz(*value);
    }
 
-   return def;
+   return std::nullopt;
 }
 
 #if defined(BOTAN_TARGET_OS_HAS_POSIX1) && defined(BOTAN_TARGET_OS_HAS_POSIX_MLOCK)
@@ -523,16 +544,13 @@ int get_locked_fd() {
    #if defined(BOTAN_TARGET_OS_IS_IOS) || defined(BOTAN_TARGET_OS_IS_MACOS)
    // On Darwin, tagging anonymous pages allows vmmap to track these.
    // Allowed from 240 to 255 for userland applications
-   static constexpr int default_locked_fd = 255;
-   int locked_fd = default_locked_fd;
+   static constexpr size_t default_locked_fd = 255;
 
-   if(size_t locked_fdl = OS::read_env_variable_sz("BOTAN_LOCKED_FD", default_locked_fd)) {
-      if(locked_fdl < 240 || locked_fdl > 255) {
-         locked_fdl = default_locked_fd;
-      }
-      locked_fd = static_cast<int>(locked_fdl);
+   size_t locked_fd = OS::read_env_variable_sz("BOTAN_LOCKED_FD").value_or(default_locked_fd);
+   if(locked_fd < 240 || locked_fd > 255) {
+      locked_fd = default_locked_fd;
    }
-   return VM_MAKE_TAG(locked_fd);
+   return VM_MAKE_TAG(static_cast<int>(locked_fd));
    #else
    return -1;
    #endif
@@ -678,14 +696,10 @@ void OS::page_prohibit_access(void* page) {
 namespace {
 
 // NOLINTNEXTLINE(*-avoid-non-const-global-variables,*-static-definition-in-anon*)
-static uint64_t g_fork_generation = 1;
+static uint64_t g_fork_generation = 0;
 
 void atfork_in_child() {
    g_fork_generation += 1;
-   // Leave generation 0 reserved for "no forks possible on this system"
-   if(g_fork_generation == 0) {
-      g_fork_generation = 1;
-   }
 }
 
 void setup_atfork() {
@@ -701,13 +715,13 @@ void setup_atfork() {
 }  // namespace
 #endif
 
-uint64_t OS::get_fork_generation() {
+std::optional<uint64_t> OS::get_fork_generation() {
 #if defined(BOTAN_TARGET_OS_HAS_POSIX1)
    static std::once_flag g_atfork_initialized;
    std::call_once(g_atfork_initialized, setup_atfork);
    return g_fork_generation;
 #else
-   return 0;
+   return std::nullopt;
 #endif
 }
 

@@ -55,7 +55,9 @@ size_t rollback_unique_input(std::span<uint8_t, RollbackInputBytes> out) {
 
 #if defined(BOTAN_HAS_OS_UTILS)
    // Uses the CPU cycle counter if available
-   stuffer.append(store_le(OS::get_high_resolution_clock()));
+   if(const auto ts = OS::get_high_resolution_clock()) {
+      stuffer.append(store_le(*ts));
+   }
 #endif
 
 #if defined(BOTAN_HAS_HWRNG)

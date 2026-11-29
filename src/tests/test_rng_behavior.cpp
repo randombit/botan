@@ -21,6 +21,10 @@
    #include <botan/internal/hwrng.h>
 #endif
 
+#if defined(BOTAN_HAS_OS_UTILS)
+   #include <botan/internal/os_utils.h>
+#endif
+
 #if defined(BOTAN_HAS_STATEFUL_RNG)
    #include <botan/stateful_rng.h>
 #endif
@@ -1631,12 +1635,12 @@ class RNG_TS_Input_Tests final : public Test {
          size_t clock_bytes = 0;
          bool rng_fills = false;
 #if defined(BOTAN_HAS_OS_UTILS)
-         clock_bytes = 8;
+         clock_bytes = Botan::OS::get_high_resolution_clock().has_value() ? 8 : 0;
 #endif
 #if defined(BOTAN_HAS_SYSTEM_RNG)
          rng_fills = true;
 #elif defined(BOTAN_HAS_HWRNG)
-         rng_fills = Botan::HWRNG::available();
+         rng_fills = Botan::HWRNG::is_available();
 #endif
          const size_t expected = rng_fills ? 22 : clock_bytes;
 

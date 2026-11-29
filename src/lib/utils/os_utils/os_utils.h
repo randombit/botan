@@ -36,9 +36,9 @@ namespace Botan::OS {
 * On Unix and Windows systems, this always returns a result
 *
 * On systems where there is no processes to speak of (for example on baremetal
-* systems or within a unikernel), this function returns zero.
+* systems or within a unikernel), this function returns nullopt.
 */
-uint32_t BOTAN_TEST_API get_process_id();
+std::optional<uint32_t> BOTAN_TEST_API get_process_id();
 
 /**
 * @return CPU processor clock, if available
@@ -46,10 +46,9 @@ uint32_t BOTAN_TEST_API get_process_id();
 * On Windows, calls QueryPerformanceCounter.
 *
 * Under GCC or Clang on supported platforms the hardware cycle counter is queried.
-* Currently supported processors are x86, PPC, Alpha, SPARC, IA-64, S/390x, and HP-PA.
-* If no CPU cycle counter is available on this system, returns zero.
+* If no CPU cycle counter is available on this system, returns nullopt.
 */
-uint64_t BOTAN_TEST_API get_cpu_cycle_counter();
+std::optional<uint64_t> BOTAN_TEST_API get_cpu_cycle_counter();
 
 size_t BOTAN_TEST_API get_cpu_available();
 
@@ -73,9 +72,9 @@ std::optional<std::pair<unsigned long, unsigned long>> get_auxval_hwcap();
 *
 * As a final fallback std::chrono::high_resolution_clock is used.
 *
-* On systems that are lacking a real time clock, this may return 0
+* On systems that are lacking any clock, returns nullopt
 */
-uint64_t BOTAN_TEST_API get_high_resolution_clock();
+std::optional<uint64_t> BOTAN_TEST_API get_high_resolution_clock();
 
 /**
 * @return system clock (reflecting wall clock) with best resolution
@@ -98,9 +97,9 @@ std::optional<uint64_t> BOTAN_TEST_API get_thread_cpu_time_ns();
 /**
 * @return an integer which increments every time the process forks.
 *
-* If the system does not have any notion of fork() this returns constant 0
+* If the system does not have any notion of fork() this returns nullopt
 */
-uint64_t BOTAN_TEST_API get_fork_generation();
+std::optional<uint64_t> BOTAN_TEST_API get_fork_generation();
 
 /**
 * Detects if the address space of this process may have been duplicated,
@@ -125,8 +124,8 @@ class BOTAN_TEST_API Fork_Detector final {
       bool fork_detected() const;
 
    private:
-      uint32_t m_process_id;
-      uint64_t m_fork_generation;
+      std::optional<uint32_t> m_process_id;
+      std::optional<uint64_t> m_fork_generation;
 };
 
 /**
@@ -141,8 +140,10 @@ std::string BOTAN_TEST_API format_time(time_t time, const std::string& format);
 * @return maximum amount of memory (in bytes) Botan could/should
 * hypothetically allocate for the memory poool. Reads environment
 * variable "BOTAN_MLOCK_POOL_SIZE", set to "0" to disable pool.
+*
+* Returns nullopt if the value could not be determined
 */
-size_t get_memory_locking_limit();
+std::optional<size_t> get_memory_locking_limit();
 
 /**
 * Return the size of a memory page, if that can be derived on the
@@ -151,21 +152,21 @@ size_t get_memory_locking_limit();
 size_t system_page_size();
 
 /**
-* Read the value of an environment variable, setting it to value_out if it
-* exists.  Returns false and sets value_out to empty string if no such variable
-* is set. If the process seems to be running in a privileged state (such as
-* setuid) then always returns false and does not examine the environment.
+* Read the value of an environment variable. Returns nullopt if no such
+* variable is set. If the process seems to be running in a privileged state
+* (such as setuid) then always returns nullopt and does not examine the
+* environment, similar to glibc's secure_getenv.
 */
-bool read_env_variable(std::string& value_out, std::string_view var_name);
+std::optional<std::string> read_env_variable(std::string_view var_name);
 
 /**
 * Read the value of an environment variable and convert it to an
-* integer. If not set or conversion fails, returns the default value.
+* integer. Returns nullopt if not set or if conversion fails.
 *
 * If the process seems to be running in a privileged state (such as setuid)
-* then always returns nullptr, similar to glibc's secure_getenv.
+* then always returns nullopt, similar to glibc's secure_getenv.
 */
-size_t read_env_variable_sz(std::string_view var_name, size_t def_value = 0);
+std::optional<size_t> read_env_variable_sz(std::string_view var_name);
 
 /**
 * Request count pages of RAM which are locked into memory using mlock,
