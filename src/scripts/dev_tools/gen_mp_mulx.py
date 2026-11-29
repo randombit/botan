@@ -148,7 +148,7 @@ def sqr_rows(asm, n):
 
     return POOL[:size]
 
-def function(name, args, inputs, pool, body, prologue=None):
+def function(name, args, inputs, pool, body, out_words, prologue=None):
     assert len(TEMPS) + len(pool) + len(inputs) <= USABLE_REGS
     operands = ", ".join(f'[{i}] "r"({i})' for i in inputs)
     clobbers = ", ".join(f'"{r}"' for r in TEMPS + pool)
@@ -162,6 +162,7 @@ def function(name, args, inputs, pool, body, prologue=None):
     print(f"      : {operands}")
     print(f'      : {clobbers}, "cc", "memory");')
     print("   // clang-format on")
+    print(f"   unpoison_asm_output<{out_words}>(z);")
     print("}\n")
 
 def main(args = None):
@@ -169,7 +170,7 @@ def main(args = None):
         args = sys.argv
 
     if len(args) <= 1:
-        sizes = [4, 6, 8, 9]
+        sizes = [4, 6, 7, 8, 9]
     else:
         sizes = map(int, args[1:])
 
@@ -188,6 +189,7 @@ def main(args = None):
     print("""#include <botan/internal/mp_mulx.h>
 
 #include <botan/mem_ops.h>
+#include <botan/internal/mp_asmi.h>
 
 namespace Botan {
 
@@ -206,7 +208,7 @@ namespace Botan {
     for n in sizes:
         asm = Asm()
         pool = sqr_rows(asm, n)
-        function(f"bigint_mulx_sqr{n}", f"word z[{2 * n}], const word x[{n}]", ["z", "x"], pool, asm.text())
+        function(f"bigint_mulx_sqr{n}", f"word z[{2 * n}], const word x[{n}]", ["z", "x"], pool, asm.text(), 2 * n)
 
         # With three pointers only 8 window registers remain; above that y is
         # staged in the upper half of z, which is not written until the end
@@ -215,7 +217,7 @@ namespace Botan {
         pool = mul_rows(asm, n, y_in_z)
         inputs = ["z", "x"] if y_in_z else ["z", "x", "y"]
         prologue = f"copy_mem(z + {n}, y, {n});" if y_in_z else None
-        function(f"bigint_mulx_mul{n}", f"word z[{2 * n}], const word x[{n}], const word y[{n}]", inputs, pool, asm.text(), prologue)
+        function(f"bigint_mulx_mul{n}", f"word z[{2 * n}], const word x[{n}], const word y[{n}]", inputs, pool, asm.text(), 2 * n, prologue)
 
     print("// NOLINTEND(*-no-assembler)")
     print()

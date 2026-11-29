@@ -19,6 +19,7 @@ void fuzz(std::span<const uint8_t> in) {
 
    word z4[2 * 4] = {0};
    word z6[2 * 6] = {0};
+   word z7[2 * 7] = {0};
    word z8[2 * 8] = {0};
    word z9[2 * 9] = {0};
    word z16[2 * 16] = {0};
@@ -41,6 +42,12 @@ void fuzz(std::span<const uint8_t> in) {
       word z6m[2 * 6] = {0};
       Botan::bigint_comba_mul6(z6m, x, x);
       compare_word_vec(z6m, 2 * 6, z6, 2 * 6, "sqr6 vs mul6");
+   }
+   if(words <= 7) {
+      Botan::bigint_comba_sqr7(z7, x);
+      word z7m[2 * 7] = {0};
+      Botan::bigint_comba_mul7(z7m, x, x);
+      compare_word_vec(z7m, 2 * 7, z7, 2 * 7, "sqr7 vs mul7");
    }
    if(words <= 8) {
       Botan::bigint_comba_sqr8(z8, x);
@@ -71,7 +78,10 @@ void fuzz(std::span<const uint8_t> in) {
       compare_word_vec(z4, 2 * 4, z6, 2 * 6, "sqr4 vs sqr6");
    }
    if(words <= 6) {
-      compare_word_vec(z6, 2 * 6, z8, 2 * 8, "sqr6 vs sqr8");
+      compare_word_vec(z6, 2 * 6, z7, 2 * 7, "sqr6 vs sqr7");
+   }
+   if(words <= 7) {
+      compare_word_vec(z7, 2 * 7, z8, 2 * 8, "sqr7 vs sqr8");
    }
    if(words <= 8) {
       compare_word_vec(z8, 2 * 8, z9, 2 * 9, "sqr8 vs sqr9");
