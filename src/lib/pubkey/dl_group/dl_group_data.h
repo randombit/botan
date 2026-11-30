@@ -108,6 +108,7 @@ class DL_Group_Data final {
       BigInt m_q;  // zero if no q set
       BigInt m_g;
       std::optional<BigInt> m_g_inv;
+      // TODO(Botan4) remove these, only used by deprecated functions
       Barrett_Reduction m_mod_p;
       std::optional<Barrett_Reduction> m_mod_q;
       Montgomery_Params m_monty_params;

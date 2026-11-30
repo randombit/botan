@@ -173,6 +173,19 @@ class Montgomery_Params_Tests : public Test {
                result.test_bn_eq("R1", params.R1(), r % p);
                result.test_bn_eq("R2", params.R2(), (r * r) % p);
                result.test_bn_eq("R3", params.R3(), (r * r * r) % p);
+
+               const size_t wb = sizeof(Botan::word) * 8;
+               result.test_bn_eq("p_top_mu",
+                                 Botan::BigInt::from_word(params.p_top_mu()),
+                                 Botan::BigInt::power_of_2(p.bits() - 1 + wb) / p);
+
+               const Botan::Montgomery_Params params_b(p, Botan::Barrett_Reduction::for_public_modulus(p));
+               result.test_bn_eq("R1 via Barrett", params_b.R1(), params.R1());
+               result.test_bn_eq("R2 via Barrett", params_b.R2(), params.R2());
+               result.test_bn_eq("R3 via Barrett", params_b.R3(), params.R3());
+               result.test_bn_eq("p_top_mu via Barrett",
+                                 Botan::BigInt::from_word(params_b.p_top_mu()),
+                                 Botan::BigInt::from_word(params.p_top_mu()));
             }
          }
 

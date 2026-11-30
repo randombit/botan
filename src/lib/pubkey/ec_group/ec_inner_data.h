@@ -346,7 +346,6 @@ class EC_Group_Data final : public std::enable_shared_from_this<EC_Group_Data> {
       CurveGFp m_curve;
       EC_Point m_base_point;
 
-      Barrett_Reduction m_mod_field;
       Barrett_Reduction m_mod_order;
 
       // Montgomery parameters (only used for legacy EC_Point)

@@ -11,6 +11,7 @@
 #include <botan/internal/barrett.h>
 #include <botan/internal/bit_ops.h>
 #include <botan/internal/ct_utils.h>
+#include <botan/internal/divide.h>
 #include <botan/internal/mp_core.h>
 #include <functional>
 
@@ -38,7 +39,7 @@ bool ranges_overlap(const word* a, size_t na, const word* b, size_t nb) {
 
 }  // namespace
 
-Montgomery_Params::Data::Data(const BigInt& p, const Barrett_Reduction& mod_p) {
+Montgomery_Params::Data::Data(const BigInt& p, const BigInt& mu) {
    if(CT::driveby_unpoison(p.is_even()) || p < 3) {
       throw Invalid_Argument("Montgomery_Params invalid modulus");
    }
@@ -49,7 +50,6 @@ Montgomery_Params::Data::Data(const BigInt& p, const Barrett_Reduction& mod_p) {
    m_p_dash = monty_inverse(m_p.word_at(0));
 
    const size_t p_words = m_p_words;
-   const BigInt& mu = mod_p.mu();
 
    // floor(2^(bits(p) - 1 + WB) / p), derived from Barrett's floor(2^(2*WB*p_words) / p)
    m_p_top_mu = (mu >> (2 * WordInfo<word>::bits * p_words - (m_p_bits - 1 + WordInfo<word>::bits))).word_at(0);
@@ -84,10 +84,10 @@ Montgomery_Params::Data::Data(const BigInt& p, const Barrett_Reduction& mod_p) {
 }
 
 Montgomery_Params::Montgomery_Params(const BigInt& p, const Barrett_Reduction& mod_p) :
-      m_data(std::make_shared<Data>(p, mod_p)) {}
+      m_data(std::make_shared<Data>(p, mod_p.mu())) {}
 
 Montgomery_Params::Montgomery_Params(const BigInt& p) :
-      Montgomery_Params(p, Barrett_Reduction::for_secret_modulus(p)) {}
+      m_data(std::make_shared<Data>(p, ct_divide_pow2k(2 * WordInfo<word>::bits * p.sig_words(), p))) {}
 
 bool Montgomery_Params::operator==(const Montgomery_Params& other) const {
    if(this->m_data == other.m_data) {

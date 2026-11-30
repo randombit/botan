@@ -25,6 +25,8 @@ class BOTAN_TEST_API Montgomery_Params final {
       /**
       * Initialize a set of Montgomery reduction parameters. These values
       * can be shared by all values in a specific Montgomery domain.
+      *
+      * TODO(Botan4) remove this along with the DL_Group Barrett reducers
       */
       Montgomery_Params(const BigInt& p, const Barrett_Reduction& mod_p);
 
@@ -82,7 +84,8 @@ class BOTAN_TEST_API Montgomery_Params final {
 
       class Data final {
          public:
-            Data(const BigInt& p, const Barrett_Reduction& mod_p);
+            // Requires mu = floor(2^(2*WB*words(p)) / p)
+            Data(const BigInt& p, const BigInt& mu);
 
             const BigInt& p() const { return m_p; }
 
