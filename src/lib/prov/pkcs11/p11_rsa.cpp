@@ -20,7 +20,7 @@
    #include <botan/pss_params.h>
    #include <botan/pubkey.h>
    #include <botan/rng.h>
-   #include <botan/internal/blinding.h>
+   #include <botan/internal/ct_utils.h>
    #include <botan/internal/mod_inv.h>
    #include <botan/internal/monty.h>
    #include <botan/internal/monty_exp.h>
@@ -148,16 +148,11 @@ class PKCS11_RSA_Decryption_Operation final : public PK_Ops::Decryption {
             m_key(key),
             m_mechanism(MechanismWrapper::create_rsa_crypt_mechanism(options)),
             m_monty_n(m_key.get_n()),
-            m_bits(m_key.get_n().bits() - 1),
-            m_blinder(
-               m_monty_n,
-               rng,
-               [this](const BigInt& k) {
-                  const size_t powm_window = 1;
-                  const auto powm_m_n = monty_precompute(m_monty_n, k, powm_window);
-                  return monty_execute_vartime(*powm_m_n, m_key.get_e()).value();
-               },
-               [this](const BigInt& k) { return inverse_mod_rsa_public_modulus(k, m_key.get_n()); }) {}
+            m_rng(rng),
+            m_blind_fwd(m_monty_n),
+            m_blind_inv(m_monty_n) {
+         new_blinding();
+      }
 
       size_t plaintext_length(size_t /*ctext_len*/) const override { return m_key.get_n().bytes(); }
 
@@ -183,7 +178,7 @@ class PKCS11_RSA_Decryption_Operation final : public PK_Ops::Decryption {
             if(input_bn.is_zero() || input_bn >= m_key.get_n()) {
                return 0;
             }
-            const BigInt blinded = m_blinder.blind(input_bn);
+            const BigInt blinded = blind(input_bn);
             // SoftHSM at least requires raw RSA inputs be == the modulus size
             encrypted_data = blinded.serialize(modulus_bytes);
          }
@@ -200,7 +195,7 @@ class PKCS11_RSA_Decryption_Operation final : public PK_Ops::Decryption {
 
          // Unblind for RSA/RAW decryption
          if(use_blinding) {
-            const BigInt unblinded = m_blinder.unblind(BigInt::from_bytes(decrypted_data));
+            const BigInt unblinded = unblind(BigInt::from_bytes(decrypted_data));
             decrypted_data.resize(modulus_bytes);
             unblinded.serialize_to(decrypted_data);
          }
@@ -211,11 +206,53 @@ class PKCS11_RSA_Decryption_Operation final : public PK_Ops::Decryption {
       }
 
    private:
+      /*
+      * The token decrypts c*r^e and the result is multiplied by r^-1. Each
+      * blinding pair is the square of the previous one, with a fresh r every
+      * BlindingReinitInterval uses.
+      */
+      static constexpr size_t BlindingReinitInterval = 64;
+
+      void new_blinding() {
+         const BigInt r = CT::driveby_poison(BigInt(m_rng, m_key.get_n().bits() - 1));
+         const size_t powm_window = 1;
+         m_blind_fwd =
+            monty_execute_vartime(*monty_precompute(Montgomery_Int(m_monty_n, r), powm_window), m_key.get_e());
+         m_blind_inv = Montgomery_Int(m_monty_n, inverse_mod_rsa_public_modulus(r, m_key.get_n()));
+         CT::unpoison_all(m_blind_fwd, m_blind_inv);
+         m_blinding_uses = 0;
+      }
+
+      BigInt blind(const BigInt& c) {
+         m_blinding_uses += 1;
+         if(m_blinding_uses > BlindingReinitInterval) {
+            new_blinding();
+         } else {
+            secure_vector<word> ws;
+            m_blind_fwd.square_this_n_times(ws, 1);
+            m_blind_inv.square_this_n_times(ws, 1);
+         }
+         return mul_by_monty(c, m_blind_fwd);
+      }
+
+      BigInt unblind(const BigInt& m) const { return mul_by_monty(m, m_blind_inv); }
+
+      // Return x*y mod n for x in standard form and y in Montgomery form
+      BigInt mul_by_monty(const BigInt& x, const Montgomery_Int& y) const {
+         BOTAN_ARG_CHECK(x.signum() >= 0 && x.is_less_than(m_key.get_n()), "Invalid input for blinding");
+         secure_vector<word> ws;
+         BigInt z;
+         m_monty_n.mul(z, x, y.repr(), ws);
+         return z;
+      }
+
       PKCS11_RSA_PrivateKey m_key;
       MechanismWrapper m_mechanism;
       const Montgomery_Params m_monty_n;
-      size_t m_bits;
-      Blinder m_blinder;
+      RandomNumberGenerator& m_rng;
+      Montgomery_Int m_blind_fwd;
+      Montgomery_Int m_blind_inv;
+      size_t m_blinding_uses = 0;
 };
 
 // note: multiple-part decryption operations (with C_DecryptUpdate/C_DecryptFinal)
