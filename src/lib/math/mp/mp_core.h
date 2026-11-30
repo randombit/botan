@@ -1138,13 +1138,13 @@ BOTAN_TEST_API void bigint_monty_sqr(
 /**
 * Basecase O(N^2) multiplication
 */
-BOTAN_FUZZER_API
+BOTAN_TEST_API
 void basecase_mul(word z[], size_t z_size, const word x[], size_t x_size, const word y[], size_t y_size);
 
 /**
 * Basecase O(N^2) squaring
 */
-BOTAN_FUZZER_API
+BOTAN_TEST_API
 void basecase_sqr(word z[], size_t z_size, const word x[], size_t x_size);
 
 /*

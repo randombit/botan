@@ -235,16 +235,6 @@ inline constexpr auto word_madd3(W a, W b, W c, W* d) -> W {
       ASM("movq %%rdx,%[carry]")           \
       ASM("movq %%rax, 8*" #INDEX "(%[" WRITE_TO "])")
 
-   #define MULADD_OP(IGNORED, INDEX)       \
-      ASM("movq 8*" #INDEX "(%[x]),%%rax") \
-      ASM("mulq %[y]")                     \
-      ASM("addq %[carry],%%rax")           \
-      ASM("adcq $0,%%rdx")                 \
-      ASM("addq 8*" #INDEX "(%[z]),%%rax") \
-      ASM("adcq $0,%%rdx")                 \
-      ASM("movq %%rdx,%[carry]")           \
-      ASM("movq %%rax, 8*" #INDEX " (%[z])")
-
    #define ADD_OR_SUBTRACT(CORE_CODE) \
       ASM("rorq %[carry]")            \
       CORE_CODE                       \
@@ -457,35 +447,6 @@ inline constexpr auto word8_linmul3(W z[8], const W x[8], W y, W carry) -> W {
    z[5] = word_madd2(x[5], y, &carry);
    z[6] = word_madd2(x[6], y, &carry);
    z[7] = word_madd2(x[7], y, &carry);
-   return carry;
-}
-
-/*
-* Eight Word Block Multiply/Add
-*/
-template <WordType W>
-inline constexpr auto word8_madd3(W z[8], const W x[8], W y, W carry) -> W {
-#if defined(BOTAN_MP_USE_X86_64_ASM)
-   if constexpr(std::same_as<W, uint64_t>) {
-      if(!std::is_constant_evaluated()) {
-         asm volatile(DO_8_TIMES(MULADD_OP, "")
-                      : [carry] "=r"(carry)
-                      : [z] "r"(z), [x] "r"(x), [y] "rm"(y), "0"(carry)
-                      : "cc", "%rax", "%rdx", "memory");
-         unpoison_asm_output<8>(z);
-         return carry;
-      }
-   }
-#endif
-
-   z[0] = word_madd3(x[0], y, z[0], &carry);
-   z[1] = word_madd3(x[1], y, z[1], &carry);
-   z[2] = word_madd3(x[2], y, z[2], &carry);
-   z[3] = word_madd3(x[3], y, z[3], &carry);
-   z[4] = word_madd3(x[4], y, z[4], &carry);
-   z[5] = word_madd3(x[5], y, z[5], &carry);
-   z[6] = word_madd3(x[6], y, z[6], &carry);
-   z[7] = word_madd3(x[7], y, z[7], &carry);
    return carry;
 }
 
@@ -702,7 +663,6 @@ class word3 final {
    #undef ADDSUB2_OP
    #undef ADDSUB3_OP
    #undef LINMUL_OP
-   #undef MULADD_OP
 #endif
 
 // NOLINTEND(*-macro-usage,*-no-assembler)

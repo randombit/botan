@@ -11,36 +11,66 @@
 #include <botan/exceptn.h>
 #include <botan/internal/ct_utils.h>
 #include <botan/internal/mem_utils.h>
+#include <algorithm>
+#include <utility>
 
 namespace Botan {
 
+namespace {
+
 /*
-* Simple O(N^2) Multiplication
+* Accumulate a product column: sum of x[k] * y[-k] for k in [0,len)
+*/
+BOTAN_FORCE_INLINE void mul_column(word3<word>& accum, const word x[], const word y[], size_t len) {
+   for(size_t k = 0; k != len; ++k) {
+      accum.mul(x[k], *(y - k));
+   }
+}
+
+}  // namespace
+
+/*
+* Simple O(N^2) Multiplication, in product scanning form
 */
 void basecase_mul(word z[], size_t z_size, const word x[], size_t x_size, const word y[], size_t y_size) {
    if(z_size < x_size + y_size) {
       throw Invalid_Argument("basecase_mul z_size too small");
    }
 
-   const size_t x_size_8 = x_size - (x_size % 8);
-
-   zeroize_buffer(z, z_size);
-
-   for(size_t i = 0; i != y_size; ++i) {
-      const word y_i = y[i];
-
-      word carry = 0;
-
-      for(size_t j = 0; j != x_size_8; j += 8) {
-         carry = word8_madd3(z + i + j, x + j, y_i, carry);
-      }
-
-      for(size_t j = x_size_8; j != x_size; ++j) {
-         z[i + j] = word_madd3(x[j], y_i, z[i + j], &carry);
-      }
-
-      z[x_size + i] = carry;
+   if(x_size == 0 || y_size == 0) {
+      zeroize_buffer(z, z_size);
+      return;
    }
+
+   // Ensure x is the longer operand
+   if(x_size < y_size) {
+      std::swap(x, y);
+      std::swap(x_size, y_size);
+   }
+
+   word3<word> accum;
+
+   // Columns using the low words of x, of increasing length
+   for(size_t i = 0; i != y_size; ++i) {
+      mul_column(accum, x, y + i, i + 1);
+      z[i] = accum.extract();
+   }
+
+   // Columns using all of y
+   for(size_t i = y_size; i != x_size; ++i) {
+      mul_column(accum, x + (i - y_size + 1), y + y_size - 1, y_size);
+      z[i] = accum.extract();
+   }
+
+   // Columns using the high words of x, of decreasing length
+   for(size_t i = x_size; i != x_size + y_size - 1; ++i) {
+      mul_column(accum, x + (i - y_size + 1), y + y_size - 1, x_size + y_size - 1 - i);
+      z[i] = accum.extract();
+   }
+
+   z[x_size + y_size - 1] = accum.extract();
+
+   zeroize_buffer(z + x_size + y_size, z_size - x_size - y_size);
 }
 
 void basecase_sqr(word z[], size_t z_size, const word x[], size_t x_size) {
@@ -48,25 +78,54 @@ void basecase_sqr(word z[], size_t z_size, const word x[], size_t x_size) {
       throw Invalid_Argument("basecase_sqr z_size too small");
    }
 
-   const size_t x_size_8 = x_size - (x_size % 8);
-
-   zeroize_buffer(z, z_size);
-
-   for(size_t i = 0; i != x_size; ++i) {
-      const word x_i = x[i];
-
-      word carry = 0;
-
-      for(size_t j = 0; j != x_size_8; j += 8) {
-         carry = word8_madd3(z + i + j, x + j, x_i, carry);
-      }
-
-      for(size_t j = x_size_8; j != x_size; ++j) {
-         z[i + j] = word_madd3(x[j], x_i, z[i + j], &carry);
-      }
-
-      z[x_size + i] = carry;
+   if(x_size == 0) {
+      zeroize_buffer(z, z_size);
+      return;
    }
+
+   const size_t n = x_size;
+
+   if(n == 1) {
+      word hi = 0;
+      z[0] = word_madd2(x[0], x[0], &hi);
+      z[1] = hi;
+      zeroize_buffer(z + 2, z_size - 2);
+      return;
+   }
+
+   /*
+   * First sum the off-diagonal columns, counting each x[j]*x[k] (j < k)
+   * just once, then double the entire product, then add the diagonal
+   * squares x[j]^2 with a carry chain.
+   */
+   word3<word> accum;
+   z[0] = 0;
+   for(size_t i = 1; i != 2 * n - 2; ++i) {
+      const size_t lo = (i >= n) ? (i - n + 1) : 0;
+      const size_t len = (i - 1) / 2 - lo + 1;
+      mul_column(accum, x + lo, x + (i - lo), len);
+      z[i] = accum.extract();
+   }
+   z[2 * n - 2] = accum.extract();
+   z[2 * n - 1] = accum.extract();
+
+   // Double; this cannot carry out since the off-diagonal sum is < x^2 / 2
+   word carry = 0;
+   for(size_t i = 0; i != 2 * n; ++i) {
+      const word w = z[i];
+      z[i] = (w << 1) | carry;
+      carry = w >> (WordInfo<word>::bits - 1);
+   }
+
+   word cd = 0;
+   for(size_t j = 0; j != n; ++j) {
+      word hi = 0;
+      const word lo = word_madd2(x[j], x[j], &hi);
+      z[2 * j] = word_add(z[2 * j], lo, &cd);
+      z[2 * j + 1] = word_add(z[2 * j + 1], hi, &cd);
+   }
+
+   zeroize_buffer(z + 2 * n, z_size - 2 * n);
 }
 
 namespace {
@@ -198,74 +257,45 @@ void karatsuba_sqr(word z[], const word x[], size_t N, word workspace[]) {
 }
 
 /*
-* Pick a good size for the Karatsuba multiply
+* Returns true if Karatsuba on n words recurses down to one of the Comba base cases
 */
-size_t karatsuba_size(size_t z_size, size_t x_size, size_t x_sw, size_t y_size, size_t y_sw) {
-   if(x_sw > x_size || x_sw > y_size || y_sw > x_size || y_sw > y_size) {
-      return 0;
+bool karatsuba_reaches_comba(size_t n, size_t threshold) {
+   while(n >= threshold && n % 2 == 0) {
+      n /= 2;
    }
-
-   if(((x_size == x_sw) && (x_size % 2 != 0)) || ((y_size == y_sw) && (y_size % 2 != 0))) {
-      return 0;
-   }
-
-   const size_t start = (x_sw > y_sw) ? x_sw : y_sw;
-   const size_t end = (x_size < y_size) ? x_size : y_size;
-
-   if(start == end) {
-      if(start % 2 != 0) {
-         return 0;
-      }
-      return start;
-   }
-
-   for(size_t j = start; j <= end; ++j) {
-      if(j % 2 != 0) {
-         continue;
-      }
-
-      if(2 * j > z_size) {
-         return 0;
-      }
-
-      if(x_sw <= j && j <= x_size && y_sw <= j && j <= y_size) {
-         if(j % 4 == 2 && (j + 2) <= x_size && (j + 2) <= y_size && 2 * (j + 2) <= z_size) {
-            return j + 2;
-         }
-         return j;
-      }
-   }
-
-   return 0;
+   return n == 6 || n == 8 || n == 9 || n == 16 || n == 24;
 }
 
 /*
-* Pick a good size for the Karatsuba squaring
+* Pick a good size for Karatsuba, or return 0 if it cannot be used
+*
+* Any even size from the largest significant word count up to the smallest of
+* the input, output and workspace sizes is possible, as unused high words are zero.
 */
-size_t karatsuba_size(size_t z_size, size_t x_size, size_t x_sw) {
-   if(x_sw == x_size) {
-      if(x_sw % 2 != 0) {
-         return 0;
-      }
-      return x_sw;
+size_t karatsuba_size(
+   size_t z_size, size_t x_size, size_t x_sw, size_t y_size, size_t y_sw, size_t ws_size, size_t threshold) {
+   const size_t start = std::max(x_sw, y_sw);
+   const size_t end = std::min({x_size, y_size, z_size / 2, ws_size / 2});
+
+   const size_t n = start + (start % 2);
+
+   if(n > end) {
+      return 0;
    }
 
-   for(size_t j = x_sw; j <= x_size; ++j) {
-      if(j % 2 != 0) {
-         continue;
+   // A slightly larger size is much faster if it ends in the Comba routines
+   for(size_t c = n; c <= end && c - start <= start / 4; c += 2) {
+      if(karatsuba_reaches_comba(c, threshold)) {
+         return c;
       }
-
-      if(2 * j > z_size) {
-         return 0;
-      }
-
-      if(j % 4 == 2 && (j + 2) <= x_size && 2 * (j + 2) <= z_size) {
-         return j + 2;
-      }
-      return j;
    }
 
-   return 0;
+   // Otherwise prefer a multiple of 4, so that the halves can also be split
+   if(n % 4 == 2 && n + 2 <= end) {
+      return n + 2;
+   }
+
+   return n;
 }
 
 template <size_t SZ>
@@ -300,6 +330,8 @@ void bigint_mul(word z[],
       bigint_comba_mul4(z, x, y);
    } else if(sized_for_comba_mul<6>(x_sw, x_size, y_sw, y_size, z_size)) {
       bigint_comba_mul6(z, x, y);
+   } else if(sized_for_comba_mul<7>(x_sw, x_size, y_sw, y_size, z_size)) {
+      bigint_comba_mul7(z, x, y);
    } else if(sized_for_comba_mul<8>(x_sw, x_size, y_sw, y_size, z_size)) {
       bigint_comba_mul8(z, x, y);
    } else if(sized_for_comba_mul<9>(x_sw, x_size, y_sw, y_size, z_size)) {
@@ -311,9 +343,9 @@ void bigint_mul(word z[],
    } else if(x_sw < KARATSUBA_MULTIPLY_THRESHOLD || y_sw < KARATSUBA_MULTIPLY_THRESHOLD || workspace == nullptr) {
       basecase_mul(z, z_size, x, x_sw, y, y_sw);
    } else {
-      const size_t N = karatsuba_size(z_size, x_size, x_sw, y_size, y_sw);
+      const size_t N = karatsuba_size(z_size, x_size, x_sw, y_size, y_sw, ws_size, KARATSUBA_MULTIPLY_THRESHOLD);
 
-      if(N > 0 && z_size >= 2 * N && ws_size >= 2 * N) {
+      if(N > 0) {
          karatsuba_mul(z, x, y, N, workspace);
       } else {
          basecase_mul(z, z_size, x, x_sw, y, y_sw);
@@ -335,6 +367,8 @@ void bigint_sqr(word z[], size_t z_size, const word x[], size_t x_size, size_t x
       bigint_comba_sqr4(z, x);
    } else if(sized_for_comba_sqr<6>(x_sw, x_size, z_size)) {
       bigint_comba_sqr6(z, x);
+   } else if(sized_for_comba_sqr<7>(x_sw, x_size, z_size)) {
+      bigint_comba_sqr7(z, x);
    } else if(sized_for_comba_sqr<8>(x_sw, x_size, z_size)) {
       bigint_comba_sqr8(z, x);
    } else if(sized_for_comba_sqr<9>(x_sw, x_size, z_size)) {
@@ -343,12 +377,12 @@ void bigint_sqr(word z[], size_t z_size, const word x[], size_t x_size, size_t x
       bigint_comba_sqr16(z, x);
    } else if(sized_for_comba_sqr<24>(x_sw, x_size, z_size)) {
       bigint_comba_sqr24(z, x);
-   } else if(x_size < KARATSUBA_SQUARE_THRESHOLD || workspace == nullptr) {
+   } else if(x_sw < KARATSUBA_SQUARE_THRESHOLD || workspace == nullptr) {
       basecase_sqr(z, z_size, x, x_sw);
    } else {
-      const size_t N = karatsuba_size(z_size, x_size, x_sw);
+      const size_t N = karatsuba_size(z_size, x_size, x_sw, x_size, x_sw, ws_size, KARATSUBA_SQUARE_THRESHOLD);
 
-      if(N > 0 && z_size >= 2 * N && ws_size >= 2 * N) {
+      if(N > 0) {
          karatsuba_sqr(z, x, N, workspace);
       } else {
          basecase_sqr(z, z_size, x, x_sw);
