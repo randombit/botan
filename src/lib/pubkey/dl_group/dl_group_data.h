@@ -15,6 +15,7 @@
 #include <botan/internal/monty.h>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string_view>
 
 namespace Botan {
@@ -83,7 +84,8 @@ class DL_Group_Data final {
 
       size_t exponent_bits() const { return m_exponent_bits; }
 
-      Montgomery_Int monty_power_g_p(const BigInt& k, size_t max_k_bits) const;
+      // k is a little endian sequence of words
+      Montgomery_Int monty_power_g_p(std::span<const word> k, size_t max_k_bits) const;
 
       BigInt power_g_p(const BigInt& k, size_t max_k_bits) const;
 

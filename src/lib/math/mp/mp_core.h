@@ -1279,6 +1279,61 @@ inline constexpr auto bytes_to_words(std::span<const uint8_t, L> bytes) {
    return r;
 }
 
+/**
+* Return the length bits of the little endian integer x starting at bit offset,
+* with words beyond the end of x treated as zero. Constant time with respect to
+* the value of x; the offset and length are public.
+*/
+inline constexpr uint32_t bigint_get_substring(std::span<const word> x, size_t offset, size_t length) {
+   BOTAN_ARG_CHECK(length > 0 && length <= 32, "Invalid substring length");
+
+   const uint32_t mask = 0xFFFFFFFF >> (32 - length);
+
+   const size_t word_offset = offset / WordInfo<word>::bits;
+   const size_t wshift = offset % WordInfo<word>::bits;
+
+   const auto word_at = [&](size_t i) -> word { return (i < x.size()) ? x[i] : 0; };
+
+   // The substring is within one or at most two words
+   const word w0 = word_at(word_offset);
+
+   if(wshift == 0 || (offset + length) / WordInfo<word>::bits == word_offset) {
+      return static_cast<uint32_t>(w0 >> wshift) & mask;
+   } else {
+      const word w1 = word_at(word_offset + 1);
+      return static_cast<uint32_t>((w0 >> wshift) | (w1 << (WordInfo<word>::bits - wshift))) & mask;
+   }
+}
+
+/**
+* Return true if the little endian integer x is less than 2^bits, in constant time
+* apart from the result
+*/
+inline constexpr bool bigint_fits_in_bits(std::span<const word> x, size_t bits) {
+   auto fits = CT::Mask<word>::set();
+   for(size_t i = 0; i != x.size(); ++i) {
+      const size_t lo = i * WordInfo<word>::bits;
+      if(lo >= bits) {
+         fits &= CT::Mask<word>::is_zero(x[i]);
+      } else if(bits - lo < WordInfo<word>::bits) {
+         fits &= CT::Mask<word>::is_zero(x[i] >> (bits - lo));
+      }
+   }
+   return fits.as_bool();
+}
+
+/**
+* Return the bit length of the little endian integer x, in variable time
+*/
+inline constexpr size_t bigint_bits_vartime(std::span<const word> x) {
+   for(size_t i = x.size(); i > 0; --i) {
+      if(x[i - 1] != 0) {
+         return (i - 1) * WordInfo<word>::bits + high_bit(x[i - 1]);
+      }
+   }
+   return 0;
+}
+
 // Extract a WindowBits sized window out of s, depending on offset.
 template <size_t WindowBits, typename W, size_t N>
 constexpr size_t read_window_bits(std::span<const W, N> words, size_t offset) {

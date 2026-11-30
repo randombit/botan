@@ -51,6 +51,14 @@ class BOTAN_TEST_API DL_Element final {
       static DL_Element g_pow(const DL_Group& group, const BigInt& k, size_t max_k_bits);
 
       /**
+      * Return g^k mod p
+      *
+      * @param k the exponent, as a little endian sequence of words
+      * @param max_k_bits a public upper bound on the bit length of k
+      */
+      static DL_Element g_pow(const DL_Group& group, std::span<const word> k, size_t max_k_bits);
+
+      /**
       * Return g^-1 mod p, or nullopt if it was not precomputed for this group
       */
       static std::optional<DL_Element> inverse_of_g(const DL_Group& group);
@@ -62,6 +70,14 @@ class BOTAN_TEST_API DL_Element final {
       * @param max_k_bits a public upper bound on the bit length of k
       */
       DL_Element pow(const BigInt& k, size_t max_k_bits) const;
+
+      /**
+      * Return this^k mod p
+      *
+      * @param k the exponent, as a little endian sequence of words
+      * @param max_k_bits a public upper bound on the bit length of k
+      */
+      DL_Element pow(std::span<const word> k, size_t max_k_bits) const;
 
       DL_Element mul(const DL_Element& x) const;
 

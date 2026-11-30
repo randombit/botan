@@ -168,10 +168,14 @@ class DSA_Signature_Operation final : public PK_Ops::Signature_with_Hash {
             m_key(key),
             m_x(DL_Scalar::from_bigint(m_key->group(), m_key->private_key())),
             m_b(DL_Scalar::random(m_key->group(), rng)),
-            m_b_inv(m_b.invert()),
-            m_deterministic(options.using_deterministic_signature()) {
-#if !defined(BOTAN_HAS_RFC6979_GENERATOR)
-         if(m_deterministic) {
+            m_b_inv(m_b.invert()) {
+#if defined(BOTAN_HAS_RFC6979_GENERATOR)
+         if(options.using_deterministic_signature()) {
+            m_rfc6979 =
+               std::make_unique<RFC6979_Nonce_Generator>(this->rfc6979_hash_function(), m_key->group().q_bits(), m_x);
+         }
+#else
+         if(options.using_deterministic_signature()) {
             throw Not_Implemented("Deterministic DSA signatures require RFC 6979 support");
          }
 #endif
@@ -188,7 +192,10 @@ class DSA_Signature_Operation final : public PK_Ops::Signature_with_Hash {
       DL_Scalar m_x;
       DL_Scalar m_b;
       DL_Scalar m_b_inv;
-      bool m_deterministic;
+
+#if defined(BOTAN_HAS_RFC6979_GENERATOR)
+      std::unique_ptr<RFC6979_Nonce_Generator> m_rfc6979;
+#endif
 };
 
 AlgorithmIdentifier DSA_Signature_Operation::algorithm_identifier() const {
@@ -206,10 +213,8 @@ std::vector<uint8_t> DSA_Signature_Operation::raw_sign(std::span<const uint8_t> 
 
    const auto k = [&]() {
 #if defined(BOTAN_HAS_RFC6979_GENERATOR)
-      if(m_deterministic) {
-         return DL_Scalar::from_bigint(
-            group,
-            generate_rfc6979_nonce(m_key->private_key(), group.get_q(), m.to_bigint(), this->rfc6979_hash_function()));
+      if(m_rfc6979) {
+         return m_rfc6979->nonce_for(group, m);
       }
 #endif
       return DL_Scalar::random(group, rng);

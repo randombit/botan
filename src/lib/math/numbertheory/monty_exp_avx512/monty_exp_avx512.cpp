@@ -555,10 +555,7 @@ class Montgomery_Exponentiation_AVX512 final : public Montgomery_Exponentiation_
          }
       }
 
-      Montgomery_Int exponentiation(const BigInt& scalar, size_t max_k_bits) const override {
-         BOTAN_ARG_CHECK(scalar.signum() >= 0, "Invalid scalar for Montgomery exponentiation");
-         BOTAN_DEBUG_ASSERT(scalar.bits() <= max_k_bits);
-
+      Montgomery_Int exponentiation(std::span<const word> scalar, size_t max_k_bits) const override {
          const size_t exp_nibbles = (max_k_bits + m_window_bits - 1) / m_window_bits;
 
          if(exp_nibbles == 0) {
@@ -568,35 +565,35 @@ class Montgomery_Exponentiation_AVX512 final : public Montgomery_Exponentiation_
          Digits x = {};
          Digits e = {};
 
-         ct_lookup(x, scalar.get_substring(m_window_bits * (exp_nibbles - 1), m_window_bits));
+         ct_lookup(x, bigint_get_substring(scalar, m_window_bits * (exp_nibbles - 1), m_window_bits));
 
          for(size_t i = exp_nibbles - 1; i > 0; --i) {
             for(size_t j = 0; j != m_window_bits; ++j) {
                m_monty.sqr(x, x);
             }
-            ct_lookup(e, scalar.get_substring(m_window_bits * (i - 1), m_window_bits));
+            ct_lookup(e, bigint_get_substring(scalar, m_window_bits * (i - 1), m_window_bits));
             m_monty.mul(x, x, e);
          }
 
          return m_monty.to_monty_int(x);
       }
 
-      Montgomery_Int exponentiation_vartime(const BigInt& scalar) const override {
-         const size_t exp_nibbles = (scalar.bits() + m_window_bits - 1) / m_window_bits;
+      Montgomery_Int exponentiation_vartime(std::span<const word> scalar) const override {
+         const size_t exp_nibbles = (bigint_bits_vartime(scalar) + m_window_bits - 1) / m_window_bits;
 
          if(exp_nibbles == 0) {
             return Montgomery_Int::one(m_monty.params());
          }
 
          Digits x = {};
-         copy_mem(std::span{x}, entry(scalar.get_substring(m_window_bits * (exp_nibbles - 1), m_window_bits)));
+         copy_mem(std::span{x}, entry(bigint_get_substring(scalar, m_window_bits * (exp_nibbles - 1), m_window_bits)));
 
          for(size_t i = exp_nibbles - 1; i > 0; --i) {
             for(size_t j = 0; j != m_window_bits; ++j) {
                m_monty.sqr(x, x);
             }
 
-            const uint32_t nibble = scalar.get_substring(m_window_bits * (i - 1), m_window_bits);
+            const uint32_t nibble = bigint_get_substring(scalar, m_window_bits * (i - 1), m_window_bits);
             if(nibble > 0) {
                m_monty.mul(x, x, entry(nibble));
             }
@@ -652,22 +649,19 @@ class Montgomery_Exponentiation_Base2_AVX512 final : public Montgomery_Exponenti
          BOTAN_ASSERT_NOMSG(ifma_has_doubling_headroom(params.p().bits()));
       }
 
-      Montgomery_Int exponentiation(const BigInt& scalar, size_t max_k_bits) const override {
-         BOTAN_ARG_CHECK(scalar.signum() >= 0, "Invalid scalar for Montgomery exponentiation");
-         BOTAN_DEBUG_ASSERT(scalar.bits() <= max_k_bits);
-
+      Montgomery_Int exponentiation(std::span<const word> scalar, size_t max_k_bits) const override {
          Digits x = m_monty.one();
 
          for(size_t i = max_k_bits; i > 0; --i) {
             m_monty.sqr(x, x);
-            m_monty.cond_double(x, scalar.get_bit(i - 1));
+            m_monty.cond_double(x, bigint_get_substring(scalar, i - 1, 1) == 1);
          }
 
          return m_monty.to_monty_int(x);
       }
 
-      Montgomery_Int exponentiation_vartime(const BigInt& scalar) const override {
-         return this->exponentiation(scalar, scalar.bits());
+      Montgomery_Int exponentiation_vartime(std::span<const word> scalar) const override {
+         return this->exponentiation(scalar, bigint_bits_vartime(scalar));
       }
 
    private:

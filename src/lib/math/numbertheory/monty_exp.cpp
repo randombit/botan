@@ -13,6 +13,7 @@
 #include <botan/internal/bit_ops.h>
 #include <botan/internal/ct_utils.h>
 #include <botan/internal/monty.h>
+#include <botan/internal/mp_core.h>
 
 #if defined(BOTAN_HAS_MONTY_EXP_AVX512)
    #include <botan/internal/cpuid.h>
@@ -27,9 +28,9 @@ class Montgomery_Exponentiation_Generic final : public Montgomery_Exponentiation
    public:
       Montgomery_Exponentiation_Generic(const Montgomery_Int& g, size_t window_bits);
 
-      Montgomery_Int exponentiation(const BigInt& k, size_t max_k_bits) const override;
+      Montgomery_Int exponentiation(std::span<const word> k, size_t max_k_bits) const override;
 
-      Montgomery_Int exponentiation_vartime(const BigInt& k) const override;
+      Montgomery_Int exponentiation_vartime(std::span<const word> k) const override;
 
    private:
       Montgomery_Params m_params;
@@ -81,11 +82,8 @@ void const_time_lookup(secure_vector<word>& output, const std::vector<Montgomery
    }
 }
 
-Montgomery_Int Montgomery_Exponentiation_Generic::exponentiation(const BigInt& scalar, size_t max_k_bits) const {
-   BOTAN_ARG_CHECK(scalar.signum() >= 0, "Invalid scalar for Montgomery exponentiation");
-   BOTAN_DEBUG_ASSERT(scalar.bits() <= max_k_bits);
-   // TODO add a const-time implementation of above assert and use it in release builds
-
+Montgomery_Int Montgomery_Exponentiation_Generic::exponentiation(std::span<const word> scalar,
+                                                                 size_t max_k_bits) const {
    const size_t exp_nibbles = (max_k_bits + m_window_bits - 1) / m_window_bits;
 
    if(exp_nibbles == 0) {
@@ -95,20 +93,20 @@ Montgomery_Int Montgomery_Exponentiation_Generic::exponentiation(const BigInt& s
    secure_vector<word> e_bits(m_params.p_words());
    secure_vector<word> ws(2 * m_params.p_words());
 
-   const_time_lookup(e_bits, m_g, scalar.get_substring(m_window_bits * (exp_nibbles - 1), m_window_bits));
+   const_time_lookup(e_bits, m_g, bigint_get_substring(scalar, m_window_bits * (exp_nibbles - 1), m_window_bits));
    Montgomery_Int x(m_params, std::span{e_bits});
 
    for(size_t i = exp_nibbles - 1; i > 0; --i) {
       x.square_this_n_times(ws, m_window_bits);
-      const_time_lookup(e_bits, m_g, scalar.get_substring(m_window_bits * (i - 1), m_window_bits));
+      const_time_lookup(e_bits, m_g, bigint_get_substring(scalar, m_window_bits * (i - 1), m_window_bits));
       x.mul_by(e_bits, ws);
    }
 
    return x;
 }
 
-Montgomery_Int Montgomery_Exponentiation_Generic::exponentiation_vartime(const BigInt& scalar) const {
-   const size_t exp_nibbles = (scalar.bits() + m_window_bits - 1) / m_window_bits;
+Montgomery_Int Montgomery_Exponentiation_Generic::exponentiation_vartime(std::span<const word> scalar) const {
+   const size_t exp_nibbles = (bigint_bits_vartime(scalar) + m_window_bits - 1) / m_window_bits;
 
    secure_vector<word> ws(2 * m_params.p_words());
 
@@ -116,12 +114,12 @@ Montgomery_Int Montgomery_Exponentiation_Generic::exponentiation_vartime(const B
       return Montgomery_Int::one(m_params);
    }
 
-   Montgomery_Int x = m_g[scalar.get_substring(m_window_bits * (exp_nibbles - 1), m_window_bits)];
+   Montgomery_Int x = m_g[bigint_get_substring(scalar, m_window_bits * (exp_nibbles - 1), m_window_bits)];
 
    for(size_t i = exp_nibbles - 1; i > 0; --i) {
       x.square_this_n_times(ws, m_window_bits);
 
-      const uint32_t nibble = scalar.get_substring(m_window_bits * (i - 1), m_window_bits);
+      const uint32_t nibble = bigint_get_substring(scalar, m_window_bits * (i - 1), m_window_bits);
       if(nibble > 0) {
          x.mul_by(m_g[nibble], ws);
       }
@@ -140,10 +138,10 @@ class Montgomery_Exponentiation_Base2 final : public Montgomery_Exponentiation_S
    public:
       explicit Montgomery_Exponentiation_Base2(const Montgomery_Params& params) : m_params(params) {}
 
-      Montgomery_Int exponentiation(const BigInt& k, size_t max_k_bits) const override;
+      Montgomery_Int exponentiation(std::span<const word> k, size_t max_k_bits) const override;
 
-      Montgomery_Int exponentiation_vartime(const BigInt& k) const override {
-         return this->exponentiation(k, k.bits());
+      Montgomery_Int exponentiation_vartime(std::span<const word> k) const override {
+         return this->exponentiation(k, bigint_bits_vartime(k));
       }
 
    private:
@@ -153,10 +151,7 @@ class Montgomery_Exponentiation_Base2 final : public Montgomery_Exponentiation_S
       Montgomery_Params m_params;
 };
 
-Montgomery_Int Montgomery_Exponentiation_Base2::exponentiation(const BigInt& scalar, size_t max_k_bits) const {
-   BOTAN_ARG_CHECK(scalar.signum() >= 0, "Invalid scalar for Montgomery exponentiation");
-   BOTAN_DEBUG_ASSERT(scalar.bits() <= max_k_bits);
-
+Montgomery_Int Montgomery_Exponentiation_Base2::exponentiation(std::span<const word> scalar, size_t max_k_bits) const {
    const size_t exp_nibbles = (max_k_bits + WindowBits - 1) / WindowBits;
 
    secure_vector<word> ws(2 * m_params.p_words());
@@ -168,7 +163,7 @@ Montgomery_Int Montgomery_Exponentiation_Base2::exponentiation(const BigInt& sca
          x.square_this_n_times(ws, WindowBits);
       }
 
-      const word nibble = scalar.get_substring(WindowBits * (i - 1), WindowBits);
+      const word nibble = bigint_get_substring(scalar, WindowBits * (i - 1), WindowBits);
 
       // Compute 2^nibble without shifting by a secret amount
       word pow2 = 1;
@@ -226,13 +221,27 @@ std::shared_ptr<const Montgomery_Exponentiation_State> monty_precompute(const Mo
 }
 
 Montgomery_Int monty_execute(const Montgomery_Exponentiation_State& precomputed_state,
-                             const BigInt& k,
+                             std::span<const word> k,
                              size_t max_k_bits) {
+   BOTAN_ARG_CHECK(bigint_fits_in_bits(k, max_k_bits), "Exponent is larger than max_k_bits");
    return precomputed_state.exponentiation(k, max_k_bits);
 }
 
-Montgomery_Int monty_execute_vartime(const Montgomery_Exponentiation_State& precomputed_state, const BigInt& k) {
+Montgomery_Int monty_execute(const Montgomery_Exponentiation_State& precomputed_state,
+                             const BigInt& k,
+                             size_t max_k_bits) {
+   BOTAN_ARG_CHECK(k.signum() >= 0, "Invalid scalar for Montgomery exponentiation");
+   return monty_execute(precomputed_state, k._as_span(), max_k_bits);
+}
+
+Montgomery_Int monty_execute_vartime(const Montgomery_Exponentiation_State& precomputed_state,
+                                     std::span<const word> k) {
    return precomputed_state.exponentiation_vartime(k);
+}
+
+Montgomery_Int monty_execute_vartime(const Montgomery_Exponentiation_State& precomputed_state, const BigInt& k) {
+   BOTAN_ARG_CHECK(k.signum() >= 0, "Invalid scalar for Montgomery exponentiation");
+   return monty_execute_vartime(precomputed_state, k._as_span());
 }
 
 Montgomery_Int monty_multi_exp(
@@ -247,7 +256,7 @@ Montgomery_Int monty_multi_exp(
       if(auto x_exp = make_monty_exp_avx512(Montgomery_Int(params_p, x_bn), 4)) {
          auto y_exp = make_monty_exp_avx512(Montgomery_Int(params_p, y_bn), 4);
          secure_vector<word> ws(2 * params_p.p_words());
-         return x_exp->exponentiation_vartime(z1).mul(y_exp->exponentiation_vartime(z2), ws);
+         return x_exp->exponentiation_vartime(z1._as_span()).mul(y_exp->exponentiation_vartime(z2._as_span()), ws);
       }
    }
 #endif

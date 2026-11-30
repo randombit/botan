@@ -242,24 +242,7 @@ uint32_t BigInt::get_substring(size_t offset, size_t length) const {
       throw Invalid_Argument("BigInt::get_substring invalid substring length");
    }
 
-   const uint32_t mask = 0xFFFFFFFF >> (32 - length);
-
-   const size_t word_offset = offset / WordInfo<word>::bits;
-   const size_t wshift = (offset % WordInfo<word>::bits);
-
-   /*
-   * The substring is contained within one or at most two words. The
-   * offset and length are not secret, so we can perform conditional
-   * operations on those values.
-   */
-   const word w0 = word_at(word_offset);
-
-   if(wshift == 0 || (offset + length) / WordInfo<word>::bits == word_offset) {
-      return static_cast<uint32_t>(w0 >> wshift) & mask;
-   } else {
-      const word w1 = word_at(word_offset + 1);
-      return static_cast<uint32_t>((w0 >> wshift) | (w1 << (WordInfo<word>::bits - wshift))) & mask;
-   }
+   return bigint_get_substring(_as_span(), offset, length);
 }
 
 /*
