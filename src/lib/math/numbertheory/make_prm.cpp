@@ -12,6 +12,7 @@
 #include <botan/rng.h>
 #include <botan/internal/bit_ops.h>
 #include <botan/internal/ct_utils.h>
+#include <botan/internal/divide.h>
 #include <botan/internal/loadstor.h>
 #include <botan/internal/monty.h>
 #include <numeric>
@@ -20,12 +21,91 @@ namespace Botan {
 
 namespace {
 
+// Return x mod m in constant time with respect to x, for m > 0
+uint64_t ct_mod_u64(uint64_t x, uint64_t m) {
+   uint64_t r = 0;
+   for(size_t i = 64; i > 0; --i) {
+      // If the top bit is shifted out, the value is at least 2^64 > m
+      const auto overflow = CT::Mask<uint64_t>::expand(r >> 63);
+      r = (r << 1) | ((x >> (i - 1)) & 1);
+      r -= (overflow | CT::Mask<uint64_t>::is_gte(r, m)).if_set_return(m);
+   }
+   return r;
+}
+
+// Return (x + y) mod m in constant time, for x and y less than m
+uint64_t ct_add_mod_u64(uint64_t x, uint64_t y, uint64_t m) {
+   const uint64_t s = x + y;
+   const auto overflow = CT::Mask<uint64_t>::is_lt(s, x);
+   return s - (overflow | CT::Mask<uint64_t>::is_gte(s, m)).if_set_return(m);
+}
+
+// Return a mask set if gcd(x, m) == 1, for odd m, in constant time
+CT::Mask<uint64_t> ct_is_coprime_u64(uint64_t x, uint64_t m) {
+   // Binary gcd in which v is always odd; each iteration shrinks bits(u) + bits(v)
+   // by at least one until u is zero, at which point v is the gcd
+   uint64_t u = x;
+   uint64_t v = m;
+   for(size_t i = 0; i != 2 * 64; ++i) {
+      const auto u_odd = CT::Mask<uint64_t>::expand(u & 1);
+      const auto swap = u_odd & CT::Mask<uint64_t>::is_lt(u, v);
+      const uint64_t t = swap.select(v, u);
+      v = swap.select(u, v);
+      u = t - u_odd.if_set_return(v);
+      u >>= 1;
+   }
+   return CT::Mask<uint64_t>::is_equal(v, 1);
+}
+
+/*
+* Return true if the odd integer x is prime, by trial division. This is exact
+* for x < 2^32, and returns false for larger values. Variable time.
+*/
+bool small_odd_is_prime(uint64_t x) {
+   if(x < 3 || x >= (static_cast<uint64_t>(1) << 32)) {
+      return false;
+   }
+
+   for(size_t i = 0; i != PRIME_TABLE_SIZE; ++i) {
+      const uint64_t q = PRIMES[i];
+      if(q * q > x) {
+         break;
+      }
+      if(x % q == 0) {
+         return false;
+      }
+   }
+
+   return true;
+}
+
+uint64_t low_u64(const BigInt& x) {
+   if constexpr(sizeof(word) == 8) {
+      return x.word_at(0);
+   } else {
+      return static_cast<uint64_t>(x.word_at(0)) | (static_cast<uint64_t>(x.word_at(1)) << 32);
+   }
+}
+
 class Prime_Sieve final {
    public:
       Prime_Sieve(const BigInt& init_value, size_t sieve_size, word step, bool check_2p1) :
             m_sieve(mod_small_primes(init_value, std::min(sieve_size, PRIME_TABLE_SIZE))),
             m_step(step),
             m_check_2p1(check_2p1) {}
+
+      /*
+      * Also reject values v where gcd(v - 1, coprime) != 1, for an odd coprime
+      * of at most 64 bits. If coprime is prime this is just v mod coprime != 1.
+      */
+      Prime_Sieve(const BigInt& init_value, size_t sieve_size, word step, uint64_t coprime, bool coprime_is_prime) :
+            Prime_Sieve(init_value, sieve_size, step, false) {
+         BOTAN_ARG_CHECK(coprime > 1 && coprime % 2 == 1, "Invalid coprime for sieve");
+         m_coprime = coprime;
+         m_coprime_is_prime = coprime_is_prime;
+         m_coprime_step = static_cast<uint64_t>(step) % coprime;
+         m_coprime_residue = low_u64(ct_modulo(init_value, BigInt::from_u64(coprime)));
+      }
 
       size_t sieve_size() const { return m_sieve.size(); }
 
@@ -53,6 +133,11 @@ class Prime_Sieve final {
             }
          }
 
+         if(m_coprime > 0) {
+            m_coprime_residue = ct_add_mod_u64(m_coprime_residue, m_coprime_step, m_coprime);
+            passes &= CT::Mask<word>::expand(static_cast<word>(coprime_ok().value()));
+         }
+
          return passes.as_bool();
       }
 
@@ -62,6 +147,10 @@ class Prime_Sieve final {
          for(size_t i = 0; i != m_sieve.size(); ++i) {
             const word next = m_sieve[i] + r_mod[i];
             m_sieve[i] = next - CT::Mask<word>::is_gte(next, PRIMES[i]).if_set_return(PRIMES[i]);
+         }
+
+         if(m_coprime > 0) {
+            m_coprime_residue = ct_add_mod_u64(m_coprime_residue, ct_mod_u64(r, m_coprime), m_coprime);
          }
       }
 
@@ -79,9 +168,27 @@ class Prime_Sieve final {
          return next - CT::Mask<word>::is_gte(next, mod).if_set_return(mod);
       }
 
+      // Check gcd(v - 1, coprime) == 1 using the residue v mod coprime
+      CT::Mask<uint64_t> coprime_ok() const {
+         if(m_coprime_is_prime) {
+            return ~CT::Mask<uint64_t>::is_equal(m_coprime_residue, 1);
+         }
+
+         // (v - 1) mod coprime, where v mod coprime may be zero
+         const uint64_t v_minus_1 =
+            m_coprime_residue - 1 + CT::Mask<uint64_t>::is_zero(m_coprime_residue).if_set_return(m_coprime);
+         return ct_is_coprime_u64(v_minus_1, m_coprime);
+      }
+
       std::vector<word> m_sieve;
       const word m_step;
       const bool m_check_2p1;
+
+      // If non-zero, sieve values are also required to satisfy gcd(v - 1, m_coprime) == 1
+      uint64_t m_coprime = 0;
+      bool m_coprime_is_prime = false;
+      uint64_t m_coprime_step = 0;
+      uint64_t m_coprime_residue = 0;
 };
 
 #if defined(BOTAN_ENABLE_DEBUG_ASSERTS)
@@ -291,6 +398,10 @@ BigInt generate_rsa_prime(RandomNumberGenerator& keygen_rng,
 
    const size_t mr_trials = miller_rabin_test_iterations(bits, prob, true);
 
+   // The sieve rejects any p with gcd(p - 1, coprime) != 1
+   const uint64_t coprime_u64 = low_u64(coprime);
+   const bool coprime_is_prime = small_odd_is_prime(coprime_u64);
+
    while(true) {
       BigInt p(keygen_rng, bits);
 
@@ -311,7 +422,7 @@ BigInt generate_rsa_prime(RandomNumberGenerator& keygen_rng,
 
       const word step = 4;
 
-      Prime_Sieve sieve(p, bits, step, false);
+      Prime_Sieve sieve(p, bits, step, coprime_u64, coprime_is_prime);
 
       /*
       * Which candidates pass the sieve and are then rejected is visible to a side
@@ -339,20 +450,7 @@ BigInt generate_rsa_prime(RandomNumberGenerator& keygen_rng,
 
          const Montgomery_Params monty_p(p);
 
-         /*
-         * Do a single primality test first before checking coprimality, since
-         * currently a single Miller-Rabin test is faster than computing gcd,
-         * and this eliminates almost all wasted gcd computations.
-         */
          if(!is_miller_rabin_probable_prime(p, monty_p, prime_test_rng, 1)) {
-            skip_ahead();
-            continue;
-         }
-
-         /*
-         * Check if p - 1 and coprime are relatively prime.
-         */
-         if(gcd(p - 1, coprime) > 1) {
             skip_ahead();
             continue;
          }

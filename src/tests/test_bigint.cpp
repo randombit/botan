@@ -40,6 +40,7 @@ class BigInt_Unit_Tests final : public Test {
 
          results.push_back(test_bigint_sizes());
          results.push_back(test_random_prime());
+         results.push_back(test_rsa_prime());
          results.push_back(test_is_prime_strong());
          results.push_back(test_encode());
          results.push_back(test_bigint_io());
@@ -184,6 +185,47 @@ class BigInt_Unit_Tests final : public Test {
                Botan::is_prime(q, *rng));
             result.test_bn_eq("congruence holds", q % BigInt::from_word(modulo), BigInt::from_word(equiv));
          }
+
+         return result;
+      }
+
+      static Test::Result test_rsa_prime() {
+         Test::Result result("RSA prime generation");
+
+         auto rng = Test::new_rng("rsa_prime");
+
+         // Primes below 2^32 use a residue check, everything else a gcd
+         const uint64_t exponents[] = {
+            3,
+            5,
+            17,
+            65537,
+            4294967291,  // largest prime below 2^32
+            15,          // 3*5
+            105,         // 3*5*7
+            1155,        // 3*5*7*11
+            3 * 65537,
+            18446744073709551557ULL,  // largest prime below 2^64
+            18446744073709551615ULL,  // 2^64-1 = 3*5*17*257*641*65537*6700417
+         };
+
+         for(const uint64_t e : exponents) {
+            const auto e_bn = BigInt::from_u64(e);
+            for(size_t i = 0; i != 4; ++i) {
+               const BigInt p = Botan::generate_rsa_prime(*rng, *rng, 512, e_bn);
+               const std::string what = Botan::fmt("e={}", e);
+               result.test_sz_eq(what + " prime has expected size", p.bits(), 512);
+               result.test_is_true(what + " prime is 3 mod 4", p % 4 == 3);
+               result.test_is_true(what + " prime is prime", Botan::is_prime(p, *rng));
+               result.test_bn_eq(what + " gcd(p-1, e) == 1", Botan::gcd(p - 1, e_bn), BigInt::one());
+            }
+         }
+
+         result.test_throws("even e rejected",
+                            [&]() { Botan::generate_rsa_prime(*rng, *rng, 512, BigInt::from_u64(4)); });
+         result.test_throws("e == 1 rejected", [&]() { Botan::generate_rsa_prime(*rng, *rng, 512, BigInt::one()); });
+         result.test_throws("65 bit e rejected",
+                            [&]() { Botan::generate_rsa_prime(*rng, *rng, 512, BigInt::power_of_2(64) + 1); });
 
          return result;
       }

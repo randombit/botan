@@ -282,6 +282,9 @@ release, or where a backwards incompatible change is expected.
   allowed bitlengths of new RSA keys will be restricted to 2048 bits
   or higher, and the bitlength must be a multiple of 1024 bits.
 
+  Additionally in the future the public exponent for newly generated
+  keys will be restricted to exactly 3, 17, or 65537.
+
 - The RFC 3779 address type ``Cert_Extension::IPAddressBlocks::IPAddress<V>``
   will become an alias of ``IPv4Address`` or ``IPv6Address``. Use ``to_bytes``
   in place of the deprecated ``value``, construct it from an ``IPv4Address`` or
