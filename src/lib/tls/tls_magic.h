@@ -64,6 +64,8 @@ enum class Record_Type : uint8_t {
    ApplicationData = 23,
 
    Heartbeat = 24,  // RFC 6520
+
+   ACK = 26,  // RFC 9147 (DTLS 1.3)
 };
 
 enum class Handshake_Type : uint8_t {
@@ -123,6 +125,18 @@ constexpr uint64_t DOWNGRADE_TLS11 = 0x444F574E47524400;
  *   value specially in their ServerHello.
  */
 constexpr uint64_t DOWNGRADE_TLS12 = 0x444F574E47524401;
+
+/**
+ * BoringSSL reports a sub-15ms remainder as zero (ssl/d1_lib.cc
+ * DTLSTimer::MicrosecondsRemaining) to absorb divergence with caller
+ * scheduling; BoGo's DTLS-Retransmit-Fudge test requires it. The cap keeps the
+ * fudge from swallowing the very short timers some tests configure.
+ */
+constexpr uint64_t DTLS_RETRANSMISSION_TIMER_FUDGE = 15;
+
+// RFC 9846 5.2
+//    type:  The TLSPlaintext.type value containing the content type of the record.
+constexpr size_t CONTENT_TYPE_TAG_LENGTH = 1;
 
 }  // namespace Botan::TLS
 
