@@ -15,9 +15,12 @@
 #include <botan/tls_ciphersuite.h>
 #include <botan/tls_exceptn.h>
 #include <botan/tls_signature_scheme.h>
+#include <botan/internal/int_utils.h>
 #include <botan/internal/stl_util.h>
 #include <botan/internal/tls_messages_internal.h>
 #include <algorithm>
+#include <chrono>
+#include <limits>
 #include <optional>
 #include <sstream>
 
@@ -328,6 +331,12 @@ bool Policy::acceptable_protocol_version(Protocol_Version version) const {
    }
 #endif
 
+#if defined(BOTAN_HAS_DTLS_13)
+   if(version == Protocol_Version::DTLS_V13 && allow_dtls13()) {
+      return true;
+   }
+#endif
+
 #if defined(BOTAN_HAS_TLS_12)
    if(version == Protocol_Version::TLS_V12 && allow_tls12()) {
       return true;
@@ -404,7 +413,11 @@ bool Policy::allow_dtls12() const {
 }
 
 bool Policy::allow_dtls13() const {
-   return false;  // DTLS 1.3 is not yet supported
+#if defined(BOTAN_HAS_DTLS_13)
+   return true;
+#else
+   return false;
+#endif
 }
 
 bool Policy::include_time_in_hello_random() const {
@@ -541,6 +554,74 @@ size_t Policy::dtls_maximum_timeout() const {
    return 60 * 1000;
 }
 
+std::optional<size_t> Policy::dtls_flight_timeout() const {
+   const auto max_retransmissions = dtls_maximum_retransmissions();
+   if(!max_retransmissions.has_value()) {
+      return std::nullopt;
+   }
+
+   // The DTLS retransmission timer waits once after the initial flight and once
+   // after each retransmission. The wait starts at dtls_initial_timeout() and
+   // doubles with every retransmission until it reaches dtls_maximum_timeout().
+   size_t timeout = dtls_initial_timeout();
+
+   // Technically, a user could configure a 0ms initial timer, which renders the
+   // calculations below meaningless. We disable the flight timer in this case.
+   if(timeout == 0) {
+      return std::nullopt;
+   }
+
+   const size_t max_timeout = dtls_maximum_timeout();
+
+   const auto saturating_add = [](std::optional<size_t> a, size_t b) -> std::optional<size_t> {
+      // We want to make sure that the overall timeout stays representable as
+      // a std::chrono::milliseconds which uses a signed type internally.
+      constexpr auto max = static_cast<size_t>(std::chrono::milliseconds::max().count());
+
+      // TODO(C++23): use std::optional::transform
+      if(!a.has_value()) {
+         return std::nullopt;
+      }
+
+      auto result = checked_add(a.value(), b);
+      if(!result.has_value() || result > max) {
+         return std::nullopt;
+      }
+
+      return result;
+   };
+
+   const auto next_timeout = [&](size_t current_timeout) {
+      return (current_timeout > max_timeout / 2) ? max_timeout : 2 * current_timeout;
+   };
+
+   std::optional<size_t> total = timeout;
+   size_t retransmissions = 0;
+
+   // Exponential backoff until the timeout hits the cap
+   while(retransmissions < *max_retransmissions && timeout < max_timeout) {
+      timeout = next_timeout(timeout);
+      total = saturating_add(total, timeout);
+      ++retransmissions;
+   }
+
+   // All remaining retransmissions wait for the capped timeout
+   const size_t remaining = *max_retransmissions - retransmissions;
+   const size_t tail = checked_mul(remaining, max_timeout).value_or(std::numeric_limits<size_t>::max());
+   total = saturating_add(total, tail);
+
+   // The retransmission timer re-arms itself relative to when each expiry was
+   // actually handled, so scheduling latency accumulates over the schedule and
+   // it ends later than the sum above. Add one more interval as a margin, so
+   // that the retransmission timer reliably expires before the flight timer.
+   const size_t margin = next_timeout(timeout);
+   return saturating_add(total, margin);
+}
+
+size_t Policy::dtls_acknowledgement_delay() const {
+   return std::max<size_t>(dtls_initial_timeout() / 4, 25);
+}
+
 // Generous next to the one or two a legitimate cookie-secret rotation can
 // produce, while still bounding a forged stream.
 std::optional<size_t> Policy::dtls_maximum_hello_verify_requests() const {
@@ -565,6 +646,30 @@ std::optional<size_t> Policy::dtls_maximum_retransmissions() const {
 size_t Policy::dtls_default_mtu() const {
    // default MTU is IPv6 min MTU minus UDP/IP headers
    return 1280 - 40 - 8;
+}
+
+size_t Policy::dtls_maximum_queued_acknowledgements() const {
+   // Matches BoringSSL's DTLS_MAX_ACK_BUFFER.
+   // Considering any reasonable DTLS configuration, there should be plenty of
+   // leeway for the expected amount of exchanged handshake records.
+   return 32;
+}
+
+size_t Policy::dtls_maximum_deprotection_failures() const {
+   // RFC 9147 4.5.3
+   //    For AEAD_AES_128_GCM, AEAD_AES_256_GCM, and AEAD_CHACHA20_POLY1305, the
+   //    limit on the number of records that fail authentication is 2^36. [...]
+   //    For AEAD_AES_128_CCM, the limit on the number of records that fail
+   //    authentication is 2^23.5 [...].
+   //    The AEAD_AES_128_CCM_8 AEAD, [...], does not have a limit on the number
+   //    of records that fail authentication that both limits the probability of
+   //    forgery by the same amount and does not expose implementations to the
+   //    risk of denial of service [...]. Therefore, TLS_AES_128_CCM_8_SHA256
+   //    MUST NOT be used in DTLS without additional safeguards against forgery.
+   //
+   // We take the lowest of these limits, and assume that the CCM_8 AEAD is not
+   // used by anyone who would want to use this default policy.
+   return 1 << 23;
 }
 
 std::vector<uint16_t> Policy::srtp_profiles() const {

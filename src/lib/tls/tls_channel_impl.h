@@ -35,6 +35,7 @@ namespace TLS {
 
 class Client;
 class Server;
+class DTLS_Channel_IO;
 
 class Channel_Impl : public std::enable_shared_from_this<Channel_Impl> {
    protected:
@@ -312,6 +313,8 @@ class Channel_Impl : public std::enable_shared_from_this<Channel_Impl> {
       std::unique_ptr<Downgrade_Information> extract_downgrade_info() { return std::exchange(m_downgrade_info, {}); }
 
 #endif
+
+      friend class DTLS_Channel_IO;
 
       /**
        * Indicates whether a downgrade to TLS 1.2 or lower is in progress

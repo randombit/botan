@@ -34,19 +34,13 @@ std::shared_ptr<Client_Impl_13> Client_Impl_13::create(const std::shared_ptr<Cal
                                                        const std::vector<std::string>& next_protocols) {
    auto self = std::make_shared<Client_Impl_13>(
       Private{}, callbacks, session_manager, creds, policy, rng, flavor, std::move(server_info));
+   self->init();
 
 #if defined(BOTAN_HAS_TLS_DOWNGRADE_SUPPORT)
    if(self->is_datagram() ? policy->allow_dtls12() : policy->allow_tls12()) {
       self->expect_downgrade(self->m_info, next_protocols);
    }
 #endif
-
-   if(!self->expects_downgrade()) {
-      // If we don't expect to downgrade, we can already enable all DTLS-only
-      // features (e.g. record ACKing), because we know that we won't ever
-      // talk to a legacy peer and succeed a handshake.
-      self->m_channel_io->notify_protocol_version_committed();
-   }
 
    if(auto session = self->find_session_for_resumption()) {
       if(session->session.version().is_tls_13_or_later()) {
@@ -272,6 +266,32 @@ void Client_Impl_13::handle(const Server_Hello_12_Shim& server_hello_msg) {
 #endif
 }
 
+void Client_Impl_13::handle(const Hello_Verify_Request_Shim& /*hello_verify_request*/) {
+   BOTAN_ASSERT_NONNULL(m_handshake);
+
+   // HelloVerifyRequest exists only in DTLS. A TLS peer must never reach this
+   // handler because HelloVerifyRequest is not among the TLS expected messages.
+   BOTAN_STATE_CHECK(is_datagram());
+
+   if(!expects_downgrade()) {
+      throw TLS_Exception(Alert::ProtocolVersion, "Received an unexpected Hello Verify Request");
+   }
+
+   if(m_handshake->state.has_hello_retry_request()) {
+      throw TLS_Exception(Alert::UnexpectedMessage, "Hello Verify Request received after Hello Retry");
+   }
+
+#if defined(BOTAN_HAS_TLS_DOWNGRADE_SUPPORT)
+   preserve_client_hello(m_handshake->state.take_client_hello());
+   preserve_sequence_numbers(m_channel_io->epoch0_sequence_numbers());
+   request_downgrade();
+
+   // After this, no further messages are expected here because this instance will be replaced
+   // by a Client_Impl_12.
+   m_handshake->transitions.set_expected_next({});
+#endif
+}
+
 namespace {
 // validate Server_Hello_13 and Hello_Retry_Request
 void validate_server_hello_ish(const Client_Hello_13& ch, const Server_Hello_13& sh, TLS_Flavor flavor) {
@@ -361,6 +381,13 @@ void Client_Impl_13::handle(const Server_Hello_13& sh) {
    } else {
       // We just received a TLS 1.3 ServerHello without ever receiving a
       // HelloRetryRequest. Now, we can be sure that our peer uses TLS 1.3.
+      //
+      // Conceptually, DTLS could now clear the resend buffer and rely on the
+      // ACKing of DTLS 1.3 in case the encrypted portion of the server flight
+      // was lost. However, we don't do that here for compliance with BoGo,
+      // i.e., we keep the resend buffer and the next timeout_check() call will
+      // trigger a full resend of all ClientHello fragments, which is still
+      // valid behavior.
       m_channel_io->notify_protocol_version_committed();
    }
 
