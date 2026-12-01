@@ -18,7 +18,7 @@ pub fn code_encode(p: &HqcParameters, m: &[u64]) -> SecretVec<u64> {
     let tmp = reed_solomon::reed_solomon_encode(p, m);
     assert_eq!(tmp.len(), p.vec_n1_size_64);
 
-    SecretVec::from_vec(reed_muller::reed_muller_encode(p, &tmp))
+    reed_muller::reed_muller_encode(p, &tmp)
 }
 
 /// Decodes the codeword `em` to a message `m` using the concatenated code.
@@ -31,7 +31,7 @@ pub fn code_encode(p: &HqcParameters, m: &[u64]) -> SecretVec<u64> {
 pub fn code_decode(p: &HqcParameters, em: &[u64]) -> SecretVec<u64> {
     assert_eq!(em.len(), p.vec_n1n2_size_64);
 
-    let tmp = SecretVec::from_vec(reed_muller::reed_muller_decode(p, em));
+    let tmp = reed_muller::reed_muller_decode(p, em);
     reed_solomon::reed_solomon_decode(p, &tmp)
 }
 

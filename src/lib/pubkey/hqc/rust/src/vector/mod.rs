@@ -263,23 +263,6 @@ pub fn vect_set_random(p: &HqcParameters, reader: &mut dyn Xof) -> Result<Vec<u6
     Ok(v)
 }
 
-/// Adds two vectors (XOR operation).
-///
-/// # Arguments
-/// * `v1`   - First input vector.
-/// * `v2`   - Second input vector.
-/// * `size` - Number of 64-bit words to process.
-///
-/// # Returns
-/// A new vector of `size` 64-bit words with `v1[i] ^ v2[i]`.
-pub fn vect_add(v1: &[u64], v2: &[u64], size: usize) -> Vec<u64> {
-    v1.iter()
-        .zip(v2.iter())
-        .take(size)
-        .map(|(a, b)| a ^ b)
-        .collect()
-}
-
 /// Adds two vectors (XOR operation) as a procedure.
 ///
 /// # Arguments

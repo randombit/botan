@@ -12,7 +12,8 @@ use core::ffi::c_void;
 use core::sync::atomic::{AtomicUsize, Ordering};
 use sha3::digest::{ExtendableOutput, FixedOutput, Update, XofReader};
 use sha3::{Sha3_256, Sha3_512, Shake256};
-use std::alloc::{alloc_zeroed, dealloc, Layout};
+use std::alloc::{alloc_zeroed, dealloc, GlobalAlloc, Layout, System};
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::sync::Mutex;
 
@@ -197,6 +198,168 @@ pub fn callbacks() -> HqcCallbacks {
     callbacks_with(core::ptr::null_mut())
 }
 
+/// Longest needle [`ReleaseInspection`] can search for.
+const MAX_NEEDLE: usize = 64;
+/// Number of block sizes [`ReleaseInspection`] can watch.
+const MAX_WATCH: usize = 4;
+
+/// What the inspecting allocator saw on the current thread.
+#[derive(Clone, Copy)]
+struct Inspection {
+    needle: [u8; MAX_NEEDLE],
+    needle_len: usize,
+    needle_hits: usize,
+    watch: [usize; MAX_WATCH],
+    watch_len: usize,
+    watch_seen: [usize; MAX_WATCH],
+    watch_dirty: [usize; MAX_WATCH],
+}
+
+impl Inspection {
+    const IDLE: Self = Self {
+        needle: [0; MAX_NEEDLE],
+        needle_len: 0,
+        needle_hits: 0,
+        watch: [0; MAX_WATCH],
+        watch_len: 0,
+        watch_seen: [0; MAX_WATCH],
+        watch_dirty: [0; MAX_WATCH],
+    };
+}
+
+thread_local! {
+    // Const-initialised and without a destructor, so the allocator can reach
+    // it at any point of a thread's life without allocating.
+    static INSPECTION: Cell<Inspection> = const { Cell::new(Inspection::IDLE) };
+    // Kept apart from the state so that a release on an unarmed thread reads
+    // this one flag and nothing else.
+    static ARMED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// The test binary's global allocator: the system allocator, which in
+/// addition looks at every block at the moment it is released.
+///
+/// While a [`ReleaseInspection`] is armed on the releasing thread, it counts
+/// the blocks that still contain the registered needle, and for the watched
+/// block sizes whether the block is entirely zero. This is the release-time
+/// observation the audit used to show residual secrets. Unarmed threads only
+/// pay for reading one thread-local flag per release.
+pub struct InspectingAllocator;
+
+// SAFETY: every request is forwarded unchanged to `System`; the inspection
+// only reads the block that is about to be released, which the caller still
+// owns for the duration of `dealloc`, and does not allocate.
+unsafe impl GlobalAlloc for InspectingAllocator {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        unsafe { System.alloc(layout) }
+    }
+
+    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        unsafe { System.alloc_zeroed(layout) }
+    }
+
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        // A moving realloc releases the old block without passing through
+        // `dealloc`, so it is inspected here.
+        unsafe {
+            inspect_release(ptr, layout.size());
+            System.realloc(ptr, layout, new_size)
+        }
+    }
+
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        unsafe {
+            inspect_release(ptr, layout.size());
+            System.dealloc(ptr, layout);
+        }
+    }
+}
+
+unsafe fn inspect_release(ptr: *mut u8, len: usize) {
+    if !ARMED.try_with(Cell::get).unwrap_or(false) {
+        return;
+    }
+    let _ = INSPECTION.try_with(|cell| {
+        let mut s = cell.get();
+        // SAFETY: the block is live and `len` bytes long until it is released.
+        let block = unsafe { core::slice::from_raw_parts(ptr, len) };
+
+        let needle = &s.needle[..s.needle_len];
+        if !needle.is_empty() && block.windows(needle.len()).any(|w| w == needle) {
+            s.needle_hits += 1;
+        }
+        for i in 0..s.watch_len {
+            if s.watch[i] == len {
+                s.watch_seen[i] += 1;
+                if block.iter().any(|&b| b != 0) {
+                    s.watch_dirty[i] += 1;
+                }
+            }
+        }
+        cell.set(s);
+    });
+}
+
+/// What was observed for one watched block size.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WatchedSize {
+    /// Blocks of this size released while armed.
+    pub released: usize,
+    /// Those of them that were not entirely zero.
+    pub dirty: usize,
+}
+
+/// Arms the release-time inspection for the current thread until dropped.
+///
+/// Everything the test wants to keep out of the picture (its own copies of
+/// the needle, in particular) has to stay alive until after the drop.
+pub struct ReleaseInspection {
+    _not_send: core::marker::PhantomData<*const ()>,
+}
+
+impl ReleaseInspection {
+    /// Starts counting released blocks that contain `needle` (if not empty),
+    /// and released blocks of the sizes in `watch_bytes` that are not zero.
+    pub fn arm(needle: &[u8], watch_bytes: &[usize]) -> Self {
+        assert!(needle.len() <= MAX_NEEDLE && watch_bytes.len() <= MAX_WATCH);
+        let mut s = Inspection::IDLE;
+        s.needle[..needle.len()].copy_from_slice(needle);
+        s.needle_len = needle.len();
+        s.watch[..watch_bytes.len()].copy_from_slice(watch_bytes);
+        s.watch_len = watch_bytes.len();
+        assert!(!ARMED.get(), "inspection already armed on this thread");
+        INSPECTION.set(s);
+        ARMED.set(true);
+        Self {
+            _not_send: core::marker::PhantomData,
+        }
+    }
+
+    /// Released blocks that contained the needle so far.
+    pub fn needle_hits(&self) -> usize {
+        INSPECTION.with(|cell| cell.get().needle_hits)
+    }
+
+    /// The observation for the `index`-th watched size, in `arm` order.
+    pub fn watched(&self, index: usize) -> WatchedSize {
+        INSPECTION.with(|cell| {
+            let s = cell.get();
+            assert!(index < s.watch_len);
+            WatchedSize {
+                released: s.watch_seen[index],
+                dirty: s.watch_dirty[index],
+            }
+        })
+    }
+}
+
+impl Drop for ReleaseInspection {
+    fn drop(&mut self) {
+        ARMED.set(false);
+        INSPECTION.set(Inspection::IDLE);
+    }
+}
+
 /// A provider over `cb`, for tests of the Rust-level API.
 pub fn provider(cb: &HqcCallbacks) -> CallbackProvider<'_> {
     unsafe { CallbackProvider::new(cb) }.expect("test callbacks are valid")
@@ -322,5 +485,33 @@ mod tests {
         assert_eq!(v[2], 7);
         let w = SecretVec::from_vec(vec![1u64, 2, 3]);
         assert_eq!(&*w, &[1, 2, 3]);
+    }
+
+    /// The inspection must see a secret that is released without erasure,
+    /// otherwise its "nothing found" results would mean nothing.
+    #[test]
+    fn release_inspection_detects_unerased_blocks() {
+        let needle = *b"release-inspection-needle-0123456789";
+        const WATCHED: usize = 4096;
+
+        let plain = {
+            let mut v = vec![0u8; WATCHED];
+            v[100..100 + needle.len()].copy_from_slice(&needle);
+            v
+        };
+        let erased = {
+            let mut v = SecretVec::<u8>::zeroed(WATCHED);
+            v[100..100 + needle.len()].copy_from_slice(&needle);
+            v
+        };
+
+        let inspection = ReleaseInspection::arm(&needle, &[WATCHED]);
+        drop(erased);
+        assert_eq!(inspection.needle_hits(), 0);
+        assert_eq!(inspection.watched(0), WatchedSize { released: 1, dirty: 0 });
+
+        drop(plain);
+        assert_eq!(inspection.needle_hits(), 1);
+        assert_eq!(inspection.watched(0), WatchedSize { released: 2, dirty: 1 });
     }
 }

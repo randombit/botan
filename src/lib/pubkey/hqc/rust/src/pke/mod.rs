@@ -56,7 +56,7 @@ pub fn hqc_pke_keygen<'a>(
     let h = vect_set_random(p, ek_reader.as_mut())?;
 
     // y * h reveals y given the public h, so it is a secret temporary
-    let s = SecretVec::from_vec(vect_mul(p, &y, &h));
+    let s = vect_mul(p, &y, &h);
     let mut s_final = p.zero_vec_n();
     vect_add_into(&mut s_final, &x, &s);
 
@@ -125,7 +125,7 @@ pub fn hqc_pke_encrypt(
     let r1 = vect_sample_fixed_weight2(p, cb, theta_reader.as_mut(), p.omega_r)?;
 
     // Compute u = r1 + r2.h  (r2.h alone would reveal r1 from the public u)
-    let r2_h = SecretVec::from_vec(vect_mul(p, &r2, &h));
+    let r2_h = vect_mul(p, &r2, &h);
     vect_add_into(&mut c_pke.u, &r1, &r2_h);
 
     // Compute v = C.encode(m)
@@ -133,7 +133,7 @@ pub fn hqc_pke_encrypt(
     c_pke.v[..p.vec_n1n2_size_64].copy_from_slice(&encoded);
 
     // Compute v = C.encode(m) + Truncate(s.r2 + e)
-    let r2_s = SecretVec::from_vec(vect_mul(p, &r2, &s));
+    let r2_s = vect_mul(p, &r2, &s);
     let mut tmp = SecretVec::<u64>::zeroed(p.vec_n_size_64);
     vect_add_into(&mut tmp, &e, &r2_s);
     let mut tmp_trunc = SecretVec::<u64>::zeroed(p.vec_n_size_64);
@@ -185,7 +185,7 @@ pub(crate) fn hqc_pke_decrypt_expanded<'a>(
     c_pke: &CiphertextPke,
 ) -> Result<SecureBuffer<'a, u64>> {
     // Compute u.y
-    let uy = SecretVec::from_vec(vect_mul(p, y, &c_pke.u));
+    let uy = vect_mul(p, y, &c_pke.u);
 
     // Truncate(u.y)
     let mut tmp1 = SecretVec::<u64>::zeroed(p.vec_n_size_64);

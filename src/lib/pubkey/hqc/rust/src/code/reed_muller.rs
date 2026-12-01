@@ -1,4 +1,5 @@
 use crate::parameters::*;
+use crate::secmem::{zeroize_slice, SecretVec};
 
 /// 128-bit Reed-Muller RM(1,7) codeword.
 ///
@@ -134,6 +135,11 @@ pub fn hadamard(src: &mut RmExpandedCdw, dst: &mut RmExpandedCdw) {
 
     // After 7 passes (odd), result is in bufs[1] = dst
     *dst = bufs[cur];
+
+    // Both work buffers hold images of the (secret-derived) input
+    for buf in bufs.iter_mut() {
+        zeroize_slice(buf);
+    }
 }
 
 /// Adds multiple codewords into an expanded codeword.
@@ -222,10 +228,11 @@ pub fn find_peaks(transform: &RmExpandedCdw) -> i32 {
 /// * `msg` - Input message of `p.vec_n1_size_64` 64-bit words.
 ///
 /// # Returns
-/// Encoded codeword array of `p.vec_n1n2_size_64` 64-bit words.
-pub fn reed_muller_encode(p: &HqcParameters, msg: &[u64]) -> Vec<u64> {
+/// Encoded codeword array of `p.vec_n1n2_size_64` 64-bit words, zeroized on
+/// drop: it is the noise-free encoding of the secret message.
+pub fn reed_muller_encode(p: &HqcParameters, msg: &[u64]) -> SecretVec<u64> {
     assert_eq!(msg.len(), p.vec_n1_size_64);
-    let mut output = p.zero_vec_n1n2();
+    let mut output = SecretVec::zeroed(p.vec_n1n2_size_64);
 
     for (word_idx, &word) in msg.iter().enumerate() {
         for byte_idx in 0..8usize {
@@ -251,14 +258,29 @@ pub fn reed_muller_encode(p: &HqcParameters, msg: &[u64]) -> Vec<u64> {
     output
 }
 
-pub fn reed_muller_decode(p: &HqcParameters, cdw: &[u64]) -> Vec<u64> {
+/// Decodes the received word using Reed-Muller decoding.
+///
+/// The received word and everything derived from it determine the secret
+/// message, so the working buffers are erased: the heap ones on drop, the
+/// stack ones explicitly before returning.
+///
+/// # Arguments
+/// * `cdw` - Received word of `p.vec_n1n2_size_64` 64-bit words.
+///
+/// # Returns
+/// Decoded message of `p.vec_n1_size_64` 64-bit words, zeroized on drop.
+pub fn reed_muller_decode(p: &HqcParameters, cdw: &[u64]) -> SecretVec<u64> {
     assert_eq!(cdw.len(), p.vec_n1n2_size_64);
-    let mut output = p.zero_vec_n1();
+    let mut output = SecretVec::zeroed(p.vec_n1_size_64);
+
+    // Working buffers, allocated once and overwritten for every byte
+    let mut src = SecretVec::<RmCodeword>::zeroed(p.multiplicity);
+    let mut expanded: RmExpandedCdw = [0i16; 128];
+    let mut transform: RmExpandedCdw = [0i16; 128];
 
     for i in 0..p.vec_n1_size_bytes {
         // Extract p.multiplicity codewords starting at i * p.multiplicity
         let pos = i * p.multiplicity * 2;
-        let mut src = vec![RmCodeword::zeroed(); p.multiplicity];
         for copy in 0..p.multiplicity {
             let base = pos + copy * 2;
             src[copy].u32[0] = cdw[base] as u32;
@@ -268,11 +290,9 @@ pub fn reed_muller_decode(p: &HqcParameters, cdw: &[u64]) -> Vec<u64> {
         }
 
         // Expand and sum the codewords
-        let mut expanded: RmExpandedCdw = [0i16; 128];
         expand_and_sum(&mut expanded, &src);
 
         // Apply Hadamard transform
-        let mut transform: RmExpandedCdw = [0i16; 128];
         hadamard(&mut expanded, &mut transform);
 
         // Fix the first entry to get the half Hadamard transform
@@ -284,6 +304,9 @@ pub fn reed_muller_decode(p: &HqcParameters, cdw: &[u64]) -> Vec<u64> {
         let byte_idx = i % 8;
         output[word_idx] |= (byte as u64) << (byte_idx * 8);
     }
+
+    zeroize_slice(&mut expanded);
+    zeroize_slice(&mut transform);
 
     output
 }

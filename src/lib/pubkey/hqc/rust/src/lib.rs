@@ -18,6 +18,12 @@ pub mod secmem;
 pub mod symmetric;
 #[cfg(test)]
 mod test_support;
+
+// Lets the tests look at heap blocks at the moment they are released.
+#[cfg(test)]
+#[global_allocator]
+static TEST_ALLOCATOR: test_support::InspectingAllocator = test_support::InspectingAllocator;
+
 #[cfg(test)]
 mod testvectors;
 pub mod vector;
