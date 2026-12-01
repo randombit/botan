@@ -349,21 +349,6 @@ impl HqcParameters {
         vec![0u64; self.vec_n_size_64]
     }
 
-    /// A zeroed buffer of `vec_n1n2_size_64` words, for public values.
-    pub fn zero_vec_n1n2(&self) -> Vec<u64> {
-        vec![0u64; self.vec_n1n2_size_64]
-    }
-
-    /// A zeroed buffer of `vec_n1_size_64` words, for public values.
-    pub fn zero_vec_n1(&self) -> Vec<u64> {
-        vec![0u64; self.vec_n1_size_64]
-    }
-
-    /// A zeroed buffer of `vec_k_size_64` words, for public values.
-    pub fn zero_vec_k(&self) -> Vec<u64> {
-        vec![0u64; self.vec_k_size_64]
-    }
-
     /// A zeroed `vec_n_size_64` buffer that clears itself on drop.
     ///
     /// For secret-bearing vectors — `x`, `y`, `r1`, `r2`, `e` — where the

@@ -9,7 +9,7 @@ const KARATSUBA_THRESHOLD: usize = 16;
 ///
 /// Sixteen times the operand size, matching the C reference. At HQC-5 that is
 /// 14416 words (115 kB), which is why it stays on the heap.
-const fn tmp_buffer_words(p: &HqcParameters) -> usize {
+pub(crate) const fn tmp_buffer_words(p: &HqcParameters) -> usize {
     16 * p.vec_n_size_64
 }
 
@@ -173,8 +173,9 @@ pub fn reduce(p: &HqcParameters, o: &mut [u64], a: &[u64]) {
 /// * `a2` - Operand polynomial b(x) of `p.vec_n_size_64` 64-bit words.
 ///
 /// # Returns
-/// Result of `p.vec_n_size_64` 64-bit words.
-pub fn vect_mul(p: &HqcParameters, a1: &[u64], a2: &[u64]) -> Vec<u64> {
+/// Result of `p.vec_n_size_64` 64-bit words, zeroized on drop: the product
+/// reveals a secret operand whenever the other operand is public.
+pub fn vect_mul(p: &HqcParameters, a1: &[u64], a2: &[u64]) -> SecretVec<u64> {
     assert_eq!(a1.len(), p.vec_n_size_64);
     assert_eq!(a2.len(), p.vec_n_size_64);
     // Step 1: Multiply via Karatsuba into unreduced buffer
@@ -183,7 +184,7 @@ pub fn vect_mul(p: &HqcParameters, a1: &[u64], a2: &[u64]) -> Vec<u64> {
     karatsuba_mul(&mut unreduced, a1, a2, p.vec_n_size_64, &mut tmp_buffer);
 
     // Step 2: Reduce modulo X^n - 1
-    let mut o = p.zero_vec_n();
+    let mut o = p.zero_secret_n();
     reduce(p, &mut o, &unreduced);
     o
 }

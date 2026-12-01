@@ -40,15 +40,6 @@ pub fn prng_init<'a>(
     hash.shake256(&[entropy_input, personalization_string, &[PRNG_DOMAIN]])
 }
 
-/// A SHAKE-256 based PRNG.
-///
-/// Squeezes `outlen` bytes from the given PRNG.
-pub fn prng_get_bytes(reader: &mut dyn Xof, outlen: usize) -> Result<Vec<u8>> {
-    let mut output = vec![0u8; outlen];
-    reader.squeeze(&mut output)?;
-    Ok(output)
-}
-
 /// Initializes a SHAKE256 XOF context with a given seed.
 ///
 /// # Arguments

@@ -169,10 +169,11 @@ pub fn crypto_kem_enc_derand<'a>(
 
     // Reinterpret m as u64 words for hqc_pke_encrypt
     let mut m_words = SecureBuffer::<u64>::zeroed(cb, m.len().div_ceil(8))?;
+    // Assembled in place, without an intermediate byte array on the stack
     for (word, chunk) in m_words.iter_mut().zip(m.chunks(8)) {
-        let mut buf = [0u8; 8];
-        buf[..chunk.len()].copy_from_slice(chunk);
-        *word = u64::from_le_bytes(buf);
+        for (i, &byte) in chunk.iter().enumerate() {
+            *word |= u64::from(byte) << (8 * i);
+        }
     }
 
     c_kem_t.c_pke = hqc_pke_encrypt(p, cb, ek_kem, &m_words, theta)?;
@@ -337,3 +338,6 @@ mod tests_ffi;
 
 #[cfg(test)]
 mod tests_kat;
+
+#[cfg(test)]
+mod tests_release;

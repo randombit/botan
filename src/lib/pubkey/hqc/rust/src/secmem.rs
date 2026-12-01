@@ -12,8 +12,47 @@
 //! * [`SecretVec`]: a `Vec` on the Rust heap that is zeroized with volatile
 //!   writes when dropped. Used for arithmetic and decoder temporaries.
 //!
-//! Stack-resident secrets (fixed-size arrays) are cleared with
-//! [`zeroize_slice`] before they go out of scope.
+//! Functions that produce a secret heap value return it as a [`SecretVec`]
+//! (or a [`SecureBuffer`]), so that erasure does not depend on the caller.
+//!
+//! The larger stack-resident secret arrays (the sampler's index tables, the
+//! Reed-Muller decoder's work buffers, the XOF output buffer) are cleared
+//! with [`zeroize_slice`] before they go out of scope.
+//!
+//! # Limits
+//!
+//! Erasure covers the buffers this crate allocates or declares. It does not
+//! cover, and the language gives no means to cover:
+//!
+//! * values in registers and in stack slots the compiler spills them to;
+//! * copies the compiler makes on its own, such as a moved array or a
+//!   temporary of an inlined call;
+//! * secret scalars passed and returned by value, for example single field
+//!   elements in the Reed-Solomon and FFT arithmetic (`gf_mul` and its
+//!   callers) or the words assembled while packing bytes;
+//! * the four-entry lookup table and the two-byte result inside
+//!   `gf_carryless_mul`, which hold multiples of one secret field element
+//!   and are overwritten by the next multiplication. Clearing them would put
+//!   volatile writes on the hottest path of the decoder.
+//!
+//! These hold at most a few words at a time and are overwritten by later
+//! stack use, but nothing guarantees when.
+//!
+//! Erasure on a panic relies on unwinding: the C API catches panics, and the
+//! destructors run on the way. A build with `panic = "abort"` terminates the
+//! process instead, without erasing.
+//!
+//! The ciphertext recomputed during decapsulation is not treated as secret
+//! and stays in ordinary memory, like the received one.
+//!
+//! The release-time behaviour of the heap buffers is tested in
+//! `kem/tests_release.rs` for every parameter set, including failure paths.
+//! Those tests look for the message as a contiguous byte string in every
+//! released block, and check the two working buffers of the polynomial
+//! multiplication for being zero. They do not recognise the message in an
+//! encoded form, and they cannot see the stack, so the erasure of the
+//! Reed-Muller decoder's buffers is established by inspection of the code
+//! only.
 
 use crate::error::{HqcError, Result};
 use core::ops::{Deref, DerefMut};
