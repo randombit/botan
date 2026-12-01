@@ -517,7 +517,11 @@ mod tests {
         assert_eq!(inspection.needle_hits(), 0);
         assert_eq!(inspection.watched(0), WatchedSize { released: 1, dirty: 0 });
 
-        drop(plain);
+        // The marker is never read again, so an optimiser may drop the store
+        // into memory that is about to be freed. `black_box` makes the
+        // contents count as observed, so the block really holds the marker
+        // when it is released.
+        drop(std::hint::black_box(plain));
         assert_eq!(inspection.needle_hits(), 1);
         assert_eq!(inspection.watched(0), WatchedSize { released: 2, dirty: 1 });
     }
