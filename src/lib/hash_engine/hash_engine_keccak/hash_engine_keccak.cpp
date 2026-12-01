@@ -13,15 +13,14 @@
 #include <botan/internal/int_utils.h>
 #include <botan/internal/loadstor.h>
 #include <algorithm>
+#include <optional>
+#include <utility>
 
-#if defined(BOTAN_HAS_HASH_ENGINE_KECCAK_AVX2) || defined(BOTAN_HAS_HASH_ENGINE_KECCAK_AVX512)
-   #define BOTAN_HASH_ENGINE_KECCAK_HAS_IMPL
+#if defined(BOTAN_HAS_CPUID)
    #include <botan/internal/cpuid.h>
 #endif
 
 namespace Botan {
-
-#if defined(BOTAN_HASH_ENGINE_KECCAK_HAS_IMPL)
 
 namespace {
 
@@ -34,29 +33,76 @@ class Keccak_MB_Engine final : public Hash_Engine {
       /// state in registers across that many permutations
       static constexpr size_t STRIP_BLOCKS = KECCAK_MB_ABSORB_BLOCKS;
 
-      Keccak_MB_Engine(std::string_view name,
-                       size_t output_length,
-                       size_t rate,
-                       uint8_t suffix,
+      /**
+      * The Keccak instance selected by a hash function name
+      */
+      class Params final {
+         public:
+            /**
+            * Returns nullopt if algo_name is not a supported SHAKE or SHA-3 instance
+            */
+            static std::optional<Params> parse(std::string_view algo_name) {
+               const AlgorithmSpec req(algo_name);
+
+               if(auto shake = req.match("SHAKE-128|SHAKE-256({bits:int})")) {
+                  const size_t bits = shake->integer("bits");
+                  if(bits == 0 || bits % 8 != 0) {
+                     return std::nullopt;
+                  }
+                  const size_t rate = (shake->head() == "SHAKE-128") ? 168 : 136;
+                  return Params(fmt("{}({})", shake->head(), bits), bits / 8, rate, 0x1F);
+               }
+
+               if(auto sha3 = req.match("SHA-3({bits:int=512})")) {
+                  const size_t bits = sha3->integer("bits");
+                  if(bits != 224 && bits != 256 && bits != 384 && bits != 512) {
+                     return std::nullopt;
+                  }
+                  const size_t output_length = bits / 8;
+                  return Params(fmt("SHA-3({})", bits), output_length, 200 - 2 * output_length, 0x06);
+               }
+
+               return std::nullopt;
+            }
+
+            const std::string& name() const { return m_name; }
+
+            size_t output_length() const { return m_output_length; }
+
+            size_t rate() const { return m_rate; }
+
+            uint8_t suffix() const { return m_suffix; }
+
+         private:
+            Params(std::string name, size_t output_length, size_t rate, uint8_t suffix) :
+                  m_name(std::move(name)), m_output_length(output_length), m_rate(rate), m_suffix(suffix) {}
+
+            std::string m_name;
+            size_t m_output_length;
+            size_t m_rate;
+            uint8_t m_suffix;
+      };
+
+      Keccak_MB_Engine(const Params& params,
                        std::span<const uint8_t> common_prefix,
                        std::string_view provider,
                        size_t lanes,
                        permute_fn permute,
                        absorb_fn absorb) :
             Hash_Engine(common_prefix),
-            m_name(name),
+            m_name(params.name()),
             m_provider(provider),
-            m_output_length(output_length),
-            m_rate(rate),
-            m_suffix(suffix),
+            m_output_length(params.output_length()),
+            m_rate(params.rate()),
+            m_suffix(params.suffix()),
             m_lanes(lanes),
             m_permute(permute),
             m_absorb(absorb),
-            m_prefix_full_bytes(common_prefix.size() - common_prefix.size() % rate),
+            m_prefix_full_bytes(common_prefix.size() - common_prefix.size() % m_rate),
             m_midstate(25),
             m_states(25 * lanes),
             m_block_ptrs(STRIP_BLOCKS * lanes),
-            m_scratch(STRIP_BLOCKS * lanes * rate) {
+            m_scratch(STRIP_BLOCKS * lanes * m_rate) {
          // Absorb any full prefix blocks once, using lane 0 of the kernel
          for(size_t block = 0; block != m_prefix_full_bytes / m_rate; ++block) {
             for(size_t w = 0; w != m_rate / 8; ++w) {
@@ -234,63 +280,42 @@ class Keccak_MB_Engine final : public Hash_Engine {
 
 }  // namespace
 
-#endif
-
 std::unique_ptr<Hash_Engine> create_keccak_mb_engine(std::string_view hash_fn,
-                                                     std::span<const uint8_t> common_prefix,
-                                                     std::string_view provider) {
-#if defined(BOTAN_HASH_ENGINE_KECCAK_HAS_IMPL)
-   size_t output_length = 0;
-   size_t rate = 0;
-   uint8_t suffix = 0;
-   std::string name;
-
-   const AlgorithmSpec req(hash_fn);
-   if(auto shake = req.match("SHAKE-128|SHAKE-256({bits:int})")) {
-      const size_t bits = shake->integer("bits");
-      if(bits == 0 || bits % 8 != 0) {
-         return nullptr;
-      }
-      output_length = bits / 8;
-      rate = (shake->head() == "SHAKE-128") ? 168 : 136;
-      suffix = 0x1F;
-      name = fmt("{}({})", shake->head(), bits);
-   } else if(auto sha3 = req.match("SHA-3({bits:int=512})")) {
-      const size_t bits = sha3->integer("bits");
-      if(bits != 224 && bits != 256 && bits != 384 && bits != 512) {
-         return nullptr;
-      }
-      output_length = bits / 8;
-      rate = 200 - 2 * output_length;
-      suffix = 0x06;
-      name = fmt("SHA-3({})", bits);
-   } else {
+                                                     [[maybe_unused]] std::span<const uint8_t> common_prefix,
+                                                     [[maybe_unused]] std::string_view provider) {
+   const auto params = Keccak_MB_Engine::Params::parse(hash_fn);
+   if(!params) {
       return nullptr;
    }
 
-   #if defined(BOTAN_HAS_HASH_ENGINE_KECCAK_AVX512)
+#if defined(BOTAN_HAS_HASH_ENGINE_KECCAK_ARMV8)
+   if(auto feat = CPUID::check(CPUID::Feature::SHA3)) {
+      if(provider.empty() || provider == *feat) {
+         return std::make_unique<Keccak_MB_Engine>(
+            *params, common_prefix, *feat, 2, keccak_mb_permute_x2, keccak_mb_absorb_x2);
+      }
+   }
+#endif
+
+#if defined(BOTAN_HAS_HASH_ENGINE_KECCAK_AVX512)
    if(auto feat = CPUID::check(CPUID::Feature::AVX512)) {
       if(provider.empty() || provider == *feat) {
          return std::make_unique<Keccak_MB_Engine>(
-            name, output_length, rate, suffix, common_prefix, *feat, 8, keccak_mb_permute_x8, keccak_mb_absorb_x8);
+            *params, common_prefix, *feat, 8, keccak_mb_permute_x8, keccak_mb_absorb_x8);
       }
    }
-   #endif
+#endif
 
-   #if defined(BOTAN_HAS_HASH_ENGINE_KECCAK_AVX2)
+#if defined(BOTAN_HAS_HASH_ENGINE_KECCAK_AVX2)
    if(auto feat = CPUID::check(CPUID::Feature::AVX2)) {
       if(provider.empty() || provider == *feat) {
          return std::make_unique<Keccak_MB_Engine>(
-            name, output_length, rate, suffix, common_prefix, *feat, 4, keccak_mb_permute_x4, keccak_mb_absorb_x4);
+            *params, common_prefix, *feat, 4, keccak_mb_permute_x4, keccak_mb_absorb_x4);
       }
    }
-   #endif
+#endif
 
    return nullptr;
-#else
-   BOTAN_UNUSED(hash_fn, common_prefix, provider);
-   return nullptr;
-#endif
 }
 
 }  // namespace Botan
