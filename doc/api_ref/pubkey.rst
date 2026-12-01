@@ -324,6 +324,14 @@ the Rust implementation; installed applications need no separate HQC library.
 Rust's native system library dependencies are detected during configuration and
 included in the build and static linking metadata.
 
+The C interface through which Botan calls the Rust implementation (the
+``hqc_*`` functions declared in ``hqc_c_api.h``) is internal to the library.
+Its header is not installed, and the shared library does not export these
+functions. A static library contains the symbols, because an archive cannot
+hide them; they are not a supported interface there either and may change
+without notice. Applications use HQCr4 through the public key API described in
+this chapter.
+
 To run the Rust unit tests and reference-vector tests separately (requires Cargo
 and the crate's development dependencies)::
 

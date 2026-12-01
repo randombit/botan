@@ -17,7 +17,13 @@
 /**
  * Thin, exception-based wrapper around the functions of the C API of the
  * Rust crate rust-hqc (hqc_c_api.h). This is the only place in Botan that
- * includes that header.
+ * includes that header. The C API is internal to Botan: its header is not
+ * installed and its functions are not exported from the shared library.
+ *
+ * The spans passed to one call must be the exact lengths given by Sizes and
+ * an output span must not overlap any other span of that call. The C API
+ * reports wrong lengths, but it does not detect overlap, which is undefined
+ * behaviour on the Rust side (see "Buffer contract" in hqc_c_api.h).
  *
  * The C API is stateless and derandomized: key generation and encapsulation
  * take exactly the random bytes the HQC specification draws from the RNG
@@ -40,7 +46,8 @@ Sizes sizes(const HQC_Mode& mode);
 
 /**
  * Generates a key pair from @p seed (Sizes::keypair_randomness bytes), which
- * becomes the decapsulation key @p dk.
+ * becomes the decapsulation key @p dk. Although @p dk receives a copy of
+ * @p seed, the two must be separate, non-overlapping buffers.
  */
 void keypair(const HQC_Mode& mode, std::span<uint8_t> ek, std::span<uint8_t> dk, std::span<const uint8_t> seed);
 

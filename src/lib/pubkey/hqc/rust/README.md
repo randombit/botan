@@ -260,6 +260,17 @@ A test in `capi::tests` reads the header and checks every enumerator and the
 layout of the callback struct against the Rust definitions, so the two cannot
 drift apart unnoticed.
 
+Buffer contract. The requirements on pointer validity, buffer lengths,
+lifetime and overlap that apply to every function are specified in the
+"Buffer contract" section at the top of `include/hqc_c_api.h`.
+
+Scope of the interface. The C ABI is the internal boundary between Botan's
+C++ code and this crate, not a public API. Botan does not install
+`hqc_c_api.h` and does not export the `hqc_*` functions from its shared
+library. A static Botan library contains the symbols, since an archive cannot
+hide them, but they are unsupported there as well and may change at any time.
+Applications use Botan's public key API.
+
 ### 3. Mapping onto Botan
 
 | Botan                                             | Here                                      |
