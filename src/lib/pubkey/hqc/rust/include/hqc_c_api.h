@@ -172,8 +172,13 @@ typedef struct hqc_hash_callbacks_t {
  *
  * secure_alloc returns len bytes of zero-filled memory aligned for any
  * integer type up to 8 bytes, or NULL on failure (reported by the crate as
- * HQC_ERR_ALLOC). secure_free scrubs and releases memory obtained from
- * secure_alloc; len is the value that was passed to secure_alloc. The crate
+ * HQC_ERR_ALLOC). The crate reads and writes the whole block without further
+ * checks, so a non-NULL result must be valid for len bytes, must not overlap
+ * any other block not yet freed, must not be accessed by the provider or
+ * anyone else while the crate holds it, and must stay allocated until the
+ * crate passes it to secure_free. secure_free scrubs and releases memory
+ * obtained from secure_alloc; len is the value that was passed to
+ * secure_alloc. The crate
  * releases every buffer it obtained, also on error paths, never hands such a
  * buffer to the caller, and does not zeroize these buffers itself: scrubbing
  * is the provider's responsibility. Non-secret data stays on the crate's own
