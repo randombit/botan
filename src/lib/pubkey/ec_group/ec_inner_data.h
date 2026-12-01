@@ -311,6 +311,9 @@ class EC_Group_Data final : public std::enable_shared_from_this<EC_Group_Data> {
       * Note this constructor should *only* be called by EC_Group_Data::create.
       *
       * It is only public to allow use of std::make_shared
+      *
+      * The parameters are not validated here; they must either be builtin or
+      * have already been checked by the caller.
       */
       EC_Group_Data(const BigInt& p,
                     const BigInt& a,

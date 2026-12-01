@@ -318,6 +318,10 @@ class BOTAN_PUBLIC_API(2, 0) EC_Group final {
 
       /**
        * Verify EC_Group domain
+       *
+       * Groups are validated when they are created, so this performs few
+       * additional checks. The rng and strong parameters are unused.
+       *
        * @returns true if group is valid. false otherwise
        */
       bool verify_group(RandomNumberGenerator& rng, bool strong = false) const;
