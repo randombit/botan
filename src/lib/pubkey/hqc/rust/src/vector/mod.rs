@@ -75,6 +75,15 @@ pub fn vect_generate_random_support1<'a>(
             found |= compare_u32(entry, candidate);
         }
         accept &= found ^ 1;
+        // The acceptance decision is public, the candidate is not. An
+        // accepted candidate is uniform over the positions whatever was
+        // rejected before it, and a repetition is equally likely whichever
+        // positions are already selected, so the sequence of decisions is
+        // independent of the resulting support (see "Support Sampling" in
+        // the cryptographic documentation). The decision drives the loop
+        // count, the length of the scan above and the index written below,
+        // none of which therefore reveals a position.
+        let accept = cb.declassify_u32(accept);
         support[i] = candidate;
         i += accept as usize;
     }

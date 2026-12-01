@@ -214,7 +214,7 @@ rejection sampling. The cached expanded-key API is currently available only
 through Rust.
 
 **Hash callbacks.** The crate contains no hash function. `hqc_callbacks_t`
-carries a `version` (`HQC_CALLBACKS_VERSION`, currently 2) and a `hash`
+carries a `version` (`HQC_CALLBACKS_VERSION`, currently 3) and a `hash`
 section with a `ctx` pointer (passed unchanged to every callback) and five
 functions: `sha3_256` and `sha3_512` are one-shot over an array of
 `hqc_buffer_t` parts that are hashed as if concatenated; `shake256_init`
@@ -241,6 +241,12 @@ from its mlock'ed pool for requests up to 256 bytes and from `calloc` above,
 and scrubs them on release. Arithmetic and decoder temporaries stay on the
 Rust heap and are zeroized with volatile writes on drop (`SecretVec`); the
 crate has no runtime dependency on the `zeroize` crate any more.
+
+**Constant-time checker callback.** The `ct` section (version 3) carries a
+`ctx` and one function, `declassify(ctx, ptr, len)`, which marks `len` bytes
+at `ptr` as public for a checker such as Valgrind; Botan implements it with
+`CT::unpoison` in builds with Valgrind support and passes NULL otherwise. This callback
+may be NULL, in which case the crate makes no call.
 
 Return codes. The header names them in `enum hqc_error_t`, in the style of
 Botan's own `ffi.h`; the functions return a plain `int32_t`, since C does not

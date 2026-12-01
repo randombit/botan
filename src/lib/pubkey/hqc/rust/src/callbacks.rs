@@ -1,9 +1,12 @@
-//! Hash and secure-memory callbacks supplied by the caller.
+//! Hash, secure-memory and constant-time-checker callbacks supplied by the
+//! caller.
 //!
-//! [`Callbacks`] combines [`HashProvider`] and [`SecureAllocator`]. The
-//! [`CallbackProvider`] implementation forwards both traits to the C function
+//! [`Callbacks`] combines [`HashProvider`], [`SecureAllocator`] and
+//! [`Declassifier`]. The
+//! [`CallbackProvider`] implementation forwards these traits to the C function
 //! pointers of `hqc_callbacks_t`, declared in `include/hqc_c_api.h`.
-//! Botan supplies its hash objects and secure allocator through this interface;
+//! Botan supplies its hash objects, its secure allocator and, in builds with
+//! Valgrind support, `CT::unpoison` through this interface;
 //! the crate's tests supply their own C-signature callbacks through the same path.
 
 use crate::error::{HqcError, Result};
@@ -13,7 +16,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 /// The version of `hqc_callbacks_t` this crate understands.
-pub const HQC_CALLBACKS_VERSION: u32 = 2;
+pub const HQC_CALLBACKS_VERSION: u32 = 3;
 
 /// `hqc_buffer_t`: one input part of a hash computation.
 #[repr(C)]
@@ -45,6 +48,8 @@ pub type SecureAllocFn = Option<unsafe extern "C" fn(ctx: *mut c_void, len: usiz
 
 pub type SecureFreeFn = Option<unsafe extern "C" fn(ctx: *mut c_void, ptr: *mut c_void, len: usize)>;
 
+pub type DeclassifyFn = Option<unsafe extern "C" fn(ctx: *mut c_void, ptr: *mut c_void, len: usize)>;
+
 /// `hqc_hash_callbacks_t`.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -66,6 +71,16 @@ pub struct HqcAllocCallbacks {
     pub secure_free: SecureFreeFn,
 }
 
+/// `hqc_ct_callbacks_t`.
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct HqcCtCallbacks {
+    pub ctx: *mut c_void,
+    /// The only optional callback: null means that no constant-time checker
+    /// is present.
+    pub declassify: DeclassifyFn,
+}
+
 /// `hqc_callbacks_t`.
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -73,12 +88,30 @@ pub struct HqcCallbacks {
     pub version: u32,
     pub hash: HqcHashCallbacks,
     pub alloc: HqcAllocCallbacks,
+    pub ct: HqcCtCallbacks,
 }
 
-/// Everything the caller supplies: hashing and secret memory.
-pub trait Callbacks: HashProvider + SecureAllocator {}
+/// Tells a constant-time checker that a value is public.
+///
+/// Botan's tests run under Valgrind with the secret inputs marked as
+/// undefined, so that every branch and every memory address depending on
+/// them is reported. A value derived from secrets that is nevertheless safe
+/// to reveal has to be marked as public explicitly, or the checker reports
+/// its use. Declassifying changes no result and is a no-op without a checker.
+///
+/// Each call is a claim that needs a justification at the call site: it
+/// removes that value, and everything computed from it, from the checker's
+/// view.
+pub trait Declassifier {
+    /// Returns `value`, marked as public for the checker.
+    fn declassify_u32(&self, value: u32) -> u32;
+}
 
-impl<T: HashProvider + SecureAllocator> Callbacks for T {}
+/// Everything the caller supplies: hashing, secret memory and the hook for
+/// a constant-time checker.
+pub trait Callbacks: HashProvider + SecureAllocator + Declassifier {}
+
+impl<T: HashProvider + SecureAllocator + Declassifier> Callbacks for T {}
 
 /// Number of bytes squeezed from the provider at once.
 ///
@@ -91,6 +124,7 @@ const XOF_BUFFER_BYTES: usize = 136;
 pub struct CallbackProvider<'a> {
     hash: &'a HqcHashCallbacks,
     alloc: &'a HqcAllocCallbacks,
+    ct: &'a HqcCtCallbacks,
 }
 
 impl<'a> CallbackProvider<'a> {
@@ -98,7 +132,8 @@ impl<'a> CallbackProvider<'a> {
     ///
     /// # Errors
     /// [`HqcError::BadCallbacks`] if `callbacks` is null, its version is not
-    /// [`HQC_CALLBACKS_VERSION`], or any function pointer is null.
+    /// [`HQC_CALLBACKS_VERSION`], or any function pointer other than
+    /// `ct.declassify` is null.
     ///
     /// # Safety
     /// If non-null, `callbacks` must point to a valid `hqc_callbacks_t` whose
@@ -124,7 +159,8 @@ impl<'a> CallbackProvider<'a> {
         {
             return Err(HqcError::BadCallbacks);
         }
-        Ok(Self { hash: h, alloc: a })
+        // `ct.declassify` is optional: null means there is no checker.
+        Ok(Self { hash: h, alloc: a, ct: &cb.ct })
     }
 
     fn fixed_output(&self, f: Sha3Fn, parts: &[&[u8]], out: &mut [u8]) -> Result<()> {
@@ -169,6 +205,25 @@ impl HashProvider for CallbackProvider<'_> {
             buf: [0u8; XOF_BUFFER_BYTES],
             pos: XOF_BUFFER_BYTES,
         }))
+    }
+}
+
+impl Declassifier for CallbackProvider<'_> {
+    fn declassify_u32(&self, value: u32) -> u32 {
+        let Some(declassify) = self.ct.declassify else {
+            return value;
+        };
+        let mut slot = value;
+        let ptr: *mut u32 = &mut slot;
+        // SAFETY: `ptr` points to a live `u32` for the duration of the call,
+        // and the callback neither reads nor modifies it (`hqc_c_api.h`).
+        // The checker tracks the status of the memory, so the value is read
+        // back from there: the pointer is mutable and the read volatile, so
+        // that the compiler cannot go on using the unmarked `value`.
+        unsafe {
+            declassify(self.ct.ctx, ptr.cast::<c_void>(), core::mem::size_of::<u32>());
+            core::ptr::read_volatile(ptr)
+        }
     }
 }
 

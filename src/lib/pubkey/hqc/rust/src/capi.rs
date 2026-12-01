@@ -26,7 +26,8 @@
 //! The crate has neither a hash implementation nor an allocator for secrets.
 //! Every operation takes a pointer to an `hqc_callbacks_t` (see
 //! `include/hqc_c_api.h` and [`crate::callbacks`]) through which the caller
-//! supplies SHA3-256, SHA3-512, SHAKE256 and secure memory.
+//! supplies SHA3-256, SHA3-512, SHAKE256 and secure memory and, optionally,
+//! a hook for a constant-time checker.
 //!
 //! # Unwinding
 //!
@@ -532,10 +533,14 @@ mod tests {
             "void* ctx;",
             "(*secure_alloc)(void* ctx, size_t len)",
             "(*secure_free)(void* ctx, void* ptr, size_t len)",
+            "typedef struct hqc_ct_callbacks_t",
+            "void* ctx;",
+            "(*declassify)(void* ctx, void* ptr, size_t len)",
             "typedef struct hqc_callbacks_t",
             "uint32_t version;",
             "hqc_hash_callbacks_t hash;",
             "hqc_alloc_callbacks_t alloc;",
+            "hqc_ct_callbacks_t ct;",
         ] {
             let pos = header[last..]
                 .find(member)
@@ -667,6 +672,61 @@ mod tests {
         let mut no_alloc = callbacks();
         no_alloc.alloc.secure_alloc = None;
         assert_eq!(decaps(&no_alloc), HQC_ERR_BAD_CALLBACKS);
+    }
+
+    /// The rejection sampler declassifies its acceptance decisions, one per
+    /// candidate, and nothing else is declassified anywhere. The callback is
+    /// the only optional one, and leaving it out changes no result.
+    #[test]
+    fn acceptance_decisions_are_declassified_and_the_callback_is_optional() {
+        for set in HqcParameterSet::ALL {
+            let p = set.params();
+            let ps = set.nist_level();
+            let seed = [0x17u8; 32];
+
+            let t = TestCtx::default();
+            let cb = callbacks_with(t.as_ptr());
+            let (mut ek, mut dk) = (vec![0u8; p.ek_bytes], vec![0u8; p.dk_bytes]);
+            assert_eq!(
+                unsafe { hqc_keypair(ps, &cb, ek.as_mut_ptr(), ek.len(), dk.as_mut_ptr(), dk.len(),
+                                     seed.as_ptr(), seed.len()) },
+                HQC_OK
+            );
+            // Key generation samples y and x, each of weight omega, with at
+            // least one candidate per selected position.
+            let keygen_calls = t.declassified.load(Ordering::SeqCst);
+            assert!(keygen_calls >= 2 * p.omega, "{set:?}: {keygen_calls} declassifications");
+            assert_eq!(t.bad_declassifications.load(Ordering::SeqCst), 0, "{set:?}");
+
+            // Encapsulation uses the other sampler, which has fixed loop
+            // bounds and declassifies nothing.
+            let randomness = vec![0x2Bu8; p.encapsulation_randomness_bytes()];
+            let (mut ct, mut ss) = (vec![0u8; p.ct_bytes], vec![0u8; p.ss_bytes]);
+            assert_eq!(
+                unsafe { hqc_encaps(ps, &cb, ct.as_mut_ptr(), ct.len(), ss.as_mut_ptr(), ss.len(),
+                                    ek.as_ptr(), ek.len(), randomness.as_ptr(), randomness.len()) },
+                HQC_OK
+            );
+            assert_eq!(t.declassified.load(Ordering::SeqCst), keygen_calls, "{set:?}: encaps declassified");
+
+            // Without the callback: accepted, and the same keys and ciphertext.
+            let mut no_checker = callbacks();
+            no_checker.ct.declassify = None;
+            let (mut ek2, mut dk2) = (vec![0u8; p.ek_bytes], vec![0u8; p.dk_bytes]);
+            assert_eq!(
+                unsafe { hqc_keypair(ps, &no_checker, ek2.as_mut_ptr(), ek2.len(), dk2.as_mut_ptr(), dk2.len(),
+                                     seed.as_ptr(), seed.len()) },
+                HQC_OK
+            );
+            assert_eq!((&ek2, &dk2), (&ek, &dk), "{set:?}");
+            let mut ss2 = vec![0u8; p.ss_bytes];
+            assert_eq!(
+                unsafe { hqc_decaps(ps, &no_checker, ss2.as_mut_ptr(), ss2.len(), ct.as_ptr(), ct.len(),
+                                    dk.as_ptr(), dk.len()) },
+                HQC_OK
+            );
+            assert_eq!(ss2, ss, "{set:?}");
+        }
     }
 
     /// Every operation returns all provider memory it obtained, with the
