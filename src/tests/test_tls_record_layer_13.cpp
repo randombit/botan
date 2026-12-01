@@ -791,6 +791,7 @@ class TLS_13_Record_Layer_KAT final : public Text_Based_Test {
                [&](const TLS::Alert_Record& r) { return with_type(TLS::Record_Type::Alert, r); },
                [&](const TLS::Handshake_Record& r) { return with_type(TLS::Record_Type::Handshake, r); },
                [&](const TLS::ApplicationData_Record& r) { return with_type(TLS::Record_Type::ApplicationData, r); },
+               [&](const TLS::ACK_Record& r) { return with_type(TLS::Record_Type::ACK, r); },
                [](TLS::BytesNeeded) { return std::vector<uint8_t>(); },
             },
             read);

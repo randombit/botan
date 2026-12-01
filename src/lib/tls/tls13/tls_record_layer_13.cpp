@@ -11,6 +11,7 @@
 
 #include <botan/tls_alert.h>
 #include <botan/tls_exceptn.h>
+#include <botan/tls_magic.h>
 #include <botan/tls_policy.h>
 #include <botan/tls_version.h>
 #include <botan/internal/concat_util.h>
@@ -22,10 +23,6 @@
 namespace Botan::TLS {
 
 namespace {
-
-// RFC 9846 5.2
-//    type:  The TLSPlaintext.type value containing the content type of the record.
-constexpr uint16_t content_type_tag_length = 1;
 
 bool verify_change_cipher_spec(std::span<const uint8_t> data) {
    // RFC 8446 5.
@@ -42,8 +39,8 @@ bool verify_change_cipher_spec(std::span<const uint8_t> data) {
 }  // namespace
 
 Record_Layer::Record_Layer() :
-      m_outgoing_record_size_limit(MAX_PLAINTEXT_SIZE + content_type_tag_length),
-      m_incoming_record_size_limit(MAX_PLAINTEXT_SIZE + content_type_tag_length),
+      m_outgoing_record_size_limit(MAX_PLAINTEXT_SIZE + CONTENT_TYPE_TAG_LENGTH),
+      m_incoming_record_size_limit(MAX_PLAINTEXT_SIZE + CONTENT_TYPE_TAG_LENGTH),
 
       // RFC 8446 5.1
       //    legacy_record_version: MUST be set to 0x0303 for all records
@@ -70,7 +67,7 @@ void Record_Layer::set_record_size_limits(const uint16_t outgoing_limit, const u
    //    Endpoints MUST NOT send a "record_size_limit" extension with a value
    //    smaller than 64.
    BOTAN_ARG_CHECK(outgoing_limit >= 64, "Invalid outgoing record size limit");
-   BOTAN_ARG_CHECK(incoming_limit >= 64 && incoming_limit <= MAX_PLAINTEXT_SIZE + content_type_tag_length,
+   BOTAN_ARG_CHECK(incoming_limit >= 64 && incoming_limit <= MAX_PLAINTEXT_SIZE + CONTENT_TYPE_TAG_LENGTH,
                    "Invalid incoming record size limit");
 
    // RFC 8449 4.
@@ -78,7 +75,7 @@ void Record_Layer::set_record_size_limits(const uint16_t outgoing_limit, const u
    //    MUST NOT send records larger than the protocol-defined limit, unless
    //    explicitly allowed by a future TLS version or extension.
    m_outgoing_record_size_limit =
-      std::min(outgoing_limit, static_cast<uint16_t>(MAX_PLAINTEXT_SIZE + content_type_tag_length));
+      std::min(outgoing_limit, static_cast<uint16_t>(MAX_PLAINTEXT_SIZE + CONTENT_TYPE_TAG_LENGTH));
    m_incoming_record_size_limit = incoming_limit;
 }
 
@@ -158,7 +155,7 @@ RecordNumber TLS_Record_Layer::prepare_record(Record_Type type,
                             "Zero-length fragments are only allowed for Application Data");
 
    if(cs != nullptr) {
-      const size_t pt_size_with_type_tag = payload.size() + content_type_tag_length;
+      const size_t pt_size_with_type_tag = payload.size() + CONTENT_TYPE_TAG_LENGTH;
       const size_t max_record_size = outgoing_record_size_limit();
 
       // Don't even bother consulting the policy if we already filled the
@@ -222,7 +219,7 @@ uint16_t TLS_Record_Layer::record_payload_size_limit(const Policy& policy,
    // Hence, this calculates the maximum amount of actual application data
    // payload bytes that can be transferred in a single record (assuming no
    // further padding is applied by the policy).
-   return (cipher_state != nullptr) ? outgoing_record_size_limit() - content_type_tag_length
+   return (cipher_state != nullptr) ? outgoing_record_size_limit() - CONTENT_TYPE_TAG_LENGTH
                                     : static_cast<uint16_t>(MAX_PLAINTEXT_SIZE);
 }
 

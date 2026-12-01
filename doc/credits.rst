@@ -163,7 +163,7 @@ snail-mail address (S), and Bitcoin address (B).
   N: Amos Treiber
   E: amos.treiber@rohde-schwarz.com
   W: https://www.rohde-schwarz.com/cybersecurity
-  D: SLH-DSA, TPM 2.0, FrodoKEM, Classic McEliece, ML-KEM, ML-DSA
+  D: SLH-DSA, TPM 2.0, FrodoKEM, Classic McEliece, ML-KEM, ML-DSA, DTLS 1.3
   S: Cologne, Germany
 
   N: Daniel Seither
@@ -179,7 +179,7 @@ snail-mail address (S), and Bitcoin address (B).
   N: René Meusel
   E: rene.meusel@rohde-schwarz.com
   W: https://www.rohde-schwarz.com/cybersecurity
-  D: TLS 1.3, ML-KEM, ML-DSA, SLH-DSA, FrodoKEM, TPM 2.0, CI
+  D: (D)TLS 1.3, ML-KEM, ML-DSA, SLH-DSA, FrodoKEM, TPM 2.0, CI
   S: Berlin, Germany
 
   N: Daniel Neus

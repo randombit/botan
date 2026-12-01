@@ -65,6 +65,10 @@ Channel_Impl_13::Channel_Impl_13(const std::shared_ptr<Callbacks>& callbacks,
    BOTAN_ASSERT_NONNULL(m_policy);
 }
 
+void Channel_Impl_13::init() {
+   m_channel_io->init(std::dynamic_pointer_cast<Channel_Impl_13>(shared_from_this()));
+}
+
 Cipher_State& Channel_Impl_13::setup_cipher_state(std::unique_ptr<Cipher_State> cipher_state) {
    BOTAN_ASSERT_NONNULL(cipher_state);
    m_cipher_state = std::move(cipher_state);
@@ -247,6 +251,9 @@ bool Channel_Impl_13::timeout_check() {
       return false;
    }
 
+   // timeout_check() is deprecated and will be removed with Botan4. Users of
+   // DTLS 1.2 that now enabled DTLS 1.3 will need to migrate their code to use
+   // TLS::Callbacks::tls_register_deferred_operation() before Botan4.
    throw Not_Implemented(
       "timeout_check() is not implemented for DTLS 1.3, please implement "
       "TLS::Callbacks::tls_register_deferred_operation() instead");
@@ -345,7 +352,15 @@ void Channel_Impl_13::process(const Alert_Record& alert_record) {
    const bool is_fatal_error_alert = is_error_alert(alert) && alert.is_fatal();
 
    if(!is_close_notify_alert(alert) && !is_fatal_error_alert) {
-      note_useless_record(policy());
+      // RFC 9147 Section 4.5.2
+      //    In general, invalid records SHOULD be silently discarded [...].
+      //
+      // Plaintext (epoch 0) records are unauthenticated. They neither trip nor
+      // reset the limit of useless records, so that an off-path attacker
+      // cannot tear down an association with forged warning alerts.
+      if(!alert_record.epoch.has_value() || alert_record.epoch->is_protected()) {
+         note_useless_record(policy());
+      }
    }
 
    if(is_fatal_error_alert) {
@@ -361,9 +376,21 @@ void Channel_Impl_13::process(const Alert_Record& alert_record) {
 }
 
 void Channel_Impl_13::process(const ChangeCipherSpec_Record& ccs_record) {
-   BOTAN_UNUSED(ccs_record);
+   // A more graceful check was already performed in the Record_Layer.
+   BOTAN_ASSERT_IMPLICATION(ccs_record.epoch.has_value(),
+                            ccs_record.epoch->is_unprotected(),
+                            "CCS records are always unprotected in DTLS 1.3");
+
    process_dummy_change_cipher_spec();
-   note_useless_record(policy());
+
+   // In TLS 1.3, a dummy CCS record is a "compatibility" artefact and does not
+   // carry any further value, thereby counting towards the useless record
+   // limit. In DTLS 1.3, it may only occur during a downgrade to DTLS 1.2, but
+   // unprotected records in DTLS don't count towards this limit in the first
+   // place because they may come from an off-path attacker.
+   if(m_flavor.is_streaming()) {
+      note_useless_record(policy());
+   }
 }
 
 void Channel_Impl_13::process(const ApplicationData_Record& record) {
