@@ -232,7 +232,11 @@ zero-filled memory aligned for any integer type up to 8 bytes (NULL on
 failure, reported as `HQC_ERR_ALLOC`), and `secure_free(ctx, ptr, len)` scrubs
 and releases it. The crate keeps key material and per-message secrets there:
 seeds, σ, m, θ, K, dk_pke, the secret vectors x, y, r1, r2, e, and the
-sampler's index list (`src/secmem.rs`, `SecureBuffer`). Botan serves these
+sampler's index list (`src/secmem.rs`, `SecureBuffer`). On the Rust side
+`SecureBuffer` accepts only element types of the sealed trait `SecretElement`
+(integers, for which all-zero memory is a valid value), and the allocator
+behind it is the `unsafe trait SecureAllocator`, whose documented guarantees
+the callback provider takes over from the C contract. Botan serves these
 from its mlock'ed pool for requests up to 256 bytes and from `calloc` above,
 and scrubs them on release. Arithmetic and decoder temporaries stay on the
 Rust heap and are zeroized with volatile writes on drop (`SecretVec`); the

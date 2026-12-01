@@ -172,7 +172,14 @@ impl HashProvider for CallbackProvider<'_> {
     }
 }
 
-impl SecureAllocator for CallbackProvider<'_> {
+// SAFETY: the memory comes from the C callbacks, whose contract in
+// `hqc_c_api.h` is the one `SecureAllocator` requires: `secure_alloc` returns
+// `len` bytes aligned for any integer type up to 8 bytes, which belong to the
+// crate alone and stay allocated until the crate passes them to
+// `secure_free` with the same `len`. That the callbacks keep this contract is
+// what the caller of the unsafe `CallbackProvider::new` has promised; a null
+// return is turned into an error here.
+unsafe impl SecureAllocator for CallbackProvider<'_> {
     fn secure_alloc(&self, bytes: usize) -> Result<NonNull<u8>> {
         // SAFETY: checked non-null in `new`.
         let p = unsafe { self.alloc.secure_alloc.unwrap()(self.alloc.ctx, bytes) };

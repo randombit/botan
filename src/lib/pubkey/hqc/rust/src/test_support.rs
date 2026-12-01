@@ -456,9 +456,16 @@ mod tests {
             let empty = SecureBuffer::<u32>::zeroed(&h, 0).unwrap();
             assert!(empty.is_empty());
             assert_eq!(t.bytes_live.load(Ordering::SeqCst), 7 * 8 + 6);
+
+            // Every supported element type gets memory aligned for it
+            let indices = SecureBuffer::<u32>::zeroed(&h, 3).unwrap();
+            assert!(indices.iter().all(|&i| i == 0));
+            assert_eq!(words.as_ptr() as usize % core::mem::align_of::<u64>(), 0);
+            assert_eq!(indices.as_ptr() as usize % core::mem::align_of::<u32>(), 0);
+            assert_eq!(bytes.as_ptr() as usize % core::mem::align_of::<u8>(), 0);
         }
         assert!(t.all_memory_returned());
-        assert_eq!(t.allocs.load(Ordering::SeqCst), 2);
+        assert_eq!(t.allocs.load(Ordering::SeqCst), 3);
     }
 
     #[test]
