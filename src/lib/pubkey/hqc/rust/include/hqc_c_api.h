@@ -19,8 +19,10 @@
  *
  * The crate contains neither a hash function nor an allocator for secrets of
  * its own. Every operation receives a hqc_callbacks_t through which the
- * caller supplies SHA3-256, SHA3-512, SHAKE256 and secure memory (see below);
- * Botan implements these with its own hash objects and secure allocator.
+ * caller supplies SHA3-256, SHA3-512, SHAKE256 and secure memory and,
+ * optionally, a hook for a constant-time checker (see below); Botan
+ * implements these with its own hash objects, secure allocator and
+ * CT::unpoison.
  *
  * All functions catch Rust panics internally and return HQC_ERR_INTERNAL
  * instead of unwinding across the language boundary.
@@ -64,7 +66,8 @@
  * the inputs, which the language requires to be disjoint.
  *
  * Checked at run time are the parameter set, the callback struct (null,
- * version, null members), null buffer pointers and the lengths. Everything
+ * version, null members other than the optional ct.declassify), null buffer
+ * pointers and the lengths. Everything
  * else above is the caller's obligation.
  */
 
@@ -100,17 +103,17 @@ typedef enum hqc_param_set_t {
  * depend on key or ciphertext content.
  */
 typedef enum hqc_error_t {
-   HQC_OK = 0,                     /* Success. */
-   HQC_ERR_BUFFER_LENGTH = -1,     /* A buffer had the wrong length for the parameter set. */
-   HQC_ERR_INVALID_KEY = -2,       /* The key was not valid for the parameter set. */
-   HQC_ERR_INVALID_CIPHERTEXT = -3,/* The ciphertext was not valid for the parameter set. */
-   HQC_ERR_RANDOMNESS = -4,        /* The randomness source failed. */
-   HQC_ERR_INTERNAL = -5,          /* An internal invariant failed, or a panic was caught. */
-   HQC_ERR_BAD_PARAMETER_SET = -6, /* The parameter-set discriminant was not 1, 3 or 5. */
-   HQC_ERR_NULL_POINTER = -7,      /* A required pointer was null. */
-   HQC_ERR_HASH_CALLBACK = -8,     /* A hash callback returned a non-zero value. */
-   HQC_ERR_BAD_CALLBACKS = -9,     /* The callback struct was null, had a null member or an unsupported version. */
-   HQC_ERR_ALLOC = -10             /* The secure_alloc callback returned NULL. */
+   HQC_OK = 0,                      /* Success. */
+   HQC_ERR_BUFFER_LENGTH = -1,      /* A buffer had the wrong length for the parameter set. */
+   HQC_ERR_INVALID_KEY = -2,        /* The key was not valid for the parameter set. */
+   HQC_ERR_INVALID_CIPHERTEXT = -3, /* The ciphertext was not valid for the parameter set. */
+   HQC_ERR_RANDOMNESS = -4,         /* The randomness source failed. */
+   HQC_ERR_INTERNAL = -5,           /* An internal invariant failed, or a panic was caught. */
+   HQC_ERR_BAD_PARAMETER_SET = -6,  /* The parameter-set discriminant was not 1, 3 or 5. */
+   HQC_ERR_NULL_POINTER = -7,       /* A required pointer was null. */
+   HQC_ERR_HASH_CALLBACK = -8,      /* A hash callback returned a non-zero value. */
+   HQC_ERR_BAD_CALLBACKS = -9,      /* The callback struct was null, had a null member or an unsupported version. */
+   HQC_ERR_ALLOC = -10              /* The secure_alloc callback returned NULL. */
 } hqc_error_t;
 
 /*
@@ -136,28 +139,28 @@ typedef enum hqc_error_t {
 typedef struct hqc_xof_st hqc_xof_t;
 
 typedef struct hqc_buffer_t {
-   const uint8_t* data;
-   size_t len;
+      const uint8_t* data;
+      size_t len;
 } hqc_buffer_t;
 
 typedef struct hqc_hash_callbacks_t {
-   /* Passed unchanged as the first argument of every callback; may be NULL. */
-   void* ctx;
+      /* Passed unchanged as the first argument of every callback; may be NULL. */
+      void* ctx;
 
-   /* SHA3-256 over the concatenation of the parts; out receives 32 bytes. */
-   int32_t (*sha3_256)(void* ctx, const hqc_buffer_t* parts, size_t n_parts, uint8_t* out);
+      /* SHA3-256 over the concatenation of the parts; out receives 32 bytes. */
+      int32_t (*sha3_256)(void* ctx, const hqc_buffer_t* parts, size_t n_parts, uint8_t* out);
 
-   /* SHA3-512 over the concatenation of the parts; out receives 64 bytes. */
-   int32_t (*sha3_512)(void* ctx, const hqc_buffer_t* parts, size_t n_parts, uint8_t* out);
+      /* SHA3-512 over the concatenation of the parts; out receives 64 bytes. */
+      int32_t (*sha3_512)(void* ctx, const hqc_buffer_t* parts, size_t n_parts, uint8_t* out);
 
-   /* SHAKE256: absorb the parts and return a state ready for squeezing. */
-   int32_t (*shake256_init)(void* ctx, const hqc_buffer_t* parts, size_t n_parts, hqc_xof_t** out_xof);
+      /* SHAKE256: absorb the parts and return a state ready for squeezing. */
+      int32_t (*shake256_init)(void* ctx, const hqc_buffer_t* parts, size_t n_parts, hqc_xof_t** out_xof);
 
-   /* Squeeze the next out_len bytes from the state. */
-   int32_t (*shake256_squeeze)(void* ctx, hqc_xof_t* xof, uint8_t* out, size_t out_len);
+      /* Squeeze the next out_len bytes from the state. */
+      int32_t (*shake256_squeeze)(void* ctx, hqc_xof_t* xof, uint8_t* out, size_t out_len);
 
-   /* Release a state returned by shake256_init. */
-   void (*shake256_free)(void* ctx, hqc_xof_t* xof);
+      /* Release a state returned by shake256_init. */
+      void (*shake256_free)(void* ctx, hqc_xof_t* xof);
 } hqc_hash_callbacks_t;
 
 /*
@@ -185,25 +188,52 @@ typedef struct hqc_hash_callbacks_t {
  * heap and is never freed by the caller.
  */
 typedef struct hqc_alloc_callbacks_t {
-   /* Passed unchanged as the first argument of both callbacks; may be NULL. */
-   void* ctx;
+      /* Passed unchanged as the first argument of both callbacks; may be NULL. */
+      void* ctx;
 
-   void* (*secure_alloc)(void* ctx, size_t len);
+      void* (*secure_alloc)(void* ctx, size_t len);
 
-   void (*secure_free)(void* ctx, void* ptr, size_t len);
+      void (*secure_free)(void* ctx, void* ptr, size_t len);
 } hqc_alloc_callbacks_t;
+
+/*
+ * Constant-time checker callback.
+ *
+ * Botan's tests can run under a checker (Valgrind) in which secret inputs are
+ * marked as undefined, so that every branch and every memory address that
+ * depends on them is reported. Some values derived from secrets are safe to
+ * reveal; the crate announces each of them through declassify, so that the
+ * checker stops tracking it. A provider with such a checker marks the len
+ * bytes at ptr as public (Botan: CT::unpoison).
+ *
+ * declassify is the only callback that may be NULL, which means that no
+ * checker is present; the crate then makes no call. It must not read, modify
+ * or retain the data, and it has no influence on any result. ptr is not
+ * const although the data is not modified: the crate reads the value back
+ * from that memory after the call, and must not be allowed to assume that
+ * the call left its status unchanged.
+ *
+ */
+typedef struct hqc_ct_callbacks_t {
+      /* Passed unchanged as the first argument of the callback; may be NULL. */
+      void* ctx;
+
+      /* Marks len bytes at ptr as public for the checker; may be NULL. */
+      void (*declassify)(void* ctx, void* ptr, size_t len);
+} hqc_ct_callbacks_t;
 
 /*
  * All callbacks the crate needs, grouped in sections; `version` allows the
  * crate to reject a struct it does not understand. Version 2 added the
- * memory allocation section.
+ * memory allocation section, version 3 the constant-time checker section.
  */
-#define HQC_CALLBACKS_VERSION 2
+#define HQC_CALLBACKS_VERSION 3
 
 typedef struct hqc_callbacks_t {
-   uint32_t version; /* Must be HQC_CALLBACKS_VERSION. */
-   hqc_hash_callbacks_t hash;
-   hqc_alloc_callbacks_t alloc;
+      uint32_t version; /* Must be HQC_CALLBACKS_VERSION. */
+      hqc_hash_callbacks_t hash;
+      hqc_alloc_callbacks_t alloc;
+      hqc_ct_callbacks_t ct;
 } hqc_callbacks_t;
 
 /*
@@ -218,11 +248,7 @@ typedef struct hqc_callbacks_t {
  *
  * Returns HQC_OK, or HQC_ERR_BAD_PARAMETER_SET.
  */
-int32_t hqc_sizes(uint8_t param_set,
-                  size_t* ek_len,
-                  size_t* dk_len,
-                  size_t* ct_len,
-                  size_t* ss_len);
+int32_t hqc_sizes(uint8_t param_set, size_t* ek_len, size_t* dk_len, size_t* ct_len, size_t* ss_len);
 
 /*
  * Writes the number of random bytes hqc_keypair() and hqc_encaps() consume
@@ -285,12 +311,8 @@ int32_t hqc_keypair(uint8_t param_set,
  * HQC_ERR_NULL_POINTER, HQC_ERR_BUFFER_LENGTH, HQC_ERR_INVALID_KEY,
  * HQC_ERR_HASH_CALLBACK, HQC_ERR_ALLOC, HQC_ERR_INTERNAL.
  */
-int32_t hqc_public_key(uint8_t param_set,
-                       const hqc_callbacks_t* callbacks,
-                       uint8_t* ek,
-                       size_t ek_len,
-                       const uint8_t* dk,
-                       size_t dk_len);
+int32_t hqc_public_key(
+   uint8_t param_set, const hqc_callbacks_t* callbacks, uint8_t* ek, size_t ek_len, const uint8_t* dk, size_t dk_len);
 
 /*
  * Encapsulates to the encapsulation key `ek`, writing the ciphertext to `ct`

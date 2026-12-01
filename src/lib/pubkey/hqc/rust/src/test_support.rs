@@ -1,4 +1,4 @@
-//! Hash and secure-memory callbacks for the crate's own tests.
+//! Hash, secure-memory and declassification callbacks for the crate's own tests.
 //!
 //! The tests drive the crate through the same C-signature callbacks Botan
 //! uses, implemented here with the `sha3` crate (a dev-dependency only) and
@@ -6,7 +6,8 @@
 //! pointer to count invocations, track live allocations and inject failures.
 
 use crate::callbacks::{
-    CallbackProvider, HqcAllocCallbacks, HqcBuffer, HqcCallbacks, HqcHashCallbacks, HqcXof, HQC_CALLBACKS_VERSION,
+    CallbackProvider, HqcAllocCallbacks, HqcBuffer, HqcCallbacks, HqcCtCallbacks, HqcHashCallbacks, HqcXof,
+    HQC_CALLBACKS_VERSION,
 };
 use core::ffi::c_void;
 use core::sync::atomic::{AtomicUsize, Ordering};
@@ -36,6 +37,11 @@ pub struct TestCtx {
     pub bad_frees: AtomicUsize,
     /// If set, the allocation with this index (0-based) fails.
     pub fail_alloc_at: Option<usize>,
+
+    /// Number of values the crate declassified.
+    pub declassified: AtomicUsize,
+    /// Declassifications that did not concern exactly one `u32`.
+    pub bad_declassifications: AtomicUsize,
     live: Mutex<HashMap<usize, usize>>,
 }
 
@@ -173,6 +179,17 @@ unsafe extern "C" fn secure_free_cb(c: *mut c_void, ptr: *mut c_void, len: usize
     }
 }
 
+/// Stands in for a constant-time checker: counts the calls and leaves the
+/// value alone.
+unsafe extern "C" fn declassify_cb(c: *mut c_void, ptr: *mut c_void, len: usize) {
+    if let Some(t) = ctx(c) {
+        t.declassified.fetch_add(1, Ordering::SeqCst);
+        if ptr.is_null() || len != core::mem::size_of::<u32>() {
+            t.bad_declassifications.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+}
+
 /// The callback struct as Botan would fill it, with an optional context.
 pub fn callbacks_with(ctx: *mut c_void) -> HqcCallbacks {
     HqcCallbacks {
@@ -189,6 +206,10 @@ pub fn callbacks_with(ctx: *mut c_void) -> HqcCallbacks {
             ctx,
             secure_alloc: Some(secure_alloc_cb),
             secure_free: Some(secure_free_cb),
+        },
+        ct: HqcCtCallbacks {
+            ctx,
+            declassify: Some(declassify_cb),
         },
     }
 }

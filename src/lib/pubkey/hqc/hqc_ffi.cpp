@@ -12,6 +12,7 @@
 #include <botan/exceptn.h>
 #include <botan/hash.h>
 #include <botan/xof.h>
+#include <botan/internal/ct_utils.h>
 #include <botan/internal/fmt.h>
 
 #include <botan/internal/hqc_c_api.h>
@@ -109,6 +110,20 @@ extern "C" void botan_hqc_secure_free(void* /*ctx*/, void* ptr, size_t len) {
    deallocate_memory(ptr, len, 1);
 }
 
+/*
+ * Constant-time checker callback: the crate announces the values it has
+ * determined to be public (the acceptance decisions of its rejection
+ * sampler), so that they are not reported when the tests run under Valgrind
+ * with poisoned secrets. Only registered if Botan is built with Valgrind
+ * support; otherwise the crate makes no call at all.
+ */
+
+#if defined(BOTAN_HAS_VALGRIND)
+extern "C" void botan_hqc_declassify(void* /*ctx*/, void* ptr, size_t len) {
+   CT::unpoison(static_cast<const uint8_t*>(ptr), len);
+}
+#endif
+
 const hqc_callbacks_t* botan_callbacks() {
    static const hqc_callbacks_t callbacks = {
       .version = HQC_CALLBACKS_VERSION,
@@ -126,6 +141,15 @@ const hqc_callbacks_t* botan_callbacks() {
             .ctx = nullptr,
             .secure_alloc = botan_hqc_secure_alloc,
             .secure_free = botan_hqc_secure_free,
+         },
+      .ct =
+         {
+            .ctx = nullptr,
+#if defined(BOTAN_HAS_VALGRIND)
+            .declassify = botan_hqc_declassify,
+#else
+            .declassify = nullptr,
+#endif
          },
    };
    return &callbacks;

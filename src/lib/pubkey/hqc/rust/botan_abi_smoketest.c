@@ -2,7 +2,8 @@
  * Smoke test of the C ABI from plain C.
  *
  * The crate has no hash implementation of its own; the caller supplies
- * SHA3-256, SHA3-512, SHAKE256 and secure memory through hqc_callbacks_t.
+ * SHA3-256, SHA3-512, SHAKE256 and secure memory through hqc_callbacks_t
+ * (the optional constant-time checker callback is left NULL here).
  * Plain C has no SHA3 at hand, so this program only exercises the structural
  * checks of the ABI: sizes, parameter-set validation, callback validation and
  * null pointers.
