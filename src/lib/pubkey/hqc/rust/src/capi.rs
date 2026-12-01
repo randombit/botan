@@ -1,4 +1,10 @@
-//! C ABI for the HQC-KEM, for binding from C++ (Botan) or C.
+//! C ABI for the HQC-KEM, the boundary between Botan's C++ code and this
+//! crate.
+//!
+//! The interface is internal to Botan. Its header is not installed and the
+//! shared library does not export these functions; a static library contains
+//! the symbols because an archive cannot hide them, but they are not a
+//! supported interface there either.
 //!
 //! Stateless by design. [`HqcParameters`] instances are `'static`, so there is
 //! nothing to own across the boundary: a caller passes a parameter-set
@@ -33,8 +39,31 @@
 //!
 //! # Safety
 //!
-//! Every function is `unsafe`: pointers must be non-null, correctly aligned,
-//! and valid for the stated lengths. Output buffers must not alias the inputs.
+//! Every function is `unsafe`. The contract is the "Buffer contract" of
+//! `include/hqc_c_api.h`, which is authoritative; in short:
+//!
+//! - **Validity:** every buffer pointer is non-null and valid for reads
+//!   (inputs) or writes (outputs) of its whole stated length, also when that
+//!   length is wrong for the parameter set. The `usize` out pointers of
+//!   [`hqc_sizes`] and [`hqc_randomness_lengths`] may be null, and otherwise
+//!   must be valid and aligned for a write of `usize`. `callbacks` is null
+//!   or points to a valid `hqc_callbacks_t`.
+//! - **Lifetime:** buffers, the callback struct and what its `ctx` members
+//!   point to stay valid for the duration of the call, and no other thread
+//!   writes to an input or accesses an output meanwhile. Nothing is retained
+//!   after the call returns.
+//! - **Overlap:** no output buffer overlaps any other buffer of the call or
+//!   the callback struct. Two inputs may overlap.
+//!
+//! The entry points check the parameter set, the callback struct, null
+//! pointers and the lengths. They do **not** check for overlap. Each one
+//! turns its outputs into `&mut [u8]` and its inputs into `&[u8]` right after
+//! the null check, and an exclusive slice that overlaps any other live
+//! reference is undefined behaviour in Rust, whatever the code then does with
+//! it. This is why [`hqc_keypair`] must not be given the same storage for
+//! `dk` and `seed`, although it only copies one to the other. Because the
+//! slices exist before the lengths are validated, the validity requirement
+//! applies to the lengths as passed.
 
 use crate::api::Hqc;
 use crate::callbacks::{CallbackProvider, HqcCallbacks};
@@ -88,7 +117,11 @@ fn guard(f: impl FnOnce() -> i32) -> i32 {
 /// Writes the byte sizes for `param_set` to the non-null out pointers.
 ///
 /// # Safety
-/// Each non-null pointer must be valid for a write of `usize`.
+/// Each non-null pointer must be valid and aligned for a write of `usize`,
+/// for the duration of the call. The values are written through the raw
+/// pointers one after the other; no references are formed, so pointers to
+/// the same object are not undefined behaviour, but then the value left
+/// there is the last one written.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn hqc_sizes(
     param_set: u8,
@@ -123,7 +156,8 @@ pub unsafe extern "C" fn hqc_sizes(
 /// for `param_set` to the non-null out pointers.
 ///
 /// # Safety
-/// Each non-null pointer must be valid for a write of `usize`.
+/// As for [`hqc_sizes`]: each non-null pointer must be valid and aligned for
+/// a write of `usize`, for the duration of the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn hqc_randomness_lengths(
     param_set: u8,
@@ -151,8 +185,13 @@ pub unsafe extern "C" fn hqc_randomness_lengths(
 /// `hqc_randomness_lengths`).
 ///
 /// # Safety
-/// `callbacks` must be null or point to a valid `hqc_callbacks_t`; `ek`, `dk`
-/// and `seed` must be valid for the stated lengths.
+/// See the module documentation. `callbacks` must be null or point to a valid
+/// `hqc_callbacks_t`. `ek` and `dk` must be valid for writes of `ek_len` and
+/// `dk_len` bytes, `seed` for reads of `seed_len` bytes, all for the duration
+/// of the call. Neither `ek` nor `dk` may overlap any other buffer of the
+/// call or the callback struct. In particular `dk` and `seed` must be
+/// separate buffers, although `dk` receives a copy of `seed`: overlap is not
+/// detected and is undefined behaviour.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn hqc_keypair(
     param_set: u8,
@@ -193,8 +232,11 @@ pub unsafe extern "C" fn hqc_keypair(
 /// into `ek`.
 ///
 /// # Safety
-/// `callbacks` must be null or point to a valid `hqc_callbacks_t`; `ek` and
-/// `dk` must be valid for the stated lengths and must not alias.
+/// See the module documentation. `callbacks` must be null or point to a valid
+/// `hqc_callbacks_t`. `ek` must be valid for writes of `ek_len` bytes and
+/// `dk` for reads of `dk_len` bytes, for the duration of the call. `ek` must
+/// not overlap `dk` or the callback struct; overlap is not detected and is
+/// undefined behaviour.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn hqc_public_key(
     param_set: u8,
@@ -233,8 +275,12 @@ pub unsafe extern "C" fn hqc_public_key(
 /// `hqc_randomness_lengths`).
 ///
 /// # Safety
-/// `callbacks` must be null or point to a valid `hqc_callbacks_t`; all other
-/// pointers must be valid for the stated lengths and must not alias.
+/// See the module documentation. `callbacks` must be null or point to a valid
+/// `hqc_callbacks_t`. `ct` and `ss` must be valid for writes of `ct_len` and
+/// `ss_len` bytes, `ek` and `randomness` for reads of `ek_len` and
+/// `randomness_len` bytes, all for the duration of the call. Neither `ct`
+/// nor `ss` may overlap the other, an input or the callback struct; overlap
+/// is not detected and is undefined behaviour.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn hqc_encaps(
     param_set: u8,
@@ -285,8 +331,11 @@ pub unsafe extern "C" fn hqc_encaps(
 /// without seed expansion use the Rust `ExpandedDecapsulationKey` API.
 ///
 /// # Safety
-/// `callbacks` must be null or point to a valid `hqc_callbacks_t`; all other
-/// pointers must be valid for the stated lengths and must not alias.
+/// See the module documentation. `callbacks` must be null or point to a valid
+/// `hqc_callbacks_t`. `ss` must be valid for writes of `ss_len` bytes, `ct`
+/// and `dk` for reads of `ct_len` and `dk_len` bytes, all for the duration of
+/// the call. `ss` must not overlap `ct`, `dk` or the callback struct; overlap
+/// is not detected and is undefined behaviour.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn hqc_decaps(
     param_set: u8,
@@ -492,6 +541,56 @@ mod tests {
                 .find(member)
                 .unwrap_or_else(|| panic!("{member:?} not found (in order) in {path}"));
             last += pos + member.len();
+        }
+    }
+
+    /// A supported buffer arrangement that comes close to the forbidden one:
+    /// `dk` and `seed` in one allocation, adjacent but not overlapping. The
+    /// result must equal that of separate allocations.
+    ///
+    /// Overlapping `dk` and `seed` is not tested: the contract forbids it and
+    /// the entry point does not detect it, so such a call would be undefined
+    /// behaviour rather than a test.
+    #[test]
+    fn keypair_accepts_adjacent_dk_and_seed() {
+        let cb = callbacks();
+        for ps in [1u8, 3, 5] {
+            let (mut ekl, mut dkl) = (0usize, 0usize);
+            assert_eq!(
+                unsafe { hqc_sizes(ps, &mut ekl, &mut dkl, core::ptr::null_mut(), core::ptr::null_mut()) },
+                HQC_OK
+            );
+            let mut seed_len = 0usize;
+            assert_eq!(
+                unsafe { hqc_randomness_lengths(ps, &mut seed_len, core::ptr::null_mut()) },
+                HQC_OK
+            );
+            let seed: Vec<u8> = (0..seed_len).map(|i| 0x40 + i as u8).collect();
+
+            // Reference: three separate allocations
+            let (mut ek, mut dk) = (vec![0u8; ekl], vec![0u8; dkl]);
+            assert_eq!(
+                unsafe { hqc_keypair(ps, &cb, ek.as_mut_ptr(), ekl, dk.as_mut_ptr(), dkl,
+                                     seed.as_ptr(), seed_len) },
+                HQC_OK
+            );
+            assert_eq!(dk, seed);
+
+            // One allocation holding dk || seed. Both pointers are derived
+            // from the same raw pointer, and the ranges [0, dkl) and
+            // [dkl, dkl + seed_len) are disjoint.
+            let mut joint = vec![0u8; dkl + seed_len];
+            joint[dkl..].copy_from_slice(&seed);
+            let mut ek2 = vec![0u8; ekl];
+            let base = joint.as_mut_ptr();
+            assert_eq!(
+                unsafe { hqc_keypair(ps, &cb, ek2.as_mut_ptr(), ekl, base, dkl,
+                                     base.add(dkl).cast_const(), seed_len) },
+                HQC_OK
+            );
+            assert_eq!(ek2, ek, "parameter set {ps}");
+            assert_eq!(&joint[..dkl], &dk[..], "parameter set {ps}");
+            assert_eq!(&joint[dkl..], &seed[..], "parameter set {ps}: seed was modified");
         }
     }
 

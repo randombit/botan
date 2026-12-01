@@ -14,7 +14,7 @@
 #include <botan/xof.h>
 #include <botan/internal/fmt.h>
 
-#include <hqc_c_api.h>
+#include <botan/internal/hqc_c_api.h>
 
 /*
  * The C API declares hqc_xof_t as an opaque struct that the callback provider

@@ -24,6 +24,48 @@
  *
  * All functions catch Rust panics internally and return HQC_ERR_INTERNAL
  * instead of unwinding across the language boundary.
+ *
+ * This header describes the boundary between Botan's C++ code and its Rust
+ * implementation of HQC. It is internal to Botan: it is not installed, the
+ * shared library does not export these functions, and applications must use
+ * Botan's public key API instead. A static library necessarily contains the
+ * symbols, since an archive cannot hide them; they are not a supported
+ * interface there either and may change without notice.
+ *
+ * Buffer contract
+ * ---------------
+ *
+ * The following holds for every function below; the comment of each function
+ * names its buffers and anything specific to it.
+ *
+ * Validity. Every buffer pointer must be non-null and valid for its whole
+ * stated length: for reads if it is an input (const), for writes if it is an
+ * output. This applies even when the length turns out to be wrong for the
+ * parameter set. The out pointers of hqc_sizes() and hqc_randomness_lengths()
+ * are the only optional ones; if not null they must be valid and suitably
+ * aligned for a write of size_t. `callbacks` must be null or point to a valid
+ * hqc_callbacks_t.
+ *
+ * Lengths. Every length must be exactly the value hqc_sizes() or
+ * hqc_randomness_lengths() reports for the parameter set. A different length
+ * is reported as an error and nothing is computed.
+ *
+ * Lifetime. The buffers, the hqc_callbacks_t and whatever its `ctx` members
+ * point to must stay valid for the duration of the call, and no other thread
+ * may write to an input or access an output during that time. Nothing is
+ * retained: after the call returns the crate holds no pointer to any of
+ * them. On an error the contents of the output buffers are unspecified.
+ *
+ * Overlap. No output buffer may overlap any other buffer of the same call,
+ * input or output, nor the hqc_callbacks_t; not even partially, and not even
+ * where the result is a plain copy of an input. Two inputs may overlap.
+ * Overlap involving an output is NOT detected and is undefined behaviour:
+ * the Rust side forms an exclusive view of each output and shared views of
+ * the inputs, which the language requires to be disjoint.
+ *
+ * Checked at run time are the parameter set, the callback struct (null,
+ * version, null members), null buffer pointers and the lengths. Everything
+ * else above is the caller's obligation.
  */
 
 #ifndef HQC_C_API_H
@@ -165,6 +207,10 @@ typedef struct hqc_callbacks_t {
  * Any out pointer may be NULL, in which case that size is not written. Lets
  * a caller allocate correctly without duplicating the parameter table.
  *
+ * Buffers: four optional size_t outputs, see "Buffer contract". They are
+ * written one after the other, so they should point to distinct objects.
+ * Nothing is written if an error is returned.
+ *
  * Returns HQC_OK, or HQC_ERR_BAD_PARAMETER_SET.
  */
 int32_t hqc_sizes(uint8_t param_set,
@@ -180,6 +226,10 @@ int32_t hqc_sizes(uint8_t param_set,
  *
  * Either out pointer may be NULL, in which case that length is not written.
  *
+ * Buffers: two optional size_t outputs, see "Buffer contract". They are
+ * written one after the other, so they should point to distinct objects.
+ * Nothing is written if an error is returned.
+ *
  * Returns HQC_OK, or HQC_ERR_BAD_PARAMETER_SET.
  */
 int32_t hqc_randomness_lengths(uint8_t param_set, size_t* keypair_len, size_t* encaps_len);
@@ -192,6 +242,13 @@ int32_t hqc_randomness_lengths(uint8_t param_set, size_t* keypair_len, size_t* e
  * secure entropy source. It is used as is and becomes the decapsulation key,
  * so `dk` receives a copy of it. `ek_len` and `dk_len` must equal the values
  * reported by hqc_sizes() for `param_set`.
+ *
+ * Buffers: outputs `ek` and `dk`, input `seed`, see "Buffer contract". In
+ * particular `dk` and `seed` must be two separate buffers: although `dk`
+ * receives a copy of `seed`, passing the same or overlapping storage for
+ * both is undefined behaviour. `dk` is nevertheless a required output. A
+ * caller that keeps the seed already holds the decapsulation key and may
+ * discard `dk` afterwards.
  *
  * Returns HQC_OK, or HQC_ERR_BAD_PARAMETER_SET, HQC_ERR_BAD_CALLBACKS,
  * HQC_ERR_NULL_POINTER, HQC_ERR_BUFFER_LENGTH, HQC_ERR_HASH_CALLBACK,
@@ -214,7 +271,10 @@ int32_t hqc_keypair(uint8_t param_set,
  * public half; it is how a stored 32-byte private key is loaded. Like key
  * generation it uses variable-time rejection sampling. `ek_len` must equal
  * the value reported by hqc_sizes(); a `dk` of the wrong length is reported
- * as HQC_ERR_INVALID_KEY. Output buffers must not alias the inputs.
+ * as HQC_ERR_INVALID_KEY.
+ *
+ * Buffers: output `ek`, input `dk`, see "Buffer contract". They must not
+ * overlap.
  *
  * Returns HQC_OK, or HQC_ERR_BAD_PARAMETER_SET, HQC_ERR_BAD_CALLBACKS,
  * HQC_ERR_NULL_POINTER, HQC_ERR_BUFFER_LENGTH, HQC_ERR_INVALID_KEY,
@@ -234,8 +294,12 @@ int32_t hqc_public_key(uint8_t param_set,
  * `randomness` is the message m followed by the salt, as the specification's
  * Encaps draws them: `randomness_len` must equal the encapsulation length
  * reported by hqc_randomness_lengths(), and the bytes must come from a secure
- * entropy source and never be reused. Output buffers must not alias the
- * inputs. All other lengths must match hqc_sizes() for `param_set`.
+ * entropy source and never be reused. All other lengths must match
+ * hqc_sizes() for `param_set`; an `ek` of the wrong length is reported as
+ * HQC_ERR_INVALID_KEY.
+ *
+ * Buffers: outputs `ct` and `ss`, inputs `ek` and `randomness`, see "Buffer
+ * contract". Neither output may overlap the other output or an input.
  *
  * Returns HQC_OK, or HQC_ERR_BAD_PARAMETER_SET, HQC_ERR_BAD_CALLBACKS,
  * HQC_ERR_NULL_POINTER, HQC_ERR_BUFFER_LENGTH, HQC_ERR_INVALID_KEY,
@@ -260,7 +324,12 @@ int32_t hqc_encaps(uint8_t param_set,
  * with implicit rejection: a ciphertext that does not re-encrypt yields a
  * pseudo-random shared secret derived from the rejection key. A non-zero
  * return means the inputs were structurally wrong, not that decryption
- * failed. Output buffers must not alias the inputs.
+ * failed. A `ct` of the wrong length is reported as
+ * HQC_ERR_INVALID_CIPHERTEXT, a `dk` of the wrong length as
+ * HQC_ERR_INVALID_KEY.
+ *
+ * Buffers: output `ss`, inputs `ct` and `dk`, see "Buffer contract". `ss`
+ * must not overlap `ct` or `dk`.
  *
  * Returns HQC_OK, or HQC_ERR_BAD_PARAMETER_SET, HQC_ERR_BAD_CALLBACKS,
  * HQC_ERR_NULL_POINTER, HQC_ERR_BUFFER_LENGTH, HQC_ERR_INVALID_CIPHERTEXT,

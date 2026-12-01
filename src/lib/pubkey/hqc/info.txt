@@ -16,10 +16,6 @@ sha3
 shake_xof
 </requires>
 
-<header:external>
-rust/include/hqc_c_api.h
-</header:external>
-
 <header:public>
 hqc.h
 hqc_mode.h
@@ -27,4 +23,5 @@ hqc_mode.h
 
 <header:internal>
 hqc_ffi.h
+rust/include/hqc_c_api.h
 </header:internal>
