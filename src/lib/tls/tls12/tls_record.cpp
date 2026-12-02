@@ -177,14 +177,16 @@ std::array<uint8_t, 13> Connection_Cipher_State::format_ad(uint64_t msg_sequence
 
 namespace {
 
-inline void append_u16_len(secure_vector<uint8_t>& output, size_t len_field) {
+template <typename Alloc>
+inline void append_u16_len(std::vector<uint8_t, Alloc>& output, size_t len_field) {
    const uint16_t len16 = static_cast<uint16_t>(len_field);
    BOTAN_ASSERT_EQUAL(len_field, len16, "No truncation");
    output.push_back(get_byte<0>(len16));
    output.push_back(get_byte<1>(len16));
 }
 
-void write_record_header(secure_vector<uint8_t>& output,
+template <typename Alloc>
+void write_record_header(std::vector<uint8_t, Alloc>& output,
                          Record_Type record_type,
                          Protocol_Version version,
                          uint64_t record_sequence) {
@@ -201,6 +203,21 @@ void write_record_header(secure_vector<uint8_t>& output,
    }
 }
 
+template <typename Alloc>
+void write_unencrypted_record_to(std::vector<uint8_t, Alloc>& output,
+                                 Record_Type record_type,
+                                 Protocol_Version version,
+                                 uint64_t record_sequence,
+                                 const uint8_t* message,
+                                 size_t message_len) {
+   if(record_type == Record_Type::ApplicationData) {
+      throw Internal_Error("Writing an unencrypted TLS application data record");
+   }
+   write_record_header(output, record_type, version, record_sequence);
+   append_u16_len(output, message_len);
+   output.insert(output.end(), message, message + message_len);
+}
+
 }  // namespace
 
 void write_unencrypted_record(secure_vector<uint8_t>& output,
@@ -209,12 +226,16 @@ void write_unencrypted_record(secure_vector<uint8_t>& output,
                               uint64_t record_sequence,
                               const uint8_t* message,
                               size_t message_len) {
-   if(record_type == Record_Type::ApplicationData) {
-      throw Internal_Error("Writing an unencrypted TLS application data record");
-   }
-   write_record_header(output, record_type, version, record_sequence);
-   append_u16_len(output, message_len);
-   output.insert(output.end(), message, message + message_len);
+   write_unencrypted_record_to(output, record_type, version, record_sequence, message, message_len);
+}
+
+void write_unencrypted_record(std::vector<uint8_t>& output,
+                              Record_Type record_type,
+                              Protocol_Version version,
+                              uint64_t record_sequence,
+                              const uint8_t* message,
+                              size_t message_len) {
+   write_unencrypted_record_to(output, record_type, version, record_sequence, message, message_len);
 }
 
 void write_record(secure_vector<uint8_t>& output,
@@ -429,8 +450,7 @@ Record_Header read_dtls_record(secure_vector<uint8_t>& readbuf,
                                size_t& consumed,
                                secure_vector<uint8_t>& recbuf,
                                Connection_Sequence_Numbers* sequence_numbers,
-                               const get_cipherstate_fn& get_cipherstate,
-                               bool allow_epoch0_restart) {
+                               const get_cipherstate_fn& get_cipherstate) {
    if(readbuf.size() < DTLS_HEADER_SIZE) {
       // header incomplete
       if(fill_buffer_to(readbuf, input, input_len, consumed, DTLS_HEADER_SIZE) != 0) {
@@ -481,7 +501,7 @@ Record_Header read_dtls_record(secure_vector<uint8_t>& readbuf,
 
    const bool already_seen = sequence_numbers != nullptr && sequence_numbers->already_seen(sequence);
 
-   if(already_seen && !(epoch == 0 && allow_epoch0_restart)) {
+   if(already_seen) {
       readbuf.clear();
       return Record_Header(0);
    }
@@ -525,11 +545,9 @@ Record_Header read_record(TLS_Flavor flavor,
                           size_t& consumed,
                           secure_vector<uint8_t>& recbuf,
                           Connection_Sequence_Numbers* sequence_numbers,
-                          const get_cipherstate_fn& get_cipherstate,
-                          bool allow_epoch0_restart) {
+                          const get_cipherstate_fn& get_cipherstate) {
    if(flavor.is_datagram()) {
-      return read_dtls_record(
-         readbuf, input, input_len, consumed, recbuf, sequence_numbers, get_cipherstate, allow_epoch0_restart);
+      return read_dtls_record(readbuf, input, input_len, consumed, recbuf, sequence_numbers, get_cipherstate);
    } else {
       return read_tls_record(readbuf, input, input_len, consumed, recbuf, sequence_numbers, get_cipherstate);
    }

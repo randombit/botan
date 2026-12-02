@@ -1,0 +1,147 @@
+# How Botan chooses message_seq during the DTLS 1.2 cookie exchange.
+#
+# A new server expects message_seq 0. During a peer restart (RFC 6347
+# section 4.2.8), the client may have already exchanged several messages
+# with the old server. The first ClientHello the new server sees can
+# therefore carry a cookie and have a higher message_seq.
+#
+# Botan checks for the presence of a cookie before skipping ahead. It then
+# verifies the cookie to decide whether to send ServerHello or another
+# HelloVerifyRequest. Both replies use the ClientHello's message_seq
+# (RFC 6347 section 4.2.4, erratum 5186).
+#
+# In the raw records, eight bytes of 0xcc stand in for an invalid cookie.
+# `adopt: false` lets plzn check the HelloVerifyRequest without changing
+# the client's cookie or its place in the handshake.
+
+# The server challenges forged ClientHellos at message_seq 1 and 5.
+# Neither challenge should prevent the client from starting at 0 and
+# completing the handshake.
+plzn tls "botan/dtls12-client-hello-seating/forged-client-hello-ahead-of-the-first" {
+  syntax 1.3
+  rfc 6347 section 4.2.8
+  chain: [ecdsa_p256]
+  uut server {
+    versions: [dtls12]
+  }
+  flow {
+    send raw "16 fefd 0000 000000000020 003e" + "01 000032 0001 000000 000032" + "fefd" + 0xab * 32 + "00 08" + 0xcc * 8 + "0002 c02b 0100"
+    recv HelloVerifyRequest { adopt: false, message_seq: 1 }
+    send raw "16 fefd 0000 000000000021 003e" + "01 000032 0005 000000 000032" + "fefd" + 0xab * 32 + "00 08" + 0xcc * 8 + "0002 c02b 0100"
+    recv HelloVerifyRequest { adopt: false, message_seq: 5 }
+    send ClientHello
+    recv HelloVerifyRequest { message_seq: 0 }
+    send ClientHello
+    recv ServerHello { message_seq: 1 }
+    recv ServerHelloDone
+    send ClientKeyExchange
+    send ChangeCipherSpec
+    send Finished
+    recv ChangeCipherSpec
+    recv Finished
+    send AppData
+    recv AppData
+  }
+  expect ok
+}
+
+# The server expects message_seq 1. It may skip ahead only for a complete,
+# unfragmented epoch 0 ClientHello with a cookie and message_seq below 8.
+# Even then, the client's valid reply at 1 must still work.
+plzn tls "botan/dtls12-client-hello-seating/moved-ahead-only-by-a-whole-client-hello-with-a-cookie" {
+  syntax 1.3
+  rfc 6347 section 4.2.8
+  chain: [ecdsa_p256]
+  uut server {
+    versions: [dtls12]
+  }
+  flow {
+    send ClientHello
+    recv HelloVerifyRequest { message_seq: 0 }
+    # Ignore both fragments of message_seq 2 while waiting for 1.
+    send raw "16 fefd 0000 000000000021 003d" + "01 000032 0002 000000 000031" + "fefd" + 0xab * 32 + "00 08" + 0xcc * 8 + "0002 c02b 01"
+    send raw "16 fefd 0000 000000000022 000d" + "01 000032 0002 000031 000001" + "00"
+    # No cookie.
+    send raw "16 fefd 0000 000000000023 0036" + "01 00002a 0002 000000 00002a" + "fefd" + 0xab * 32 + "00 00 0002 c02b 0100"
+    # The handshake header identifies this as ClientKeyExchange.
+    send raw "16 fefd 0000 000000000024 003e" + "10 000032 0002 000000 000032" + "fefd" + 0xab * 32 + "00 08" + 0xcc * 8 + "0002 c02b 0100"
+    # Wrong epoch (1).
+    send raw "16 fefd 0001 000000000000 003e" + "01 000032 0002 000000 000032" + "fefd" + 0xab * 32 + "00 08" + 0xcc * 8 + "0002 c02b 0100"
+    # message_seq 8 is just outside the allowed range.
+    send raw "16 fefd 0000 000000000025 003e" + "01 000032 0008 000000 000032" + "fefd" + 0xab * 32 + "00 08" + 0xcc * 8 + "0002 c02b 0100"
+    expect silence
+    # At the expected message_seq (1), the server buffers this fragment.
+    send raw "16 fefd 0000 000000000026 002c" + "01 000032 0001 000000 000020" + "fefd" + 0xab * 30
+    expect silence
+    # Processing a complete ClientHello at 2 should discard the fragment at 1.
+    send raw "16 fefd 0000 000000000027 003e" + "01 000032 0002 000000 000032" + "fefd" + 0xab * 32 + "00 08" + 0xcc * 8 + "0002 c02b 0100"
+    recv HelloVerifyRequest { adopt: false, message_seq: 2 }
+    # The client still has the valid cookie from the first HelloVerifyRequest.
+    send ClientHello
+    recv ServerHello { message_seq: 1 }
+    recv ServerHelloDone
+    send ClientKeyExchange
+    send ChangeCipherSpec
+    send Finished
+    recv ChangeCipherSpec
+    recv Finished
+    send AppData
+    recv AppData
+  }
+  expect ok
+}
+
+# Simulate a client that completed an extra round with the old server.
+# The new server expects message_seq 1, but the client returns a valid
+# cookie at 2. The server should send ServerHello at 2 without waiting for 1.
+plzn tls "botan/dtls12-client-hello-seating/client-hello-with-a-cookie-is-served-from-its-own-sequence" {
+  syntax 1.3
+  rfc 6347 section 4.2.8
+  chain: [ecdsa_p256]
+  uut server {
+    versions: [dtls12]
+  }
+  flow {
+    send ClientHello
+    recv HelloVerifyRequest { message_seq: 0 }
+    send ClientHello { message_seq: 2 }
+    recv ServerHello { message_seq: 2 }
+    recv ServerHelloDone
+    send ClientKeyExchange
+    send ChangeCipherSpec
+    send Finished
+    recv ChangeCipherSpec
+    recv Finished
+    send AppData
+    recv AppData
+  }
+  expect ok
+}
+
+# Flip one bit in the cookie to simulate a stale cookie. The server should
+# challenge the client at message_seq 2 and accept the fresh cookie at 3.
+plzn tls "botan/dtls12-client-hello-seating/client-hello-with-a-stale-cookie-is-challenged-from-its-own-sequence" {
+  syntax 1.3
+  rfc 6347 section 4.2.8
+  chain: [ecdsa_p256]
+  uut server {
+    versions: [dtls12]
+  }
+  flow {
+    send ClientHello
+    recv HelloVerifyRequest { message_seq: 0 }
+    send ClientHello { message_seq: 2 } @ xor[handshake.cookie, -1] = 0x01
+    recv HelloVerifyRequest { message_seq: 2 }
+    send ClientHello
+    recv ServerHello { message_seq: 3 }
+    recv ServerHelloDone
+    send ClientKeyExchange
+    send ChangeCipherSpec
+    send Finished
+    recv ChangeCipherSpec
+    recv Finished
+    send AppData
+    recv AppData
+  }
+  expect ok
+}

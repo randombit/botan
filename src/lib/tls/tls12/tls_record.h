@@ -157,6 +157,16 @@ void write_unencrypted_record(secure_vector<uint8_t>& write_buffer,
                               size_t message_len);
 
 /**
+* As above, but writing to a plain std::vector
+*/
+void write_unencrypted_record(std::vector<uint8_t>& write_buffer,
+                              Record_Type record_type,
+                              Protocol_Version record_version,
+                              uint64_t record_sequence,
+                              const uint8_t* message,
+                              size_t message_len);
+
+/**
 * Create a TLS record
 * @param write_buffer the output record is placed here
 * @param record_type the record layer type
@@ -190,8 +200,7 @@ Record_Header read_record(TLS_Flavor flavor,
                           size_t& consumed,
                           secure_vector<uint8_t>& record_buf,
                           Connection_Sequence_Numbers* sequence_numbers,
-                          const get_cipherstate_fn& get_cipherstate,
-                          bool allow_epoch0_restart);
+                          const get_cipherstate_fn& get_cipherstate);
 
 }  // namespace Botan::TLS
 

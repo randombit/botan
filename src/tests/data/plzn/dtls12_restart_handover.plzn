@@ -1,0 +1,205 @@
+# Delayed ClientHellos during a DTLS 1.2 peer restart (RFC 6347 section 4.2.8).
+#
+# In the first four tests, the old server verifies the cookie and closes.
+# With `dtls_restart_handover: false`, the shim discards the ClientHello
+# that triggered the restart. The new server has to wait for the client
+# to send another ClientHello.
+#
+# An earlier ClientHello reaches the new server first. By the time the
+# server answers it with a HelloVerifyRequest, the client is already
+# waiting for ServerHello. `adopt: false` lets plzn check the reply while
+# keeping the client's current cookie and pending ClientHello.
+
+# Rotating the secret forces a second cookie exchange with the old server.
+# The client is now at message_seq 2. After answering the delayed ClientHello
+# at 0, the new server expects 1. It should accept the valid cookie at 2
+# and use the retransmission's record_seq (3) for ServerHello.
+plzn tls "botan/dtls12-restart-handover/earlier-client-hello-arrives-first" {
+  syntax 1.3
+  rfc 6347 section 4.2.8
+  chain: [ecdsa_p256]
+  uut server {
+    versions: [dtls12]
+    dtls_epoch0_restart: true
+    dtls_restart_handover: false
+  }
+  flow handshake after recv Finished {
+    restart
+    send ClientHello
+    recv HelloVerifyRequest
+    rotate_cookie_secret
+    send ClientHello
+    recv HelloVerifyRequest { record_seq: 1, message_seq: 1 }
+    expect peer_restarts 0
+    send ClientHello
+    expect peer_restarts 1
+    # Datagram 4 was the first ClientHello of the restart.
+    replay_flight 4
+    recv HelloVerifyRequest { adopt: false, record_seq: 0, message_seq: 0 }
+    expect silence
+    retransmit_flight
+    recv ServerHello { record_seq: 3, message_seq: 2 }
+    recv ServerHelloDone
+    send ClientKeyExchange
+    send ChangeCipherSpec
+    send Finished
+    recv ChangeCipherSpec
+    recv Finished
+    send AppData
+    recv AppData
+  }
+  expect ok
+}
+
+# The old server answers a retransmission in record 1. The new server
+# then answers the delayed original in record 0. Its next ClientHello has
+# the expected message_seq (1), but simply incrementing record_seq would
+# reuse record 1. ServerHello must use the ClientHello's record_seq (3).
+plzn tls "botan/dtls12-restart-handover/first-client-hello-arrives-first" {
+  syntax 1.3
+  rfc 6347 section 4.2.8
+  chain: [ecdsa_p256]
+  uut server {
+    versions: [dtls12]
+    dtls_epoch0_restart: true
+    dtls_restart_handover: false
+  }
+  flow handshake after recv Finished {
+    restart
+    send ClientHello
+    hold_flight
+    retransmit_flight
+    recv HelloVerifyRequest { record_seq: 1, message_seq: 0 }
+    send ClientHello
+    expect peer_restarts 1
+    # Deliver the original ClientHello to the new server.
+    release_flight
+    recv HelloVerifyRequest { adopt: false, record_seq: 0, message_seq: 0 }
+    expect silence
+    retransmit_flight
+    recv ServerHello { record_seq: 3, message_seq: 1 }
+    recv ServerHelloDone
+    send ClientKeyExchange
+    send ChangeCipherSpec
+    send Finished
+    recv ChangeCipherSpec
+    recv Finished
+    send AppData
+    recv AppData
+  }
+  expect ok
+}
+
+# The cookie expires before the client retransmits. The new server expects
+# message_seq 1, but the client will keep retransmitting at 2 until it gets
+# a reply. A HelloVerifyRequest at 2 lets the client retry at 3.
+plzn tls "botan/dtls12-restart-handover/earlier-client-hello-then-an-expired-cookie" {
+  syntax 1.3
+  rfc 6347 section 4.2.8
+  chain: [ecdsa_p256]
+  uut server {
+    versions: [dtls12]
+    dtls_epoch0_restart: true
+    dtls_restart_handover: false
+  }
+  flow handshake after recv Finished {
+    restart
+    send ClientHello
+    recv HelloVerifyRequest
+    rotate_cookie_secret
+    send ClientHello
+    recv HelloVerifyRequest { record_seq: 1, message_seq: 1 }
+    send ClientHello
+    expect peer_restarts 1
+    # Replay the first ClientHello of the restart (message_seq 0).
+    replay_flight 4
+    recv HelloVerifyRequest { adopt: false, record_seq: 0, message_seq: 0 }
+    expect silence
+    advance_clock 61 s
+    retransmit_flight
+    recv HelloVerifyRequest { record_seq: 3, message_seq: 2 }
+    send ClientHello
+    recv ServerHello { record_seq: 4, message_seq: 3 }
+    recv ServerHelloDone
+    send ClientKeyExchange
+    send ChangeCipherSpec
+    send Finished
+    recv ChangeCipherSpec
+    recv Finished
+    send AppData
+    recv AppData
+  }
+  expect ok
+}
+
+# A forged cookie should also prompt a fresh challenge. To corrupt the
+# cookie, plzn sends a new ClientHello at message_seq 3. A retransmission
+# would have kept both the original cookie and message_seq 2.
+plzn tls "botan/dtls12-restart-handover/earlier-client-hello-then-a-forged-cookie" {
+  syntax 1.3
+  rfc 6347 section 4.2.8
+  chain: [ecdsa_p256]
+  uut server {
+    versions: [dtls12]
+    dtls_epoch0_restart: true
+    dtls_restart_handover: false
+  }
+  flow handshake after recv Finished {
+    restart
+    send ClientHello
+    recv HelloVerifyRequest
+    rotate_cookie_secret
+    send ClientHello
+    recv HelloVerifyRequest { record_seq: 1, message_seq: 1 }
+    send ClientHello
+    expect peer_restarts 1
+    # Replay the first ClientHello of the restart (message_seq 0).
+    replay_flight 4
+    recv HelloVerifyRequest { adopt: false, record_seq: 0, message_seq: 0 }
+    expect silence
+    send ClientHello @ xor[handshake.cookie, -1] = 0x01
+    recv HelloVerifyRequest { record_seq: 3, message_seq: 3 }
+    send ClientHello
+    recv ServerHello { record_seq: 4, message_seq: 4 }
+    recv ServerHelloDone
+    send ClientKeyExchange
+    send ChangeCipherSpec
+    send Finished
+    recv ChangeCipherSpec
+    recv Finished
+    send AppData
+    recv AppData
+  }
+  expect ok
+}
+
+# The server completed the handshake, but its final flight was lost.
+# The replayed ClientHello carries a cookie issued before this association
+# existed, so it should elicit only a HelloVerifyRequest. Otherwise anyone
+# replaying that epoch 0 record could trigger repeated retransmissions.
+# The server should resend its final flight when the client retransmits
+# its own authenticated final flight.
+plzn tls "botan/dtls12-restart-handover/stale-client-hello-is-not-a-restart" {
+  syntax 1.3
+  rfc 6347 section 4.2.8
+  chain: [ecdsa_p256]
+  uut server {
+    versions: [dtls12]
+    dtls_epoch0_restart: true
+  }
+  flow handshake after send Finished {
+    discard_flight
+    # Datagram 2 was the ClientHello with the original cookie.
+    replay_flight 2
+    recv HelloVerifyRequest { adopt: false }
+    expect peer_restarts 0
+    expect silence
+    # Retransmit the client's flight ending in Finished.
+    retransmit_flight
+    recv ChangeCipherSpec
+    recv Finished
+    send AppData
+    recv AppData
+  }
+  expect ok
+}

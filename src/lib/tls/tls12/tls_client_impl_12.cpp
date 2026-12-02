@@ -169,7 +169,6 @@ std::shared_ptr<Client_Impl_12> Client_Impl_12::create_for_downgrade(
       };
 
       auto& state = self->create_handshake_state(version,
-                                                 false /* no epoch0 restart */,
                                                  seqno_read(downgrade_info.epoch0_sequence_numbers),
                                                  seqno_write(downgrade_info.epoch0_sequence_numbers));
 
@@ -338,10 +337,7 @@ bool key_usage_matches_ciphersuite(Key_Constraints usage, const Ciphersuite& sui
 */
 void Client_Impl_12::process_handshake_msg(Handshake_State& state_base,
                                            Handshake_Type type,
-                                           const std::vector<uint8_t>& contents,
-                                           bool epoch0_restart) {
-   BOTAN_ASSERT_NOMSG(epoch0_restart == false);  // only happens on server side
-
+                                           const std::vector<uint8_t>& contents) {
    Client_Handshake_State_12& state = dynamic_cast<Client_Handshake_State_12&>(state_base);
 
    if(type == Handshake_Type::HelloRequest && active_state().has_value()) {
