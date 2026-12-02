@@ -555,6 +555,26 @@ class BOTAN_PUBLIC_API(2, 0) Policy /* NOLINT(*-special-member-functions) */ {
       virtual bool allow_dtls_epoch0_restart() const;
 
       /**
+      * Specify the lifetime of a cookie issued by the DTLS server
+      *
+      * The DTLS client reachability cookie embeds a timestamp (from
+      * Callbacks::tls_current_timestamp), and cookies which seem to be too old
+      * are rejected, which will result in a new HelloVerifyRequest being
+      * issued for DTLS 1.2 and the connection being aborted in DTLS 1.3.
+      *
+      * This bounds how long a recorded ClientHello and cookie can be replayed.
+      *
+      * DTLS servers which share a cookie secret must have sufficiently well
+      * synchronized clocks, or they will reject each others cookies.
+      *
+      * If this returns std::nullopt, cookies do not expire until the cookie
+      * secret is changed. This is not recommended.
+      *
+      * Default: 60 seconds
+      */
+      virtual std::optional<std::chrono::seconds> dtls_cookie_lifetime() const;
+
+      /**
       * DTLS defines an cookie exchange protocol which is used to ensure routability on
       * the path between the server and client. This is especially useful when using a
       * connectionless datagram layer like UDP, where a client's source address can
@@ -967,6 +987,8 @@ class BOTAN_PUBLIC_API(2, 0) Text_Policy : public Policy {
       size_t dtls_maximum_timeout() const override;
 
       std::optional<size_t> dtls_maximum_hello_verify_requests() const override;
+
+      std::optional<std::chrono::seconds> dtls_cookie_lifetime() const override;
 
       std::optional<size_t> max_useless_records() const override;
 

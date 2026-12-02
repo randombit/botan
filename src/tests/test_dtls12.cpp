@@ -14,6 +14,7 @@
 #include "tests.h"
 
 #include <array>
+#include <chrono>
 #include <memory>
 #include <optional>
 #include <string>
@@ -88,6 +89,12 @@ class DTLS_Test_Callbacks final : public Botan::TLS::Callbacks {
 
       void advance_clock_ms(uint64_t delta) { m_now_ms += delta; }
 
+      // So does the wall clock, which is what a DTLS server dates its cookies
+      // by. Every endpoint starts out at the same time.
+      std::chrono::system_clock::time_point tls_current_timestamp() override { return m_wall_clock; }
+
+      void advance_wall_clock(std::chrono::seconds delta) { m_wall_clock += delta; }
+
       // For endpoints a test expects to fail; without this a fatal alert marks
       // the whole result failed.
       void tolerate_fatal_alerts() { m_tolerate_fatal_alerts = true; }
@@ -140,6 +147,7 @@ class DTLS_Test_Callbacks final : public Botan::TLS::Callbacks {
       std::optional<Botan::TLS::Alert> m_last_alert;
       std::optional<bool> m_session_was_resumption;
       uint64_t m_now_ms = 0;
+      std::chrono::system_clock::time_point m_wall_clock{std::chrono::seconds(1767225600)};
       bool m_tolerate_fatal_alerts = false;
       std::string m_app_protocol;
       bool m_omit_renegotiation_info = false;
@@ -184,6 +192,7 @@ class DTLS_PSK_Credentials final : public Botan::Credentials_Manager {
 struct DTLS_Policy_Options final {
       std::optional<size_t> max_retransmissions;
       std::optional<std::string> cipher;
+      bool cookies_expire = true;
       bool allow_epoch0_restart = true;
       bool require_cookie_exchange = true;
       bool reuse_session_tickets = false;
@@ -231,6 +240,13 @@ class DTLS_PSK_Policy final : public DTLS12_Policy {
       }
 
       bool allow_dtls_epoch0_restart() const override { return m_opts.allow_epoch0_restart; }
+
+      std::optional<std::chrono::seconds> dtls_cookie_lifetime() const override {
+         if(!m_opts.cookies_expire) {
+            return std::nullopt;
+         }
+         return Botan::TLS::Policy::dtls_cookie_lifetime();
+      }
 
       bool dtls_server_require_cookie_exchange() const override { return m_opts.require_cookie_exchange; }
 
@@ -379,6 +395,7 @@ struct DTLS_Association final {
       std::shared_ptr<DTLS_PSK_Credentials> creds;
       // Retained so that a test can attach a further client to this server.
       std::shared_ptr<const Botan::TLS::Policy> client_policy;
+      std::shared_ptr<const Botan::TLS::Policy> server_policy;
       std::unique_ptr<Botan::TLS::Server> server;
       std::unique_ptr<Botan::TLS::Client> client;
 
@@ -432,6 +449,7 @@ std::unique_ptr<DTLS_Association> make_association(Test::Result& result,
    auto assoc = std::make_unique<DTLS_Association>();
 
    const auto policy = opts.policy ? opts.policy : std::make_shared<DTLS_PSK_Policy>();
+   assoc->server_policy = policy;
    assoc->client_policy = opts.client_policy ? opts.client_policy : policy;
    assoc->creds = std::make_shared<DTLS_PSK_Credentials>();
 
@@ -990,10 +1008,16 @@ class DTLS_Core_Regression_Tests final : public Test {
       // receiving multiple HelloVerifyRequest messages with different cookies.
       // Clients SHOULD handle this by sending a new ClientHello with a cookie
       // in response to the new HelloVerifyRequest."
-      static Test::Result test_rotated_cookie_secret_produces_fresh_hello_verify_request() {
-         Test::Result result("DTLS fresh HelloVerifyRequest after cookie secret rotation");
+      // RFC 6347 4.2.1:
+      //    If a server receives a ClientHello with an invalid cookie, it SHOULD
+      //    treat it the same as a ClientHello with no cookie.
+      //
+      // A cookie that was valid stops being so when the server changes its
+      // cookie secret, and when it gets older than the policy lets it.
+      static Test::Result test_stale_cookie_produces_fresh_hello_verify_request(const std::string& why) {
+         Test::Result result("DTLS fresh HelloVerifyRequest for a cookie that has " + why);
 
-         const auto rng = Test::new_shared_rng("dtls-core-rotated-cookie-secret");
+         const auto rng = Test::new_shared_rng("dtls-core-stale-cookie");
          auto assoc = make_association(result, rng);
          auto& client = *assoc->client;
          auto& server = *assoc->server;
@@ -1005,9 +1029,16 @@ class DTLS_Core_Regression_Tests final : public Test {
                              contains_dtls_handshake_type(s2c, Botan::TLS::Handshake_Type::HelloVerifyRequest));
          deliver(result, "hello verify request", s2c, client);
 
-         // The cookie the client is about to present is now signed under a
-         // secret the server no longer uses.
-         assoc->creds->rotate_cookie_secret();
+         if(why == "outlived the cookie secret") {
+            // The cookie the client is about to present is now signed under a
+            // secret the server no longer uses.
+            assoc->creds->rotate_cookie_secret();
+         } else if(why == "expired") {
+            assoc->server_cb->advance_wall_clock(assoc->server_policy->dtls_cookie_lifetime().value() +
+                                                 std::chrono::seconds(1));
+         } else {
+            throw Test_Error("Unknown reason for a cookie to be stale");
+         }
 
          deliver(result, "client hello 2 carrying the stale cookie", c2s, server);
          result.test_is_true("server re-challenges with a fresh HelloVerifyRequest",
@@ -1018,7 +1049,7 @@ class DTLS_Core_Regression_Tests final : public Test {
             return result;
          }
 
-         deliver(result, "client hello 3 carrying the rotated cookie", c2s, server);
+         deliver(result, "client hello 3 carrying the fresh cookie", c2s, server);
          deliver(result, "server handshake flight", s2c, client);
          deliver(result, "client final flight", c2s, server);
          deliver(result, "server final flight", s2c, client);
@@ -2041,6 +2072,119 @@ class DTLS_Core_Regression_Tests final : public Test {
          return result;
       }
 
+      static Test::Result test_cookie_lifetime_in_a_text_policy() {
+         Test::Result result("DTLS cookie lifetime in a text policy");
+
+         using std::chrono::seconds;
+
+         const auto lifetime_under = [](std::string_view text) {
+            return Botan::TLS::Text_Policy(text).dtls_cookie_lifetime();
+         };
+
+         result.test_is_true("the default when not set", lifetime_under("") == seconds(60));
+         result.test_is_true("given in seconds", lifetime_under("dtls_cookie_lifetime = 5") == seconds(5));
+         result.test_is_true("zero is a lifetime too", lifetime_under("dtls_cookie_lifetime = 0") == seconds(0));
+         result.test_is_false("none for no expiry", lifetime_under("dtls_cookie_lifetime = none").has_value());
+
+         return result;
+      }
+
+      // The cookie exchange that opens a restart is held to the same lifetime
+      // as the one that opens a new association. A ClientHello recorded from
+      // a restart in the past, cookie and all, is to the server a client that
+      // took its time to answer.
+      enum class Late_Cookie : uint8_t { AtTheEndOfItsLifetime, PastItsLifetime, WithoutALifetime };
+
+      static Test::Result test_epoch0_restart_with_a_late_cookie(Late_Cookie late) {
+         using std::chrono::seconds;
+
+         const seconds default_lifetime = Botan::TLS::Policy().dtls_cookie_lifetime().value();
+
+         DTLS_Policy_Options policy_opts;
+         std::string when;
+         seconds delay(0);
+
+         switch(late) {
+            case Late_Cookie::AtTheEndOfItsLifetime:
+               when = "at the end of its lifetime";
+               delay = default_lifetime;
+               break;
+            case Late_Cookie::PastItsLifetime:
+               when = "past its lifetime";
+               delay = default_lifetime + seconds(1);
+               break;
+            case Late_Cookie::WithoutALifetime:
+               when = "long after, under a policy without cookie expiry";
+               policy_opts.cookies_expire = false;
+               delay = std::chrono::hours(10 * 365 * 24);
+               break;
+         }
+
+         Test::Result result("DTLS epoch-zero restart with a cookie returned " + when);
+
+         const bool expired = (late == Late_Cookie::PastItsLifetime);
+
+         result.test_u64_eq("default cookie lifetime", default_lifetime.count(), 60);
+
+         const auto rng = Test::new_shared_rng("dtls-core-epoch0-restart-late-cookie");
+
+         DTLS_Association_Options opts;
+         opts.policy = std::make_shared<DTLS_PSK_Policy>(std::move(policy_opts));
+         opts.client_sessions = std::make_shared<Botan::TLS::Session_Manager_Noop>();
+         auto assoc = make_association(result, rng, opts);
+         auto& server = *assoc->server;
+         auto& s2c = assoc->s2c;
+
+         if(!complete_dtls_handshake(result, *assoc)) {
+            return result;
+         }
+
+         std::vector<uint8_t> c2s;
+         std::vector<uint8_t> client2_recv;
+         const auto client2_cb = std::make_shared<DTLS_Test_Callbacks>(result, c2s, client2_recv);
+         auto client2 = make_dtls_client(client2_cb, assoc->client_sessions, assoc->creds, assoc->client_policy, rng);
+
+         s2c.clear();
+         deliver(result, "restart ClientHello", c2s, server);
+         const auto first_hello_verify_request = s2c;
+         deliver(result, "restart HelloVerifyRequest", s2c, *client2);
+
+         assoc->server_cb->advance_wall_clock(delay);
+
+         deliver(result, "late ClientHello with cookie", c2s, server);
+
+         if(expired) {
+            if(!result.test_is_true("the server asks again",
+                                    dtls_handshake_types(s2c) == std::vector<Botan::TLS::Handshake_Type>{
+                                                                    Botan::TLS::Handshake_Type::HelloVerifyRequest})) {
+               return result;
+            }
+            result.test_is_true("with a cookie of its own time", s2c != first_hello_verify_request);
+            result.test_is_true("the association is still active", server.is_active());
+            result.test_sz_eq("no new session", assoc->server_cb->sessions_established(), 1);
+
+            // A client that really was that slow loses a round trip, not
+            // the restart
+            deliver(result, "second HelloVerifyRequest", s2c, *client2);
+            deliver(result, "ClientHello with the second cookie", c2s, server);
+         }
+
+         if(!result.test_is_true("the server takes up the restart",
+                                 contains_dtls_handshake_type(s2c, Botan::TLS::Handshake_Type::ServerHello))) {
+            return result;
+         }
+
+         deliver(result, "server handshake flight", s2c, *client2);
+         deliver(result, "client final flight", c2s, server);
+         deliver(result, "server final flight", s2c, *client2);
+
+         result.test_is_true("restarted client became active", client2->is_active());
+         result.test_is_true("server is active", server.is_active());
+         result.test_sz_eq("server established the replacement session", assoc->server_cb->sessions_established(), 2);
+
+         return result;
+      }
+
       static Test::Result test_epoch0_client_hello_retransmit_while_restart_pending() {
          Test::Result result("DTLS epoch-zero ClientHello retransmit while restart pending");
 
@@ -2727,7 +2871,8 @@ class DTLS_Core_Regression_Tests final : public Test {
                  test_retransmitted_epoch_transition_flight_includes_ccs(),
                  test_lost_hello_verify_request_retransmits(),
                  test_duplicate_hello_verify_request_is_tolerated(),
-                 test_rotated_cookie_secret_produces_fresh_hello_verify_request(),
+                 test_stale_cookie_produces_fresh_hello_verify_request("outlived the cookie secret"),
+                 test_stale_cookie_produces_fresh_hello_verify_request("expired"),
                  test_partial_server_flight_does_not_advance_client(),
                  test_lost_server_flight_retransmits(),
                  test_duplicate_server_flight_defers_to_timer(),
@@ -2751,6 +2896,10 @@ class DTLS_Core_Regression_Tests final : public Test {
                  test_lost_server_final_flight_retransmits(),
                  test_stale_client_hello_does_not_replace_active_handshake(),
                  test_epoch0_client_hello_retransmit_while_restart_pending(),
+                 test_epoch0_restart_with_a_late_cookie(Late_Cookie::AtTheEndOfItsLifetime),
+                 test_epoch0_restart_with_a_late_cookie(Late_Cookie::PastItsLifetime),
+                 test_epoch0_restart_with_a_late_cookie(Late_Cookie::WithoutALifetime),
+                 test_cookie_lifetime_in_a_text_policy(),
                  test_rejected_epoch0_client_hello_does_not_block_restart(),
                  test_reordered_retransmitted_final_flight(),
                  test_empty_old_handshake_fragment_does_not_retransmit(),

@@ -15,6 +15,10 @@
 #include <botan/tls_session.h>
 #include <botan/tls_version.h>
 #include <botan/internal/hex_array.h>
+#include <chrono>
+#include <optional>
+#include <span>
+#include <string_view>
 #include <vector>
 
 namespace Botan {
@@ -79,16 +83,54 @@ std::vector<Group_Params> groups_usable_in_version(std::span<const Group_Params>
 bool group_may_be_ecc(Group_Params group);
 
 /**
- * Compute a cookie value from the ClientHello and the client's identity. Used
- * by both the DTLS 1.2 HelloVerifyRequest and the DTLS 1.3 HelloRetryRequest
- * cookie extension.
+ * Create the cookie a DTLS server answers a ClientHello with. Used by both the
+ * DTLS 1.2 HelloVerifyRequest and the DTLS 1.3 HelloRetryRequest cookie
+ * extension.
  *
- * Note: Currently, Botan does not support proper stateless handling of
- *       HelloVerifyRequest/HelloRetryRequest messages using Cookies.
+ * The cookie holds the time @p now and a MAC under @p cookie_secret over that
+ * time, the ClientHello and the client's identity. A server can therefore
+ * check it, with verify_dtls_cookie(), without having kept anything.
+ *
+ * A server answering a ClientHello that arrived on an association it holds
+ * (RFC 6347 4.2.8) passes as @p association a value which that association
+ * alone has. The cookie then names the association, for
+ * verify_dtls_cookie_for_association() to check. Otherwise @p association is
+ * empty.
  */
-std::vector<uint8_t> calculate_cookie(std::span<const uint8_t> client_hello_bits,
-                                      std::string_view client_identity,
-                                      std::span<const uint8_t> cookie_secret);
+BOTAN_TEST_API std::vector<uint8_t> calculate_cookie(std::span<const uint8_t> client_hello_bits,
+                                                     std::string_view client_identity,
+                                                     std::span<const uint8_t> cookie_secret,
+                                                     std::chrono::system_clock::time_point now,
+                                                     std::span<const uint8_t> association = {});
+
+/**
+ * Check a cookie returned in a ClientHello against what calculate_cookie()
+ * issues for that ClientHello, identity and secret.
+ *
+ * The cookie must also have been issued no more than @p lifetime away from
+ * @p now. Without a @p lifetime a cookie of any age is accepted.
+ *
+ * Which association the cookie names, if any, makes no difference here: it
+ * shows the client reachable all the same.
+ */
+BOTAN_TEST_API bool verify_dtls_cookie(std::span<const uint8_t> cookie,
+                                       std::span<const uint8_t> client_hello_bits,
+                                       std::string_view client_identity,
+                                       std::span<const uint8_t> cookie_secret,
+                                       std::chrono::system_clock::time_point now,
+                                       std::optional<std::chrono::seconds> lifetime);
+
+/**
+ * As verify_dtls_cookie(), and the cookie must also be one that
+ * calculate_cookie() issued for @p association, which cannot be empty.
+ */
+BOTAN_TEST_API bool verify_dtls_cookie_for_association(std::span<const uint8_t> cookie,
+                                                       std::span<const uint8_t> client_hello_bits,
+                                                       std::string_view client_identity,
+                                                       std::span<const uint8_t> cookie_secret,
+                                                       std::chrono::system_clock::time_point now,
+                                                       std::optional<std::chrono::seconds> lifetime,
+                                                       std::span<const uint8_t> association);
 
 /**
  * Decode the DER encoded SubjectPublicKeyInfo of a raw public key (RFC 7250)
