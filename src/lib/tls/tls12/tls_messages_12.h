@@ -11,6 +11,7 @@
 
 #include <botan/secmem.h>
 #include <botan/tls_messages.h>
+#include <chrono>
 
 #if defined(BOTAN_HAS_TLS_DOWNGRADE_SUPPORT)
    #include <botan/tls_messages_13.h>
@@ -29,9 +30,19 @@ class BOTAN_UNSTABLE_API Hello_Verify_Request final : public Hello_Verify_Reques
    public:
       using Hello_Verify_Request_Shim::Hello_Verify_Request_Shim;
 
+      /**
+      * Create a HelloVerifyRequest with a cookie for this ClientHello and
+      * client identity, issued at the time @p now
+      *
+      * A server which holds an association with the client's address
+      * identifies that association with @p association, and the cookie then
+      * names it. See calculate_cookie().
+      */
       Hello_Verify_Request(std::span<const uint8_t> client_hello_bits,
                            std::string_view client_identity,
-                           std::span<const uint8_t> cookie_secret);
+                           std::span<const uint8_t> cookie_secret,
+                           std::chrono::system_clock::time_point now,
+                           std::span<const uint8_t> association = {});
 
       std::vector<uint8_t> serialize() const override;
 };

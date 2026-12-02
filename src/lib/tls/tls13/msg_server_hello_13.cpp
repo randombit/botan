@@ -479,8 +479,10 @@ Hello_Retry_Request::Hello_Retry_Request(const Client_Hello_13& ch,
             "Since Botan 3.13 DTLS server requires tls_peer_network_identity() return a non-empty value");
       }
 
-      m_data->extensions().add(new Cookie(
-         calculate_cookie(ch.cookie_input_data(), client_identity, credentials_manager.dtls_cookie_secret())));
+      m_data->extensions().add(new Cookie(calculate_cookie(ch.cookie_input_data(),
+                                                           client_identity,
+                                                           credentials_manager.dtls_cookie_secret(),
+                                                           cb.tls_current_timestamp())));
    }
 
    // NOLINTEND(*-owning-memory)

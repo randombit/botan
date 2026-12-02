@@ -17,7 +17,6 @@
 #include <botan/tls_messages_12.h>
 #include <botan/tls_policy.h>
 #include <botan/tls_version.h>
-#include <botan/internal/ct_utils.h>
 #include <botan/internal/stl_util.h>
 #include <botan/internal/tls_handshake_state.h>
 #include <botan/internal/tls_messages_internal.h>
@@ -560,10 +559,23 @@ void Server_Impl_12::process_client_hello_msg(Server_Handshake_State& pending_st
          throw Invalid_State(
             "Since Botan 3.13 DTLS server requires tls_peer_network_identity() return a non-empty value");
       }
-      const Hello_Verify_Request verify(
-         pending_state.client_hello().cookie_input_data(), client_identity, cookie_secret);
 
-      if(!CT::is_equal<uint8_t>(pending_state.client_hello().cookie(), verify.cookie()).as_bool()) {
+      const auto now = callbacks().tls_current_timestamp();
+
+      // RFC 6347 4.2.1:
+      //    If a server receives a ClientHello with an invalid cookie, it
+      //    SHOULD treat it the same as a ClientHello with no cookie.
+      //
+      // That includes a cookie which was valid once but has since expired.
+      if(!verify_dtls_cookie(pending_state.client_hello().cookie(),
+                             pending_state.client_hello().cookie_input_data(),
+                             client_identity,
+                             cookie_secret,
+                             now,
+                             policy().dtls_cookie_lifetime())) {
+         const Hello_Verify_Request verify(
+            pending_state.client_hello().cookie_input_data(), client_identity, cookie_secret, now);
+
          if(epoch0_restart) {
             pending_state.handshake_io().send_under_epoch(verify, 0);
          } else {
