@@ -1,0 +1,66 @@
+# RFC 6347 4.2.1 has a server answer a ClientHello under the record sequence
+# number that ClientHello arrived with, so that a client going through more
+# than one cookie exchange never sees two records with the same number. A
+# server that counts its own records from zero gets this right by accident
+# for as long as nothing is lost. Here the client's first ClientHello never
+# arrives, and its retransmission has record sequence number 1.
+#
+# Nothing in these two cases is particular to Botan. They are here and not in
+# plzn's suite because the other libraries plzn runs have yet to be looked at:
+# OpenSSL and LibreSSL number the HelloVerifyRequest from zero regardless.
+
+plzn tls "botan/dtls12-hello-record-sequence/hello-verify-request" {
+  syntax 1.2
+  rfc 6347 section 4.2.1
+  chain: [ecdsa_p256]
+  uut server {
+    versions: [dtls12]
+  }
+  flow {
+    send ClientHello
+    hold_flight
+    retransmit_flight
+    recv HelloVerifyRequest { record_seq: 1, message_seq: 0 }
+    send ClientHello
+    recv ServerHello
+    recv ServerHelloDone
+    send ClientKeyExchange
+    send ChangeCipherSpec
+    send Finished
+    recv ChangeCipherSpec
+    recv Finished
+    send AppData
+    recv AppData
+  }
+  expect ok
+  assert no_duplicate_record_seqnums
+}
+
+# The same goes for the ServerHello that ends the cookie exchange. The
+# ClientHello it answers is the third record the client wrote.
+plzn tls "botan/dtls12-hello-record-sequence/server-hello" {
+  syntax 1.2
+  rfc 6347 section 4.2.1
+  chain: [ecdsa_p256]
+  uut server {
+    versions: [dtls12]
+  }
+  flow {
+    send ClientHello
+    hold_flight
+    retransmit_flight
+    recv HelloVerifyRequest
+    send ClientHello
+    recv ServerHello { record_seq: 2, message_seq: 1 }
+    recv ServerHelloDone
+    send ClientKeyExchange
+    send ChangeCipherSpec
+    send Finished
+    recv ChangeCipherSpec
+    recv Finished
+    send AppData
+    recv AppData
+  }
+  expect ok
+  assert no_duplicate_record_seqnums
+}
