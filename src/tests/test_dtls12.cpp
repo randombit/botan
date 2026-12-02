@@ -75,7 +75,20 @@ class DTLS_Test_Callbacks final : public Botan::TLS::Callbacks {
       }
 
       // A DTLS server requires a non-empty peer identity to bind the cookie to.
-      std::string tls_peer_network_identity() override { return "test-peer"; }
+      std::string tls_peer_network_identity() override { return m_peer_network_identity; }
+
+      // For a server whose application does not say who its peer is
+      void set_peer_network_identity(std::string identity) { m_peer_network_identity = std::move(identity); }
+
+      void tls_dtls_peer_restarted(std::span<const uint8_t> client_hello_record) override {
+         ++m_peer_restarts;
+         m_restart_record.assign(client_hello_record.begin(), client_hello_record.end());
+      }
+
+      size_t peer_restarts() const { return m_peer_restarts; }
+
+      // The record handed over by the most recent restart
+      const std::vector<uint8_t>& restart_record() const { return m_restart_record; }
 
       void tls_session_established(const Botan::TLS::Session_Summary& session) override {
          m_session_was_resumption = session.was_resumption();
@@ -142,6 +155,9 @@ class DTLS_Test_Callbacks final : public Botan::TLS::Callbacks {
       Test::Result& m_result;
       std::vector<uint8_t>& m_outbound;
       std::vector<uint8_t>& m_received;
+      std::string m_peer_network_identity = "test-peer";
+      size_t m_peer_restarts = 0;
+      std::vector<uint8_t> m_restart_record;
       size_t m_sessions_established = 0;
       size_t m_alerts = 0;
       std::optional<Botan::TLS::Alert> m_last_alert;
@@ -165,6 +181,9 @@ class DTLS_PSK_Credentials final : public Botan::Credentials_Manager {
 
          if(type == "tls-server" && context == "dtls-cookie-secret") {
             ++m_dtls_cookie_secret_requests;
+            if(m_cookie_secret_withheld) {
+               return Botan::SymmetricKey();
+            }
             return m_cookie_secret_rotated ? Botan::SymmetricKey("0123456789ABCDEF0123456789ABCDEF")
                                            : Botan::SymmetricKey("4AEA5EAD279CADEB537A594DA0E9DE3A");
          }
@@ -180,9 +199,14 @@ class DTLS_PSK_Credentials final : public Botan::Credentials_Manager {
 
       void rotate_cookie_secret() { m_cookie_secret_rotated = true; }
 
+      // From here on behave as an application that has set no cookie secret,
+      // or as one that has set it again
+      void withhold_cookie_secret(bool withheld = true) { m_cookie_secret_withheld = withheld; }
+
    private:
       size_t m_dtls_cookie_secret_requests = 0;
       bool m_cookie_secret_rotated = false;
+      bool m_cookie_secret_withheld = false;
 };
 
 // Settings a test wants to differ from the shared PSK-over-DTLS baseline. The
@@ -191,8 +215,6 @@ class DTLS_PSK_Credentials final : public Botan::Credentials_Manager {
 // below defer to.
 struct DTLS_Policy_Options final {
       std::optional<size_t> max_retransmissions;
-      std::optional<std::string> cipher;
-      bool cookies_expire = true;
       bool allow_epoch0_restart = true;
       bool require_cookie_exchange = true;
       bool reuse_session_tickets = false;
@@ -217,7 +239,7 @@ class DTLS_PSK_Policy final : public DTLS12_Policy {
    public:
       DTLS_PSK_Policy() = default;
 
-      explicit DTLS_PSK_Policy(DTLS_Policy_Options opts) : m_opts(std::move(opts)) {}
+      explicit DTLS_PSK_Policy(const DTLS_Policy_Options& opts) : m_opts(opts) {}
 
       std::optional<size_t> dtls_maximum_retransmissions() const override {
          // TODO(C++23) std::optional::or_else
@@ -232,21 +254,10 @@ class DTLS_PSK_Policy final : public DTLS12_Policy {
 
       std::vector<std::string> allowed_key_exchange_methods() const override { return {"PSK"}; }
 
-      std::vector<std::string> allowed_ciphers() const override {
-         if(m_opts.cipher.has_value()) {
-            return {m_opts.cipher.value()};
-         }
-         return Botan::TLS::Policy::allowed_ciphers();
-      }
-
       bool allow_dtls_epoch0_restart() const override { return m_opts.allow_epoch0_restart; }
 
-      std::optional<std::chrono::seconds> dtls_cookie_lifetime() const override {
-         if(!m_opts.cookies_expire) {
-            return std::nullopt;
-         }
-         return Botan::TLS::Policy::dtls_cookie_lifetime();
-      }
+      // For a test that changes its mind while a server is using the policy
+      void set_allow_dtls_epoch0_restart(bool allow) { m_opts.allow_epoch0_restart = allow; }
 
       bool dtls_server_require_cookie_exchange() const override { return m_opts.require_cookie_exchange; }
 
@@ -270,14 +281,7 @@ class DTLS_PSK_Policy final : public DTLS12_Policy {
 std::shared_ptr<DTLS_PSK_Policy> dtls_policy_with_max_retransmissions(size_t limit) {
    DTLS_Policy_Options opts;
    opts.max_retransmissions = limit;
-   return std::make_shared<DTLS_PSK_Policy>(std::move(opts));
-}
-
-std::shared_ptr<DTLS_PSK_Policy> dtls_policy_with_cipher(std::string cipher, bool allow_epoch0_restart) {
-   DTLS_Policy_Options opts;
-   opts.cipher = std::move(cipher);
-   opts.allow_epoch0_restart = allow_epoch0_restart;
-   return std::make_shared<DTLS_PSK_Policy>(std::move(opts));
+   return std::make_shared<DTLS_PSK_Policy>(opts);
 }
 
 // allow_dtls_epoch0_restart() off, which is the Policy default and the
@@ -285,7 +289,7 @@ std::shared_ptr<DTLS_PSK_Policy> dtls_policy_with_cipher(std::string cipher, boo
 std::shared_ptr<DTLS_PSK_Policy> dtls_policy_without_epoch0_restart() {
    DTLS_Policy_Options opts;
    opts.allow_epoch0_restart = false;
-   return std::make_shared<DTLS_PSK_Policy>(std::move(opts));
+   return std::make_shared<DTLS_PSK_Policy>(opts);
 }
 
 // Without the cookie exchange the client's flight carries the same message
@@ -293,7 +297,7 @@ std::shared_ptr<DTLS_PSK_Policy> dtls_policy_without_epoch0_restart() {
 std::shared_ptr<DTLS_PSK_Policy> dtls_policy_without_cookie_exchange() {
    DTLS_Policy_Options opts;
    opts.require_cookie_exchange = false;
-   return std::make_shared<DTLS_PSK_Policy>(std::move(opts));
+   return std::make_shared<DTLS_PSK_Policy>(opts);
 }
 
 // So that a test's own find() call does not consume the ticket it is checking
@@ -301,7 +305,7 @@ std::shared_ptr<DTLS_PSK_Policy> dtls_policy_without_cookie_exchange() {
 std::shared_ptr<DTLS_PSK_Policy> dtls_policy_reusing_session_tickets() {
    DTLS_Policy_Options opts;
    opts.reuse_session_tickets = true;
-   return std::make_shared<DTLS_PSK_Policy>(std::move(opts));
+   return std::make_shared<DTLS_PSK_Policy>(opts);
 }
 
 std::unique_ptr<Botan::TLS::Client> make_dtls_client(const std::shared_ptr<Botan::TLS::Callbacks>& callbacks,
@@ -393,9 +397,11 @@ struct DTLS_Association final {
       std::shared_ptr<Botan::TLS::Session_Manager> client_sessions;
       std::shared_ptr<Botan::TLS::Session_Manager> server_sessions;
       std::shared_ptr<DTLS_PSK_Credentials> creds;
-      // Retained so that a test can attach a further client to this server.
+      // Retained so that a test can attach a further client to this server,
+      // or put another server in its place.
       std::shared_ptr<const Botan::TLS::Policy> client_policy;
       std::shared_ptr<const Botan::TLS::Policy> server_policy;
+      std::shared_ptr<Botan::RandomNumberGenerator> rng;
       std::unique_ptr<Botan::TLS::Server> server;
       std::unique_ptr<Botan::TLS::Client> client;
 
@@ -435,7 +441,6 @@ struct DTLS_Association final {
 // ServerHello session ID cannot identify.
 struct DTLS_Association_Options final {
       std::shared_ptr<const Botan::TLS::Policy> policy;
-      std::shared_ptr<const Botan::TLS::Policy> client_policy;
       std::shared_ptr<Botan::TLS::Session_Manager> client_sessions;
       bool stateless_tickets = false;
       // For tests whose subject is a fatal alert, which otherwise fails the
@@ -450,7 +455,8 @@ std::unique_ptr<DTLS_Association> make_association(Test::Result& result,
 
    const auto policy = opts.policy ? opts.policy : std::make_shared<DTLS_PSK_Policy>();
    assoc->server_policy = policy;
-   assoc->client_policy = opts.client_policy ? opts.client_policy : policy;
+   assoc->client_policy = policy;
+   assoc->rng = rng;
    assoc->creds = std::make_shared<DTLS_PSK_Credentials>();
 
    if(opts.stateless_tickets) {
@@ -564,6 +570,79 @@ std::vector<uint8_t> empty_dtls_handshake_fragment(Botan::TLS::Handshake_Type ty
       Botan::TLS::Record_Type::Handshake, 0, dtls_handshake_fragment(type, message_length, message_sequence, 0, {}));
 }
 
+std::vector<Botan::TLS::Handshake_Type> dtls_handshake_types(const std::vector<uint8_t>& records) {
+   // Lightweight test-only DTLS record inspection. This deliberately
+   // looks only at unencrypted handshake records, so labels like
+   // "retransmitted HelloVerifyRequest" are backed by wire data without
+   // turning the test into a second DTLS implementation.
+   constexpr size_t dtls_header_len = 13;
+   constexpr size_t dtls_handshake_header_len = 12;
+
+   std::vector<Botan::TLS::Handshake_Type> types;
+
+   size_t offset = 0;
+   while(offset + dtls_header_len <= records.size()) {
+      const auto record_type = static_cast<Botan::TLS::Record_Type>(records[offset]);
+      const size_t record_len =
+         static_cast<size_t>((static_cast<uint16_t>(records[offset + 11]) << 8) | records[offset + 12]);
+      const size_t record_end = offset + dtls_header_len + record_len;
+
+      if(record_end > records.size()) {
+         break;
+      }
+
+      if(record_type == Botan::TLS::Record_Type::Handshake) {
+         size_t hs_offset = offset + dtls_header_len;
+         while(hs_offset + dtls_handshake_header_len <= record_end) {
+            const auto handshake_type = static_cast<Botan::TLS::Handshake_Type>(records[hs_offset]);
+            const size_t fragment_len = (static_cast<size_t>(records[hs_offset + 9]) << 16) |
+                                        (static_cast<size_t>(records[hs_offset + 10]) << 8) | records[hs_offset + 11];
+            const size_t handshake_end = hs_offset + dtls_handshake_header_len + fragment_len;
+
+            if(handshake_end > record_end) {
+               break;
+            }
+
+            types.push_back(handshake_type);
+            hs_offset = handshake_end;
+         }
+      }
+
+      offset = record_end;
+   }
+
+   return types;
+}
+
+bool contains_dtls_handshake_type(const std::vector<uint8_t>& records, Botan::TLS::Handshake_Type expected) {
+   for(const auto type : dtls_handshake_types(records)) {
+      if(type == expected) {
+         return true;
+      }
+   }
+
+   return false;
+}
+
+// Time comes solely from the synthetic clock, so advancing it by the
+// reported remaining time must expire the retransmission timer.
+void fire_retransmission_timer(Test::Result& result,
+                               DTLS_Test_Callbacks& cb,
+                               Botan::TLS::Channel& channel,
+                               const std::vector<uint8_t>& outbound) {
+   const auto remaining = channel.next_retransmission_timeout();
+   if(!remaining.has_value()) {
+      result.test_failure("DTLS retransmission timer was not armed");
+      return;
+   }
+
+   cb.advance_clock_ms(static_cast<uint64_t>(remaining->count()));
+
+   if(!channel.timeout_check() || outbound.empty()) {
+      result.test_failure("DTLS retransmit was not produced");
+   }
+}
+
 /*
 These tests exercise the DTLS core without opening real UDP sockets. The test
 callbacks collect bytes emitted by TLS::Client/TLS::Server, and deliver() feeds
@@ -615,51 +694,6 @@ class DTLS_Core_Regression_Tests final : public Test {
          return record;
       }
 
-      static std::vector<Botan::TLS::Handshake_Type> dtls_handshake_types(const std::vector<uint8_t>& records) {
-         // Lightweight test-only DTLS record inspection. This deliberately
-         // looks only at unencrypted handshake records, so labels like
-         // "retransmitted HelloVerifyRequest" are backed by wire data without
-         // turning the test into a second DTLS implementation.
-         constexpr size_t dtls_header_len = 13;
-         constexpr size_t dtls_handshake_header_len = 12;
-
-         std::vector<Botan::TLS::Handshake_Type> types;
-
-         size_t offset = 0;
-         while(offset + dtls_header_len <= records.size()) {
-            const auto record_type = static_cast<Botan::TLS::Record_Type>(records[offset]);
-            const size_t record_len =
-               static_cast<size_t>((static_cast<uint16_t>(records[offset + 11]) << 8) | records[offset + 12]);
-            const size_t record_end = offset + dtls_header_len + record_len;
-
-            if(record_end > records.size()) {
-               break;
-            }
-
-            if(record_type == Botan::TLS::Record_Type::Handshake) {
-               size_t hs_offset = offset + dtls_header_len;
-               while(hs_offset + dtls_handshake_header_len <= record_end) {
-                  const auto handshake_type = static_cast<Botan::TLS::Handshake_Type>(records[hs_offset]);
-                  const size_t fragment_len = (static_cast<size_t>(records[hs_offset + 9]) << 16) |
-                                              (static_cast<size_t>(records[hs_offset + 10]) << 8) |
-                                              records[hs_offset + 11];
-                  const size_t handshake_end = hs_offset + dtls_handshake_header_len + fragment_len;
-
-                  if(handshake_end > record_end) {
-                     break;
-                  }
-
-                  types.push_back(handshake_type);
-                  hs_offset = handshake_end;
-               }
-            }
-
-            offset = record_end;
-         }
-
-         return types;
-      }
-
       static std::vector<Botan::TLS::Record_Type> dtls_record_types(const std::vector<uint8_t>& records) {
          constexpr size_t dtls_header_len = 13;
 
@@ -683,17 +717,6 @@ class DTLS_Core_Regression_Tests final : public Test {
          return types;
       }
 
-      static bool contains_dtls_handshake_type(const std::vector<uint8_t>& records,
-                                               Botan::TLS::Handshake_Type expected) {
-         for(const auto type : dtls_handshake_types(records)) {
-            if(type == expected) {
-               return true;
-            }
-         }
-
-         return false;
-      }
-
       static bool contains_dtls_record_type(const std::vector<uint8_t>& records, Botan::TLS::Record_Type expected) {
          for(const auto type : dtls_record_types(records)) {
             if(type == expected) {
@@ -702,25 +725,6 @@ class DTLS_Core_Regression_Tests final : public Test {
          }
 
          return false;
-      }
-
-      // Time comes solely from the synthetic clock, so advancing it by the
-      // reported remaining time must expire the retransmission timer.
-      static void fire_retransmission_timer(Test::Result& result,
-                                            DTLS_Test_Callbacks& cb,
-                                            Botan::TLS::Channel& channel,
-                                            std::vector<uint8_t>& outbound) {
-         const auto remaining = channel.next_retransmission_timeout();
-         if(!remaining.has_value()) {
-            result.test_failure("DTLS retransmission timer was not armed");
-            return;
-         }
-
-         cb.advance_clock_ms(static_cast<uint64_t>(remaining->count()));
-
-         if(!channel.timeout_check() || outbound.empty()) {
-            result.test_failure("DTLS retransmit was not produced");
-         }
       }
 
       static Test::Result test_timeout_check_paces_retransmissions() {
@@ -1351,78 +1355,6 @@ class DTLS_Core_Regression_Tests final : public Test {
          return result;
       }
 
-      // Epoch numbers restart after an epoch-0 restart, so a retirement time
-      // recorded for the first association's epoch 1 must not expire the second
-      // association's epoch 1. Regression test: it previously did, and past the
-      // retention window the restarted handshake could not complete at all.
-      static Test::Result test_epoch_retirement_does_not_outlive_a_restart() {
-         Test::Result result("DTLS epoch retention window survives an association restart");
-
-         auto rng = Test::new_shared_rng("dtls-core-epoch-retirement-restart");
-         auto policy = std::make_shared<DTLS_PSK_Policy>();
-         auto creds = std::make_shared<DTLS_PSK_Credentials>();
-         const auto server_sessions = std::make_shared<Botan::TLS::Session_Manager_In_Memory>(rng);
-
-         std::vector<uint8_t> s2c;
-         std::vector<uint8_t> server_recv;
-         const auto server_callbacks = std::make_shared<DTLS_Test_Callbacks>(result, s2c, server_recv);
-         Botan::TLS::Server server(server_callbacks, server_sessions, creds, policy, rng, true);
-
-         // Drive a full handshake plus a renegotiation, which advances the
-         // server to epoch 2 and so retires its epoch 1.
-         const auto associate = [&](const std::string& label, bool renegotiate) {
-            std::vector<uint8_t> c2s;
-            std::vector<uint8_t> client_recv;
-            const auto client_callbacks = std::make_shared<DTLS_Test_Callbacks>(result, c2s, client_recv);
-            auto client = std::make_shared<Botan::TLS::Client>(client_callbacks,
-                                                               std::make_shared<Botan::TLS::Session_Manager_Noop>(),
-                                                               creds,
-                                                               policy,
-                                                               rng,
-                                                               Botan::TLS::Server_Information("localhost"),
-                                                               Botan::TLS::Protocol_Version::DTLS_V12);
-
-            deliver(result, label + " client hello 1", c2s, server);
-            deliver(result, label + " hello verify request", s2c, *client);
-            deliver(result, label + " client hello 2", c2s, server);
-            deliver(result, label + " server handshake flight", s2c, *client);
-            deliver(result, label + " client final flight", c2s, server);
-            deliver(result, label + " server final flight", s2c, *client);
-
-            result.test_is_true(label + " client became active", client->is_active());
-            result.test_is_true(label + " server became active", server.is_active());
-
-            if(renegotiate) {
-               result.test_no_throw(label + " renegotiates", [&] { client->renegotiate(true); });
-               deliver(result, label + " renegotiation client hello", c2s, server);
-               deliver(result, label + " renegotiation server flight", s2c, *client);
-               deliver(result, label + " renegotiation client final flight", c2s, server);
-               deliver(result, label + " renegotiation server final flight", s2c, *client);
-               result.test_is_true(label + " still active after renegotiation",
-                                   client->is_active() && server.is_active());
-            }
-
-            return client;
-         };
-
-         associate("first association", true);
-
-         // The renegotiation is what retires epoch 1, so the test is only
-         // meaningful if it actually happened.
-         result.test_sz_eq(
-            "handshake plus renegotiation established two sessions", server_callbacks->sessions_established(), 2);
-
-         // Well past the RFC 6347 4.1 retention window for the retired epoch 1.
-         server_callbacks->advance_clock_ms(5 * 60 * 1000);
-
-         s2c.clear();
-         associate("restarted association", false);
-
-         result.test_sz_eq("the restart established a third session", server_callbacks->sessions_established(), 3);
-
-         return result;
-      }
-
       // Poll the retransmission timer forward until the handshake gives up.
       static bool run_out_the_clock(DTLS_Test_Callbacks& cb, Botan::TLS::Channel& channel) {
          for(int i = 0; i < 200; ++i) {
@@ -1986,18 +1918,29 @@ class DTLS_Core_Regression_Tests final : public Test {
          result.test_is_false("client is waiting for server final flight", client.is_active());
          s2c.clear();  // simulate losing the server final flight
 
-         // A delayed retransmission of the cookie-bearing ClientHello has
-         // message_seq 1. It belongs to the completed handshake, whereas a
-         // genuinely new association starts at message_seq 0.
+         // A delayed retransmission of the cookie-bearing ClientHello belongs
+         // to the completed handshake. Its cookie is as valid as ever, but it
+         // was not issued on this association, which is the only kind the
+         // server takes for a client that lost the association and is starting
+         // over (RFC 6347 4.2.8).
          //
-         // It draws no response. Once the server has completed, the peer's last
-         // flight is the one ending in its Finished, so a peer still
-         // retransmitting a ClientHello cannot be asking for the final flight.
-         // Answering would also let a replayed epoch-zero record pull a flight
-         // out of the server without limit.
+         // It is answered like any ClientHello that arrives on an association,
+         // with a HelloVerifyRequest, and not with the final flight. Once the
+         // server has completed, the peer's last flight is the one ending in
+         // its Finished, so a peer still retransmitting a ClientHello cannot be
+         // asking for the final flight. Answering with that would also let a
+         // replayed epoch-zero record pull a flight out of the server without
+         // limit.
          deliver_copy(result, "stale client hello 2", cookie_client_hello, server);
          result.test_is_true("server remains active", server.is_active());
-         result.test_is_true("stale ClientHello draws no response", s2c.empty());
+         result.test_sz_eq("stale ClientHello is not a restart", assoc->server_cb->peer_restarts(), 0);
+         result.test_is_true("stale ClientHello draws a HelloVerifyRequest and nothing else",
+                             dtls_handshake_types(s2c) == std::vector<Botan::TLS::Handshake_Type>{
+                                                             Botan::TLS::Handshake_Type::HelloVerifyRequest});
+
+         // Which means nothing to a client that far into its handshake
+         deliver(result, "HelloVerifyRequest for the stale ClientHello", s2c, client);
+         result.test_is_true("client sends nothing in return", c2s.empty());
 
          // Recovery still works: the client's own retransmitted final flight is
          // what asks for the server's final flight, and it is authenticated.
@@ -2006,68 +1949,6 @@ class DTLS_Core_Regression_Tests final : public Test {
          result.test_is_true("client final flight still receives a response", !s2c.empty());
          deliver(result, "server final flight", s2c, client);
          result.test_is_true("client became active", client.is_active());
-
-         return result;
-      }
-
-      // A forged epoch-zero ClientHello that fails to parse must not leave a
-      // pending handshake behind that blocks the genuine restart
-      static Test::Result test_rejected_epoch0_client_hello_does_not_block_restart() {
-         Test::Result result("DTLS rejected epoch-zero ClientHello does not block a restart");
-
-         const auto rng = Test::new_shared_rng("dtls-core-rejected-epoch0-restart");
-         const auto policy = std::make_shared<DTLS_PSK_Policy>();
-         const auto creds = std::make_shared<DTLS_PSK_Credentials>();
-         const auto server_sessions = std::make_shared<Botan::TLS::Session_Manager_In_Memory>(rng);
-         const auto client_sessions = std::make_shared<Botan::TLS::Session_Manager_Noop>();
-
-         std::vector<uint8_t> s2c;
-         std::vector<uint8_t> server_recv;
-         const auto server_callbacks = std::make_shared<DTLS_Test_Callbacks>(result, s2c, server_recv);
-         Botan::TLS::Server server(server_callbacks, server_sessions, creds, policy, rng, true);
-
-         std::vector<uint8_t> c1_c2s;
-         std::vector<uint8_t> client1_recv;
-         const auto client1_callbacks = std::make_shared<DTLS_Test_Callbacks>(result, c1_c2s, client1_recv);
-         Botan::TLS::Client client1(client1_callbacks,
-                                    client_sessions,
-                                    creds,
-                                    policy,
-                                    rng,
-                                    Botan::TLS::Server_Information("localhost"),
-                                    Botan::TLS::Protocol_Version::DTLS_V12);
-
-         deliver(result, "client 1 hello", c1_c2s, server);
-         deliver(result, "client 1 hello verify request", s2c, client1);
-         deliver(result, "client 1 cookie-bearing hello", c1_c2s, server);
-         deliver(result, "client 1 server handshake flight", s2c, client1);
-         deliver(result, "client 1 final flight", c1_c2s, server);
-         deliver(result, "client 1 server final flight", s2c, client1);
-         result.test_is_true("server became active", server.is_active());
-
-         // A complete but empty ClientHello at message_seq 0
-         const auto forged =
-            unprotected_dtls_record(Botan::TLS::Record_Type::Handshake,
-                                    1000,
-                                    dtls_handshake_message(Botan::TLS::Handshake_Type::ClientHello, 0, {}));
-         result.test_no_throw("forged ClientHello is ignored", [&] { server.received_data(forged); });
-         result.test_is_true("server is still active", server.is_active());
-         s2c.clear();
-
-         std::vector<uint8_t> c2_c2s;
-         std::vector<uint8_t> client2_recv;
-         const auto client2_callbacks = std::make_shared<DTLS_Test_Callbacks>(result, c2_c2s, client2_recv);
-         const Botan::TLS::Client client2(client2_callbacks,
-                                          client_sessions,
-                                          creds,
-                                          policy,
-                                          rng,
-                                          Botan::TLS::Server_Information("localhost"),
-                                          Botan::TLS::Protocol_Version::DTLS_V12);
-
-         deliver(result, "client 2 hello", c2_c2s, server);
-         result.test_is_true("restart is answered with a HelloVerifyRequest",
-                             contains_dtls_handshake_type(s2c, Botan::TLS::Handshake_Type::HelloVerifyRequest));
 
          return result;
       }
@@ -2085,182 +1966,6 @@ class DTLS_Core_Regression_Tests final : public Test {
          result.test_is_true("given in seconds", lifetime_under("dtls_cookie_lifetime = 5") == seconds(5));
          result.test_is_true("zero is a lifetime too", lifetime_under("dtls_cookie_lifetime = 0") == seconds(0));
          result.test_is_false("none for no expiry", lifetime_under("dtls_cookie_lifetime = none").has_value());
-
-         return result;
-      }
-
-      // The cookie exchange that opens a restart is held to the same lifetime
-      // as the one that opens a new association. A ClientHello recorded from
-      // a restart in the past, cookie and all, is to the server a client that
-      // took its time to answer.
-      enum class Late_Cookie : uint8_t { AtTheEndOfItsLifetime, PastItsLifetime, WithoutALifetime };
-
-      static Test::Result test_epoch0_restart_with_a_late_cookie(Late_Cookie late) {
-         using std::chrono::seconds;
-
-         const seconds default_lifetime = Botan::TLS::Policy().dtls_cookie_lifetime().value();
-
-         DTLS_Policy_Options policy_opts;
-         std::string when;
-         seconds delay(0);
-
-         switch(late) {
-            case Late_Cookie::AtTheEndOfItsLifetime:
-               when = "at the end of its lifetime";
-               delay = default_lifetime;
-               break;
-            case Late_Cookie::PastItsLifetime:
-               when = "past its lifetime";
-               delay = default_lifetime + seconds(1);
-               break;
-            case Late_Cookie::WithoutALifetime:
-               when = "long after, under a policy without cookie expiry";
-               policy_opts.cookies_expire = false;
-               delay = std::chrono::hours(10 * 365 * 24);
-               break;
-         }
-
-         Test::Result result("DTLS epoch-zero restart with a cookie returned " + when);
-
-         const bool expired = (late == Late_Cookie::PastItsLifetime);
-
-         result.test_u64_eq("default cookie lifetime", default_lifetime.count(), 60);
-
-         const auto rng = Test::new_shared_rng("dtls-core-epoch0-restart-late-cookie");
-
-         DTLS_Association_Options opts;
-         opts.policy = std::make_shared<DTLS_PSK_Policy>(std::move(policy_opts));
-         opts.client_sessions = std::make_shared<Botan::TLS::Session_Manager_Noop>();
-         auto assoc = make_association(result, rng, opts);
-         auto& server = *assoc->server;
-         auto& s2c = assoc->s2c;
-
-         if(!complete_dtls_handshake(result, *assoc)) {
-            return result;
-         }
-
-         std::vector<uint8_t> c2s;
-         std::vector<uint8_t> client2_recv;
-         const auto client2_cb = std::make_shared<DTLS_Test_Callbacks>(result, c2s, client2_recv);
-         auto client2 = make_dtls_client(client2_cb, assoc->client_sessions, assoc->creds, assoc->client_policy, rng);
-
-         s2c.clear();
-         deliver(result, "restart ClientHello", c2s, server);
-         const auto first_hello_verify_request = s2c;
-         deliver(result, "restart HelloVerifyRequest", s2c, *client2);
-
-         assoc->server_cb->advance_wall_clock(delay);
-
-         deliver(result, "late ClientHello with cookie", c2s, server);
-
-         if(expired) {
-            if(!result.test_is_true("the server asks again",
-                                    dtls_handshake_types(s2c) == std::vector<Botan::TLS::Handshake_Type>{
-                                                                    Botan::TLS::Handshake_Type::HelloVerifyRequest})) {
-               return result;
-            }
-            result.test_is_true("with a cookie of its own time", s2c != first_hello_verify_request);
-            result.test_is_true("the association is still active", server.is_active());
-            result.test_sz_eq("no new session", assoc->server_cb->sessions_established(), 1);
-
-            // A client that really was that slow loses a round trip, not
-            // the restart
-            deliver(result, "second HelloVerifyRequest", s2c, *client2);
-            deliver(result, "ClientHello with the second cookie", c2s, server);
-         }
-
-         if(!result.test_is_true("the server takes up the restart",
-                                 contains_dtls_handshake_type(s2c, Botan::TLS::Handshake_Type::ServerHello))) {
-            return result;
-         }
-
-         deliver(result, "server handshake flight", s2c, *client2);
-         deliver(result, "client final flight", c2s, server);
-         deliver(result, "server final flight", s2c, *client2);
-
-         result.test_is_true("restarted client became active", client2->is_active());
-         result.test_is_true("server is active", server.is_active());
-         result.test_sz_eq("server established the replacement session", assoc->server_cb->sessions_established(), 2);
-
-         return result;
-      }
-
-      static Test::Result test_epoch0_client_hello_retransmit_while_restart_pending() {
-         Test::Result result("DTLS epoch-zero ClientHello retransmit while restart pending");
-
-         const auto rng = Test::new_shared_rng("dtls-core-pending-epoch0-restart");
-         const auto policy = std::make_shared<DTLS_PSK_Policy>();
-         const auto creds = std::make_shared<DTLS_PSK_Credentials>();
-         const auto server_sessions = std::make_shared<Botan::TLS::Session_Manager_In_Memory>(rng);
-         const auto client_sessions = std::make_shared<Botan::TLS::Session_Manager_Noop>();
-
-         std::vector<uint8_t> s2c;
-         std::vector<uint8_t> server_recv;
-         const auto server_callbacks = std::make_shared<DTLS_Test_Callbacks>(result, s2c, server_recv);
-         Botan::TLS::Server server(server_callbacks, server_sessions, creds, policy, rng, true);
-
-         std::vector<uint8_t> c1_c2s;
-         std::vector<uint8_t> client1_recv;
-         const auto client1_callbacks = std::make_shared<DTLS_Test_Callbacks>(result, c1_c2s, client1_recv);
-         Botan::TLS::Client client1(client1_callbacks,
-                                    client_sessions,
-                                    creds,
-                                    policy,
-                                    rng,
-                                    Botan::TLS::Server_Information("localhost"),
-                                    Botan::TLS::Protocol_Version::DTLS_V12);
-
-         deliver(result, "client 1 hello", c1_c2s, server);
-         deliver(result, "client 1 hello verify request", s2c, client1);
-         deliver(result, "client 1 cookie-bearing hello", c1_c2s, server);
-         deliver(result, "client 1 server handshake flight", s2c, client1);
-         deliver(result, "client 1 final flight", c1_c2s, server);
-         deliver(result, "client 1 server final flight", s2c, client1);
-
-         result.test_is_true("first client became active", client1.is_active());
-         result.test_is_true("server became active for first client", server.is_active());
-         result.test_sz_eq("server established one session", server_callbacks->sessions_established(), 1);
-
-         std::vector<uint8_t> c2_c2s;
-         std::vector<uint8_t> client2_recv;
-         const auto client2_callbacks = std::make_shared<DTLS_Test_Callbacks>(result, c2_c2s, client2_recv);
-         Botan::TLS::Client client2(client2_callbacks,
-                                    client_sessions,
-                                    creds,
-                                    policy,
-                                    rng,
-                                    Botan::TLS::Server_Information("localhost"),
-                                    Botan::TLS::Protocol_Version::DTLS_V12);
-
-         const auto epoch0_client_hello = c2_c2s;
-         deliver(result, "client 2 epoch-zero hello", c2_c2s, server);
-         const auto hello_verify_request = s2c;
-         const auto cookie_secret_requests = creds->dtls_cookie_secret_requests();
-         s2c.clear();
-
-         // HelloVerifyRequest is not retained as retransmittable flight data.
-         // A repeated initial ClientHello recreates the cookie response.
-         deliver_copy(result, "retransmitted client 2 epoch-zero hello", epoch0_client_hello, server);
-         result.test_is_true("pending restart replays HelloVerifyRequest",
-                             contains_dtls_handshake_type(s2c, Botan::TLS::Handshake_Type::HelloVerifyRequest));
-         result.test_sz_eq("retransmitted ClientHello does not establish another session",
-                           server_callbacks->sessions_established(),
-                           1);
-         result.test_sz_eq("retransmitted ClientHello recreates the cookie response",
-                           creds->dtls_cookie_secret_requests(),
-                           cookie_secret_requests + 1);
-         result.test_is_true("previous association remains active during restart", server.is_active());
-         s2c.clear();
-
-         deliver_copy(result, "client 2 hello verify request", hello_verify_request, client2);
-         deliver(result, "client 2 cookie-bearing hello", c2_c2s, server);
-         deliver(result, "client 2 server handshake flight", s2c, client2);
-         deliver(result, "client 2 final flight", c2_c2s, server);
-         deliver(result, "client 2 server final flight", s2c, client2);
-
-         result.test_is_true("second client became active", client2.is_active());
-         result.test_is_true("server became active for second client", server.is_active());
-         result.test_sz_eq("server established the replacement session", server_callbacks->sessions_established(), 2);
 
          return result;
       }
@@ -2887,7 +2592,6 @@ class DTLS_Core_Regression_Tests final : public Test {
                  test_no_renegotiation_before_ccs_is_accepted(),
                  test_no_renegotiation_after_ccs_ends_the_association(),
                  test_hello_verify_request_flood_is_bounded(),
-                 test_epoch_retirement_does_not_outlive_a_restart(),
                  test_timed_out_initial_handshake_closes_the_channel(),
                  test_timed_out_renegotiation_keeps_the_association(),
                  test_pre_cookie_fragment_does_not_poison_a_handshake(),
@@ -2895,12 +2599,7 @@ class DTLS_Core_Regression_Tests final : public Test {
                  test_old_epoch_app_data_during_renegotiation(),
                  test_lost_server_final_flight_retransmits(),
                  test_stale_client_hello_does_not_replace_active_handshake(),
-                 test_epoch0_client_hello_retransmit_while_restart_pending(),
-                 test_epoch0_restart_with_a_late_cookie(Late_Cookie::AtTheEndOfItsLifetime),
-                 test_epoch0_restart_with_a_late_cookie(Late_Cookie::PastItsLifetime),
-                 test_epoch0_restart_with_a_late_cookie(Late_Cookie::WithoutALifetime),
                  test_cookie_lifetime_in_a_text_policy(),
-                 test_rejected_epoch0_client_hello_does_not_block_restart(),
                  test_reordered_retransmitted_final_flight(),
                  test_empty_old_handshake_fragment_does_not_retransmit(),
                  test_spoofed_epoch0_records_do_not_abort_or_poison_retransmission(),
@@ -3017,92 +2716,403 @@ class DTLS_Record_Validation_Test final : public Test {
 
 BOTAN_REGISTER_TEST("tls", "tls_dtls_record_validation", DTLS_Record_Validation_Test);
 
-// RFC 6347 4.2.8: a client that goes silent may be replaced by a new one
-// arriving on the same 5-tuple, which the server has to take up as a fresh
-// association rather than as traffic on the old one.
-class DTLS_Reconnection_Test : public Test {
-   public:
-      std::vector<Test::Result> run() override {
-         Test::Result result("DTLS reconnection");
+/*
+RFC 6347 4.2.8: a client that has lost an association begins a new handshake
+from the same address and port. Where the policy allows, the server answers the
+ClientHello with a cookie exchange conducted without disturbing the
+association. Once the client completes it the server abandons the association
+and reports that through Callbacks::tls_dtls_peer_restarted, handing over the
+record with the ClientHello, and the application carries on with a new server.
 
-         const auto rng = Test::new_shared_rng(this->test_name());
+Which ClientHellos end an association, how the records of the exchange are
+numbered and what the new server makes of the one handed to it are tested with
+plzn, in src/tests/data/plzn/dtls12_peer_restart.plzn. The tests here are of
+what the application sees of the server it replaced, of a restart whose
+prerequisites come and go while the association is up, and of exchanges that
+plzn has no way to put together.
+*/
 
-         // Neither client caches sessions, so the second one starts a genuinely
-         // new handshake rather than trying to resume.
-         DTLS_Association_Options opts;
-         opts.client_sessions = std::make_shared<Botan::TLS::Session_Manager_Noop>();
-         auto assoc = make_association(result, rng, opts);
+// The sequence number, epoch included, of the first DTLS record in a buffer
+uint64_t dtls_record_sequence(std::span<const uint8_t> records) {
+   if(records.size() < 13) {
+      throw Test_Error("Not a DTLS record");
+   }
 
-         auto& server = *assoc->server;
+   uint64_t sequence = 0;
+   for(size_t i = 0; i != 8; ++i) {
+      sequence = (sequence << 8) | records[3 + i];
+   }
+   return sequence;
+}
 
-         // Run one client to completion against the shared server and exchange a
-         // datagram in each direction. Bounded so a regression cannot hang.
-         const auto exchange = [&](Botan::TLS::Client& client,
-                                   std::vector<uint8_t>& c2s,
-                                   std::vector<uint8_t>& client_recv,
-                                   uint8_t to_server_byte,
-                                   uint8_t to_client_byte,
-                                   const std::string& label) {
-            const std::vector<uint8_t> to_server(16, to_server_byte);
-            const std::vector<uint8_t> to_client(16, to_client_byte);
-            bool client_sent = false;
-            bool server_sent = false;
+// message_seq of the handshake message the first DTLS record in a buffer
+// begins with
+uint16_t dtls_message_sequence(std::span<const uint8_t> records) {
+   if(records.size() < 13 + 12 ||
+      static_cast<Botan::TLS::Record_Type>(records[0]) != Botan::TLS::Record_Type::Handshake) {
+      throw Test_Error("Not a DTLS handshake record");
+   }
 
-            for(size_t round = 0; round != 64; ++round) {
-               if(!c2s.empty()) {
-                  std::vector<uint8_t> input;
-                  std::swap(c2s, input);
-                  server.received_data(input.data(), input.size());
-               } else if(!assoc->s2c.empty()) {
-                  std::vector<uint8_t> input;
-                  std::swap(assoc->s2c, input);
-                  client.received_data(input.data(), input.size());
-               } else if(!client_sent && client.is_active()) {
-                  client.send(to_server);
-                  client_sent = true;
-               } else if(!server_sent && server.is_active()) {
-                  server.send(to_client);
-                  server_sent = true;
-               } else if(!assoc->server_recv.empty() && !client_recv.empty()) {
-                  result.test_bin_eq("message from " + label, assoc->server_recv, to_server);
-                  result.test_bin_eq("message to " + label, client_recv, to_client);
-                  return true;
-               } else {
-                  break;  // out of input with nothing left to send
-               }
+   return static_cast<uint16_t>((static_cast<uint16_t>(records[13 + 4]) << 8) | records[13 + 5]);
+}
+
+// The peer of an association after it lost its state: another client for the
+// same server, with the buffers it writes into.
+struct DTLS_Restarted_Client final {
+      // NOLINTBEGIN(misc-non-private-member-variables-in-classes)
+      std::vector<uint8_t> c2s;
+      std::vector<uint8_t> recv;
+      std::shared_ptr<DTLS_Test_Callbacks> cb;
+      std::unique_ptr<Botan::TLS::Client> client;
+      // NOLINTEND(misc-non-private-member-variables-in-classes)
+};
+
+// By default the client keeps no sessions, so that it begins a full handshake.
+std::unique_ptr<DTLS_Restarted_Client> make_restarted_client(
+   Test::Result& result,
+   const DTLS_Association& assoc,
+   std::shared_ptr<Botan::TLS::Session_Manager> sessions = nullptr) {
+   auto again = std::make_unique<DTLS_Restarted_Client>();
+
+   if(!sessions) {
+      sessions = std::make_shared<Botan::TLS::Session_Manager_Noop>();
+   }
+
+   again->cb = std::make_shared<DTLS_Test_Callbacks>(result, again->c2s, again->recv);
+   again->client = make_dtls_client(again->cb, sessions, assoc.creds, assoc.client_policy, assoc.rng);
+
+   return again;
+}
+
+// What an application does once received_data() has returned on a server that
+// reported a restart: put a new server in its place and hand that the record.
+// A test can withhold the record to see the client's retransmission do the job
+// instead. Returns the server that was replaced.
+std::unique_ptr<Botan::TLS::Server> replace_restarted_server(Test::Result& result,
+                                                             DTLS_Association& assoc,
+                                                             bool hand_over_client_hello = true) {
+   auto replaced = std::move(assoc.server);
+
+   assoc.server = make_dtls_server(assoc.server_cb, assoc.server_sessions, assoc.creds, assoc.server_policy, assoc.rng);
+
+   if(hand_over_client_hello) {
+      const auto record = assoc.server_cb->restart_record();
+      result.test_no_throw("replacement server takes up the ClientHello", [&] { assoc.server->received_data(record); });
+   }
+
+   return replaced;
+}
+
+// Take a restarting client through the cookie exchange with the server of an
+// established association, up to the point where that server gives up the
+// association.
+bool restart_association(Test::Result& result, DTLS_Association& assoc, DTLS_Restarted_Client& again) {
+   const size_t restarts_before = assoc.server_cb->peer_restarts();
+
+   assoc.s2c.clear();
+   deliver(result, "restart ClientHello", again.c2s, *assoc.server);
+   deliver(result, "restart HelloVerifyRequest", assoc.s2c, *again.client);
+   deliver(result, "restart ClientHello with cookie", again.c2s, *assoc.server);
+
+   return result.test_sz_eq("server reported the restart", assoc.server_cb->peer_restarts(), restarts_before + 1) &&
+          result.test_is_true("server closed", assoc.server->is_closed());
+}
+
+bool complete_restarted_handshake(DTLS_Association& assoc, DTLS_Restarted_Client& again) {
+   return pump_records(again.c2s, *assoc.server, assoc.s2c, *again.client, [&] {
+      return again.client->is_active() && assoc.server->is_active();
+   });
+}
+
+// A record holding a whole ClientHello, with one bit of the MAC in its cookie
+// changed
+std::vector<uint8_t> with_damaged_cookie(std::vector<uint8_t> record) {
+   constexpr size_t session_id_length_at = 13 + 12 + 2 + 32;
+
+   if(record.size() <= session_id_length_at) {
+      throw Test_Error("Not a ClientHello record");
+   }
+
+   const size_t cookie_length_at = session_id_length_at + 1 + record[session_id_length_at];
+
+   if(record.size() <= cookie_length_at || record[cookie_length_at] == 0 ||
+      record.size() <= cookie_length_at + record[cookie_length_at]) {
+      throw Test_Error("ClientHello carries no cookie");
+   }
+
+   record[cookie_length_at + record[cookie_length_at]] ^= 0x01;
+   return record;
+}
+
+class DTLS_Peer_Restart_Tests final : public Test {
+   private:
+      static Test::Result test_restart_replaces_the_association() {
+         Test::Result result("DTLS peer restart replaces the association");
+
+         const auto rng = Test::new_shared_rng("dtls-peer-restart");
+         auto assoc = make_association(result, rng);
+
+         if(!result.test_is_true("first association established", assoc->pump())) {
+            return result;
+         }
+
+         auto again = make_restarted_client(result, *assoc);
+         const auto client_hello_1 = again->c2s;
+
+         // A ClientHello without a cookie is answered and otherwise changes nothing
+         assoc->s2c.clear();
+         deliver(result, "restart ClientHello", again->c2s, *assoc->server);
+         result.test_is_true("association is still active", assoc->both_active());
+         result.test_sz_eq("no restart reported yet", assoc->server_cb->peer_restarts(), 0);
+
+         // The ClientHello with the cookie ends the association
+         deliver(result, "restart HelloVerifyRequest", assoc->s2c, *again->client);
+         const auto client_hello_2 = again->c2s;
+         deliver(result, "restart ClientHello with cookie", again->c2s, *assoc->server);
+
+         result.test_sz_eq("restart reported", assoc->server_cb->peer_restarts(), 1);
+         result.test_bin_eq("with the record holding the ClientHello as it arrived",
+                            assoc->server_cb->restart_record(),
+                            client_hello_2);
+         result.test_is_true("server is closed", assoc->server->is_closed());
+         result.test_is_false("server is no longer active", assoc->server->is_active());
+         result.test_is_false("server kept nothing of the association", assoc->server->is_handshake_complete());
+         result.test_is_true("server sent nothing in giving up the association", assoc->s2c.empty());
+         result.test_sz_eq("no alert was reported", assoc->server_cb->alerts_received(), 0);
+
+         auto replaced = replace_restarted_server(result, *assoc);
+
+         result.test_is_true("new association established", complete_restarted_handshake(*assoc, *again));
+         result.test_sz_eq("the server side established two sessions", assoc->server_cb->sessions_established(), 2);
+
+         const std::vector<uint8_t> to_server(16, 0xC2);
+         const std::vector<uint8_t> to_client(16, 0x66);
+         again->client->send(to_server);
+         assoc->server->send(to_client);
+         result.test_is_true("application data flows on the new association",
+                             pump_records(again->c2s, *assoc->server, assoc->s2c, *again->client, [&] {
+                                return assoc->server_recv == to_server && again->recv == to_client;
+                             }));
+         assoc->server_recv.clear();
+
+         // The original client does not know any of this happened. What it
+         // sends means nothing to either server.
+         const std::vector<uint8_t> ping(16, 0xC1);
+         assoc->client->send(ping);
+         const auto stale = assoc->c2s;
+         assoc->c2s.clear();
+
+         result.test_no_throw("replaced server ignores stale traffic", [&] { replaced->received_data(stale); });
+         result.test_no_throw("replaced server ignores a further ClientHello",
+                              [&] { replaced->received_data(client_hello_1); });
+         result.test_is_true("replaced server stays silent", assoc->s2c.empty());
+         result.test_throws<Botan::Invalid_State>("replaced server cannot send", [&] { replaced->send(ping); });
+         result.test_throws<Botan::Invalid_State>("replaced server exports no key material",
+                                                  [&] { replaced->key_material_export("test label", "", 32); });
+
+         result.test_no_throw("new server ignores stale traffic", [&] { assoc->server->received_data(stale); });
+         result.test_is_true("new server delivers none of it", assoc->server_recv.empty());
+         result.test_is_true("new association is unaffected", assoc->server->is_active());
+
+         return result;
+      }
+
+      // Off unless the policy says otherwise, and off without the means to
+      // conduct a cookie exchange. In each case a ClientHello is ignored, even
+      // one returning a cookie the association would be given up on.
+      static Test::Result test_restart_unavailable(const std::string& why) {
+         Test::Result result("DTLS peer restart unavailable: " + why);
+
+         const auto rng = Test::new_shared_rng("dtls-peer-restart-unavailable-" + why);
+
+         const bool by_policy = (why == "policy");
+         const bool no_identity = (why == "no peer identity");
+         const bool no_secret = (why == "no cookie secret");
+
+         if(!by_policy && !no_identity && !no_secret) {
+            throw Test_Error("Unknown reason for a restart to be unavailable");
+         }
+
+         const auto policy = std::make_shared<DTLS_PSK_Policy>();
+         auto assoc = make_association(result, rng, policy);
+
+         if(!result.test_is_true("association established", assoc->pump())) {
+            return result;
+         }
+
+         // A cookie exchange with a client starting over, as far as the
+         // ClientHello that would end the association
+         const auto again = make_restarted_client(result, *assoc);
+         const auto client_hello = again->c2s;
+
+         assoc->s2c.clear();
+         deliver(result, "restart ClientHello", again->c2s, *assoc->server);
+         deliver(result, "restart HelloVerifyRequest", assoc->s2c, *again->client);
+         const auto client_hello_with_cookie = again->c2s;
+
+         // Then one of the things a restart depends on is taken away
+         const auto make_available = [&](bool available) {
+            if(by_policy) {
+               policy->set_allow_dtls_epoch0_restart(available);
+            } else if(no_identity) {
+               assoc->server_cb->set_peer_network_identity(available ? "test-peer" : "");
+            } else {
+               assoc->creds->withhold_cookie_secret(!available);
             }
-
-            result.test_failure("the " + label + " exchange did not complete");
-            return false;
          };
 
-         if(!exchange(*assoc->client, assoc->c2s, assoc->client_recv, 0xC1, 0x42, "client1")) {
-            return {result};
-         }
-         result.test_sz_eq("client1 established a session", assoc->client_cb->sessions_established(), size_t(1));
-         result.test_sz_eq("server established a session", assoc->server_cb->sessions_established(), size_t(1));
+         make_available(false);
 
-         // Now client1 goes silent and a new client connects to the same server
-         // context, as happens when a client source port is reused.
-         assoc->server_recv.clear();
+         result.test_no_throw("ClientHello without cookie does not throw",
+                              [&] { assoc->server->received_data(client_hello); });
+         result.test_is_true("ClientHello without cookie draws no response", assoc->s2c.empty());
+
+         result.test_no_throw("ClientHello with cookie does not throw",
+                              [&] { assoc->server->received_data(client_hello_with_cookie); });
+         result.test_is_true("ClientHello with cookie draws no response", assoc->s2c.empty());
+
+         result.test_sz_eq("no restart reported", assoc->server_cb->peer_restarts(), 0);
+         result.test_is_true("association is still active", assoc->both_active());
+
+         // With that back in place the same ClientHello is a restart
+         make_available(true);
+
+         deliver_copy(result, "ClientHello with cookie", client_hello_with_cookie, *assoc->server);
+         result.test_sz_eq("restart reported once it is available", assoc->server_cb->peer_restarts(), 1);
+
+         return result;
+      }
+
+      // A client that needed two rounds of the cookie exchange is two sequences
+      // on when it ends the association. If the application leaves the
+      // ClientHello to the client's retransmission, an earlier ClientHello of
+      // that client, held up in the network, may reach the replacement first.
+      // The replacement answers it and waits for the sequence after it, which
+      // the client is long past. The cookie in the retransmission is what
+      // brings the two together.
+      static Test::Result test_handover_after_a_delayed_client_hello() {
+         Test::Result result("DTLS peer restart with an earlier ClientHello arriving at the handover");
+
+         const auto rng = Test::new_shared_rng("dtls-peer-restart-delayed-client-hello");
+         auto assoc = make_association(result, rng);
+
+         if(!result.test_is_true("first association established", assoc->pump())) {
+            return result;
+         }
+
+         auto again = make_restarted_client(result, *assoc);
+         const auto client_hello_1 = again->c2s;
+
          assoc->s2c.clear();
+         deliver(result, "restart ClientHello", again->c2s, *assoc->server);
+         deliver(result, "restart HelloVerifyRequest", assoc->s2c, *again->client);
 
-         std::vector<uint8_t> c2_c2s;
-         std::vector<uint8_t> client2_recv;
-         const auto client2_cb = std::make_shared<DTLS_Test_Callbacks>(result, c2_c2s, client2_recv);
-         auto client2 = make_dtls_client(client2_cb, assoc->client_sessions, assoc->creds, assoc->client_policy, rng);
+         assoc->creds->rotate_cookie_secret();
 
-         if(!exchange(*client2, c2_c2s, client2_recv, 0xC2, 0x66, "client2")) {
-            return {result};
+         deliver(result, "ClientHello with the old cookie", again->c2s, *assoc->server);
+         result.test_sz_eq("an old cookie does not restart", assoc->server_cb->peer_restarts(), 0);
+         result.test_is_true("association is still active", assoc->both_active());
+
+         deliver(result, "second HelloVerifyRequest", assoc->s2c, *again->client);
+         deliver(result, "ClientHello with the new cookie", again->c2s, *assoc->server);
+
+         if(!result.test_sz_eq("server reported the restart", assoc->server_cb->peer_restarts(), 1)) {
+            return result;
          }
-         result.test_sz_eq("client2 established a session", client2_cb->sessions_established(), size_t(1));
-         result.test_sz_eq("server established a second session", assoc->server_cb->sessions_established(), size_t(2));
 
-         return {result};
+         replace_restarted_server(result, *assoc, false /* application drops the record */);
+
+         deliver_copy(result, "delayed first ClientHello", client_hello_1, *assoc->server);
+
+         if(!result.test_is_true(
+               "replacement answers it with a HelloVerifyRequest",
+               dtls_handshake_types(assoc->s2c) ==
+                  std::vector<Botan::TLS::Handshake_Type>{Botan::TLS::Handshake_Type::HelloVerifyRequest})) {
+            return result;
+         }
+         result.test_u16_eq("numbered after that ClientHello", dtls_message_sequence(assoc->s2c), 0);
+
+         // The client had its answer to that one long ago
+         deliver(result, "HelloVerifyRequest for the delayed ClientHello", assoc->s2c, *again->client);
+         result.test_is_true("client sends nothing in return", again->c2s.empty());
+
+         fire_retransmission_timer(result, *again->cb, *again->client, again->c2s);
+         const auto client_hello_3 = again->c2s;
+         result.test_u16_eq(
+            "client retransmits its ClientHello with message_seq 2", dtls_message_sequence(client_hello_3), 2);
+
+         // Being further on is not enough: the same ClientHello with a cookie
+         // that is not right moves nothing
+         const auto forged = with_damaged_cookie(client_hello_3);
+         result.test_no_throw("ClientHello with a wrong cookie does not throw",
+                              [&] { assoc->server->received_data(forged); });
+         result.test_is_true("ClientHello with a wrong cookie draws no response", assoc->s2c.empty());
+
+         deliver(result, "retransmitted ClientHello with cookie", again->c2s, *assoc->server);
+
+         if(!result.test_is_true("replacement answers with a ServerHello",
+                                 contains_dtls_handshake_type(assoc->s2c, Botan::TLS::Handshake_Type::ServerHello))) {
+            return result;
+         }
+         result.test_is_false("replacement asks for no further cookie",
+                              contains_dtls_handshake_type(assoc->s2c, Botan::TLS::Handshake_Type::HelloVerifyRequest));
+         result.test_u16_eq("ServerHello carries the ClientHello's message_seq",
+                            dtls_message_sequence(assoc->s2c),
+                            dtls_message_sequence(client_hello_3));
+
+         // Past everything the server before it sent under a ClientHello's
+         // record sequence number
+         result.test_u64_eq("ServerHello carries the retransmission's record sequence",
+                            dtls_record_sequence(assoc->s2c),
+                            dtls_record_sequence(client_hello_3));
+
+         result.test_is_true("new association established", complete_restarted_handshake(*assoc, *again));
+
+         return result;
+      }
+
+      // Giving up the association is not a failure of it, so the session
+      // survives for a client that kept its own
+      static Test::Result test_restart_with_resumption() {
+         Test::Result result("DTLS peer restart resuming the session");
+
+         const auto rng = Test::new_shared_rng("dtls-peer-restart-resumption");
+         auto assoc = make_association(result, rng);
+
+         if(!result.test_is_true("first association established", assoc->pump())) {
+            return result;
+         }
+         result.test_is_true("first handshake was a full one",
+                             assoc->server_cb->session_was_resumption() == std::optional<bool>(false));
+
+         auto again = make_restarted_client(result, *assoc, assoc->client_sessions);
+
+         if(!restart_association(result, *assoc, *again)) {
+            return result;
+         }
+
+         replace_restarted_server(result, *assoc);
+         result.test_is_true("new association established", complete_restarted_handshake(*assoc, *again));
+         result.test_is_true("by resuming the session",
+                             assoc->server_cb->session_was_resumption() == std::optional<bool>(true));
+
+         return result;
+      }
+
+   public:
+      std::vector<Test::Result> run() override {
+         return {
+            test_restart_replaces_the_association(),
+            test_restart_unavailable("policy"),
+            test_restart_unavailable("no peer identity"),
+            test_restart_unavailable("no cookie secret"),
+            test_handover_after_a_delayed_client_hello(),
+            test_restart_with_resumption(),
+         };
       }
 };
 
-BOTAN_REGISTER_TEST("tls", "tls_dtls_reconnect", DTLS_Reconnection_Test);
+BOTAN_REGISTER_TEST("tls", "tls_dtls_peer_restart", DTLS_Peer_Restart_Tests);
 
 // End-to-end coverage for DTLS 1.2 renegotiation in both directions. RFC 6347
 // 4.2.2 restarts msg_seq at 0 for each handshake, so the message that opens a
@@ -3290,10 +3300,8 @@ class DTLS_Renegotiation_Policy_Test : public Test {
 BOTAN_REGISTER_TEST("tls", "tls_dtls_renegotiate_policy", DTLS_Renegotiation_Policy_Test);
 
 // A delayed datagram carrying the previous handshake's client Finished must
-// not stall a renegotiation, even on a server whose policy permits epoch-zero
-// restarts. The reassembly floor that rejects it is keyed on a restart
-// actually occurring; policy-keyed, the floor would be zero here and the old
-// Finished would occupy the slot the renegotiation's real Finished needs.
+// not stall a renegotiation. Without the reassembly floor that rejects it, the
+// old Finished would occupy the slot the renegotiation's real Finished needs.
 class DTLS_Renegotiation_Delayed_Finished_Test : public Test {
    public:
       std::vector<Test::Result> run() override {
@@ -3460,90 +3468,6 @@ class DTLS_Epoch0_Window_Tampering_Test : public Test {
 };
 
 BOTAN_REGISTER_TEST("tls", "tls_dtls_epoch0_window_tamper", DTLS_Epoch0_Window_Tampering_Test);
-
-// A restart ClientHello that authenticates via the DTLS cookie but then fails a
-// later, attacker-influenced validation step must not tear down the active
-// association. The step exercised here is choose_ciphersuite(): the restarting
-// client offers only a ciphersuite the server does not accept.
-class DTLS_Epoch0_Restart_Validation_Failure_Test : public Test {
-   public:
-      std::vector<Test::Result> run() override {
-         Test::Result result("DTLS epoch-0 restart validation failure preserves active session");
-
-         auto rng = Test::new_shared_rng(this->test_name());
-
-         // The server and the legitimate client agree on AES-128/GCM; the
-         // restarting client below offers only AES-256/GCM, so the server's
-         // choose_ciphersuite() finds no overlap and throws after the cookie
-         // has already validated.
-         DTLS_Association_Options opts;
-         opts.policy = dtls_policy_with_cipher("AES-128/GCM", true);
-         opts.client_policy = dtls_policy_with_cipher("AES-128/GCM", false);
-         auto assoc = make_association(result, rng, opts);
-
-         result.test_is_true("legitimate DTLS session established", assoc->pump());
-
-         // The restart attempt: a valid cookie, then no acceptable cipher.
-         std::vector<uint8_t> bad_c2s;
-         std::vector<uint8_t> bad_recv;
-         auto bad_cb = std::make_shared<DTLS_Test_Callbacks>(result, bad_c2s, bad_recv);
-         bad_cb->tolerate_fatal_alerts();
-         auto bad_client = make_dtls_client(bad_cb,
-                                            std::make_shared<Botan::TLS::Session_Manager_Noop>(),
-                                            assoc->creds,
-                                            dtls_policy_with_cipher("AES-256/GCM", false),
-                                            rng);
-
-         // The server completes the cookie exchange and throws inside
-         // choose_ciphersuite(); process_handshake_ccs() absorbs the throw and
-         // rolls the pending restart back, so no alert is emitted and both
-         // buffers drain.
-         result.test_no_throw("server survives the failed restart without throwing", [&] {
-            pump_records(bad_c2s, *assoc->server, assoc->s2c, *bad_client, [] { return false; });
-         });
-
-         result.test_is_true("server still active after failed restart", assoc->server->is_active());
-         result.test_is_false("server not closed after failed restart", assoc->server->is_closed());
-
-         // End-to-end proof that the original association still carries data.
-         // Guarded on is_active() so that when the bug is present this reports
-         // an assertion failure rather than throwing out of send().
-         bool data_ok = false;
-         if(assoc->both_active()) {
-            const std::vector<uint8_t> ping(16, 0xC1);
-            const std::vector<uint8_t> pong(16, 0x42);
-            assoc->server_recv.clear();
-            assoc->client_recv.clear();
-            assoc->client->send(ping);
-            assoc->server->send(pong);
-            data_ok = assoc->pump_until([&] { return assoc->server_recv == ping && assoc->client_recv == pong; });
-         }
-         result.test_is_true("legitimate session still carries app data after failed restart", data_ok);
-
-         // The failed restart must have rolled its pending state back, not merely
-         // left it inert behind the still-active association. A stuck pending
-         // handshake would swallow the ClientHello of any later restart, so prove
-         // one can still run to completion.
-         std::vector<uint8_t> good_c2s;
-         std::vector<uint8_t> good_recv;
-         auto good_cb = std::make_shared<DTLS_Test_Callbacks>(result, good_c2s, good_recv);
-         auto good_client = make_dtls_client(good_cb,
-                                             std::make_shared<Botan::TLS::Session_Manager_Noop>(),
-                                             assoc->creds,
-                                             dtls_policy_with_cipher("AES-128/GCM", false),
-                                             rng);
-
-         assoc->s2c.clear();
-         const bool fresh_restart_ok = pump_records(good_c2s, *assoc->server, assoc->s2c, *good_client, [&] {
-            return good_client->is_active() && assoc->server->is_active();
-         });
-         result.test_is_true("a fresh restart completes after the failed one rolled back", fresh_restart_ok);
-
-         return {result};
-      }
-};
-
-BOTAN_REGISTER_TEST("tls", "tls_dtls_epoch0_restart_validation_failure", DTLS_Epoch0_Restart_Validation_Failure_Test);
 
 /*
 * A DTLS server must have a cookie secret, but a stream server has no use for

@@ -49,6 +49,37 @@ std::vector<uint8_t> dtls_hs_record(Handshake_Type msg_type,
                                               fragment_bytes);
 }
 
+// The body of a DTLS ClientHello as far as its cookie field (RFC 6347 4.2.1),
+// padded to `len` bytes. This is as much as Datagram_Handshake_IO looks at.
+std::vector<uint8_t> client_hello_body(size_t len, bool with_cookie, uint8_t fill = 0xC0) {
+   constexpr size_t cookie_len = 16;
+   constexpr size_t session_id_len_at = 2 + 32;
+   constexpr size_t cookie_len_at = session_id_len_at + 1;
+
+   const size_t cookie_end = cookie_len_at + 1 + (with_cookie ? cookie_len : 0);
+
+   if(len < cookie_end + 6) {
+      throw Test_Error("ClientHello body too short");
+   }
+
+   // The random, and all that follows the cookie
+   std::vector<uint8_t> body(len, fill);
+
+   // client_version
+   body[0] = 0xFE;
+   body[1] = 0xFD;
+
+   // empty session_id
+   body[session_id_len_at] = 0;
+
+   body[cookie_len_at] = with_cookie ? cookie_len : 0;
+   if(with_cookie) {
+      std::fill_n(body.begin() + cookie_len_at + 1, cookie_len, static_cast<uint8_t>(fill ^ 0xFF));
+   }
+
+   return body;
+}
+
 class Datagram_IO_Fixture {
    public:
       static constexpr size_t k_max_handshake_msg_size = 65536;  // default TLS::Policy value
@@ -74,7 +105,18 @@ class Datagram_IO_Fixture {
                max_timeout_ms,
                max_retransmissions,
                max_handshake_msg_size,
-               is_server) {}
+               is_server,
+               0,
+               [this](std::span<const uint8_t> client_hello) {
+                  return std::ranges::any_of(m_client_hellos_with_good_cookie,
+                                             [&](const auto& good) { return std::ranges::equal(good, client_hello); });
+               }) {}
+
+      // Have the IO find that this ClientHello returns a cookie which checks
+      // out. All others carry one that does not.
+      void cookie_checks_out_for(std::vector<uint8_t> client_hello) {
+         m_client_hellos_with_good_cookie.push_back(std::move(client_hello));
+      }
 
       void feed(std::span<const uint8_t> record, uint16_t epoch = 0) {
          const uint64_t record_seq = static_cast<uint64_t>(epoch) << 48;
@@ -128,6 +170,7 @@ class Datagram_IO_Fixture {
       size_t m_handshake_records_sent = 0;
       std::vector<size_t> m_sent_record_sizes;
       std::vector<uint8_t> m_last_handshake_record;
+      std::vector<std::vector<uint8_t>> m_client_hellos_with_good_cookie;
       Datagram_Sequence_Numbers m_seqs;
       Datagram_Handshake_IO m_io;
 };
@@ -721,18 +764,39 @@ std::vector<Test::Result> dtls12_handshake_io_tests() {
             }),
 
       // Before a server has committed to a handshake by sending a flight, only
-      // the ClientHello at the sequence it is waiting for is worth keeping. A
-      // future ClientHello is no exception: parked ahead of the expected slot it
-      // survives into the real handshake as trailing data. (This is server-only
-      // behavior, so the fixture is built as a server.)
-      CHECK("a server drops a future ClientHello before committing",
+      // the ClientHello at the sequence it is waiting for is worth keeping.
+      // Anything parked ahead of the expected slot would survive into the real
+      // handshake as trailing data. (This is server-only behavior, so the
+      // fixture is built as a server.)
+      CHECK("a server drops future messages before committing",
             [&](Test::Result& result) {
                Datagram_IO_Fixture fix(
                   1000, 60000, std::nullopt, 1500, Datagram_IO_Fixture::k_max_handshake_msg_size, /*is_server=*/true);
 
-               // A complete forged ClientHello parked one ahead of the expected
-               // sequence, before the genuine one at sequence 0 arrives.
-               fix.feed(dtls_hs_record(Handshake_Type::ClientHello, 48, 1, 0, make_payload(48)));
+               const auto with_cookie = client_hello_body(64, true);
+               const auto without_cookie = client_hello_body(64, false);
+
+               // A whole ClientHello one ahead of the expected sequence, with no
+               // cookie to say that it answers a HelloVerifyRequest
+               fix.feed(dtls_hs_record(Handshake_Type::ClientHello, 64, 1, 0, without_cookie));
+               // One that has a cookie but arrives in two pieces
+               fix.feed(dtls_hs_record(Handshake_Type::ClientHello, 64, 1, 0, std::span{with_cookie}.first(63)));
+               fix.feed(dtls_hs_record(Handshake_Type::ClientHello, 64, 1, 63, std::span{with_cookie}.last(1)));
+               // A whole message with the same contents that is not a ClientHello
+               fix.feed(dtls_hs_record(Handshake_Type::ClientKeyExchange, 64, 1, 0, with_cookie));
+               // A ClientHello with a cookie further ahead than any exchange gets
+               fix.feed(dtls_hs_record(Handshake_Type::ClientHello, 64, 8, 0, with_cookie));
+               // One that did not arrive in the clear
+               fix.feed(dtls_hs_record(Handshake_Type::ClientHello, 64, 1, 0, with_cookie), 1);
+               // One whose session ID runs past its end
+               auto bad_session_id = with_cookie;
+               bad_session_id[34] = 33;
+               fix.feed(dtls_hs_record(Handshake_Type::ClientHello, 64, 1, 0, bad_session_id));
+               // One too short to be a ClientHello
+               fix.feed(dtls_hs_record(Handshake_Type::ClientHello, 41, 1, 0, std::span{with_cookie}.first(41)));
+
+               result.test_is_true("nothing is delivered", fix.next_message().first == Handshake_Type::None);
+               result.test_sz_eq("and nothing is kept", fix.io().pending_reassembly_bytes(), 0);
 
                const auto genuine = make_payload(48);
                fix.feed(dtls_hs_record(Handshake_Type::ClientHello, 48, 0, 0, genuine));
@@ -741,10 +805,266 @@ std::vector<Test::Result> dtls12_handshake_io_tests() {
                result.test_enum_eq("expected ClientHello delivered", type, Handshake_Type::ClientHello);
                result.test_bin_eq("its body is intact", bytes, genuine);
 
-               // The parked future ClientHello was dropped, so nothing trails.
-               result.test_is_false("no trailing data from a dropped future ClientHello", fix.io().have_more_data());
+               result.test_is_false("no trailing data", fix.io().have_more_data());
                result.test_is_true("no further message", fix.next_message().first == Handshake_Type::None);
             }),
+
+      // RFC 6347 4.2.8 has a client that lost its association start over from
+      // the same address. The association it lost conducts the cookie exchange
+      // and then gives way to a new server, whose first message is therefore
+      // the ClientHello that carries the cookie, one or more sequences in.
+      CHECK(
+         "a server takes up a cookie exchange it did not conduct",
+         [&](Test::Result& result) {
+            for(const uint16_t seq : {uint16_t(1), uint16_t(2), uint16_t(7)}) {
+               Datagram_IO_Fixture fix(1000,
+                                       60000,
+                                       std::nullopt,
+                                       1500,
+                                       Datagram_IO_Fixture::k_max_handshake_msg_size,
+                                       /*is_server=*/true);
+               const Stub_Handshake_Message server_hello(Handshake_Type::ServerHello, std::vector<uint8_t>(64, 0x11));
+
+               const auto cookie_ch = client_hello_body(80, true);
+               fix.feed(dtls_hs_record(Handshake_Type::ClientHello, 80, seq, 0, cookie_ch));
+
+               auto [type, bytes] = fix.next_message();
+               result.test_enum_eq("cookie-bearing ClientHello delivered", type, Handshake_Type::ClientHello);
+               result.test_bin_eq("its body is intact", bytes, cookie_ch);
+               result.test_is_false("no trailing data", fix.io().have_more_data());
+
+               // RFC 6347 4.2.2 with erratum 5186
+               fix.io().send(server_hello);
+               result.test_sz_eq("ServerHello carries the ClientHello's message_seq", fix.last_sent_message_seq(), seq);
+
+               // The rest of the client's flight follows on from there
+               const auto key_exchange = make_payload(32);
+               fix.feed(dtls_hs_record(
+                  Handshake_Type::ClientKeyExchange, 32, static_cast<uint16_t>(seq + 1), 0, key_exchange));
+               auto [t2, b2] = fix.next_message();
+               result.test_enum_eq("next message delivered", t2, Handshake_Type::ClientKeyExchange);
+               result.test_bin_eq("its body is intact", b2, key_exchange);
+               result.test_sz_eq("nothing left pending", fix.io().pending_reassembly_bytes(), 0);
+            }
+         }),
+
+      // Taking up a ClientHello ahead of sequence zero never leaves two
+      // messages queued, whatever arrived before the first delivery.
+      CHECK("a server taking up a later ClientHello keeps only that one",
+            [&](Test::Result& result) {
+               Datagram_IO_Fixture fix(
+                  1000, 60000, std::nullopt, 1500, Datagram_IO_Fixture::k_max_handshake_msg_size, /*is_server=*/true);
+
+               // Whole ClientHellos at sequences 0, 1 and 3
+               fix.feed(dtls_hs_record(Handshake_Type::ClientHello, 64, 0, 0, client_hello_body(64, false, 0xA0)));
+               fix.feed(dtls_hs_record(Handshake_Type::ClientHello, 64, 1, 0, client_hello_body(64, true, 0xA1)));
+               const auto latest = client_hello_body(64, true, 0xA3);
+               fix.feed(dtls_hs_record(Handshake_Type::ClientHello, 64, 3, 0, latest));
+
+               result.test_sz_eq("one message is held", fix.io().pending_reassembly_bytes(), 64);
+
+               // Then one at sequence 2, now in the past
+               fix.feed(dtls_hs_record(Handshake_Type::ClientHello, 64, 2, 0, client_hello_body(64, true, 0xA2)));
+
+               auto [type, bytes] = fix.next_message();
+               result.test_enum_eq("a ClientHello is delivered", type, Handshake_Type::ClientHello);
+               result.test_bin_eq("the one furthest on", bytes, latest);
+
+               result.test_is_false("no trailing data", fix.io().have_more_data());
+               result.test_is_true("no further message", fix.next_message().first == Handshake_Type::None);
+            }),
+
+      // Once a server has an exchange of its own, a ClientHello ahead of the
+      // one it is waiting for is dropped like any other future message, unless
+      // its cookie checks out (see below).
+      CHECK("a server already in a cookie exchange is not moved ahead",
+            [&](Test::Result& result) {
+               Datagram_IO_Fixture fix(
+                  1000, 60000, std::nullopt, 1500, Datagram_IO_Fixture::k_max_handshake_msg_size, /*is_server=*/true);
+               const Stub_Handshake_Message hvr(Handshake_Type::HelloVerifyRequest,
+                                                std::vector<uint8_t>{0xFE, 0xFD, 0x00});
+
+               fix.feed(dtls_hs_record(Handshake_Type::ClientHello, 64, 0, 0, client_hello_body(64, false)));
+               result.test_enum_eq(
+                  "ClientHello at sequence 0 delivered", fix.next_message().first, Handshake_Type::ClientHello);
+               fix.io().send_under_epoch(hvr, 0);
+
+               fix.feed(dtls_hs_record(Handshake_Type::ClientHello, 64, 3, 0, client_hello_body(64, true, 0xA3)));
+               result.test_is_true("ClientHello at sequence 3 is not delivered",
+                                   fix.next_message().first == Handshake_Type::None);
+               result.test_sz_eq("or kept", fix.io().pending_reassembly_bytes(), 0);
+
+               const auto cookie_ch = client_hello_body(80, true);
+               fix.feed(dtls_hs_record(Handshake_Type::ClientHello, 80, 1, 0, cookie_ch));
+               auto [type, bytes] = fix.next_message();
+               result.test_enum_eq("ClientHello at sequence 1 delivered", type, Handshake_Type::ClientHello);
+               result.test_bin_eq("its body is intact", bytes, cookie_ch);
+            }),
+
+      // The client of a server which replaced another may be further into its
+      // cookie exchange than this server knows: the server it replaced
+      // conducted that exchange. If an old ClientHello of that client reaches
+      // the new server first, the server answers it and waits for the next
+      // sequence, while the client goes on retransmitting the ClientHello that
+      // ended the old association. That one's cookie is what moves the server
+      // on to where the client is.
+      CHECK("a server in a cookie exchange is moved ahead by a cookie that checks out",
+            [&](Test::Result& result) {
+               Datagram_IO_Fixture fix(
+                  1000, 60000, std::nullopt, 1500, Datagram_IO_Fixture::k_max_handshake_msg_size, /*is_server=*/true);
+               const Stub_Handshake_Message hvr(Handshake_Type::HelloVerifyRequest,
+                                                std::vector<uint8_t>{0xFE, 0xFD, 0x00});
+               const Stub_Handshake_Message server_hello(Handshake_Type::ServerHello, std::vector<uint8_t>(64, 0x11));
+
+               fix.feed(dtls_hs_record(Handshake_Type::ClientHello, 64, 0, 0, client_hello_body(64, false)));
+               result.test_enum_eq(
+                  "ClientHello at sequence 0 delivered", fix.next_message().first, Handshake_Type::ClientHello);
+               fix.io().send_under_epoch(hvr, 0);
+               result.test_sz_eq("its HelloVerifyRequest carries message_seq 0", fix.last_sent_message_seq(), 0);
+
+               const auto cookie_ch = client_hello_body(80, true, 0xA2);
+               fix.cookie_checks_out_for(cookie_ch);
+
+               // Its cookie counts for nothing in pieces, without one, as some
+               // other message, under another epoch or too far on
+               fix.feed(dtls_hs_record(Handshake_Type::ClientHello, 80, 2, 0, std::span{cookie_ch}.first(79)));
+               fix.feed(dtls_hs_record(Handshake_Type::ClientHello, 80, 2, 79, std::span{cookie_ch}.last(1)));
+               const auto without_cookie = client_hello_body(80, false, 0xA2);
+               fix.cookie_checks_out_for(without_cookie);
+               fix.feed(dtls_hs_record(Handshake_Type::ClientHello, 80, 2, 0, without_cookie));
+               fix.feed(dtls_hs_record(Handshake_Type::ClientKeyExchange, 80, 2, 0, cookie_ch));
+               fix.feed(dtls_hs_record(Handshake_Type::ClientHello, 80, 2, 0, cookie_ch), 1);
+               fix.feed(dtls_hs_record(Handshake_Type::ClientHello, 80, 8, 0, cookie_ch));
+
+               result.test_is_true("nothing is delivered", fix.next_message().first == Handshake_Type::None);
+               result.test_sz_eq("and nothing is kept", fix.io().pending_reassembly_bytes(), 0);
+
+               // Something of the exchange so far is waiting when it arrives whole
+               const auto expected_ch = client_hello_body(64, true, 0xA1);
+               fix.feed(dtls_hs_record(Handshake_Type::ClientHello, 64, 1, 0, std::span{expected_ch}.first(32)));
+               result.test_sz_eq(
+                  "part of a ClientHello at sequence 1 is held", fix.io().pending_reassembly_bytes(), 64);
+
+               fix.feed(dtls_hs_record(Handshake_Type::ClientHello, 80, 2, 0, cookie_ch));
+
+               auto [type, bytes] = fix.next_message();
+               result.test_enum_eq("ClientHello at sequence 2 delivered", type, Handshake_Type::ClientHello);
+               result.test_bin_eq("its body is intact", bytes, cookie_ch);
+               result.test_is_false("no trailing data", fix.io().have_more_data());
+
+               fix.io().send(server_hello);
+               result.test_sz_eq("ServerHello carries the ClientHello's message_seq", fix.last_sent_message_seq(), 2);
+
+               const auto key_exchange = make_payload(32);
+               fix.feed(dtls_hs_record(Handshake_Type::ClientKeyExchange, 32, 3, 0, key_exchange));
+               auto [t2, b2] = fix.next_message();
+               result.test_enum_eq("next message delivered", t2, Handshake_Type::ClientKeyExchange);
+               result.test_bin_eq("its body is intact", b2, key_exchange);
+               result.test_sz_eq("nothing left pending", fix.io().pending_reassembly_bytes(), 0);
+            }),
+
+      // Having committed to a handshake, a server is not moved by a cookie
+      CHECK("a server that has sent its flight is not moved ahead by a cookie",
+            [&](Test::Result& result) {
+               Datagram_IO_Fixture fix(
+                  1000, 60000, std::nullopt, 1500, Datagram_IO_Fixture::k_max_handshake_msg_size, /*is_server=*/true);
+               const Stub_Handshake_Message server_hello(Handshake_Type::ServerHello, std::vector<uint8_t>(64, 0x11));
+
+               fix.feed(dtls_hs_record(Handshake_Type::ClientHello, 64, 0, 0, client_hello_body(64, false)));
+               result.test_enum_eq(
+                  "ClientHello at sequence 0 delivered", fix.next_message().first, Handshake_Type::ClientHello);
+               fix.io().send(server_hello);
+
+               const auto cookie_ch = client_hello_body(80, true, 0xA2);
+               fix.cookie_checks_out_for(cookie_ch);
+               fix.feed(dtls_hs_record(Handshake_Type::ClientHello, 80, 2, 0, cookie_ch));
+               result.test_is_true("ClientHello at sequence 2 is not delivered",
+                                   fix.next_message().first == Handshake_Type::None);
+
+               const auto key_exchange = make_payload(32);
+               fix.feed(dtls_hs_record(Handshake_Type::ClientKeyExchange, 32, 1, 0, key_exchange));
+               auto [type, bytes] = fix.next_message();
+               result.test_enum_eq("the message in sequence is", type, Handshake_Type::ClientKeyExchange);
+               result.test_bin_eq("its body is intact", bytes, key_exchange);
+            }),
+
+      // A forged ClientHello can seat a new server ahead of the genuine client,
+      // which costs that client nothing: its own ClientHello then arrives from
+      // an earlier sequence, and seats the exchange again.
+      CHECK("a server moved ahead by a forged ClientHello still serves the genuine one",
+            [&](Test::Result& result) {
+               Datagram_IO_Fixture fix(
+                  1000, 60000, std::nullopt, 1500, Datagram_IO_Fixture::k_max_handshake_msg_size, /*is_server=*/true);
+               const Stub_Handshake_Message hvr(Handshake_Type::HelloVerifyRequest,
+                                                std::vector<uint8_t>{0xFE, 0xFD, 0x00});
+               const Stub_Handshake_Message server_hello(Handshake_Type::ServerHello, std::vector<uint8_t>(64, 0x11));
+
+               fix.feed(dtls_hs_record(Handshake_Type::ClientHello, 64, 5, 0, client_hello_body(64, true, 0xF0)));
+               result.test_enum_eq(
+                  "forged ClientHello delivered", fix.next_message().first, Handshake_Type::ClientHello);
+               fix.io().send_under_epoch(hvr, 0);
+               result.test_sz_eq("its HelloVerifyRequest carries message_seq 5", fix.last_sent_message_seq(), 5);
+
+               const auto genuine = client_hello_body(60, false);
+               fix.feed(dtls_hs_record(Handshake_Type::ClientHello, 60, 0, 0, genuine));
+               auto [t1, b1] = fix.next_message();
+               result.test_enum_eq("genuine ClientHello delivered", t1, Handshake_Type::ClientHello);
+               result.test_bin_eq("its body is intact", b1, genuine);
+               fix.io().send_under_epoch(hvr, 0);
+               result.test_sz_eq("its HelloVerifyRequest carries message_seq 0", fix.last_sent_message_seq(), 0);
+
+               const auto cookie_ch = client_hello_body(80, true);
+               fix.feed(dtls_hs_record(Handshake_Type::ClientHello, 80, 1, 0, cookie_ch));
+               auto [t2, b2] = fix.next_message();
+               result.test_enum_eq("cookie-bearing ClientHello delivered", t2, Handshake_Type::ClientHello);
+               result.test_bin_eq("its body is intact", b2, cookie_ch);
+               fix.io().send(server_hello);
+               result.test_sz_eq("ServerHello carries message_seq 1", fix.last_sent_message_seq(), 1);
+               result.test_sz_eq("nothing left pending", fix.io().pending_reassembly_bytes(), 0);
+            }),
+
+      // A client has no cookie exchange to take up
+      CHECK("a client is not moved ahead by a ClientHello",
+            [&](Test::Result& result) {
+               Datagram_IO_Fixture fix;
+
+               fix.feed(dtls_hs_record(Handshake_Type::ClientHello, 64, 1, 0, client_hello_body(64, true)));
+               result.test_is_true("nothing is delivered out of sequence",
+                                   fix.next_message().first == Handshake_Type::None);
+            }),
+
+      // The parsing a server applies to an unprotected record on an established
+      // association, to see whether it is a ClientHello it can judge statelessly
+      CHECK(
+         "only a record holding exactly one whole ClientHello parses as one",
+         [&](Test::Result& result) {
+            const auto body = make_payload(64);
+
+            const auto whole = dtls_hs_record(Handshake_Type::ClientHello, 64, 3, 0, body);
+            const auto parsed = Datagram_Handshake_IO::parse_unfragmented_client_hello(whole);
+            if(result.test_is_true("whole ClientHello parses", parsed.has_value())) {
+               result.test_u16_eq("message_seq", parsed->message_seq, 3);
+               result.test_bin_eq("body", parsed->body, body);
+            }
+
+            const auto rejected = [&](const std::string& what, std::span<const uint8_t> record) {
+               result.test_is_false(what, Datagram_Handshake_IO::parse_unfragmented_client_hello(record).has_value());
+            };
+
+            rejected("empty record", {});
+            rejected("truncated header", std::span{whole}.first(11));
+            rejected("truncated body", std::span{whole}.first(whole.size() - 1));
+            rejected("another message type", dtls_hs_record(Handshake_Type::ClientKeyExchange, 64, 0, 0, body));
+            rejected("first fragment",
+                     dtls_hs_record(Handshake_Type::ClientHello, 64, 0, 0, std::span{body}.first(63)));
+            rejected("later fragment", dtls_hs_record(Handshake_Type::ClientHello, 64, 0, 1, std::span{body}.last(63)));
+            rejected("fragment of a longer message", dtls_hs_record(Handshake_Type::ClientHello, 65, 0, 0, body));
+            rejected("fragment at an offset", dtls_hs_record(Handshake_Type::ClientHello, 64, 0, 1, body));
+            rejected("shorter than any ClientHello",
+                     dtls_hs_record(Handshake_Type::ClientHello, 41, 0, 0, std::span{body}.first(41)));
+            rejected("trailing byte", Botan::concat<std::vector<uint8_t>>(whole, std::vector<uint8_t>{0x00}));
+            rejected("two messages", Botan::concat<std::vector<uint8_t>>(whole, whole));
+         }),
 
       // Same reasoning for a byte-level conflict within a matching header.
       CHECK("a ClientHello with conflicting overlap supersedes the slot",
@@ -1230,6 +1550,37 @@ std::vector<Test::Result> dtls12_handshake_io_tests() {
 
                result.test_sz_eq("write epoch unchanged by the refusal", seqs.current_write_epoch(), size_t(0xFFFF));
                result.test_sz_eq("read epoch unchanged by the refusal", seqs.current_read_epoch(), size_t(0xFFFF));
+            }),
+
+      // RFC 6347 4.2.1 has a server begin its epoch 0 records at the sequence
+      // number of the ClientHello it answers
+      CHECK("a DTLS server's epoch 0 records follow the client's",
+            [&](Test::Result& result) {
+               Datagram_Sequence_Numbers seqs;
+
+               // Not as far as an unauthenticated record cares to say
+               seqs.follow_client_epoch0_sequence(uint64_t(0x100000000));
+               result.test_u64_eq("an implausible sequence is not followed", seqs.next_write_sequence(0), 0);
+
+               seqs.follow_client_epoch0_sequence(5);
+               result.test_u64_eq("begins where the client's record stands", seqs.next_write_sequence(0), 5);
+               result.test_u64_eq("and counts on from there", seqs.next_write_sequence(0), 6);
+
+               seqs.follow_client_epoch0_sequence(3);
+               result.test_u64_eq("an earlier record takes it nowhere", seqs.next_write_sequence(0), 7);
+
+               seqs.follow_client_epoch0_sequence(uint64_t(0xFFFFFFFF));
+               result.test_u64_eq("the largest sequence followed", seqs.next_write_sequence(0), 0xFFFFFFFF);
+
+               // Only epoch 0 is affected
+               seqs.new_write_cipher_state();
+               seqs.follow_client_epoch0_sequence(uint64_t(0x1FFFFFFFF));
+               result.test_u64_eq("epoch 1 begins at zero", seqs.next_write_sequence(1), uint64_t(1) << 48);
+               result.test_u64_eq("epoch 0 carries on", seqs.next_write_sequence(0), 0x100000000);
+
+               Stream_Sequence_Numbers stream_seqs;
+               result.test_throws<Botan::Invalid_State>("TLS has no such thing",
+                                                        [&] { stream_seqs.follow_client_epoch0_sequence(5); });
             }),
 
       // Write sequence counters and replay windows are pruned as the
