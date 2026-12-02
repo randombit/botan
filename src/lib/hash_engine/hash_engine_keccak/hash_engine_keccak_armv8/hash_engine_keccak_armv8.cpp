@@ -113,17 +113,15 @@ BOTAN_FN_ISA_SHA3 void keccak_mb_permute_x2(uint64_t* states) {
    }
 }
 
-BOTAN_FN_ISA_SHA3 void keccak_mb_absorb_x2(uint64_t* states,
-                                           const uint8_t* const* blocks,
-                                           size_t rate_words,
-                                           size_t nblocks) {
+BOTAN_FN_ISA_SHA3 void keccak_mb_absorb_x2(
+   uint64_t* states, const uint64_t* states_in, const uint8_t* const* blocks, size_t rate_words, size_t nblocks) {
    BOTAN_ASSERT_NOMSG(nblocks <= KECCAK_MB_ABSORB_BLOCKS && rate_words >= 2 && rate_words <= 25);
 
    uint64x2_t A[25];
    uint64x2_t T[25];
 
    for(size_t w = 0; w != 25; ++w) {
-      A[w] = vld1q_u64(states + 2 * w);
+      A[w] = vld1q_u64(states_in + 2 * w);
    }
 
    for(size_t b = 0; b != nblocks; ++b) {
