@@ -549,8 +549,35 @@ class BOTAN_PUBLIC_API(2, 0) Policy /* NOLINT(*-special-member-functions) */ {
       virtual std::vector<Certificate_Type> accepted_server_certificate_types() const;
 
       /**
-      * If true, then allow a DTLS client to restart a connection to the
-      * same server association as described in section 4.2.8 of the DTLS RFC
+      * If true, a DTLS server lets a client that has lost an association
+      * replace it by starting a new handshake from the same address and port,
+      * as described in RFC 6347 section 4.2.8.
+      *
+      * A ClientHello arriving unprotected on an established association is
+      * then answered with a cookie exchange, whatever
+      * dtls_server_require_cookie_exchange() says, and without affecting the
+      * association. If the client completes the exchange, the server abandons
+      * the association: the channel closes and reports the restart through
+      * Callbacks::tls_dtls_peer_restarted(). The application carries on with a
+      * new TLS::Server, as that callback describes.
+      *
+      * The cookie exchange needs `Credentials_Manager::dtls_cookie_secret` and
+      * `Callbacks::tls_peer_network_identity` to be set. If either is not, the
+      * ClientHello is ignored, as it is when this returns false. The
+      * ClientHello must also fit in a single record and be no larger than
+      * maximum_handshake_message_size(). One that is fragmented or too large
+      * is ignored.
+      *
+      * The cookie exchange shows only that the sender of the ClientHello
+      * receives what is sent to the client's address. That stops an attacker
+      * who cannot observe the traffic from ending the association, which is
+      * what RFC 6347 asks. It does not stop one who can, since the cookie is
+      * returned in the clear. The cookie has to be one the server issued on
+      * the association it ends, no more than dtls_cookie_lifetime() ago, so a
+      * ClientHello and cookie recorded from an earlier handshake are of no use
+      * to either.
+      *
+      * Default: false
       */
       virtual bool allow_dtls_epoch0_restart() const;
 

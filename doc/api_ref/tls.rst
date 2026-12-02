@@ -190,6 +190,28 @@ additional information about the connection.
      (for example, by formatting the remote IP and port into a string).
      This is currently used to bind DTLS cookies to the network identity.
 
+ .. cpp:function:: void tls_dtls_peer_restarted(std::span<const uint8_t> client_hello_record)
+
+     Optional. By default does nothing. Called on a DTLS server whose policy
+     enables ``allow_dtls_epoch0_restart`` when the client of an established
+     association has started a new handshake from the same address and port
+     and has completed a cookie exchange for it (see RFC 6347 section 4.2.8).
+
+     By the time of the call the association is gone: the channel is closed,
+     its keys are destroyed, and it ignores anything further it is given.
+     Nothing was sent to the peer. The channel does not go on to conduct the
+     new handshake. To accept it, create a new ``TLS::Server`` for this peer
+     and pass *client_hello_record* to its ``received_data``, exactly as if it
+     had just arrived from the network.
+
+     This is called from inside ``received_data`` of the server reporting the
+     restart, which must not be destroyed until that call has returned. Copy
+     the record and replace the server afterwards.
+
+     Passing the record on is optional. A client that gets no answer sends its
+     ClientHello again, and a new server accepts that retransmission the same
+     way, at the cost of the client's retransmission timeout.
+
  .. cpp:function:: void tls_inspect_handshake_msg(const Handshake_Message&)
 
      This callback is optional, and can be used to inspect all handshake messages
@@ -1117,6 +1139,40 @@ policy settings from a file.
      counted.
 
      Default: 32
+
+ .. cpp:function:: bool allow_dtls_epoch0_restart() const
+
+     If true, a DTLS server lets a client that has lost an association replace
+     it by starting a new handshake from the same address and port, as
+     described in RFC 6347 section 4.2.8. This is what a client does after a
+     reboot if it always uses the same source port.
+
+     A ClientHello arriving unprotected on an established association is then
+     answered with a cookie exchange, whether or not
+     ``dtls_server_require_cookie_exchange`` is set, and without affecting the
+     association. If the client completes the exchange the server abandons the
+     association: the channel closes and reports the restart through
+     ``Callbacks::tls_dtls_peer_restarted``. The application carries on with a
+     new ``TLS::Server``, as that callback describes.
+
+     This needs ``Credentials_Manager::dtls_cookie_secret`` and
+     ``Callbacks::tls_peer_network_identity`` to be set. If either is not, the
+     ClientHello is ignored, as it is when this returns false. The ClientHello
+     must also fit in a single record and be no larger than
+     ``maximum_handshake_message_size``; one that is fragmented or too large
+     is ignored.
+
+     .. warning::
+
+        The cookie exchange shows only that the sender of the ClientHello
+        receives what is sent to the client's address. That stops an attacker
+        who cannot observe the traffic from ending the association. It does
+        not stop one who can, since the cookie is returned in the clear. The
+        cookie has to be one the server issued on the association it ends, no
+        more than ``dtls_cookie_lifetime`` ago, so a ClientHello and cookie
+        recorded from an earlier handshake are of no use to either.
+
+     Default: false
 
  .. cpp:function:: std::optional<std::chrono::seconds> dtls_cookie_lifetime() const
 

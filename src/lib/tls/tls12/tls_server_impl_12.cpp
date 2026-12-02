@@ -18,6 +18,7 @@
 #include <botan/tls_policy.h>
 #include <botan/tls_version.h>
 #include <botan/internal/stl_util.h>
+#include <botan/internal/tls_handshake_io.h>
 #include <botan/internal/tls_handshake_state.h>
 #include <botan/internal/tls_messages_internal.h>
 #include <algorithm>
@@ -372,13 +373,156 @@ std::shared_ptr<Server_Impl_12> Server_Impl_12::create(const std::shared_ptr<Cal
       Private{}, callbacks, session_manager, creds, policy, rng, flavor, reserved_io_buffer_size);
 }
 
-bool Server_Impl_12::dtls_epoch0_restart_enabled() const {
-   // The restart replaces an established association on the strength of an
-   // unauthenticated epoch-zero ClientHello, so it is only safe once the cookie
-   // exchange has proved the peer's reachability. RFC 6347 4.2.8 relies on the
-   // cookie for exactly this. With the cookie exchange disabled there is no such
-   // proof, so a spoofed ClientHello could otherwise tear down the association.
-   return policy().allow_dtls_epoch0_restart() && policy().dtls_server_require_cookie_exchange();
+secure_vector<uint8_t> Server_Impl_12::dtls_cookie_secret() const {
+   try {
+      return m_creds->psk("tls-server", "dtls-cookie-secret", "").bits_of();
+   } catch(...) {
+      return {};
+   }
+}
+
+bool Server_Impl_12::dtls_client_hello_has_valid_cookie(std::span<const uint8_t> client_hello_bits) {
+   const auto cookie_secret = dtls_cookie_secret();
+   const std::string client_identity = callbacks().tls_peer_network_identity();
+
+   if(cookie_secret.empty() || client_identity.empty()) {
+      return false;
+   }
+
+   try {
+      const Client_Hello_12 client_hello(client_hello_bits, flavor());
+
+      return verify_dtls_cookie(client_hello.cookie(),
+                                client_hello.cookie_input_data(),
+                                client_identity,
+                                cookie_secret,
+                                callbacks().tls_current_timestamp(),
+                                policy().dtls_cookie_lifetime());
+   } catch(const TLS_Exception&) {
+      return false;
+   } catch(const Decoding_Error&) {
+      return false;
+   }
+}
+
+/*
+RFC 6347 4.2.8:
+
+   If a DTLS client-server pair is configured in such a way that repeated
+   connections happen on the same host/port quartet, then it is possible that a
+   client will silently abandon one connection and then initiate another with
+   the same parameters (e.g., after a reboot). This will appear to the server
+   as a new handshake with epoch=0. In cases where a server believes it has an
+   existing association on a given host/port quartet and it receives an epoch=0
+   ClientHello, it SHOULD proceed with a new handshake but MUST NOT destroy the
+   existing association until the client has demonstrated reachability either
+   by completing a cookie exchange or by completing a complete handshake
+   including delivering a verifiable Finished message.
+
+The cookie exchange is the one used here, because it needs nothing kept: the
+cookie is a function of the ClientHello, the address it came from, the time it
+was issued at, this association and a secret, so each ClientHello is judged on
+its own. One without a cookie that is right and recent is answered with a
+HelloVerifyRequest and forgotten. One with it has shown that its sender
+receives, or a short while ago received, at the peer's address, which is all
+the cookie exchange ever shows, and at that point this association is over. The
+new one is not this channel's to conduct: the application is handed the
+ClientHello and gives it to a replacement.
+
+A cookie has to have been issued here, on this association, to count. Any
+other ClientHello with a cookie that is still good reaches this point just as
+easily: the one this association itself began with, or one from an association
+that came before it on the same address, of which the network may deliver a
+copy at any time. Those are answered like a ClientHello with no cookie at all.
+
+An attacker who can read what is sent to the peer's address can complete the
+exchange too, and so end the association where a handshake carried through to
+Finished would have asked for the peer's credentials first. The quoted text
+accepts that, since it names either as sufficient.
+*/
+bool Server_Impl_12::process_dtls_epoch0_handshake_record(std::span<const uint8_t> record,
+                                                          uint64_t record_sequence,
+                                                          Protocol_Version record_version) {
+   BOTAN_ASSERT_NOMSG(active_state().has_value());
+
+   if(!policy().allow_dtls_epoch0_restart()) {
+      return false;
+   }
+
+   // A fragmented ClientHello would have to be reassembled first, which means
+   // holding unauthenticated data against a live association. A client that
+   // cannot fit its ClientHello in one record does not get to restart.
+   const auto hello = Datagram_Handshake_IO::parse_unfragmented_client_hello(record);
+
+   // The sequence bound is the one a new server applies to the ClientHellos
+   // it will consider, so that one it would not take up does not end this
+   // association first.
+   if(!hello.has_value() || hello->message_seq >= Datagram_Handshake_IO::MAX_PRE_COMMIT_CLIENT_HELLOS) {
+      return false;
+   }
+
+   // Likewise for the size limit, which a new server holds every handshake
+   // message to.
+   const size_t max_message_size = policy().maximum_handshake_message_size();
+
+   if(max_message_size > 0 && hello->body.size() > max_message_size) {
+      return false;
+   }
+
+   std::optional<Client_Hello_12> client_hello;
+
+   try {
+      client_hello.emplace(hello->body, flavor());
+   } catch(const TLS_Exception&) {
+      return false;
+   } catch(const Decoding_Error&) {
+      return false;
+   }
+
+   const auto cookie_secret = dtls_cookie_secret();
+   const std::string client_identity = callbacks().tls_peer_network_identity();
+
+   // Without both there is no cookie to show reachability with, so there is no
+   // restarting. Unlike in a new handshake this is not an error, since the
+   // input is unauthenticated and the association must survive it.
+   if(cookie_secret.empty() || client_identity.empty()) {
+      return false;
+   }
+
+   // What the cookie names this association by: the Finished of the handshake
+   // that last established it, which no other association has and which was
+   // never sent in the clear.
+   const auto& association = active_state()->server_finished_verify_data();
+   BOTAN_ASSERT_NOMSG(!association.empty());
+
+   const auto now = callbacks().tls_current_timestamp();
+
+   // A cookie that has expired counts for no more than a wrong one, and so
+   // does one issued anywhere but on this association.
+   if(!verify_dtls_cookie_for_association(client_hello->cookie(),
+                                          client_hello->cookie_input_data(),
+                                          client_identity,
+                                          cookie_secret,
+                                          now,
+                                          policy().dtls_cookie_lifetime(),
+                                          association)) {
+      const Hello_Verify_Request verify(
+         client_hello->cookie_input_data(), client_identity, cookie_secret, now, association);
+
+      // RFC 6347 4.2.1: "the server MUST use the record sequence number in the
+      // ClientHello as the record sequence number in the HelloVerifyRequest",
+      // and with erratum 5186 the same for message_seq. Both come from the
+      // ClientHello and nothing is counted, so answering does not touch the
+      // association.
+      send_unprotected_dtls_handshake_record(
+         record_sequence,
+         Datagram_Handshake_IO::format_w_seq(
+            verify.serialize(), Handshake_Type::HelloVerifyRequest, hello->message_seq));
+      return true;
+   }
+
+   close_for_dtls_peer_restart(record, record_sequence, record_version);
+   return true;
 }
 
 std::unique_ptr<Handshake_State> Server_Impl_12::new_handshake_state(std::unique_ptr<Handshake_IO> io) {
@@ -461,11 +605,8 @@ Protocol_Version select_version(const TLS::Policy& policy,
 * Process a Client Hello Message
 */
 void Server_Impl_12::process_client_hello_msg(Server_Handshake_State& pending_state,
-                                              const std::vector<uint8_t>& contents,
-                                              bool epoch0_restart) {
-   BOTAN_ASSERT_IMPLICATION(epoch0_restart, active_state().has_value(), "Can't restart with a dead connection");
-
-   const bool initial_handshake = epoch0_restart || !active_state().has_value();
+                                              const std::vector<uint8_t>& contents) {
+   const bool initial_handshake = !active_state().has_value();
 
    // A renegotiation that we asked for with a HelloRequest is not client initiated
    if(initial_handshake == false && !pending_state.is_server_initiated() &&
@@ -484,13 +625,6 @@ void Server_Impl_12::process_client_hello_msg(Server_Handshake_State& pending_st
    }
 
    if(pending_state.handshake_io().have_more_data()) {
-      // For an unauthenticated epoch-0 restart attempt, silently drop rather
-      // than alerting the active association: the trailing data may be
-      // attacker-injected garbage on the 5-tuple, and any alert here would
-      // tear down a session the peer hasn't proven it can authenticate.
-      if(epoch0_restart) {
-         return;
-      }
       throw TLS_Exception(Alert::UnexpectedMessage, "Have data remaining in buffer after ClientHello");
    }
 
@@ -539,14 +673,7 @@ void Server_Impl_12::process_client_hello_msg(Server_Handshake_State& pending_st
    }
 
    if(initial_handshake && datagram && policy().dtls_server_require_cookie_exchange()) {
-      // The cookie secret is read each time to allow for refreshing the key
-      const auto cookie_secret = [&]() -> secure_vector<uint8_t> {
-         try {
-            return m_creds->psk("tls-server", "dtls-cookie-secret", "").bits_of();
-         } catch(...) {
-            return {};
-         }
-      }();
+      const auto cookie_secret = dtls_cookie_secret();
 
       const std::string client_identity = callbacks().tls_peer_network_identity();
       if(client_identity.empty()) {
@@ -576,11 +703,7 @@ void Server_Impl_12::process_client_hello_msg(Server_Handshake_State& pending_st
          const Hello_Verify_Request verify(
             pending_state.client_hello().cookie_input_data(), client_identity, cookie_secret, now);
 
-         if(epoch0_restart) {
-            pending_state.handshake_io().send_under_epoch(verify, 0);
-         } else {
-            pending_state.handshake_io().send(verify);
-         }
+         pending_state.handshake_io().send(verify);
 
          // Reset the ClientHello state while keeping the Datagram_Handshake_IO
          // object alive; it is needed to detect the cookie-bearing ClientHello
@@ -602,7 +725,7 @@ void Server_Impl_12::process_client_hello_msg(Server_Handshake_State& pending_st
       }
    }
 
-   secure_renegotiation_check(pending_state.maybe_client_hello(), epoch0_restart);
+   secure_renegotiation_check(pending_state.maybe_client_hello());
 
    // RFC 7627 / RFC 9325 4.4: optionally require Extended Master Secret
    if(policy().require_extended_master_secret() && !pending_state.client_hello().supports_extended_master_secret()) {
@@ -619,11 +742,7 @@ void Server_Impl_12::process_client_hello_msg(Server_Handshake_State& pending_st
    // There is apparently no RFC requirement that a client must not drop EMS between the
    // initial negotiation and a renegotiation... but there is also no RFC requirement
    // that we must accept it. So we don't.
-   //
-   // An epoch-zero restart is not a renegotiation: the peer has lost its state and is
-   // negotiating a fresh association, so the old association's EMS choice does not bind
-   // it. Comparing against active_state() there would reject a legitimate restart.
-   if(const auto& active = active_state(); active && !epoch0_restart) {
+   if(const auto& active = active_state()) {
       const bool ems_pending = pending_state.client_hello().supports_extended_master_secret();
       if(active->supports_extended_master_secret() == true && ems_pending == false) {
          throw TLS_Exception(Alert::HandshakeFailure,
@@ -658,18 +777,11 @@ void Server_Impl_12::process_client_hello_msg(Server_Handshake_State& pending_st
       }
    }
 
-   // For an epoch-0 restart the old association is discarded inside
-   // session_resume()/session_create(), at the point just before the new
-   // ServerHello is sent. Deferring it that far ensures a ClientHello that
-   // authenticates via the cookie but then fails a later check (e.g. no
-   // mutually-acceptable ciphersuite in choose_ciphersuite()) does not destroy
-   // the active session: the rollback in process_handshake_ccs() clears
-   // m_pending_state, but it cannot un-reset m_active_state.
    if(session_info.has_value()) {
-      this->session_resume(pending_state, {session_info.value(), session_handle.value()}, epoch0_restart);
+      this->session_resume(pending_state, {session_info.value(), session_handle.value()});
    } else {
       // new session
-      this->session_create(pending_state, epoch0_restart);
+      this->session_create(pending_state);
    }
 
    // We just sent our first flight that might get lost in transit. Hence, we
@@ -848,8 +960,7 @@ void Server_Impl_12::process_finished_msg(Server_Handshake_State& pending_state,
 */
 void Server_Impl_12::process_handshake_msg(Handshake_State& state_base,
                                            Handshake_Type type,
-                                           const std::vector<uint8_t>& contents,
-                                           bool epoch0_restart) {
+                                           const std::vector<uint8_t>& contents) {
    Server_Handshake_State& state = dynamic_cast<Server_Handshake_State&>(state_base);
    state.confirm_transition_to(type);
 
@@ -867,7 +978,7 @@ void Server_Impl_12::process_handshake_msg(Handshake_State& state_base,
 
    switch(type) {
       case Handshake_Type::ClientHello:
-         return this->process_client_hello_msg(state, contents, epoch0_restart);
+         return this->process_client_hello_msg(state, contents);
 
       case Handshake_Type::Certificate:
          return this->process_certificate_msg(state, contents);
@@ -889,21 +1000,13 @@ void Server_Impl_12::process_handshake_msg(Handshake_State& state_base,
    }
 }
 
-void Server_Impl_12::session_resume(Server_Handshake_State& pending_state,
-                                    const Session_with_Handle& session,
-                                    bool epoch0_restart) {
+void Server_Impl_12::session_resume(Server_Handshake_State& pending_state, const Session_with_Handle& session) {
    // Only offer a resuming client a new ticket if they didn't send one this time,
    // ie, resumed via server-side resumption. TODO: also send one if expiring soon?
 
    const bool offer_new_session_ticket = pending_state.client_hello().supports_session_ticket() &&
                                          pending_state.client_hello().session_ticket().empty() &&
                                          session_manager().emits_session_tickets();
-
-   // Commit point for a DTLS epoch-0 restart; see the comment in
-   // session_create() for the rationale.
-   if(epoch0_restart) {
-      reset_active_association_state();
-   }
 
    pending_state.server_hello(std::make_unique<Server_Hello_12>(pending_state.handshake_io(),
                                                                 pending_state.hash(),
@@ -974,7 +1077,7 @@ void Server_Impl_12::session_resume(Server_Handshake_State& pending_state,
    pending_state.set_expected_next(Handshake_Type::HandshakeCCS);
 }
 
-void Server_Impl_12::session_create(Server_Handshake_State& pending_state, bool epoch0_restart) {
+void Server_Impl_12::session_create(Server_Handshake_State& pending_state) {
    std::map<std::string, std::vector<X509_Certificate>> cert_chains;
 
    const std::string sni_hostname = pending_state.client_hello().sni_hostname();
@@ -1010,17 +1113,6 @@ void Server_Impl_12::session_create(Server_Handshake_State& pending_state, bool 
                                                 pending_state.version(),
                                                 ciphersuite,
                                                 session_manager().emits_session_tickets());
-
-   // Commit point for a DTLS epoch-0 restart: all validation that can throw has
-   // now passed (in particular choose_ciphersuite() above, which throws when the
-   // client offers no mutually-acceptable suite), and the next statement sends
-   // the ServerHello. Only here do we discard the old association. This must
-   // precede the Server_Hello_12 construction so that
-   // secure_renegotiation_data_for_server_hello() sees no active state and emits
-   // an empty (fresh-handshake) renegotiation_info.
-   if(epoch0_restart) {
-      reset_active_association_state();
-   }
 
    pending_state.server_hello(std::make_unique<Server_Hello_12>(pending_state.handshake_io(),
                                                                 pending_state.hash(),

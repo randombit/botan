@@ -984,7 +984,8 @@ def main(args=None):
                          '--plzn=%s' % (os.path.join(plzn_dir, 'target', 'release', 'plzn')),
                          '--shim=%s' % (os.path.abspath(os.path.join(build_dir, 'botan_plzn_shim'))),
                          '--jobs=%d' % (4*get_concurrency()),
-                         os.path.join(plzn_dir, 'suite')])
+                         os.path.join(plzn_dir, 'suite'),
+                         os.path.join(root_dir, 'src', 'tests', 'data', 'plzn')])
 
         if target in ['limbo']:
             cmds.append([py_interp, os.path.join(root_dir, 'src/scripts/run_limbo_tests.py'),

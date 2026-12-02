@@ -386,6 +386,18 @@ class Shim_Policy final : public Botan::TLS::Policy {
          return m_cfg.dtls_epoch0_restart.value_or(Botan::TLS::Policy::allow_dtls_epoch0_restart());
       }
 
+      // `uut { dtls_cookie_lifetime_s }`, where 0 asks for cookies that do
+      // not expire
+      std::optional<std::chrono::seconds> dtls_cookie_lifetime() const override {
+         if(!m_cfg.dtls_cookie_lifetime_s.has_value()) {
+            return Botan::TLS::Policy::dtls_cookie_lifetime();
+         }
+         if(*m_cfg.dtls_cookie_lifetime_s == 0) {
+            return std::nullopt;
+         }
+         return std::chrono::seconds(*m_cfg.dtls_cookie_lifetime_s);
+      }
+
    private:
       // `uut { renegotiation }` wins over the legacy renegotiate_freely flag a
       // `renegotiate` step sets; both default to the library's "deny".
@@ -912,10 +924,13 @@ class Shim_Callbacks final : public Botan::TLS::Callbacks {
          return client_protos.empty() ? std::string() : client_protos.front();
       }
 
+      // The time of day stands still unless the flow moves it. For DTLS it
+      // moves along with the virtual clock, so that `advance_clock` ages what
+      // is measured in wall clock time (cookies) as well as the timers.
       std::chrono::system_clock::time_point tls_current_timestamp() override {
          using sec = std::chrono::seconds;
          static auto g_now = std::chrono::floor<sec>(std::chrono::system_clock::now());
-         return g_now;
+         return g_now + std::chrono::duration_cast<sec>(std::chrono::nanoseconds(m_dtls_timer_ns));
       }
 
       // DTLS runs on the virtual clock the flow advances. TLS has no such
@@ -957,6 +972,33 @@ class Shim_Callbacks final : public Botan::TLS::Callbacks {
       }
 
       std::string tls_peer_network_identity() override { return "plzn-shim-peer"; }
+
+      // RFC 6347 4.2.8: the peer started over, and the channel reporting it is
+      // already closed. This is called from inside its received_data(), so the
+      // record is only kept here. The connection loop replaces the channel.
+      void tls_dtls_peer_restarted(std::span<const uint8_t> client_hello_record) override {
+         m_peer_restart_record.emplace(client_hello_record.begin(), client_hello_record.end());
+         m_peer_restarts += 1;
+      }
+
+      // How often a restart was reported on this connection (the flow's
+      // `expect peer_restarts`)
+      uint32_t peer_restarts() const { return m_peer_restarts; }
+
+      // The ClientHello of a restart reported since the last call, if any.
+      // Taking it starts a new association as far as these callbacks go.
+      std::optional<std::vector<uint8_t>> take_peer_restart_record() {
+         auto record = std::exchange(m_peer_restart_record, std::nullopt);
+         if(record.has_value()) {
+            m_channel = nullptr;
+            m_handshake_complete = false;
+            m_key_material_sent = false;
+            m_app_responder = AppDataResponder();
+            // Timers of the abandoned channel have nothing left to do
+            m_deferred_operations.clear();
+         }
+         return record;
+      }
 
    private:
       void run_expectations() {
@@ -1001,6 +1043,8 @@ class Shim_Callbacks final : public Botan::TLS::Callbacks {
       bool m_was_resumption = false;
       size_t m_app_bytes_received = 0;
       bool m_key_material_sent = false;
+      std::optional<std::vector<uint8_t>> m_peer_restart_record;
+      uint32_t m_peer_restarts = 0;
       uint64_t m_dtls_timer_ns = 0;
 
       struct Deferred_Operation {
@@ -1014,6 +1058,32 @@ class Shim_Callbacks final : public Botan::TLS::Callbacks {
 // -------------------------------------------------------------------------
 // Connection driver
 // -------------------------------------------------------------------------
+
+// What Callbacks::tls_dtls_peer_restarted says of the server reporting it: the
+// server has closed and kept nothing of the association, a flight to
+// retransmit included, and the record it handed over is one out of the
+// datagram it was just given.
+void check_server_abandoned_for_restart(Botan::TLS::Channel& server,
+                                        std::span<const uint8_t> datagram,
+                                        std::span<const uint8_t> client_hello_record) {
+   if(!server.is_closed() || server.is_active()) {
+      throw std::runtime_error("a server that reported a peer restart is not closed");
+   }
+
+   if(server.is_handshake_complete()) {
+      throw std::runtime_error("a server that reported a peer restart still holds the association");
+   }
+
+   if(server.next_retransmission_timeout().has_value()) {
+      throw std::runtime_error("a server that reported a peer restart still has a flight to retransmit");
+   }
+
+   if(client_hello_record.empty() ||
+      std::search(datagram.begin(), datagram.end(), client_hello_record.begin(), client_hello_record.end()) ==
+         datagram.end()) {
+      throw std::runtime_error("the record handed over at a peer restart is not one the server was given");
+   }
+}
 
 void run_tls_connection(const ShimConfig& cfg,
                         const std::shared_ptr<Shim_Credentials>& creds,
@@ -1110,7 +1180,32 @@ void run_tls_connection(const ShimConfig& cfg,
             // the protocol guard explicit for hand-written configurations.
             throw std::runtime_error("set_timeout is unsupported by Botan's live Channel API");
          }
+         if(ev.opcode == DtlsOpcode::ExpectPeerRestarts) {
+            if(callbacks->peer_restarts() != ev.count) {
+               throw std::runtime_error("expected " + std::to_string(ev.count) + " peer restarts, but " +
+                                        std::to_string(callbacks->peer_restarts()) + " were reported");
+            }
+            socket.write_dtls_ack('r');
+            continue;
+         }
          chan->received_data(ev.packet.data(), ev.packet.size());
+
+         // `uut { dtls_epoch0_restart }`: a server that saw its peer start over
+         // has closed. What an application does then is put a new server in
+         // its place and give it the ClientHello the old one handed back. With
+         // `dtls_restart_handover: false` it leaves the ClientHello to the
+         // client's retransmission instead.
+         if(const auto client_hello_record = callbacks->take_peer_restart_record()) {
+            check_server_abandoned_for_restart(*chan, ev.packet, *client_hello_record);
+
+            chan = std::make_unique<Botan::TLS::Server>(callbacks, sessions, creds, policy, rng, true);
+            callbacks->set_channel(chan.get());
+
+            if(cfg.dtls_restart_handover.value_or(true)) {
+               chan->received_data(*client_hello_record);
+            }
+         }
+
          callbacks->send_key_material(connection_index);
          // `uut { renegotiate_after_handshake }`: the DTLS client, like the TLS
          // one, starts a renegotiation after one application-data round trip.
