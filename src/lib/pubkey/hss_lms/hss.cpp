@@ -16,7 +16,9 @@
 #include <botan/internal/fmt.h>
 #include <botan/internal/hss_lms_utils.h>
 #include <botan/internal/int_utils.h>
+#include <botan/internal/loadstor.h>
 #include <botan/internal/stateful_key_index_registry.h>
+#include <algorithm>
 #include <limits>
 
 namespace Botan {
@@ -55,23 +57,23 @@ constexpr bool is_supported_hash_function(std::string_view hash_name) {
 }
 
 /**
- * Given an HSS index, i.e. the number of already created HSS signatures, return the lms leaf indices for
- * the different LMS layers from root layer to bottom layer.
+ * Private key section holding the cached public data of one LMS tree
  */
-std::vector<LMS_Tree_Node_Idx> derive_lms_leaf_indices_from_hss_index(HSS_Sig_Idx hss_idx,
-                                                                      const HSS_LMS_Params& hss_params) {
-   std::vector<LMS_Tree_Node_Idx> q(hss_params.L().get());
-   for(int32_t layer_ctr = hss_params.L().get() - 1; layer_ctr >= 0; --layer_ctr) {
-      HSS_Level layer(layer_ctr);
-      const HSS_LMS_Params::LMS_LMOTS_Params_Pair& layer_params = hss_params.params_at_level(layer);
-      const size_t layer_h = layer_params.lms_params().h();
-      q.at(layer.get()) =
-         checked_cast_to<LMS_Tree_Node_Idx>(hss_idx.get() % checked_cast_to<uint64_t>(1ULL << layer_h));
-      hss_idx = hss_idx >> layer_h;
-   }
-   BOTAN_ARG_CHECK(hss_idx == HSS_Sig_Idx(0), "HSS Tree is exhausted");
+constexpr uint32_t HSS_SECTION_LMS_TREE = 1;
 
-   return q;
+/**
+ * Size of an encoded HSS_SECTION_LMS_TREE body for the tree at @p level
+ */
+size_t encoded_tree_size(const HSS_LMS_Params& params, HSS_Level level) {
+   const auto& level_params = params.params_at_level(level);
+   size_t size = sizeof(uint32_t) + sizeof(uint64_t) +
+                 Merkle_Treetop::row_size(level_params.lms_params().h(), level_params.lms_params().m());
+   if(level > 0U) {
+      const auto& parent_params = params.params_at_level(level - 1);
+      size += LMS_Signature::size(parent_params.lms_params(), parent_params.lmots_params());
+      size += LMS_PublicKey::size(level_params.lms_params());
+   }
+   return size;
 }
 
 /**
@@ -153,7 +155,8 @@ HSS_LMS_PrivateKeyInternal::HSS_LMS_PrivateKeyInternal(const HSS_LMS_Params& hss
       m_identifier(rng.random_vec<LMS_Identifier>(LMS_IDENTIFIER_LEN)),
       m_keyid(
          "HSS-LMS", hss_param_encoding(m_hss_params), m_hss_params.max_sig_count().get(), m_hss_seed, m_identifier),
-      m_sig_size(HSS_Signature::size(m_hss_params)) {}
+      m_sig_size(HSS_Signature::size(m_hss_params)),
+      m_cache(m_hss_params.L().get()) {}
 
 HSS_LMS_PrivateKeyInternal::HSS_LMS_PrivateKeyInternal(HSS_LMS_Params hss_params,
                                                        LMS_Seed hss_seed,
@@ -163,18 +166,20 @@ HSS_LMS_PrivateKeyInternal::HSS_LMS_PrivateKeyInternal(HSS_LMS_Params hss_params
       m_identifier(std::move(identifier)),
       m_keyid(
          "HSS-LMS", hss_param_encoding(m_hss_params), m_hss_params.max_sig_count().get(), m_hss_seed, m_identifier),
-      m_sig_size(HSS_Signature::size(m_hss_params)) {
+      m_sig_size(HSS_Signature::size(m_hss_params)),
+      m_cache(m_hss_params.L().get()) {
    BOTAN_ARG_CHECK(m_hss_seed.size() == m_hss_params.params_at_level(HSS_Level(0)).lms_params().m(),
                    "Invalid HSS-LMS seed size");
    BOTAN_ARG_CHECK(m_identifier.size() == LMS_IDENTIFIER_LEN, "Invalid HSS-LMS identifier size");
 }
 
 std::shared_ptr<HSS_LMS_PrivateKeyInternal> HSS_LMS_PrivateKeyInternal::from_bytes_or_throw(
-   std::span<const uint8_t> key_bytes) {
-   if(key_bytes.size() < sizeof(HSS_Level) + sizeof(HSS_Sig_Idx)) {
+   std::span<const uint8_t> key_bytes, HSS_LMS_PrivateKey_Format format) {
+   BufferSlicer slicer(key_bytes);
+
+   if(slicer.remaining() < sizeof(HSS_Level) + sizeof(HSS_Sig_Idx)) {
       throw Decoding_Error("Too few private key bytes.");
    }
-   BufferSlicer slicer(key_bytes);
 
    const auto L = load_be<HSS_Level>(slicer.take<sizeof(HSS_Level)>());
    if(L == 0U || L > HSS_MAX_LEVELS) {
@@ -205,36 +210,191 @@ std::shared_ptr<HSS_LMS_PrivateKeyInternal> HSS_LMS_PrivateKeyInternal::from_byt
    if(slicer.remaining() < params.at(0).lms_params().m() + LMS_IDENTIFIER_LEN) {
       throw Decoding_Error("Out of bytes while parsing private HSS-LMS key.");
    }
-   auto hss_seed = slicer.copy<LMS_Seed>(params.at(0).lms_params().m());
+   const size_t m = params.at(0).lms_params().m();
+   auto hss_seed = slicer.copy<LMS_Seed>(m);
    auto identifier = slicer.copy<LMS_Identifier>(LMS_IDENTIFIER_LEN);
+
+   HSS_LMS_Params hss_params(std::move(params));
+
+   // The legacy format consists of exactly the fields parsed so far
+   // TODO(Botan4) Remove the legacy format
+   const bool legacy =
+      (format == HSS_LMS_PrivateKey_Format::Legacy) || (format == HSS_LMS_PrivateKey_Format::Either && slicer.empty());
+
+   std::optional<LMS_Tree_Node> root;
+   std::vector<Encoded_Tree> encoded_trees;
+
+   if(!legacy) {
+      const auto take = [](BufferSlicer& s, size_t count) {
+         if(s.remaining() < count) {
+            throw Decoding_Error("Out of bytes while parsing private HSS-LMS key.");
+         }
+         return s.take(count);
+      };
+      const auto take_u32 = [&](BufferSlicer& s) {
+         return load_be<uint32_t>(take(s, sizeof(uint32_t)).first<sizeof(uint32_t)>());
+      };
+      const auto take_u64 = [&](BufferSlicer& s) {
+         return load_be<uint64_t>(take(s, sizeof(uint64_t)).first<sizeof(uint64_t)>());
+      };
+
+      root = LMS_Tree_Node(take(slicer, m));
+
+      const auto section_count = take_u32(slicer);
+      for(uint32_t i = 0; i != section_count; ++i) {
+         const auto tag = take_u32(slicer);
+         const auto length = take_u32(slicer);
+         BufferSlicer body(take(slicer, length));
+
+         // Sections with unknown tags are skipped, to allow adding new ones later
+         if(tag != HSS_SECTION_LMS_TREE) {
+            continue;
+         }
+
+         const HSS_Level level(take_u32(body));
+         if(level >= hss_params.L()) {
+            throw Decoding_Error("Invalid level of cached LMS tree in private HSS-LMS key.");
+         }
+         if(!encoded_trees.empty() && level <= encoded_trees.back().level) {
+            throw Decoding_Error("Cached LMS trees in private HSS-LMS key are out of order.");
+         }
+         if(length != encoded_tree_size(hss_params, level)) {
+            throw Decoding_Error("Invalid size of cached LMS tree in private HSS-LMS key.");
+         }
+
+         const auto tree_number = take_u64(body);
+         const auto& lms_params = hss_params.params_at_level(level).lms_params();
+         const auto row = body.take(Merkle_Treetop::row_size(lms_params.h(), lms_params.m()));
+         const auto signed_pub_key = body.take(body.remaining());
+         encoded_trees.push_back(Encoded_Tree{level, tree_number, row, signed_pub_key});
+      }
+   }
 
    if(!slicer.empty()) {
       throw Decoding_Error("Private HSS-LMS key contains more bytes than expected.");
    }
    auto sk = std::shared_ptr<HSS_LMS_PrivateKeyInternal>(
-      new HSS_LMS_PrivateKeyInternal(HSS_LMS_Params(std::move(params)), std::move(hss_seed), std::move(identifier)));
+      new HSS_LMS_PrivateKeyInternal(std::move(hss_params), std::move(hss_seed), std::move(identifier)));
 
    sk->set_idx(sig_idx);
+
+   if(root.has_value()) {
+      sk->m_root = std::move(root);
+      sk->adopt_encoded_trees(sig_idx, encoded_trees);
+   }
+
    return sk;
 }
 
+void HSS_LMS_PrivateKeyInternal::adopt_encoded_trees(HSS_Sig_Idx idx, const std::vector<Encoded_Tree>& encoded) {
+   if(idx >= hss_params().max_sig_count()) {
+      return;
+   }
+   const auto pos = tree_position(idx);
+
+   // Each tree is only kept if it is the one used for the next signature, and
+   // the trees above it were kept, which allows checking it against its parent.
+   std::optional<LMS_PublicKey> parent_pub = top_lms_public_key();
+   size_t accepted = 0;
+
+   try {
+      for(const auto& tree : encoded) {
+         const auto level = tree.level;
+         if(level.get() != accepted || tree.tree_number != pos.tree_number.at(level.get())) {
+            return;
+         }
+         ++accepted;
+
+         const auto& params = hss_params().params_at_level(level);
+
+         if(level == 0U) {
+            auto treetop = lms_treetop_from_row(params.lms_params(), m_identifier, tree.row);
+            if(!std::ranges::equal(treetop.root(), m_root.value())) {
+               return;
+            }
+            m_cache.at(0).tree = std::make_shared<const HSS_Cached_Tree>(0, std::move(treetop), std::vector<uint8_t>());
+            continue;
+         }
+
+         BufferSlicer slicer(tree.signed_pub_key);
+         const auto sig = LMS_Signature::from_bytes_or_throw(slicer);
+         auto pub = LMS_PublicKey::from_bytes_or_throw(slicer);
+         const auto pub_bytes = pub.to_bytes();
+
+         if(!slicer.empty() || pub.lms_params().algorithm_type() != params.lms_params().algorithm_type() ||
+            pub.lmots_params().algorithm_type() != params.lmots_params().algorithm_type() ||
+            sig.q() != pos.q.at(level.get() - 1) || !parent_pub->verify_signature(LMS_Message(pub_bytes), sig)) {
+            return;
+         }
+
+         auto treetop = lms_treetop_from_row(params.lms_params(), pub.identifier(), tree.row);
+         const LMS_PublicKey treetop_pub(
+            params.lms_params(), params.lmots_params(), pub.identifier(), LMS_Tree_Node(treetop.root()));
+         if(treetop_pub.to_bytes() != pub_bytes) {
+            return;
+         }
+
+         m_cache.at(level.get()).tree = std::make_shared<const HSS_Cached_Tree>(
+            tree.tree_number,
+            std::move(treetop),
+            std::vector<uint8_t>(tree.signed_pub_key.begin(), tree.signed_pub_key.end()));
+         parent_pub = std::move(pub);
+      }
+   } catch(const Decoding_Error&) {
+      // An unparsable signature or public key; keep the trees accepted so far
+   }
+}
+
 secure_vector<uint8_t> HSS_LMS_PrivateKeyInternal::to_bytes() const {
-   secure_vector<uint8_t> sk_bytes(size());
-   BufferStuffer stuffer(sk_bytes);
+   const auto top_root = root();
 
-   const uint64_t current_index = Stateful_Key_Index_Registry::global().current_index(m_keyid);
+   uint64_t current_index = 0;
+   Tree_Cache cached;
 
-   stuffer.append(store_be(hss_params().L()));
-   stuffer.append(store_be(current_index));
+   {
+      const lock_guard_type<mutex_type> lock(m_cache_mutex);
+      current_index = Stateful_Key_Index_Registry::global().current_index(m_keyid);
+      cached = m_cache;
+   }
+
+   // Only the trees used by the next signature are worth saving
+   std::vector<std::shared_ptr<const HSS_Cached_Tree>> trees;
+   if(current_index < hss_params().max_sig_count().get()) {
+      const auto pos = tree_position(HSS_Sig_Idx(current_index));
+      for(size_t level = 0; level != cached.size(); ++level) {
+         const auto& tree = cached[level].tree;
+         if(tree == nullptr || tree->tree_number() != pos.tree_number[level]) {
+            break;
+         }
+         trees.push_back(tree);
+      }
+   }
+
+   secure_vector<uint8_t> sk_bytes;
+   const auto append = [&](const auto& bytes) { sk_bytes.insert(sk_bytes.end(), bytes.begin(), bytes.end()); };
+
+   append(store_be(hss_params().L()));
+   append(store_be(current_index));
 
    for(HSS_Level layer(1); layer <= hss_params().L(); ++layer) {
       const auto& params = hss_params().params_at_level(layer - 1);
-      stuffer.append(store_be(params.lms_params().algorithm_type()));
-      stuffer.append(store_be(params.lmots_params().algorithm_type()));
+      append(store_be(params.lms_params().algorithm_type()));
+      append(store_be(params.lmots_params().algorithm_type()));
    }
-   stuffer.append(m_hss_seed);
-   stuffer.append(m_identifier);
-   BOTAN_ASSERT_NOMSG(stuffer.full());
+   append(m_hss_seed);
+   append(m_identifier);
+   append(top_root);
+
+   append(store_be(checked_cast_to<uint32_t>(trees.size())));
+   for(uint32_t level = 0; level != trees.size(); ++level) {
+      const auto& tree = *trees[level];
+      append(store_be(HSS_SECTION_LMS_TREE));
+      append(store_be(checked_cast_to<uint32_t>(encoded_tree_size(hss_params(), HSS_Level(level)))));
+      append(store_be(level));
+      append(store_be(tree.tree_number()));
+      append(tree.treetop().row());
+      append(tree.signed_pub_key());
+   }
 
    return sk_bytes;
 }
@@ -259,56 +419,245 @@ HSS_Sig_Idx HSS_LMS_PrivateKeyInternal::reserve_next_idx() const {
    return HSS_Sig_Idx(idx.value());
 }
 
-size_t HSS_LMS_PrivateKeyInternal::size() const {
-   size_t sk_size = sizeof(HSS_Level) + sizeof(HSS_Sig_Idx);
-   // The concatenated algorithm types for all layers
-   sk_size += hss_params().L().get() * (sizeof(LMS_Algorithm_Type) + sizeof(LMOTS_Algorithm_Type));
-   sk_size += m_hss_seed.size() + m_identifier.size();
-   return sk_size;
+HSS_LMS_PrivateKeyInternal::Tree_Position HSS_LMS_PrivateKeyInternal::tree_position(HSS_Sig_Idx idx) const {
+   const size_t L = hss_params().L().get();
+   Tree_Position pos{std::vector<LMS_Tree_Node_Idx>(L), std::vector<uint64_t>(L)};
+
+   uint64_t remaining = idx.get();
+   for(size_t level = L; level-- > 0;) {
+      const uint32_t h = hss_params().params_at_level(HSS_Level(static_cast<uint32_t>(level))).lms_params().h();
+      pos.q[level] = LMS_Tree_Node_Idx(static_cast<uint32_t>(remaining & ((uint64_t(1) << h) - 1)));
+      remaining >>= h;
+      pos.tree_number[level] = remaining;
+   }
+   BOTAN_ARG_CHECK(remaining == 0, "HSS Tree is exhausted");
+
+   return pos;
+}
+
+std::vector<LMS_PrivateKey> HSS_LMS_PrivateKeyInternal::derive_lms_private_keys(const Tree_Position& pos) const {
+   std::vector<LMS_PrivateKey> sks;
+   sks.push_back(hss_derive_root_lms_private_key());
+   for(HSS_Level level(1); level < hss_params().L(); ++level) {
+      sks.push_back(
+         hss_derive_child_lms_private_key(hss_params().params_at_level(level), sks.back(), pos.q.at(level.get() - 1)));
+   }
+   return sks;
+}
+
+bool HSS_LMS_PrivateKeyInternal::ensure_subtree(Tree_Cache& cache,
+                                                HSS_Level level,
+                                                const Tree_Position& pos,
+                                                const LMS_PrivateKey& sk) const {
+   const uint32_t k = Merkle_Treetop::subtree_height(hss_params().params_at_level(level).lms_params().h());
+   if(k == 0) {
+      // The treetop is the whole tree
+      return true;
+   }
+
+   const auto& tree = cache.at(level.get()).tree;
+   BOTAN_ASSERT_NONNULL(tree);
+   const auto q = pos.q.at(level.get());
+
+   auto& slot = cache.at(level.get()).subtree;
+   if(slot != nullptr && slot->tree_number() == tree->tree_number() && slot->subtree().index() == (q.get() >> k)) {
+      return true;
+   }
+
+   auto subtree = sk.build_subtree(tree->treetop(), q);
+   if(!subtree.has_value()) {
+      return false;
+   }
+   slot = std::make_shared<const HSS_Cached_Subtree>(tree->tree_number(), std::move(subtree.value()));
+   return true;
+}
+
+bool HSS_LMS_PrivateKeyInternal::ensure_tree(Tree_Cache& cache,
+                                             HSS_Level level,
+                                             const Tree_Position& pos,
+                                             const std::vector<LMS_PrivateKey>& sks) const {
+   const auto tree_number = pos.tree_number.at(level.get());
+   auto& slot = cache.at(level.get()).tree;
+   if(slot != nullptr && slot->tree_number() == tree_number) {
+      return true;
+   }
+
+   const auto& sk = sks.at(level.get());
+   auto [treetop, subtree] = sk.build_tree(pos.q.at(level.get()));
+
+   std::vector<uint8_t> signed_pub_key;
+   if(level == 0U) {
+      set_root(LMS_Tree_Node(treetop.root()));
+   } else {
+      // The parent signs the public key just computed from the seed, never
+      // one taken from the cache. Since LM-OTS signing is deterministic,
+      // signing it again after the cache was lost reproduces the same
+      // signature instead of reusing the one-time key for another message.
+      const HSS_Level parent(level - 1);
+      if(!ensure_subtree(cache, parent, pos, sks.at(parent.get()))) {
+         return false;
+      }
+
+      const auto& params = hss_params().params_at_level(level);
+      const auto& parent_params = hss_params().params_at_level(parent);
+      const auto pub_bytes =
+         LMS_PublicKey(params.lms_params(), params.lmots_params(), sk.identifier(), LMS_Tree_Node(treetop.root()))
+            .to_bytes();
+
+      const auto& parent_subtree = cache.at(parent.get()).subtree;
+
+      LMS_Signature_Bytes parent_sig(LMS_Signature::size(parent_params.lms_params(), parent_params.lmots_params()));
+      sks.at(parent.get())
+         .sign_with_nodes(parent_sig,
+                          pos.q.at(parent.get()),
+                          LMS_Message(pub_bytes),
+                          cache.at(parent.get()).tree->treetop(),
+                          (parent_subtree != nullptr) ? &parent_subtree->subtree() : nullptr);
+      CT::unpoison(parent_sig);
+
+      signed_pub_key = concat<std::vector<uint8_t>>(parent_sig, pub_bytes);
+   }
+
+   slot = std::make_shared<const HSS_Cached_Tree>(tree_number, std::move(treetop), std::move(signed_pub_key));
+   cache.at(level.get()).subtree = std::make_shared<const HSS_Cached_Subtree>(tree_number, std::move(subtree));
+   return true;
+}
+
+bool HSS_LMS_PrivateKeyInternal::populate_cache(Tree_Cache& cache,
+                                                const Tree_Position& pos,
+                                                const std::vector<LMS_PrivateKey>& sks) const {
+   // Top down, since building a tree requires a signature by its parent
+   for(HSS_Level level(0); level < hss_params().L(); ++level) {
+      if(!ensure_tree(cache, level, pos, sks)) {
+         return false;
+      }
+   }
+   const HSS_Level bottom(hss_params().L() - 1);
+   return ensure_subtree(cache, bottom, pos, sks.at(bottom.get()));
+}
+
+void HSS_LMS_PrivateKeyInternal::update_cache(const Tree_Cache& cached, const Tree_Cache& updated) const {
+   const auto same_trees = [](const Cached_Level& a, const Cached_Level& b) {
+      return a.tree == b.tree && a.subtree == b.subtree;
+   };
+
+   const lock_guard_type<mutex_type> lock(m_cache_mutex);
+   if(std::ranges::equal(m_cache, cached, same_trees)) {
+      m_cache = updated;
+   }
+}
+
+void HSS_LMS_PrivateKeyInternal::set_root(const LMS_Tree_Node& root) const {
+   const lock_guard_type<mutex_type> lock(m_cache_mutex);
+   if(m_root.has_value() && !std::ranges::equal(m_root.value(), root)) {
+      throw Invalid_State("HSS-LMS private key does not match its public key");
+   }
+   m_root = root;
+}
+
+LMS_Tree_Node HSS_LMS_PrivateKeyInternal::root() const {
+   uint64_t idx = 0;
+   Tree_Cache cached;
+
+   {
+      const lock_guard_type<mutex_type> lock(m_cache_mutex);
+      if(m_root.has_value()) {
+         return m_root.value();
+      }
+      idx = Stateful_Key_Index_Registry::global().current_index(m_keyid);
+      cached = m_cache;
+   }
+
+   // Compute the top tree, keeping the subtree used by the next signature
+   const auto pos = tree_position(HSS_Sig_Idx(idx < hss_params().max_sig_count().get() ? idx : 0));
+   const auto sks = derive_lms_private_keys(pos);
+
+   auto trees = cached;
+   ensure_tree(trees, HSS_Level(0), pos, sks);
+   update_cache(cached, trees);
+
+   return LMS_Tree_Node(trees.front().tree->treetop().root());
+}
+
+LMS_PublicKey HSS_LMS_PrivateKeyInternal::top_lms_public_key() const {
+   const auto& top_params = hss_params().params_at_level(HSS_Level(0));
+   return LMS_PublicKey(top_params.lms_params(), top_params.lmots_params(), m_identifier, root());
+}
+
+bool HSS_LMS_PrivateKeyInternal::root_matches_seed() const {
+   const LMS_PublicKey computed(hss_derive_root_lms_private_key());
+   return computed.to_bytes() == top_lms_public_key().to_bytes();
 }
 
 std::vector<uint8_t> HSS_LMS_PrivateKeyInternal::sign(std::span<const uint8_t> msg) const {
-   std::vector<uint8_t> sig(HSS_Signature::size(hss_params()));
+   const auto& params = hss_params();
+   const HSS_Level bottom(params.L() - 1);
+   const auto& bottom_params = params.params_at_level(bottom);
+
+   std::vector<uint8_t> sig(HSS_Signature::size(params));
    BufferStuffer sig_stuffer(sig);
-   sig_stuffer.append(store_be(hss_params().L() - 1));
+   sig_stuffer.append(store_be(bottom));  // Nspk
 
-   std::vector<LMS_Tree_Node_Idx> q = derive_lms_leaf_indices_from_hss_index(reserve_next_idx(), hss_params());
+   HSS_Sig_Idx idx(0);
+   Tree_Cache cached;
 
-   // Derive LMS private keys and compute buffers
-   std::vector<LMS_PrivateKey> lms_key_at_layer;
-   std::vector<StrongSpan<LMS_Signature_Bytes>> out_lms_sig_buffer_at_layer;
-   std::vector<std::span<uint8_t>> out_child_pk_buffer_at_layer;
-   for(HSS_Level layer(0); layer < hss_params().L(); ++layer) {
-      // Generate key for current layer
-      const HSS_LMS_Params::LMS_LMOTS_Params_Pair& layer_params = hss_params().params_at_level(layer);
-      if(layer == HSS_Level(0)) {
-         lms_key_at_layer.push_back(hss_derive_root_lms_private_key());
-      } else {
-         lms_key_at_layer.push_back(
-            hss_derive_child_lms_private_key(layer_params, lms_key_at_layer.back(), q.at(layer.get() - 1)));
-         out_child_pk_buffer_at_layer.push_back(sig_stuffer.next(LMS_PublicKey::size(layer_params.lms_params())));
-      }
-      out_lms_sig_buffer_at_layer.push_back(sig_stuffer.next<LMS_Signature_Bytes>(
-         LMS_Signature::size(layer_params.lms_params(), layer_params.lmots_params())));
+   {
+      const lock_guard_type<mutex_type> lock(m_cache_mutex);
+
+      // Reserving the index while holding the lock means the cache of this
+      // object only ever moves forward, even when signing concurrently
+      idx = reserve_next_idx();
+      cached = m_cache;
    }
+
+   const auto pos = tree_position(idx);
+   const auto sks = derive_lms_private_keys(pos);
+
+   auto trees = cached;
+   if(!populate_cache(trees, pos, sks)) {
+      // Some loaded data did not match the seed; start over from the seed alone
+      trees = Tree_Cache(params.L().get());
+      if(!populate_cache(trees, pos, sks)) {
+         throw Internal_Error("HSS-LMS tree computed from the seed is inconsistent");
+      }
+   }
+
+   update_cache(cached, trees);
+
+   // sig[i-1] || pub[i] for each level below the top
+   for(HSS_Level level(1); level <= bottom; ++level) {
+      sig_stuffer.append(trees.at(level.get()).tree->signed_pub_key());
+   }
+
+   const auto bottom_sig = sig_stuffer.next<LMS_Signature_Bytes>(
+      LMS_Signature::size(bottom_params.lms_params(), bottom_params.lmots_params()));
    BOTAN_ASSERT_NOMSG(sig_stuffer.full());
 
-   // Sign and write the signature from bottom layer to root layer
-   std::vector<uint8_t> current_pk;
-   for(int32_t layer_it = hss_params().L().get() - 1; layer_it >= 0; --layer_it) {
-      HSS_Level layer(layer_it);
-      if(layer == hss_params().L() - 1) {
-         current_pk =
-            lms_key_at_layer.at(layer.get())
-               .sign_and_get_pk(out_lms_sig_buffer_at_layer.at(layer.get()), q.at(layer.get()), LMS_Message(msg))
-               .to_bytes();
-      } else {
-         copy_mem(out_child_pk_buffer_at_layer.at(layer.get()), current_pk);
-         current_pk =
-            lms_key_at_layer.at(layer.get())
-               .sign_and_get_pk(out_lms_sig_buffer_at_layer.at(layer.get()), q.at(layer.get()), LMS_Message(current_pk))
-               .to_bytes();
+   const auto& bottom_subtree = trees.at(bottom.get()).subtree;
+   sks.at(bottom.get())
+      .sign_with_nodes(bottom_sig,
+                       pos.q.at(bottom.get()),
+                       LMS_Message(msg),
+                       trees.at(bottom.get()).tree->treetop(),
+                       (bottom_subtree != nullptr) ? &bottom_subtree->subtree() : nullptr);
+
+   CT::unpoison(sig);
+
+   const HSS_LMS_PublicKeyInternal public_key(params.L(), top_lms_public_key());
+
+   const bool valid = [&] {
+      try {
+         return public_key.verify_signature(msg, HSS_Signature::from_bytes_or_throw(sig));
+      } catch(const Decoding_Error&) {
+         return false;
       }
+   }();
+
+   if(!valid) {
+      // Discard the cache so the next signature is computed from the seed alone
+      const lock_guard_type<mutex_type> lock(m_cache_mutex);
+      m_cache = Tree_Cache(params.L().get());
+      throw Internal_Error("HSS-LMS signature failed verification");
    }
 
    return sig;
@@ -345,12 +694,7 @@ LMS_PrivateKey HSS_LMS_PrivateKeyInternal::hss_derive_child_lms_private_key(
 }
 
 HSS_LMS_PublicKeyInternal HSS_LMS_PublicKeyInternal::create(const HSS_LMS_PrivateKeyInternal& hss_sk) {
-   const auto& hss_params = hss_sk.hss_params();
-
-   const auto root_sk = hss_sk.hss_derive_root_lms_private_key();
-   LMS_PublicKey top_pub_key = LMS_PublicKey(root_sk);
-
-   return HSS_LMS_PublicKeyInternal(hss_params.L(), std::move(top_pub_key));
+   return HSS_LMS_PublicKeyInternal(hss_sk.hss_params().L(), hss_sk.top_lms_public_key());
 }
 
 std::shared_ptr<HSS_LMS_PublicKeyInternal> HSS_LMS_PublicKeyInternal::from_bytes_or_throw(
