@@ -1,3 +1,4 @@
+use crate::ct::value_barrier_u32;
 use crate::parameters::PARAM_M;
 
 /// Powers of the primitive element alpha = 3 for 1 + x + x^3 + x^4 + x^8.
@@ -143,7 +144,9 @@ fn eq_zero_mask_u32(x: u32) -> u32 {
 /// Implementation of algorithm `mul1` from
 /// <https://hal.inria.fr/inria-00188261v4/document> with s=2, w=8.
 ///
-/// Constant-time: no secret-dependent branches or memory accesses.
+/// The source has no secret-dependent branches or memory accesses. The masks
+/// pass a value barrier (`crate::ct`), so that the compiler does not turn
+/// the selection by mask into conditional jumps.
 ///
 /// # Arguments
 /// * `a` - First polynomial (secret).
@@ -162,7 +165,11 @@ pub fn gf_carryless_mul(a: u8, b: u8) -> [u8; 2] {
     let mut g: u16 = 0;
     for i in 0..4u32 {
         let tmp2 = (tmp1 as u32).wrapping_sub(i);
-        let mask = eq_zero_mask_u32(tmp2) as u16;
+        // Without the barrier the compiler recognizes the mask as the result
+        // of a comparison of secret bits of `a` with `i`. Where `a` is the
+        // same for a whole loop over `b`, as in `reed_solomon_encode`, it
+        // moves this comparison out of the loop as a conditional jump.
+        let mask = value_barrier_u32(eq_zero_mask_u32(tmp2)) as u16;
         g ^= u[i as usize] & mask;
     }
     let mut l: u16 = g;
@@ -174,7 +181,7 @@ pub fn gf_carryless_mul(a: u8, b: u8) -> [u8; 2] {
         let tmp3 = ((a >> i) as u16) & 3;
         for j in 0..4u32 {
             let tmp2 = (tmp3 as u32).wrapping_sub(j);
-            let mask = eq_zero_mask_u32(tmp2) as u16;
+            let mask = value_barrier_u32(eq_zero_mask_u32(tmp2)) as u16;
             g ^= u[j as usize] & mask;
         }
         l ^= g << i;
@@ -182,7 +189,8 @@ pub fn gf_carryless_mul(a: u8, b: u8) -> [u8; 2] {
     }
 
     let bit7_mask: u16 = ((b >> 7) & 1) as u16;
-    let mask: u16 = bit7_mask.wrapping_neg();
+    // The same holds for this mask with respect to the top bit of `b`.
+    let mask: u16 = value_barrier_u32(bit7_mask.wrapping_neg() as u32) as u16;
     l ^= ((a as u16) << 7) & mask;
     h ^= ((a as u16) >> 1) & mask;
 
