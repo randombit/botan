@@ -133,7 +133,7 @@ class Ed25519_FieldElement final {
          for(size_t i = 0; i != N; ++i) {
             r[i] = word_sub(t[i], P[i], &borrow);
          }
-         CT::conditional_assign_mem(borrow, r.data(), t.data(), N);
+         CT::conditional_assign_mem(CT::Mask<W>::expand_zero_or_one(borrow), r.data(), t.data(), N);
          return r;
       }
 

@@ -54,6 +54,12 @@ class CT_Mask_Tests final : public Test {
          test_mask_comparisons<uint64_t>("uint64_t", result);
          test_mask_comparisons<size_t>("size_t", result);
 
+         test_mask_expand<uint8_t>("uint8_t", result);
+         test_mask_expand<uint16_t>("uint16_t", result);
+         test_mask_expand<uint32_t>("uint32_t", result);
+         test_mask_expand<uint64_t>("uint64_t", result);
+         test_mask_expand<size_t>("size_t", result);
+
          for(const auto bad_input : {0, 1}) {
             for(size_t input_length = 0; input_length != 64; ++input_length) {
                for(size_t offset = 0; offset != input_length + 5; ++offset) {
@@ -109,6 +115,35 @@ class CT_Mask_Tests final : public Test {
 
          for(size_t i = bytes; i != output.size(); ++i) {
             result.test_u8_eq("CT::copy_output zeroizes the rest of the output", output[i], 0);
+         }
+      }
+
+      template <std::unsigned_integral T>
+      void test_mask_expand(const char* type_name, Result& result) {
+         using Botan::CT::Mask;
+
+         const auto tname = Botan::fmt("CT::Mask<{}> expand", type_name);
+         constexpr T all_set = static_cast<T>(~static_cast<T>(0));
+
+         result.test_is_true(tname, Mask<T>::expand(0).value() == 0);
+         result.test_is_true(tname, Mask<T>::expand(1).value() == all_set);
+         result.test_is_true(tname, Mask<T>::expand(2).value() == all_set);
+         result.test_is_true(tname, Mask<T>::expand(all_set).value() == all_set);
+
+         result.test_is_true(tname, Mask<T>::expand_zero_or_one(0).value() == 0);
+         result.test_is_true(tname, Mask<T>::expand_zero_or_one(1).value() == all_set);
+
+         result.test_is_true(tname, Mask<T>::expand_bool(false).value() == 0);
+         result.test_is_true(tname, Mask<T>::expand_bool(true).value() == all_set);
+
+         // Values which are not known to the compiler
+         for(size_t i = 0; i != 64; ++i) {
+            const T bit = static_cast<T>(this->rng().next_byte() & 1);
+            const T expected = (bit == 1) ? all_set : 0;
+
+            result.test_is_true(tname, Mask<T>::expand(bit).value() == expected);
+            result.test_is_true(tname, Mask<T>::expand_zero_or_one(bit).value() == expected);
+            result.test_is_true(tname, Mask<T>::expand_bool(bit == 1).value() == expected);
          }
       }
 

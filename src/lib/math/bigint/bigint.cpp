@@ -442,7 +442,7 @@ void BigInt::ct_cond_add(bool predicate, const BigInt& value) {
    // output needs one slot above whichever input is wider.
    this->grow_to(std::max(this->size(), v_words) + 1);
 
-   const auto mask = CT::Mask<word>::expand(static_cast<word>(predicate)).value();
+   const auto mask = CT::Mask<word>::expand_bool(predicate).value();
 
    word carry = 0;
 

@@ -345,8 +345,8 @@ class bitvector_base final {
             // NOLINTBEGIN
 
             constexpr bitref& operator=(bool bit) noexcept {
-               this->m_block =
-                  CT::Mask<BlockT>::expand(bit).select(this->m_mask | this->m_block, this->m_block & ~this->m_mask);
+               this->m_block = CT::Mask<BlockT>::expand_bool(bit).select(this->m_mask | this->m_block,
+                                                                         this->m_block & ~this->m_mask);
                return *this;
             }
 
@@ -363,7 +363,7 @@ class bitvector_base final {
             // NOLINTEND
 
             constexpr bitref& operator&=(bool other) noexcept {
-               this->m_block &= ~CT::Mask<BlockT>::expand(other).if_not_set_return(this->m_mask);
+               this->m_block &= ~CT::Mask<BlockT>::expand_bool(other).if_not_set_return(this->m_mask);
                return *this;
             }
 
@@ -373,7 +373,7 @@ class bitvector_base final {
             }
 
             constexpr bitref& operator|=(bool other) noexcept {
-               this->m_block |= CT::Mask<BlockT>::expand(other).if_set_return(this->m_mask);
+               this->m_block |= CT::Mask<BlockT>::expand_bool(other).if_set_return(this->m_mask);
                return *this;
             }
 
@@ -383,7 +383,7 @@ class bitvector_base final {
             }
 
             constexpr bitref& operator^=(bool other) noexcept {
-               this->m_block ^= CT::Mask<BlockT>::expand(other).if_set_return(this->m_mask);
+               this->m_block ^= CT::Mask<BlockT>::expand_bool(other).if_set_return(this->m_mask);
                return *this;
             }
 

@@ -564,7 +564,7 @@ Ed25519_Point_Niels select(const Ed25519_Point_Niels base[8], int8_t b) {
    }
 
    // If negative have to swap yminusx and yplusx, and negate xy2d
-   const auto is_negative = CT::Mask<uint8_t>::expand(bnegative).as_choice();
+   const auto is_negative = CT::Mask<uint8_t>::expand_zero_or_one(bnegative).as_choice();
    Ed25519_FieldElement::conditional_swap(is_negative, t.yplusx, t.yminusx);
    t.xy2d.conditional_assign(is_negative, -t.xy2d);
 
