@@ -53,6 +53,7 @@ Sizes in bytes, matching the tracked reference revision. They are derived in
 | `callbacks`   | C callback definitions, the combined `Callbacks` trait, and `CallbackProvider` implementing hashing and secure allocation. |
 | `hash`        | Hash abstractions: `HashProvider` and the incremental `Xof` interface.                       |
 | `secmem`      | Secret memory: the `SecureAllocator` trait, `SecureBuffer` (provider memory), `SecretVec` (heap, volatile zeroize on drop), `zeroize_slice`.                                          |
+| `ct`          | Value barrier (`value_barrier_u32`, `value_barrier_u64`): hides a value from the optimizer, so that masked operations are not compiled to branches. Limitations in the module documentation. |
 | `error`       | `HqcError` and the crate's `Result` alias.                                                                                                                   |
 | `nist`        | The NIST `api.h` constants (`CRYPTO_SECRETKEYBYTES` …), one module per parameter set, pinned against the reference.                                          |
 | `parameters`  | `HqcParameterSet`, `HqcParameters`, and the three `const` instances. Everything parameter-dependent originates here, including the generated α-power tables. |
