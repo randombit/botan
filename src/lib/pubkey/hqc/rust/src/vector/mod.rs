@@ -1,5 +1,6 @@
 use crate::error::Result;
 use crate::callbacks::Callbacks;
+use crate::ct::value_barrier_u64;
 use crate::hash::Xof;
 use crate::parameters::*;
 use crate::secmem::{zeroize_slice, SecureBuffer};
@@ -157,16 +158,12 @@ pub fn vect_write_support_to_vector(p: &HqcParameters, v: &mut [u64], support: &
     for (i, &s) in support.iter().enumerate() {
         index_tab[i] = s >> 6; // which 64-bit word of the p.n-bit vector.
         let pos = (s & 0x3f) as u64; // which bit within the word
-        bit_tab[i] = 1u64 << pos; // TODO Prone to platform-dependent timing attack!
-
-        // // Build the bit mask purely from arithmetic — no shift with secret amount
-        //  let mut bit = 0u64;
-        //  for b in 0u32..64 {
-        //      let matches = (b.wrapping_sub(pos) | pos.wrapping_sub(b)).wrapping_neg() >> 31;
-        //      // matches == 0xFFFFFFFF if b == pos, else 0
-        //      bit |= (1u64 << b) & (matches as u64);
-        //  }
-        //  bit_tab[i] = bit;
+        // The shift amount is secret. The barrier keeps this loop from being
+        // vectorized, so that a scalar shift instruction is used.
+        // TODO: a shift by a secret amount is constant time only on
+        // processors whose shift instructions have an execution time
+        // independent of the shift amount (true for x86-64 and AArch64).
+        bit_tab[i] = 1u64 << value_barrier_u64(pos);
     }
 
     // For each 64-bit word, accumulate bits from matching support entries
@@ -176,7 +173,11 @@ pub fn vect_write_support_to_vector(p: &HqcParameters, v: &mut [u64], support: &
             let tmp = (i as u32).wrapping_sub(index_tab[j]);
             // val1 == 1 if tmp == 0 (i.e. word index matches), else 0
             let val1 = 1u32 ^ ((tmp | tmp.wrapping_neg()) >> 31);
-            let mask = (val1 as u64).wrapping_neg();
+            // Without the barrier the compiler recognizes the mask as the
+            // result of the comparison `index_tab[j] == i` and compiles part
+            // of this loop to a conditional jump on it, which reveals the
+            // word a secret position lies in.
+            let mask = value_barrier_u64((val1 as u64).wrapping_neg());
             val |= bit_tab[j] & mask;
         }
         v[i] |= val;

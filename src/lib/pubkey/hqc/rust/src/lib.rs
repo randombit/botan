@@ -3,6 +3,7 @@ pub mod callbacks;
 pub mod capi;
 pub mod error;
 pub mod code;
+pub mod ct;
 pub mod fft;
 #[cfg(all(test, feature = "ref-ffi"))]
 mod ffi;
