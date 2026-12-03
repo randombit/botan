@@ -1,6 +1,6 @@
 use crate::error::Result;
 use crate::callbacks::Callbacks;
-use crate::ct::value_barrier_u64;
+use crate::ct::{value_barrier_u32, value_barrier_u64};
 use crate::hash::Xof;
 use crate::parameters::*;
 use crate::secmem::{zeroize_slice, SecureBuffer};
@@ -299,14 +299,16 @@ pub fn vect_add_into(o: &mut [u64], v1: &[u64], v2: &[u64]) {
 /// * `v2` - Second input vector.
 ///
 /// # Returns
-/// `0` if the vectors are equal, `1` otherwise.
+/// `0` if the vectors are equal, `1` otherwise. The result passes a value
+/// barrier (`crate::ct`), so that the compiler cannot turn its later use as
+/// a mask into a conditional jump on the outcome of the comparison.
 pub fn vect_compare(v1: &[u8], v2: &[u8]) -> u8 {
     assert_eq!(v1.len(), v2.len(), "vectors must have equal length");
     let mut r: u16 = 0x0100;
     for i in 0..v1.len() {
         r |= (v1[i] ^ v2[i]) as u16;
     }
-    ((r - 1) >> 8) as u8
+    value_barrier_u32(u32::from((r - 1) >> 8)) as u8
 }
 
 /// Truncates a bit-vector in-place to `p.n1n2` bits,
