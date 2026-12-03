@@ -347,7 +347,7 @@ std::array<uint64_t, WORDS_448> to_canonical(std::span<const uint64_t, WORDS_448
       in_minus_p[i] = word_sub(in[i], p[i], &borrow);
    }
    std::array<uint64_t, WORDS_448> out;  // NOLINT(*-member-init)
-   CT::Mask<uint64_t>::expand(borrow).select_n(out.data(), in.data(), in_minus_p.data(), WORDS_448);
+   CT::Mask<uint64_t>::expand_zero_or_one(borrow).select_n(out.data(), in.data(), in_minus_p.data(), WORDS_448);
    return out;
 }
 

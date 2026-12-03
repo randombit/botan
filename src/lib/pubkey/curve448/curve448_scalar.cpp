@@ -88,7 +88,7 @@ CT::Choice ct_subtract_L_if_bigger(std::span<word, Scalar448::WORDS> x) {
    constexpr auto big_l = big_l_words();
 
    const word borrow = bigint_sub2(tmp.data(), tmp.size(), big_l.data(), big_l.size());
-   const auto smaller_than_L = CT::Mask<word>::expand(borrow);
+   const auto smaller_than_L = CT::Mask<word>::expand_zero_or_one(borrow);
    smaller_than_L.select_n(x.data(), x.data(), tmp.data(), Scalar448::WORDS);
 
    return !smaller_than_L.as_choice();

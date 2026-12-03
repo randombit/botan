@@ -125,7 +125,7 @@ inline uint32_t gf_mul_rs32(uint32_t rs, uint8_t k) {
 
    uint32_t r = 0;
    for(size_t i = 0; i != 8; ++i) {
-      const auto k_lo = CT::Mask<uint32_t>::expand(k & 1);
+      const auto k_lo = CT::Mask<uint32_t>::expand_zero_or_one(k & 1);
       r ^= k_lo.if_set_return(rs);
       rs = ((rs & mask) << 1) ^ (((rs >> 7) & lo_bit) * poly);
       k >>= 1;

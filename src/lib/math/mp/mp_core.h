@@ -241,7 +241,7 @@ inline constexpr void bigint_monty_maybe_sub(size_t N, W z[], W x0, const W x[],
 
    borrow = (x0 - borrow) > x0;
 
-   CT::conditional_assign_mem(borrow, z, x, N);
+   CT::conditional_assign_mem(CT::Mask<W>::expand_zero_or_one(borrow), z, x, N);
 }
 
 /**
@@ -264,7 +264,7 @@ inline constexpr void bigint_monty_maybe_sub(W z[N], W x0, const W x[N], const W
 
    borrow = (x0 - borrow) > x0;
 
-   CT::conditional_assign_mem(borrow, z, x, N);
+   CT::conditional_assign_mem(CT::Mask<W>::expand_zero_or_one(borrow), z, x, N);
 }
 
 /**
@@ -301,7 +301,7 @@ inline constexpr auto bigint_sub_abs(W z[], const W x[], const W y[], size_t N, 
       ws1[i] = word_sub(y[i], x[i], &borrow1);
    }
 
-   return CT::conditional_copy_mem(borrow0, z, ws1, ws0, N);
+   return CT::conditional_copy_mem(CT::Mask<W>::expand_zero_or_one(borrow0), z, ws1, ws0, N);
 }
 
 /*
@@ -511,7 +511,7 @@ inline constexpr auto bigint_ct_is_lt(const W x[], size_t x_size, const W y[], s
    -> CT::Mask<W> {
    const size_t common_elems = std::min(x_size, y_size);
 
-   auto is_lt = CT::Mask<W>::expand(lt_or_equal);
+   auto is_lt = CT::Mask<W>::expand_bool(lt_or_equal);
 
    for(size_t i = 0; i != common_elems; i++) {
       const auto eq = CT::Mask<W>::is_equal(x[i], y[i]);
@@ -1233,7 +1233,7 @@ constexpr std::array<W, N> redc_crandall(std::span<const W, 2 * N> z) {
                       : "cc", "memory");
 
          borrow = (carry - borrow) > carry;
-         CT::conditional_assign_mem(borrow, r.data(), hi.data(), N);
+         CT::conditional_assign_mem(CT::Mask<W>::expand_zero_or_one(borrow), r.data(), hi.data(), N);
          return r;
       }
    }
@@ -1246,7 +1246,7 @@ constexpr std::array<W, N> redc_crandall(std::span<const W, 2 * N> z) {
 
    borrow = (carry - borrow) > carry;
 
-   CT::conditional_assign_mem(borrow, r.data(), hi.data(), N);
+   CT::conditional_assign_mem(CT::Mask<W>::expand_zero_or_one(borrow), r.data(), hi.data(), N);
 
    return r;
 }

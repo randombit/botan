@@ -160,7 +160,7 @@ void GHASH::ghash_precompute_base(std::span<const uint8_t, GCM_BS> key, secure_v
          HM[4 * j + 2 * i + 1] = H[1];
 
          // GCM's bit ops are reversed so we carry out of the bottom
-         const uint64_t carry = CT::Mask<uint64_t>::expand(H[1] & 1).if_set_return(R);
+         const uint64_t carry = CT::Mask<uint64_t>::expand_zero_or_one(H[1] & 1).if_set_return(R);
          H[1] = (H[1] >> 1) | (H[0] << 63);
          H[0] = (H[0] >> 1) ^ carry;
       }

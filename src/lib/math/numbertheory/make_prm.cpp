@@ -26,7 +26,7 @@ uint64_t ct_mod_u64(uint64_t x, uint64_t m) {
    uint64_t r = 0;
    for(size_t i = 64; i > 0; --i) {
       // If the top bit is shifted out, the value is at least 2^64 > m
-      const auto overflow = CT::Mask<uint64_t>::expand(r >> 63);
+      const auto overflow = CT::Mask<uint64_t>::expand_zero_or_one(r >> 63);
       r = (r << 1) | ((x >> (i - 1)) & 1);
       r -= (overflow | CT::Mask<uint64_t>::is_gte(r, m)).if_set_return(m);
    }
@@ -47,7 +47,7 @@ CT::Mask<uint64_t> ct_is_coprime_u64(uint64_t x, uint64_t m) {
    uint64_t u = x;
    uint64_t v = m;
    for(size_t i = 0; i != 2 * 64; ++i) {
-      const auto u_odd = CT::Mask<uint64_t>::expand(u & 1);
+      const auto u_odd = CT::Mask<uint64_t>::expand_zero_or_one(u & 1);
       const auto swap = u_odd & CT::Mask<uint64_t>::is_lt(u, v);
       const uint64_t t = swap.select(v, u);
       v = swap.select(u, v);

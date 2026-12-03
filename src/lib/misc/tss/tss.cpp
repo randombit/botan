@@ -26,7 +26,7 @@ const size_t RTSS_HEADER_SIZE = 20;
 uint8_t tss_gf_mul(uint8_t x, uint8_t y) {
    uint8_t r = 0;
    for(size_t i = 0; i != 8; ++i) {
-      r ^= CT::Mask<uint8_t>::expand(y & 1).if_set_return(x);
+      r ^= CT::Mask<uint8_t>::expand_zero_or_one(y & 1).if_set_return(x);
       x = (x << 1) ^ CT::Mask<uint8_t>::expand_top_bit(x).if_set_return(0x1B);
       y >>= 1;
    }

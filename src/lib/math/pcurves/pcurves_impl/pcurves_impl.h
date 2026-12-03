@@ -268,7 +268,7 @@ class IntMod final {
             r[i] = word_sub(a.m_val[i], b.m_val[i], &carry);
          }
 
-         const auto mask = CT::Mask<W>::expand(carry).value();
+         const auto mask = CT::Mask<W>::expand_zero_or_one(carry).value();
 
          carry = 0;
 

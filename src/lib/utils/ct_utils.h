@@ -398,9 +398,20 @@ class Mask final {
       static constexpr Mask<T> expand(T v) { return ~Mask<T>::is_zero(value_barrier<T>(v)); }
 
       /**
+      * Return a Mask<T> which is set if v is 1 and cleared if v is 0
+      *
+      * The input must be either 0 or 1, as for example a carry or borrow
+      * is; for any other value the result is unspecified. This is cheaper
+      * than expand, which accepts any value.
+      */
+      static constexpr Mask<T> expand_zero_or_one(T v) {
+         return Mask<T>(static_cast<T>(static_cast<T>(0) - value_barrier<T>(v)));
+      }
+
+      /**
       * Return a Mask<T> which is set if v is true
       */
-      static constexpr Mask<T> expand_bool(bool v) { return Mask<T>::expand(static_cast<T>(v)); }
+      static constexpr Mask<T> expand_bool(bool v) { return Mask<T>::expand_zero_or_one(static_cast<T>(v)); }
 
       /**
       * Return a Mask<T> which is set if choice is set
@@ -769,10 +780,19 @@ constexpr inline Mask<T> conditional_copy_mem(T cnd, T* dest, const T* if_set, c
 * If mask is set overwrites dest with src
 */
 template <typename T>
-constexpr inline Mask<T> conditional_assign_mem(T cnd, T* dest, const T* src, size_t elems) {
-   const auto mask = CT::Mask<T>::expand(cnd);
+constexpr inline Mask<T> conditional_assign_mem(Mask<T> mask, T* dest, const T* src, size_t elems) {
    mask.select_n(dest, src, dest, elems);
    return mask;
+}
+
+/**
+* Conditional memory assignment (constant time)
+*
+* If cnd is nonzero overwrites dest with src
+*/
+template <typename T>
+constexpr inline Mask<T> conditional_assign_mem(T cnd, T* dest, const T* src, size_t elems) {
+   return CT::conditional_assign_mem(CT::Mask<T>::expand(cnd), dest, src, elems);
 }
 
 /**
@@ -789,7 +809,7 @@ constexpr inline Mask<T> conditional_assign_mem(Choice cnd, T* dest, const T* sr
 
 template <typename T>
 constexpr inline void conditional_swap(bool cnd, T& x, T& y) {
-   const auto swap = CT::Mask<T>::expand(cnd);
+   const auto swap = CT::Mask<T>::expand_bool(cnd);
    swap.conditional_swap(x, y);
 }
 
