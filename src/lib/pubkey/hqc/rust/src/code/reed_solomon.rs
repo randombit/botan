@@ -1,3 +1,4 @@
+use crate::ct::value_barrier_u32;
 use crate::fft::{fft_into, fft_retrieve_error_poly};
 use crate::gf::{gf_inverse, gf_mul, GF_EXP, GF_LOG};
 use crate::secmem::SecretVec;
@@ -241,7 +242,10 @@ pub fn compute_z_poly(
         // mask = 0xFFFF if i <= degree, else 0x0000
         // matches C: -((uint16_t)(i - degree - 1) >> 15)
         let diff: u16 = (i as u16).wrapping_sub(degree).wrapping_sub(1);
-        let mask: u16 = (diff >> 15).wrapping_neg();
+        // Without the barrier the compiler replaces the mask by a
+        // conditional jump on the sign of `diff`, which reveals the secret
+        // degree of sigma, i.e. the number of errors.
+        let mask: u16 = value_barrier_u32(u32::from((diff >> 15).wrapping_neg())) as u16;
         z[i] = mask & sigma[i];
     }
 
@@ -249,7 +253,8 @@ pub fn compute_z_poly(
 
     for i in 2..=p.delta {
         let diff: u16 = (i as u16).wrapping_sub(degree).wrapping_sub(1);
-        let mask: u16 = (diff >> 15).wrapping_neg();
+        // Value barrier as in the loop above.
+        let mask: u16 = value_barrier_u32(u32::from((diff >> 15).wrapping_neg())) as u16;
 
         z[i] ^= mask & syndromes[i - 1];
 
@@ -265,9 +270,15 @@ pub fn compute_z_poly(
 ///
 /// # Returns
 /// `0xFFFF` if `x != 0`, `0x0000` if `x == 0`.
+///
+/// The mask passes a value barrier (`crate::ct`). Without it the compiler
+/// recognizes the mask as the result of the comparison `x != 0`. In
+/// `compute_error_values`, where the mask for `error[i]` is the same for a
+/// whole inner loop, it then skips that loop by a conditional jump, which
+/// reveals the secret error positions.
 #[inline]
 fn mask_nonzero_i32(x: i32) -> u16 {
-    ((-x) >> 31) as u16
+    value_barrier_u32(((-x) >> 31) as u32) as u16
 }
 
 /// Computes the error values.
@@ -318,7 +329,8 @@ pub fn compute_error_values(p: &HqcParameters, z: &[u16], error: &[u8]) -> Secre
 
         // mask1 = 0xFFFF if i < delta_real_value, else 0x0000
         let diff: i32 = (i as i32) - (delta_real_value as i32);
-        let mask1: u16 = (diff >> 15) as u16;
+        // Value barrier: the mask depends on the secret number of errors.
+        let mask1: u16 = value_barrier_u32((diff >> 15) as u32) as u16;
 
         e_j[i] = mask1 & gf_mul(tmp1, gf_inverse(tmp2));
     }
