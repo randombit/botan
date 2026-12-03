@@ -1,5 +1,6 @@
 use crate::error::{HqcError, Result};
 use crate::callbacks::Callbacks;
+use crate::ct::value_barrier_u32;
 use crate::hash::Xof;
 use crate::parameters::{HqcParameters, SALT_BYTES, SEED_BYTES, SHARED_SECRET_BYTES};
 use crate::parsing::{hqc_c_kem_from_string, hqc_c_kem_to_string, hqc_dk_pke_from_string};
@@ -264,10 +265,13 @@ pub fn crypto_kem_dec<'a>(
 
 /// Decapsulation with cached secret material.
 ///
-/// Constant-time with respect to the key material and derived secrets: the
-/// final re-encryption check uses branchless bitmasking (`vect_compare`,
-/// `result` accumulation) rather than a data-dependent branch, matching the C
-/// implicit-rejection pattern (Fujisaki-Okamoto transform). Secret
+/// The source is constant-time, i.e., ie free of branches and memory accesses based
+/// on the key material and derived secrets:
+/// the final re-encryption check selects the key through a mask
+/// (`vect_compare`, `result` accumulation), matching the C
+/// implicit-rejection pattern (Fujisaki-Okamoto transform). The mask passes
+/// a value barrier (`crate::ct`), so that the compiler does not turn the
+/// selection into a conditional jump on the outcome of the check. Secret
 /// intermediate values live in provider memory or are heap temporaries
 /// zeroized on drop.
 pub(crate) fn decapsulate_expanded<'a>(
@@ -325,6 +329,10 @@ pub(crate) fn decapsulate_expanded<'a>(
     );
     result |= vect_compare(&c_kem_t.salt, &c_kem_prime_t.salt);
     let result: u8 = result.wrapping_sub(1); // 0xFF if all matched, 0x00 if any mismatched
+    // Whether the ciphertext is accepted must not be observable. Without the
+    // barrier the compiler recognizes the mask as the outcome of the
+    // comparisons and selects between the two keys by a conditional jump.
+    let result: u8 = value_barrier_u32(u32::from(result)) as u8;
 
     for i in 0..SHARED_SECRET_BYTES {
         k_prime[i] = (k_prime[i] & result) ^ (k_bar[i] & !result);
