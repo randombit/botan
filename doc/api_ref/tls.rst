@@ -883,7 +883,7 @@ policy settings from a file.
 
  .. cpp:function:: std::vector<std::string> allowed_signature_methods() const
 
-     Default: "ECDSA", "RSA"
+     Default: "ML-DSA", "ECDSA", "RSA"
 
      Also allowed (disabled by default): "IMPLICIT"
 

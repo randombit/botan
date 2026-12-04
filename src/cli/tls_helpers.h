@@ -310,7 +310,7 @@ class TLS_All_Policy final : public Botan::TLS::Policy {
       }
 
       std::vector<std::string> allowed_signature_methods() const override {
-         return {"ECDSA", "RSA", "DSA", "IMPLICIT"};
+         return {"ML-DSA", "ECDSA", "RSA", "IMPLICIT"};
       }
 
       bool allow_tls12() const override { return true; }

@@ -17,6 +17,7 @@
    #include <botan/tls_ciphersuite.h>
    #include <botan/tls_exceptn.h>
    #include <botan/tls_policy.h>
+   #include <botan/tls_signature_scheme.h>
    #include <botan/x509_crl.h>
    #include <botan/x509cert.h>
    #include <botan/internal/calendar.h>
@@ -67,6 +68,7 @@ class TLS_Policy_Unit_Tests final : public Test {
          results.push_back(test_peer_key_acceptable_ecdsa(this->rng()));
          results.push_back(test_peer_key_acceptable_dh());
          results.push_back(test_key_exchange_groups_to_offer());
+         results.push_back(test_signature_scheme_preference());
          results.push_back(test_require_extended_master_secret());
          results.push_back(test_dtls_refuses_weak_ciphersuites());
          results.push_back(test_default_groups_are_available());
@@ -465,6 +467,23 @@ class TLS_Policy_Unit_Tests final : public Test {
          result.test_is_true("list of offerings (1)",
                              TP(two_groups).key_exchange_groups_to_offer()[1] == Botan::TLS::Group_Params::FFDHE_4096);
 
+         return result;
+      }
+
+      static Test::Result test_signature_scheme_preference() {
+         Test::Result result("TLS Policy signature scheme preference");
+   #if defined(BOTAN_HAS_ML_DSA)
+         using Sig = Botan::TLS::Signature_Scheme;
+         const std::vector<Sig> preferred = {Sig::ML_DSA_65, Sig::ML_DSA_87, Sig::ML_DSA_44};
+         const auto schemes = Botan::TLS::Policy().allowed_signature_schemes();
+
+         if(result.test_sz_gte("default TLS Policy has ML-DSA schemes", schemes.size(), preferred.size())) {
+            for(size_t i = 0; i != preferred.size(); ++i) {
+               result.test_u16_eq(
+                  "default TLS Policy prefers ML-DSA", schemes[i].wire_code(), preferred[i].wire_code());
+            }
+         }
+   #endif
          return result;
       }
 };

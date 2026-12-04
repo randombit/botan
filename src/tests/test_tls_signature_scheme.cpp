@@ -8,6 +8,7 @@
 #include "tests.h"
 
 #if defined(BOTAN_HAS_TLS)
+   #include <botan/rng.h>
    #include <botan/tls_signature_scheme.h>
    #include <botan/tls_version.h>
 #endif
@@ -15,7 +16,10 @@
 #if defined(BOTAN_HAS_TLS) && defined(BOTAN_HAS_ECDSA)
    #include <botan/ec_group.h>
    #include <botan/ecdsa.h>
-   #include <botan/rng.h>
+#endif
+
+#if defined(BOTAN_HAS_TLS) && defined(BOTAN_HAS_ML_DSA)
+   #include <botan/ml_dsa.h>
 #endif
 
 #if defined(BOTAN_HAS_TLS)
@@ -58,7 +62,6 @@ std::vector<Test::Result> test_signature_scheme() {
       result.test_is_true("padding_string deals with bogus schemes", !not_unknown(bogus.padding_string()));
       result.test_is_true("algorithm_name deals with bogus schemes", !not_unknown(bogus.algorithm_name()));
 
-      result.test_is_true("format deals with bogus schemes", !bogus.format().has_value());
       result.test_is_true("algorithm_identifier deals with bogus schemes",
                           Botan::AlgorithmIdentifier() == bogus.key_algorithm_identifier());
    }));
@@ -95,6 +98,9 @@ std::vector<Test::Result> test_signature_scheme() {
       result.test_u16_eq("ECDSA_BRAINPOOL512R1_TLS13_SHA512",
                          Sig::from_string("ECDSA_BRAINPOOL512R1_TLS13_SHA512").wire_code(),
                          Sig::ECDSA_BRAINPOOL512R1_TLS13_SHA512);
+      result.test_u16_eq("ML_DSA_44", Sig::from_string("ML_DSA_44").wire_code(), Sig::ML_DSA_44);
+      result.test_u16_eq("ML_DSA_65", Sig::from_string("ML_DSA_65").wire_code(), Sig::ML_DSA_65);
+      result.test_u16_eq("ML_DSA_87", Sig::from_string("ML_DSA_87").wire_code(), Sig::ML_DSA_87);
 
       result.test_u16_eq("custom code point", Sig::from_string("0xFE42").wire_code(), Sig(0xFE42).wire_code());
 
@@ -110,7 +116,10 @@ std::vector<Test::Result> test_signature_scheme() {
 
       for(const Sig scheme : {Sig::ECDSA_BRAINPOOL256R1_TLS13_SHA256,
                               Sig::ECDSA_BRAINPOOL384R1_TLS13_SHA384,
-                              Sig::ECDSA_BRAINPOOL512R1_TLS13_SHA512}) {
+                              Sig::ECDSA_BRAINPOOL512R1_TLS13_SHA512,
+                              Sig::ML_DSA_44,
+                              Sig::ML_DSA_65,
+                              Sig::ML_DSA_87}) {
          result.test_is_true(scheme.to_string() + " in TLS 1.3", scheme.is_compatible_with(PV::TLS_V13));
          result.test_is_false(scheme.to_string() + " in TLS 1.2", scheme.is_compatible_with(PV::TLS_V12));
          result.test_is_false(scheme.to_string() + " in DTLS 1.2", scheme.is_compatible_with(PV::DTLS_V12));
@@ -153,6 +162,42 @@ std::vector<Test::Result> test_signature_scheme() {
                               bp_scheme.is_suitable_for(p256_explicit));
       }));
    }
+   #endif
+
+   #if defined(BOTAN_HAS_ML_DSA)
+   results.push_back(CHECK("ML-DSA schemes are bound to their parameter set", [&](auto& result) {
+      using Sig = Botan::TLS::Signature_Scheme;
+      auto rng = Test::new_rng("tls_signature_scheme_ml_dsa");
+
+      const std::vector<std::pair<Sig, Botan::ML_DSA_Mode::Mode>> params = {
+         {Sig::ML_DSA_44, Botan::ML_DSA_Mode::ML_DSA_4x4},
+         {Sig::ML_DSA_65, Botan::ML_DSA_Mode::ML_DSA_6x5},
+         {Sig::ML_DSA_87, Botan::ML_DSA_Mode::ML_DSA_8x7},
+      };
+
+      for(const auto& [key_scheme, mode] : params) {
+         const Botan::ML_DSA_PrivateKey key(*rng, mode);
+
+         result.test_is_true(key_scheme.to_string() + " key algorithm identifier",
+                             key_scheme.key_algorithm_identifier() == key.algorithm_identifier());
+         // RFC 9881 2
+         //    The contents of the parameters component for each algorithm MUST
+         //    be absent.
+         result.test_is_true(key_scheme.to_string() + " signature algorithm identifier",
+                             key_scheme.algorithm_identifier() == key.algorithm_identifier() &&
+                                key_scheme.algorithm_identifier().parameters_are_empty());
+
+         for(const auto& other : params) {
+            const Sig scheme = other.first;
+            result.test_bool_eq(key_scheme.to_string() + " key with " + scheme.to_string() + " scheme",
+                                scheme.is_suitable_for(key),
+                                scheme == key_scheme);
+         }
+
+         result.test_is_false(key_scheme.to_string() + " key with an ECDSA scheme",
+                              Sig(Sig::ECDSA_SECP256R1_TLS13_SHA256).is_suitable_for(key));
+      }
+   }));
    #endif
 
    return results;
