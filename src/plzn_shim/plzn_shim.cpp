@@ -196,8 +196,11 @@ class Shim_Policy final : public Botan::TLS::Policy {
       // Signature_Scheme::all_available_schemes() (tls_signature_scheme.cpp,
       // "not supported as a signature scheme for certificate authentication"),
       // so listing "Ed25519" here would change nothing; the Ed25519 corpus
-      // directory skips Botan for that reason.
-      std::vector<std::string> allowed_signature_methods() const override { return {"ECDSA", "RSA", "IMPLICIT"}; }
+      // directory skips Botan for that reason. ML-DSA (TLS 1.3 only) is in
+      // Botan's own default list.
+      std::vector<std::string> allowed_signature_methods() const override {
+         return {"ECDSA", "RSA", "ML-DSA", "IMPLICIT"};
+      }
 
       std::vector<std::string> allowed_macs() const override { return {"AEAD", "SHA-256", "SHA-384", "SHA-1"}; }
 
@@ -426,7 +429,8 @@ class Shim_Credentials final : public Botan::Credentials_Manager {
       struct LoadedChain {
             std::vector<Botan::X509_Certificate> certs;
             std::shared_ptr<Botan::Private_Key> key;
-            std::string key_type;  // rsa_2048 | rsa_pss | ecdsa_p256 | ecdsa_p384 | ecdsa_p521 | ed25519
+            // rsa_2048 | rsa_pss | ecdsa_p256 | ecdsa_p384 | ecdsa_p521 | ed25519 | mldsa44 | mldsa65 | mldsa87
+            std::string key_type;
       };
 
       static std::vector<Botan::X509_Certificate> read_chain(const std::string& path) {
@@ -456,6 +460,19 @@ class Shim_Credentials final : public Botan::Credentials_Manager {
          }
          if(algo == "Ed25519") {
             return "ed25519";
+         }
+         if(algo == "ML-DSA") {
+            const std::string mode = key->algorithm_identifier().oid().to_formatted_string();
+            if(mode == "ML-DSA-4x4") {
+               return "mldsa44";
+            }
+            if(mode == "ML-DSA-6x5") {
+               return "mldsa65";
+            }
+            if(mode == "ML-DSA-8x7") {
+               return "mldsa87";
+            }
+            return mode;
          }
          if(algo == "ECDSA") {
             if(const auto* ec = dynamic_cast<const Botan::EC_PublicKey*>(key)) {
@@ -544,6 +561,15 @@ class Shim_Credentials final : public Botan::Credentials_Manager {
          }
          if(key_type == "ed25519") {
             return name == "Ed25519";
+         }
+         if(key_type == "mldsa44") {
+            return name == "ML-DSA-4x4";
+         }
+         if(key_type == "mldsa65") {
+            return name == "ML-DSA-6x5";
+         }
+         if(key_type == "mldsa87") {
+            return name == "ML-DSA-8x7";
          }
          if(key_type.rfind("ecdsa", 0) == 0) {
             if(!starts("ECDSA")) {
