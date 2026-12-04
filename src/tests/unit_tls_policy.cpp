@@ -70,7 +70,8 @@ class TLS_Policy_Unit_Tests final : public Test {
          results.push_back(test_peer_key_acceptable_dh());
          results.push_back(test_key_exchange_groups_to_offer());
          results.push_back(test_minimum_ecdh_group_size_selection());
-         results.push_back(test_ecdh_group_sizes_match_keys(this->rng()));
+         results.push_back(test_minimum_dh_group_size_selection());
+         results.push_back(test_group_sizes_match_keys(this->rng()));
          results.push_back(test_signature_scheme_preference());
          results.push_back(test_choose_key_exchange_group());
          results.push_back(test_require_extended_master_secret());
@@ -588,27 +589,73 @@ class TLS_Policy_Unit_Tests final : public Test {
          return result;
       }
 
-      static Test::Result test_ecdh_group_sizes_match_keys(Botan::RandomNumberGenerator& rng) {
-         Test::Result result("TLS Policy ECDH group sizes match the key sizes");
+      static Test::Result test_minimum_dh_group_size_selection() {
+         Test::Result result("TLS Policy minimum DH group size in group selection");
+
+         using GP = Botan::TLS::Group_Params;
+         using TP = Botan::TLS::Text_Policy;
+
+         const GP ffdhe2048 = GP::FFDHE_2048;
+         const GP ffdhe3072 = GP::FFDHE_3072;
+
+         if(!ffdhe2048.is_available() || !ffdhe3072.is_available()) {
+            result.note_missing("FFDHE groups");
+            return result;
+         }
+
+         const TP policy("key_exchange_groups = ffdhe/ietf/2048 ffdhe/ietf/3072\nminimum_dh_group_size = 3072\n");
+
+         const auto offers = policy.key_exchange_groups_to_offer();
+         if(result.test_sz_eq("one share offered", offers.size(), 1)) {
+            result.test_u16_eq("share of the first large enough group", offers[0].wire_code(), ffdhe3072.wire_code());
+         }
+
+         result.test_u16_eq("offered small share is not selected",
+                            policy.choose_key_exchange_group({ffdhe2048, ffdhe3072}, {ffdhe2048}).wire_code(),
+                            ffdhe3072.wire_code());
+         result.test_u16_eq("small groups are not selected",
+                            policy.choose_key_exchange_group({ffdhe2048}, {}).wire_code(),
+                            GP(GP::NONE).wire_code());
+         result.test_u16_eq(
+            "default DH group is large enough", policy.default_dh_group().wire_code(), ffdhe3072.wire_code());
+
+         result.test_u16_eq(
+            "default DH group without FFDHE groups",
+            TP("key_exchange_groups = secp384r1\nminimum_dh_group_size = 3072\n").default_dh_group().wire_code(),
+            ffdhe3072.wire_code());
+         result.test_u16_eq("default DH group of the default policy",
+                            Botan::TLS::Policy().default_dh_group().wire_code(),
+                            ffdhe2048.wire_code());
+         result.test_u16_eq("no default DH group if none is large enough",
+                            TP("minimum_dh_group_size = 8193\n").default_dh_group().wire_code(),
+                            GP(GP::NONE).wire_code());
+
+         return result;
+      }
+
+      static Test::Result test_group_sizes_match_keys(Botan::RandomNumberGenerator& rng) {
+         Test::Result result("TLS Policy group sizes match the key sizes");
 
          class Single_Group_Policy final : public Botan::TLS::Policy {
             public:
-               Single_Group_Policy(Botan::TLS::Group_Params group, size_t min_ecdh) :
-                     m_group(group), m_min_ecdh(min_ecdh) {}
+               Single_Group_Policy(Botan::TLS::Group_Params group, size_t min_bits) :
+                     m_group(group), m_min_bits(min_bits) {}
 
                std::vector<Botan::TLS::Group_Params> key_exchange_groups() const override { return {m_group}; }
 
-               size_t minimum_ecdh_group_size() const override { return m_min_ecdh; }
+               size_t minimum_ecdh_group_size() const override { return m_min_bits; }
+
+               size_t minimum_dh_group_size() const override { return m_min_bits; }
 
             private:
                Botan::TLS::Group_Params m_group;
-               size_t m_min_ecdh;
+               size_t m_min_bits;
          };
 
          Null_Callbacks callbacks;
          for(uint32_t code = 0; code <= 0xFFFF; ++code) {
             const Botan::TLS::Group_Params group(static_cast<uint16_t>(code));
-            if(!group.is_pure_ecc_group() || !group.is_available()) {
+            if(!(group.is_pure_ecc_group() || group.is_dh_named_group()) || !group.is_available()) {
                continue;
             }
 

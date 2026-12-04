@@ -286,7 +286,9 @@ class BOTAN_PUBLIC_API(2, 0) Policy /* NOLINT(*-special-member-functions) */ {
       * parameter. Return the 2 Byte TLS group identifier specifying the group
       * parameter a server should use.
       *
-      * Default: 2048 bit IETF IPsec group ("modp/ietf/2048")
+      * Default: the first FFDHE group in key_exchange_groups() of at least
+      * minimum_dh_group_size() bits, otherwise the smallest RFC 7919 group of
+      * at least that size
       *
       * @note Has no effect for TLS 1.3 connections.
       */
@@ -300,9 +302,10 @@ class BOTAN_PUBLIC_API(2, 0) Policy /* NOLINT(*-special-member-functions) */ {
       * options - accept the group, or reject it with a fatal alert then attempt
       * to reconnect after disabling ephemeral Diffie-Hellman.
       *
-      * Default: 2048 bits
+      * Smaller groups in key_exchange_groups() are neither offered
+      * nor selected.
       *
-      * This only affects the TLS 1.2 client
+      * Default: 2048 bits
       */
       virtual size_t minimum_dh_group_size() const;
 

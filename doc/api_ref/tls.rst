@@ -1027,7 +1027,9 @@ policy settings from a file.
      group parameter. Return the 2 Byte TLS group identifier specifying the group parameter a
      server should use.
 
-     Default: 2048 bit IETF IPsec group ("modp/ietf/2048")
+     Default: the first FFDHE group in ``key_exchange_groups`` of at least
+     ``minimum_dh_group_size`` bits, otherwise the smallest RFC 7919 group of
+     at least that size.
 
  .. cpp:function:: size_t minimum_dh_group_size() const
 
@@ -1036,6 +1038,9 @@ policy settings from a file.
      has only two options - accept the group, or reject it with a
      fatal alert then attempt to reconnect after disabling ephemeral
      Diffie-Hellman.
+
+     Groups from ``key_exchange_groups`` which are smaller than this are
+     neither offered nor selected.
 
      Default: 2048 bits
 

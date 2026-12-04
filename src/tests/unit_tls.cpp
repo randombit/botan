@@ -3057,6 +3057,27 @@ class TLS_Unit_Tests final : public Test {
                               "AEAD",
                               {{"groups", "ffdhe/ietf/2048"}});
 
+         test_modern_versions("AES-128/GCM minimum DH 3072",
+                              results,
+                              creds,
+                              rng,
+                              "DH",
+                              "AES-128/GCM",
+                              "AEAD",
+                              {{"groups", "ffdhe/ietf/2048 ffdhe/ietf/3072"}, {"minimum_dh_group_size", "3072"}});
+
+         // In TLS 1.2 the client sends no FFDHE groups, so the server uses its default_dh_group()
+         if(Botan::EC_Group::supports_named_group("secp384r1")) {
+            test_modern_versions("AES-128/GCM minimum DH 3072 default DH group",
+                                 results,
+                                 creds,
+                                 rng,
+                                 "DH",
+                                 "AES-128/GCM",
+                                 "AEAD",
+                                 {{"groups", "secp384r1"}, {"minimum_dh_group_size", "3072"}});
+         }
+
          test_modern_versions("AES-128/GCM with record padding",
                               results,
                               creds,

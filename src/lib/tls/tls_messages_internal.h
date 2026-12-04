@@ -74,8 +74,9 @@ std::vector<Group_Params> groups_usable_in_version(std::span<const Group_Params>
 
 /**
  * The policy's key_exchange_groups(), less the elliptic curve groups smaller
- * than its minimum_ecdh_group_size(). The classical part of a hybrid group is
- * not counted.
+ * than its minimum_ecdh_group_size() and the finite field groups smaller than
+ * its minimum_dh_group_size(). The classical part of a hybrid group is not
+ * counted.
  */
 std::vector<Group_Params> acceptable_key_exchange_groups(const Policy& policy);
 

@@ -151,15 +151,38 @@ std::optional<size_t> ecdh_group_bits(Group_Params group) {
    }
 }
 
+std::optional<size_t> dh_group_bits(Group_Params group) {
+   switch(group.code()) {
+      case Group_Params_Code::FFDHE_2048:
+         return 2048;
+      case Group_Params_Code::FFDHE_3072:
+         return 3072;
+      case Group_Params_Code::FFDHE_4096:
+         return 4096;
+      case Group_Params_Code::FFDHE_6144:
+         return 6144;
+      case Group_Params_Code::FFDHE_8192:
+         return 8192;
+      default:
+         return std::nullopt;
+   }
+}
+
 }  // namespace
 
 std::vector<Group_Params> acceptable_key_exchange_groups(const Policy& policy) {
    auto groups = policy.key_exchange_groups();
    const size_t min_ecdh_bits = policy.minimum_ecdh_group_size();
+   const size_t min_dh_bits = policy.minimum_dh_group_size();
 
    std::erase_if(groups, [&](Group_Params group) {
-      const auto bits = ecdh_group_bits(group);
-      return bits.has_value() && bits.value() < min_ecdh_bits;
+      if(const auto bits = ecdh_group_bits(group)) {
+         return bits.value() < min_ecdh_bits;
+      }
+      if(const auto bits = dh_group_bits(group)) {
+         return bits.value() < min_dh_bits;
+      }
+      return false;
    });
 
    return groups;
@@ -208,15 +231,25 @@ Group_Params Policy::choose_key_exchange_group(const std::vector<Group_Params>& 
 
 Group_Params Policy::default_dh_group() const {
    /*
-   * Return the first listed or just default to 2048
+   * Return the first listed or just default to the smallest large enough group
    */
-   for(auto g : key_exchange_groups()) {
+   for(auto g : acceptable_key_exchange_groups(*this)) {
       if(g.is_dh_named_group()) {
          return g;
       }
    }
 
-   return Group_Params::FFDHE_2048;
+   for(const Group_Params g : {Group_Params::FFDHE_2048,
+                               Group_Params::FFDHE_3072,
+                               Group_Params::FFDHE_4096,
+                               Group_Params::FFDHE_6144,
+                               Group_Params::FFDHE_8192}) {
+      if(dh_group_bits(g).value() >= minimum_dh_group_size()) {
+         return g;
+      }
+   }
+
+   return Group_Params::NONE;
 }
 
 std::vector<Group_Params> Policy::key_exchange_groups() const {
