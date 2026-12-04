@@ -407,7 +407,9 @@ def determine_flags(target, target_os, target_cpu, target_cc, cc_bin, ccache,
             elif target == 'cross-sh4':
                 flags += ['--cpu=sh4']
                 cc_bin = 'sh4-linux-gnu-g++'
-                test_prefix = ['qemu-sh4', '-L', '/usr/sh4-linux-gnu/']
+                # qemu-sh4 occasionally loses updates in glibc's atomics, leaving a condvar
+                # that hangs pthread_cond_destroy when the global thread pool is destroyed
+                test_prefix = ['qemu-sh4', '-E', 'BOTAN_THREAD_POOL_SIZE=none', '-L', '/usr/sh4-linux-gnu/']
             elif target == 'cross-m68k':
                 flags += ['--cpu=m68k']
                 cc_bin = 'm68k-linux-gnu-g++'
