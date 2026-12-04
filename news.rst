@@ -50,6 +50,12 @@ Security and Hardening
 Behavior Changes
 ----------------------------------------
 
+* XMSS public keys and certificates now use the object identifier and public key
+  encoding specified in RFC 9802. Older versions cannot load public keys or
+  verify certificates written in this encoding. Keys and certificates using the
+  previous OID and encoding (from draft-vangeest-x509-hash-sigs) are still
+  accepted for loading and signature verification.
+
 * ``random_safe_prime``, and thus the generation of a strong prime ``DL_Group``,
   now always produces a prime p == 7 (mod 8), so the generator of such a group
   is always 2. Previously a generator of 4 was used if 2 was not a quadratic

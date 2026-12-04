@@ -8,11 +8,13 @@
 #ifndef BOTAN_XMSS_TOOLS_H_
 #define BOTAN_XMSS_TOOLS_H_
 
+#include <botan/asn1_obj.h>
 #include <botan/secmem.h>
 #include <algorithm>
 #include <bit>
 #include <concepts>
 #include <iterator>
+#include <span>
 
 namespace Botan {
 
@@ -57,6 +59,15 @@ void xmss_concat(secure_vector<uint8_t>& target, const T& src, size_t len) {
    } else {
       std::copy(src_bytes + sizeof(src) - c, src_bytes + sizeof(src), std::back_inserter(target));
    }
+}
+
+/**
+* Whether XMSS key bits are wrapped in an OCTET STRING, as Botan versions
+* before 3.15 encoded them. The raw key starts with the OID of the XMSS
+* parameters, so its first byte is never 0x04.
+*/
+inline bool xmss_key_is_wrapped_in_octet_string(std::span<const uint8_t> key_bits) {
+   return !key_bits.empty() && key_bits[0] == static_cast<uint8_t>(ASN1_Type::OctetString);
 }
 
 }  // namespace Botan
