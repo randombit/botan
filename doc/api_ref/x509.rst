@@ -743,6 +743,14 @@ described above. For example
 
      Reject all keys of the named algorithm.
 
+  .. cpp:function:: Path_Validation_Options with_minimum_ec_key_length(size_t minimum_key_bits) const
+
+     Reject elliptic curve keys (ECDSA, ECGDSA, ECKCDSA, SM2, GOST 34.10,
+     Ed25519 and Ed448) of a CA or OCSP responder which are shorter than
+     `minimum_key_bits`, as returned by ``Public_Key::key_length``. This
+     applies in addition to the minimum key strength, and to any setting
+     made for the algorithm with ``with_accepted_key_algorithm``.
+
   .. cpp:function:: Path_Validation_Options with_trusted_hash(std::string_view hash_name) const
 
      Trust a hash function, in addition to the defaults.

@@ -2729,6 +2729,31 @@ class Path_Validation_Policy_Tests final : public Test {
                                 .with_accepted_key_algorithm("ECDSA", 256)
                                 .key_is_acceptable(*p256));
 
+         const auto ec384 = options.with_minimum_ec_key_length(384);
+         result.test_is_true("with_minimum_ec_key_length at the key length",
+                             options.with_minimum_ec_key_length(256).key_is_acceptable(*p256));
+         result.test_is_false("with_minimum_ec_key_length above the key length", ec384.key_is_acceptable(*p256));
+         result.test_is_false("Minimum EC key length applies whatever the strength",
+                              ec384.with_minimum_key_strength(80).key_is_acceptable(*p256));
+         result.test_is_false("Minimum EC key length applies to an accepted key algorithm",
+                              ec384.with_accepted_key_algorithm("ECDSA", 256).key_is_acceptable(*p256));
+         result.test_is_false(
+            "Minimum EC key length does not loosen the strength",
+            options.with_minimum_ec_key_length(256).with_minimum_key_strength(192).key_is_acceptable(*p256));
+
+         if(Botan::EC_Group::supports_named_group("secp384r1")) {
+            const auto p384 = Botan::X509_Certificate(Test::data_file("x509/tls_chain_sig_scheme/ecdsa_root.pem"))
+                                 .subject_public_key();
+            result.test_is_true("P-384 accepted with a minimum EC key length of 384", ec384.key_is_acceptable(*p384));
+         }
+
+      #if defined(BOTAN_HAS_ED25519)
+         const auto ed25519 =
+            Botan::X509_Certificate(Test::data_file("x509/tls_chain_key_algo/ed25519_root.pem")).subject_public_key();
+         result.test_is_true("Ed25519 accepted by default", options.key_is_acceptable(*ed25519));
+         result.test_is_false("Minimum EC key length applies to Ed25519", ec384.key_is_acceptable(*ed25519));
+      #endif
+
       #if defined(BOTAN_HAS_RSA)
          // A 1024 bit RSA key
          const auto rsa1024 = Botan::X509_Certificate(Test::data_file("x509/nist/root.crt")).subject_public_key();
@@ -2740,6 +2765,8 @@ class Path_Validation_Policy_Tests final : public Test {
                               accepting_rsa1024.hash_is_trusted("SHA-1"));
          result.test_is_false("1024 bit RSA rejected by length",
                               options.with_accepted_key_algorithm("RSA", 2048).key_is_acceptable(*rsa1024));
+         result.test_is_true("Minimum EC key length does not apply to RSA",
+                             accepting_rsa1024.with_minimum_ec_key_length(4096).key_is_acceptable(*rsa1024));
       #endif
 
          const Botan::X509_Certificate leaf(Test::data_file("x509/crl_hash/leaf.pem"));
@@ -2766,6 +2793,12 @@ class Path_Validation_Policy_Tests final : public Test {
                              Botan::Certificate_Status_Code::OK);
          result.test_enum_eq("Validation with a forbidden key algorithm",
                              validate(options.with_forbidden_key_algorithm("ECDSA")),
+                             Botan::Certificate_Status_Code::SIGNATURE_METHOD_TOO_WEAK);
+         result.test_enum_eq("Validation with a minimum EC key length at the issuer key",
+                             validate(options.with_minimum_ec_key_length(256)),
+                             Botan::Certificate_Status_Code::OK);
+         result.test_enum_eq("Validation with a minimum EC key length above the issuer key",
+                             validate(options.with_minimum_ec_key_length(257)),
                              Botan::Certificate_Status_Code::SIGNATURE_METHOD_TOO_WEAK);
          result.test_enum_eq("Validation with an untrusted hash",
                              validate(options.with_untrusted_hash("SHA-256")),

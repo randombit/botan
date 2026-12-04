@@ -1418,6 +1418,12 @@ constexpr std::string_view DefaultTrustedHashes[] = {
    "Truncated(SHA-256,192)",  // HSS-LMS and XMSS with SHA-256/192
 };
 
+bool is_elliptic_curve_key(const Public_Key& key) {
+   const std::string algo = key.algo_name();
+   return algo == "ECDSA" || algo == "ECGDSA" || algo == "ECKCDSA" || algo == "SM2" || algo == "GOST-34.10-2012-256" ||
+          algo == "GOST-34.10-2012-512" || algo == "Ed25519" || algo == "Ed448";
+}
+
 }  // namespace
 
 Path_Validation_Restrictions::Path_Validation_Restrictions(bool require_rev,
@@ -1557,6 +1563,12 @@ Path_Validation_Options Path_Validation_Options::with_forbidden_key_algorithm(st
    return next;
 }
 
+Path_Validation_Options Path_Validation_Options::with_minimum_ec_key_length(size_t minimum_key_bits) const {
+   auto next = (*this);
+   next.m_minimum_ec_key_length = minimum_key_bits;
+   return next;
+}
+
 Path_Validation_Options Path_Validation_Options::with_trusted_hash(std::string_view hash_name) const {
    auto next = (*this);
    next.m_hashes.insert_or_assign(std::string(hash_name), true);
@@ -1578,6 +1590,10 @@ bool Path_Validation_Options::hash_is_trusted(std::string_view hash_name) const 
 }
 
 bool Path_Validation_Options::key_is_acceptable(const Public_Key& key) const {
+   if(is_elliptic_curve_key(key) && key.key_length() < m_minimum_ec_key_length) {
+      return false;
+   }
+
    if(const auto i = m_key_algorithms.find(key.algo_name()); i != m_key_algorithms.end()) {
       const auto& minimum_key_bits = i->second;
       return minimum_key_bits.has_value() && key.key_length() >= minimum_key_bits.value();
