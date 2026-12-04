@@ -26,6 +26,7 @@ import tempfile
 import threading
 import time
 import traceback
+from datetime import datetime, timezone
 from http.client import HTTPSConnection
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from multiprocessing.pool import ThreadPool
@@ -1823,6 +1824,7 @@ def cli_tls_online_pqc_hybrid_tests(tmp_dir):
             self.kex_algo = kex_algo
             self.port = port
             self.ca = ca
+            self.allow_expired_ca = False
 
             self.policy_file = None
             self.ca_file = None
@@ -1844,6 +1846,8 @@ def cli_tls_online_pqc_hybrid_tests(tmp_dir):
             cmd_options = []
             if self.ca_file:
                 cmd_options += [f"--trusted-cas={self.ca_file.name}"]
+            if self.allow_expired_ca:
+                cmd_options += ["--ignore-cert-error"]
             if self.port:
                 cmd_options += [f"--port={self.port}"]
             cmd_options += [f"--policy={self.policy_file.name}"]
@@ -1870,6 +1874,18 @@ def cli_tls_online_pqc_hybrid_tests(tmp_dir):
     def get_oqs_rootca():
         return get_oqs_resource("/CA.crt")
 
+    def oqs_rootca_expired(ca):
+        ca_file = os.path.join(tmp_dir, "oqs_ca.pem")
+        with open(ca_file, "w", encoding="utf-8") as f:
+            f.write(ca)
+        cert_info = test_cli("cert_info", [ca_file], None)
+        expires = re.search(r"^Expires: (\d{4}/\d\d/\d\d \d\d:\d\d:\d\d) UTC$", cert_info, re.MULTILINE)
+        if expires is None:
+            logging.error("Could not find the expiry date of the OQS root CA: %s", cert_info)
+            return False
+        expiry = datetime.strptime(expires.group(1), "%Y/%m/%d %H:%M:%S").replace(tzinfo=timezone.utc)
+        return expiry < datetime.now(timezone.utc)
+
     test_cfg = [
         TestConfig("cloudflare.com", "x25519/ML-KEM-768"),
         TestConfig("google.com", "x25519/ML-KEM-768"),
@@ -1879,7 +1895,7 @@ def cli_tls_online_pqc_hybrid_tests(tmp_dir):
     oqs_test_ca = get_oqs_rootca()
     if oqsp and oqs_test_ca:
         # src/scripts/test_cli.py --run-online-tests ./botan pqc_hybrid_tests
-        test_cfg += [
+        oqs_cfg = [
             TestConfig("test.openquantumsafe.org", "x25519/ML-KEM-768", port=oqsp['X25519MLKEM768'], ca=oqs_test_ca),
             TestConfig("test.openquantumsafe.org", "secp256r1/ML-KEM-768", port=oqsp['SecP256r1MLKEM768'], ca=oqs_test_ca),
             TestConfig("test.openquantumsafe.org", "ML-KEM-512", port=oqsp['mlkem512'], ca=oqs_test_ca),
@@ -1910,6 +1926,14 @@ def cli_tls_online_pqc_hybrid_tests(tmp_dir):
             TestConfig("test.openquantumsafe.org", "secp521r1/eFrodoKEM-1344-SHAKE", port=oqsp['p521_efrodo1344shake'], ca=oqs_test_ca),
             TestConfig("test.openquantumsafe.org", "secp521r1/eFrodoKEM-1344-AES", port=oqsp['p521_efrodo1344aes'], ca=oqs_test_ca),
         ]
+
+        # These test key exchange, so keep running them if OQS lets its test root expire
+        if oqs_rootca_expired(oqs_test_ca):
+            logging.warning("The OQS root CA has expired, accepting that for the OQS handshakes")
+            for cfg in oqs_cfg:
+                cfg.allow_expired_ca = True
+
+        test_cfg += oqs_cfg
     else:
         logging.info("failed to pull OQS port assignment, skipping OQS...")
 
@@ -1918,6 +1942,8 @@ def cli_tls_online_pqc_hybrid_tests(tmp_dir):
         stdout = cfg.run()
         if "Handshake complete" not in stdout:
             logging.error('Failed to complete handshake (%s with %s): %s', cfg.host, cfg.kex_algo, stdout)
+        if cfg.allow_expired_ca and "Certificate validation status: Certificate has expired" not in stdout:
+            logging.error('Unexpected certificate validation (%s with %s): %s', cfg.host, cfg.kex_algo, stdout)
 
 
 def cli_tls_http_server_tests(tmp_dir):
