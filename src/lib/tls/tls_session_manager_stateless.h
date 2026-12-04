@@ -20,6 +20,8 @@ typedef OctetString SymmetricKey;
 
 namespace TLS {
 
+class CryptoOperations;
+
 /**
  * A Session_Manager that emits Session_Handle objects with a Session_Ticket.
  *
@@ -37,9 +39,15 @@ class BOTAN_PUBLIC_API(3, 0) Session_Manager_Stateless final : public Session_Ma
        * from @p credentials_manager as `psk("tls-server", "session-ticket")`.
        * It is the responsibility of the calling application to set up its own
        * Credentials_Manager to provide a suitable key for this purpose.
+       *
+       * @param credentials_manager provides the ticket key
+       * @param rng a random number generator
+       * @param crypto cryptographic operations used to encrypt and decrypt
+       *        the tickets; if null, the library's implementations are used
        */
       Session_Manager_Stateless(const std::shared_ptr<Credentials_Manager>& credentials_manager,
-                                const std::shared_ptr<RandomNumberGenerator>& rng);
+                                const std::shared_ptr<RandomNumberGenerator>& rng,
+                                std::shared_ptr<CryptoOperations> crypto = nullptr);
 
       std::optional<Session_Handle> establish(const Session& session,
                                               const std::optional<Session_ID>& id = std::nullopt,
@@ -64,6 +72,7 @@ class BOTAN_PUBLIC_API(3, 0) Session_Manager_Stateless final : public Session_Ma
 
    private:
       std::shared_ptr<Credentials_Manager> m_credentials_manager;
+      std::shared_ptr<CryptoOperations> m_crypto;
 };
 
 }  // namespace TLS

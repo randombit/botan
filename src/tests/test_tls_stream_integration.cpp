@@ -20,8 +20,10 @@
       #include <thread>
       #include <utility>
 
+      #include <botan/aead.h>
       #include <botan/asio_stream.h>
       #include <botan/auto_rng.h>
+      #include <botan/tls_crypto_operations.h>
       #include <botan/tls_messages.h>
       #include <botan/tls_session_manager_noop.h>
 
@@ -882,6 +884,72 @@ class Test_Conversation_With_Move : public Test_Conversation {
       }
 };
 
+class Counting_Crypto_Operations final : public Botan::TLS::CryptoOperations {
+   public:
+      size_t aead_calls() const { return m_aead_calls; }
+
+      size_t sign_calls() const { return m_sign_calls; }
+
+      size_t verify_calls() const { return m_verify_calls; }
+
+      std::unique_ptr<Botan::AEAD_Mode> create_aead(std::string_view algorithm,
+                                                    Botan::Cipher_Dir direction,
+                                                    AEAD_Usage usage) const override {
+         ++m_aead_calls;
+         return CryptoOperations::create_aead(algorithm, direction, usage);
+      }
+
+      std::vector<uint8_t> sign_message(const Botan::Private_Key& key,
+                                        Botan::RandomNumberGenerator& rng,
+                                        std::string_view padding,
+                                        Botan::Signature_Format format,
+                                        std::span<const uint8_t> msg) override {
+         ++m_sign_calls;
+         return CryptoOperations::sign_message(key, rng, padding, format, msg);
+      }
+
+      bool verify_message(const Botan::Public_Key& key,
+                          std::string_view padding,
+                          Botan::Signature_Format format,
+                          std::span<const uint8_t> msg,
+                          std::span<const uint8_t> sig) override {
+         ++m_verify_calls;
+         return CryptoOperations::verify_message(key, padding, format, msg, sig);
+      }
+
+   private:
+      mutable size_t m_aead_calls = 0;
+      size_t m_sign_calls = 0;
+      size_t m_verify_calls = 0;
+};
+
+/* The channels created by the streams must use the CryptoOperations set on their TLS::Context. */
+class Test_Conversation_With_Crypto_Operations : public Test_Conversation {
+   public:
+      Test_Conversation_With_Crypto_Operations(net::io_context& ioc,
+                                               const std::string& config_name,
+                                               const std::shared_ptr<const Botan::TLS::Policy>& client_policy,
+                                               const std::shared_ptr<const Botan::TLS::Policy>& server_policy) :
+            Test_Conversation(
+               ioc, config_name, client_policy, server_policy, "Test Conversation With Crypto Operations"),
+            m_client_crypto(std::make_shared<Counting_Crypto_Operations>()),
+            m_server_crypto(std::make_shared<Counting_Crypto_Operations>()) {
+         client()->ctx()->set_crypto_operations(m_client_crypto);
+         server()->ctx()->set_crypto_operations(m_server_crypto);
+      }
+
+      void finishAsynchronousWork() override {
+         result().test_is_true("client record protection uses the context's crypto", m_client_crypto->aead_calls() > 0);
+         result().test_is_true("server record protection uses the context's crypto", m_server_crypto->aead_calls() > 0);
+         result().test_is_true("server signs with the context's crypto", m_server_crypto->sign_calls() > 0);
+         result().test_is_true("client verifies with the context's crypto", m_client_crypto->verify_calls() > 0);
+      }
+
+   private:
+      std::shared_ptr<Counting_Crypto_Operations> m_client_crypto;
+      std::shared_ptr<Counting_Crypto_Operations> m_server_crypto;
+};
+
 /* In this test we provoke a handshake failure early on in the server and expect
  * the stream to handle it by providing the configured error code to the client.
  *
@@ -1023,6 +1091,7 @@ class Tls_Stream_Integration_Tests final : public Test {
             config.run<Test_No_Shutdown_Response_Sync>(results);
             config.run<Test_Handshake_Failure_Sync>(results);
             config.run<Test_Conversation_With_Move>(results);
+            config.run<Test_Conversation_With_Crypto_Operations>(results);
          }
 
          return results;

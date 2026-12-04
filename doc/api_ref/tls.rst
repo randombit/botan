@@ -429,6 +429,107 @@ available:
       Per :rfc:`5705`, *label* should begin with "EXPERIMENTAL" unless
       the label has been standardized in an RFC.
 
+.. _tls_crypto_operations:
+
+Custom Cryptographic Operations
+----------------------------------------
+
+.. versionadded:: 3.15.0
+
+.. warning::
+
+   Providing custom crypto operations is required only for unusual scenarios,
+   typically involving using external hardware devices such as HSMs.
+
+Some unusual applications may need to directly modify how cryptography is
+implemented in the TLS stack. A common usage scenario involves needing to
+delegate certain operations to hardware devices for security or performance
+reasons.
+
+Historically, Botan allowed the application to override some (but not all)
+crypto operations using various hooks in ``TLS::Callbacks``, such as
+``TLS::Callbacks::tls_generate_ephemeral_key``. However this was not systematic.
+Starting in 3.15.0, the TLS stack delegates all cryptographic operations and
+object creation (eg of an AEAD) to ``TLS::CryptoOperations``. All methods have
+defaults, so a subclass only needs to override the operations it needs to hook.
+
+The existing Callbacks approach is deprecated, and will be removed in Botan 4.0.
+
+Each algorithm factory receives a usage parameter (for example
+``CryptoOperations::Hash_Usage::TranscriptHash``) identifying what TLS will use
+the object for. An implementation can customize some uses and defer to the base
+class for the others, for example to leave the TLS 1.3 transcript hash alone
+when its own hash objects cannot implement ``copy_state``.
+
+For example, to choose a particular Botan provider for TLS's hash objects::
+
+   #include <botan/hash.h>
+   #include <botan/tls_crypto_operations.h>
+
+   class MyCryptoOperations : public Botan::TLS::CryptoOperations {
+      public:
+         std::unique_ptr<Botan::HashFunction>
+         create_hash(std::string_view algorithm, Hash_Usage usage) const override {
+            if(algorithm == "SHA-256" && usage != Hash_Usage::TranscriptHash) {
+               return std::make_unique<MyCustomSha256Impl>();
+            } else {
+               return CryptoOperations::create_hash(algorithm, usage);
+            }
+         }
+   };
+
+Pass the operations object immediately after the callbacks argument in the new
+``TLS::Client`` or ``TLS::Server`` constructor overload::
+
+   auto crypto = std::make_shared<MyCryptoOperations>();
+   Botan::TLS::Client client(callbacks, crypto, sessions, credentials, policy, rng,
+                             Botan::TLS::Server_Information("example.com"));
+
+The channel retains shared ownership of this object throughout its lifetime,
+including TLS version downgrade, resumption, retries, and traffic key updates.
+For ASIO streams, call ``TLS::Context::set_crypto_operations(crypto)`` before
+starting a handshake. The policy still determines the permitted algorithms;
+the RNG and credentials manager are supplied separately as before.
+
+Factories must return a usable object or throw an exception. Note that
+specifying, for instance, a custom hash function via ``create_hash`` has no
+effect on hash functions used implicitly via ``create_mac``, ``create_kdf``, or
+in public key operations. Hash objects created for
+``Hash_Usage::TranscriptHash`` must implement ``copy_state`` and ``new_object``
+with their usual semantics, because TLS clones transcript state.  If an
+operations object is shared across concurrent channels, its overrides must
+support concurrent calls.
+
+The key schedule requests its KDFs from ``create_kdf`` with
+``KDF_Usage::KeySchedule``: ``TLS-12-PRF(<hash>)`` in TLS 1.2, and
+``HKDF-Extract(<hash>)`` and ``HKDF-Expand(<hash>)`` in TLS 1.3. Overriding
+these allows performing key derivation in a hardware-protected environment, for
+example when a pre-shared key must remain inaccessible to the rest of the system.
+
+The channel does not pass its operations object to the session manager.
+Instead, the session managers that encrypt sessions take an optional operations
+object as their last constructor argument: ``Session_Manager_Stateless`` and
+``Session_Manager_Hybrid`` use it for session tickets, and the SQL and SQLite
+session managers for encrypting the stored sessions. To use custom operations
+for both a channel and its session storage, pass the same object to both.
+
+Session encryption and PSK importing can also run independently of a
+channel: ``Session::encrypt``, ``Session::decrypt``, and
+``PSKImporter::derive_imported_psk`` have overloads taking a final
+``const CryptoOperations&`` argument.
+
+New applications that need custom cryptographic operations should derive
+directly from ``CryptoOperations``. An explicitly supplied operations object
+handles the channel's cryptography; the old crypto callbacks are used only if
+that object delegates to them. Applications migrating incrementally can
+construct a ``DefaultCryptoOperations`` from their
+``std::shared_ptr<Callbacks>`` and override selected operations; the adapter
+shares ownership of the callbacks. Nested calls made by a forwarded callback
+remain on the callbacks object; derive directly from ``CryptoOperations`` to
+customize those nested operations through the new interface. Certificate and
+raw-public-key trust decisions, OCSP handling, I/O, and connection notifications
+remain in ``Callbacks``.
+
 .. _tls_client:
 
 TLS Clients
@@ -738,9 +839,11 @@ the PBKDF information).
        std::string_view passphrase, \
        const std::shared_ptr<RandomNumberGenerator>& rng, \
        std::string_view db_filename, \
-       size_t max_sessions = 1000)
+       size_t max_sessions = 1000, \
+       std::shared_ptr<CryptoOperations> crypto = nullptr)
 
-   Uses the sqlite3 database named by *db_filename*.
+   Uses the sqlite3 database named by *db_filename*. If given, *crypto* is
+   used to encrypt and decrypt the stored sessions.
 
 Stateless Session Manager
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -752,9 +855,11 @@ secret obtained via ``TLS::Credentials_Manager::session_ticket_key()``.
 
  .. cpp:function:: Session_Manager_Stateless( \
        const std::shared_ptr<Credentials_Manager>& credentials_manager, \
-       const std::shared_ptr<RandomNumberGenerator>& rng)
+       const std::shared_ptr<RandomNumberGenerator>& rng, \
+       std::shared_ptr<CryptoOperations> crypto = nullptr)
 
-    Creates a stateless session manager.
+    Creates a stateless session manager. If given, *crypto* is used to
+    encrypt and decrypt the session tickets.
 
 
 Hybrid Session Manager
@@ -768,10 +873,12 @@ session tickets and stateful session storage.
  .. cpp:function:: Session_Manager_Hybrid(std::unique_ptr<Session_Manager> stateful_manager, \
                    const std::shared_ptr<Credentials_Manager>& credentials_manager, \
                    const std::shared_ptr<RandomNumberGenerator>& rng, \
-                   bool prefer_tickets = true)
+                   bool prefer_tickets = true, \
+                   std::shared_ptr<CryptoOperations> crypto = nullptr)
 
     Creates a hybrid session manager that uses *stateful_manager* as its storage
-    backend when session tickets are not supported or desired.
+    backend when session tickets are not supported or desired. If given,
+    *crypto* is used to encrypt and decrypt the session tickets.
 
 TLS Policies
 ----------------------------------------

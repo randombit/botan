@@ -24,6 +24,7 @@
 
 namespace Botan::TLS {
 
+class CryptoOperations;
 class Transcript_Hash_State;
 
 /**
@@ -103,10 +104,13 @@ class BOTAN_TEST_API Handshake_Layer {
        *
        * @param policy the TLS policy
        * @param transcript_hash the transcript hash state to be updated
+       * @param crypto the cryptographic operations used while parsing
        *
        * @return the parsed handshake message, or nullopt if more data is needed to complete the message
        */
-      std::optional<Handshake_Message_13> next_message(const Policy& policy, Transcript_Hash_State& transcript_hash);
+      std::optional<Handshake_Message_13> next_message(const Policy& policy,
+                                                       Transcript_Hash_State& transcript_hash,
+                                                       const CryptoOperations& crypto);
 
       /**
        * Parses one post-handshake message off the internal buffer that is being filled using `copy_data`.
@@ -170,7 +174,9 @@ class BOTAN_TEST_API Handshake_Layer {
 
       Certificate_Type certificate_type() const { return m_certificate_type; }
 
-      virtual Handshake_Message_13 parse_handshake_message(const Message& message, const Policy& policy) const;
+      virtual Handshake_Message_13 parse_handshake_message(const Message& message,
+                                                           const Policy& policy,
+                                                           const CryptoOperations& crypto) const;
       Post_Handshake_Message_13 parse_post_handshake_message(const Message& message) const;
 
    private:
