@@ -69,6 +69,8 @@ class TLS_Policy_Unit_Tests final : public Test {
          results.push_back(test_peer_key_acceptable_ecdsa(this->rng()));
          results.push_back(test_peer_key_acceptable_dh());
          results.push_back(test_key_exchange_groups_to_offer());
+         results.push_back(test_minimum_ecdh_group_size_selection());
+         results.push_back(test_ecdh_group_sizes_match_keys(this->rng()));
          results.push_back(test_signature_scheme_preference());
          results.push_back(test_choose_key_exchange_group());
          results.push_back(test_require_extended_master_secret());
@@ -105,7 +107,7 @@ class TLS_Policy_Unit_Tests final : public Test {
 
    #if defined(BOTAN_HAS_TLS_13_PQC) && defined(BOTAN_HAS_ML_KEM) && defined(BOTAN_HAS_X25519)
       static Test::Result test_hybrid_peer_key_acceptable(Botan::RandomNumberGenerator& rng) {
-         Test::Result result("TLS Policy minimum ECDH group size applies to hybrid groups");
+         Test::Result result("TLS Policy minimum ECDH group size ignores hybrid groups");
 
          class Min_ECDH_384_Policy final : public Botan::TLS::Policy {
             public:
@@ -117,9 +119,8 @@ class TLS_Policy_Unit_Tests final : public Test {
          const auto key = callbacks.tls_kem_generate_key(group, rng);
          const auto key_share = key->raw_public_key_bits();
 
-         result.test_throws<Botan::TLS::TLS_Exception>("X25519 component is too small", [&] {
-            callbacks.tls_kem_encapsulate(group, key_share, rng, Min_ECDH_384_Policy());
-         });
+         result.test_no_throw("X25519 component is not counted",
+                              [&] { callbacks.tls_kem_encapsulate(group, key_share, rng, Min_ECDH_384_Policy()); });
          result.test_no_throw("accepted by the default policy",
                               [&] { callbacks.tls_kem_encapsulate(group, key_share, rng, Botan::TLS::Policy()); });
 
@@ -534,6 +535,93 @@ class TLS_Policy_Unit_Tests final : public Test {
                              TP(two_groups).key_exchange_groups_to_offer()[0] == Botan::TLS::Group_Params::SECP256R1);
          result.test_is_true("list of offerings (1)",
                              TP(two_groups).key_exchange_groups_to_offer()[1] == Botan::TLS::Group_Params::FFDHE_4096);
+
+         return result;
+      }
+
+      static Test::Result test_minimum_ecdh_group_size_selection() {
+         Test::Result result("TLS Policy minimum ECDH group size in group selection");
+
+         using GP = Botan::TLS::Group_Params;
+         using TP = Botan::TLS::Text_Policy;
+
+         const GP x25519 = GP::X25519;
+         const GP p256 = GP::SECP256R1;
+         const GP p384 = GP::SECP384R1;
+
+         if(!x25519.is_available() || !p256.is_available() || !p384.is_available()) {
+            result.note_missing("x25519, secp256r1 and secp384r1");
+            return result;
+         }
+
+         const TP policy("key_exchange_groups = x25519 secp256r1 secp384r1\nminimum_ecdh_group_size = 384\n");
+
+         const auto offers = policy.key_exchange_groups_to_offer();
+         if(result.test_sz_eq("one share offered", offers.size(), 1)) {
+            result.test_u16_eq("share of the first large enough group", offers[0].wire_code(), p384.wire_code());
+         }
+
+         result.test_u16_eq("offered small share is not selected",
+                            policy.choose_key_exchange_group({x25519, p256, p384}, {x25519}).wire_code(),
+                            p384.wire_code());
+         result.test_u16_eq("small groups are not selected",
+                            policy.choose_key_exchange_group({x25519, p256}, {}).wire_code(),
+                            GP(GP::NONE).wire_code());
+
+         const TP only_small("key_exchange_groups = x25519\nminimum_ecdh_group_size = 384\n");
+         result.test_is_true("no share offered if no group is large enough",
+                             only_small.key_exchange_groups_to_offer().empty());
+
+         const GP hybrid = GP::HYBRID_X25519_ML_KEM_768;
+         if(hybrid.is_available()) {
+            const TP hybrid_policy("key_exchange_groups = x25519/ML-KEM-768 x25519\nminimum_ecdh_group_size = 384\n");
+            result.test_u16_eq("hybrid group is selected",
+                               hybrid_policy.choose_key_exchange_group({x25519, hybrid}, {hybrid}).wire_code(),
+                               hybrid.wire_code());
+
+            const auto hybrid_offers = hybrid_policy.key_exchange_groups_to_offer();
+            if(result.test_sz_eq("one hybrid share offered", hybrid_offers.size(), 1)) {
+               result.test_u16_eq("hybrid share offered", hybrid_offers[0].wire_code(), hybrid.wire_code());
+            }
+         }
+
+         return result;
+      }
+
+      static Test::Result test_ecdh_group_sizes_match_keys(Botan::RandomNumberGenerator& rng) {
+         Test::Result result("TLS Policy ECDH group sizes match the key sizes");
+
+         class Single_Group_Policy final : public Botan::TLS::Policy {
+            public:
+               Single_Group_Policy(Botan::TLS::Group_Params group, size_t min_ecdh) :
+                     m_group(group), m_min_ecdh(min_ecdh) {}
+
+               std::vector<Botan::TLS::Group_Params> key_exchange_groups() const override { return {m_group}; }
+
+               size_t minimum_ecdh_group_size() const override { return m_min_ecdh; }
+
+            private:
+               Botan::TLS::Group_Params m_group;
+               size_t m_min_ecdh;
+         };
+
+         Null_Callbacks callbacks;
+         for(uint32_t code = 0; code <= 0xFFFF; ++code) {
+            const Botan::TLS::Group_Params group(static_cast<uint16_t>(code));
+            if(!group.is_pure_ecc_group() || !group.is_available()) {
+               continue;
+            }
+
+            const auto name = group.to_string().value_or("unknown");
+            const size_t bits = callbacks.tls_generate_ephemeral_key(group, rng)->key_length();
+
+            result.test_u16_eq(name + " selected at its own size",
+                               Single_Group_Policy(group, bits).choose_key_exchange_group({group}, {}).wire_code(),
+                               group.wire_code());
+            result.test_u16_eq(name + " not selected below its size",
+                               Single_Group_Policy(group, bits + 1).choose_key_exchange_group({group}, {}).wire_code(),
+                               Botan::TLS::Group_Params(Botan::TLS::Group_Params::NONE).wire_code());
+         }
 
          return result;
       }

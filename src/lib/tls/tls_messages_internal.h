@@ -73,6 +73,13 @@ bool group_usable_in_version(Group_Params group, Protocol_Version version);
 std::vector<Group_Params> groups_usable_in_version(std::span<const Group_Params> groups, Protocol_Version version);
 
 /**
+ * The policy's key_exchange_groups(), less the elliptic curve groups smaller
+ * than its minimum_ecdh_group_size(). The classical part of a hybrid group is
+ * not counted.
+ */
+std::vector<Group_Params> acceptable_key_exchange_groups(const Policy& policy);
+
+/**
  * Return true if @p group is an elliptic curve group, or an unknown group outside
  * the FFDHE range which the application may implement as a curve via the callbacks
  */

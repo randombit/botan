@@ -3024,7 +3024,29 @@ class TLS_Unit_Tests final : public Test {
                                  "groups",
                                  "x25519"
                               }});
+
+         if(Botan::EC_Group::supports_named_group("secp521r1")) {
+            test_modern_versions("AES-128/GCM minimum ECDH 384",
+                                 results,
+                                 creds,
+                                 rng,
+                                 "ECDH",
+                                 "AES-128/GCM",
+                                 "AEAD",
+                                 {{"groups", "x25519 secp256r1 secp521r1"},
+                                  { "minimum_ecdh_group_size",
+                                    "384" }});
+         }
    #endif
+
+         test_modern_versions("AES-128/GCM minimum ECDH 384 default groups",
+                              results,
+                              creds,
+                              rng,
+                              "ECDH",
+                              "AES-128/GCM",
+                              "AEAD",
+                              {{"minimum_ecdh_group_size", "384"}});
 
          test_modern_versions("AES-128/GCM FFDHE-2048",
                               results,

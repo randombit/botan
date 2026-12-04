@@ -331,6 +331,10 @@ class BOTAN_PUBLIC_API(2, 0) Policy /* NOLINT(*-special-member-functions) */ {
       * Return the minimum ECDH group size we're willing to use
       * for key exchange
       *
+      * Smaller groups in key_exchange_groups() are neither offered
+      * nor selected. The classical part of a hybrid post-quantum
+      * group is not counted.
+      *
       * Default 255, allowing x25519 and larger
       * x25519 is the smallest curve we will negotiate
       * P-521 is the largest

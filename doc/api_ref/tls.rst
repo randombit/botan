@@ -1061,7 +1061,10 @@ policy settings from a file.
 
  .. cpp:function:: size_t minimum_ecdh_group_size() const
 
-     Minimum size for ECDH keys (255 bits).
+     Minimum size for ECDH keys (255 bits). Groups from
+     ``key_exchange_groups`` which are smaller than this are neither offered
+     nor selected. The classical part of a hybrid post-quantum group is not
+     counted, so it does not prevent the use of a hybrid group.
 
  .. cpp:function:: void check_peer_key_acceptable(const Public_Key& public_key) const
 
