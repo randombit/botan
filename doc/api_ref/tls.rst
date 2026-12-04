@@ -1283,14 +1283,6 @@ Currently, Botan supports the following post-quantum secure key exchanges:
   * ``ML_KEM_768``
   * ``ML_KEM_1024``
 
-.. _tls_hybrid_client_example:
-
-Code Example: Hybrid TLS Client
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-.. literalinclude:: /../src/examples/tls_13_hybrid_key_exchange_client.cpp
-   :language: cpp
-
 TLS Custom Key Exchange Mechanisms
 ----------------------------------------
 
