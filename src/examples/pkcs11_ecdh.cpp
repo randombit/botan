@@ -28,7 +28,7 @@ int main() {
    Botan::AutoSeeded_RNG rng;
 
    // create private key in software
-   const Botan::ECDH_PrivateKey priv_key_sw(rng, Botan::EC_Group::from_name("secp256r1"));
+   const Botan::ECDH_PrivateKey priv_key_sw(rng, Botan::EC_Group::from_name("secp384r1"));
 
    // set import properties
    Botan::PKCS11::EC_PrivateKeyImportProperties priv_import_props(priv_key_sw.DER_domain(),
@@ -78,12 +78,12 @@ int main() {
    priv_generate_props.set_derive(true);
 
    const Botan::PKCS11::PKCS11_ECDH_PrivateKey priv_key2(
-      session, Botan::EC_Group::from_name("secp256r1").DER_encode(), priv_generate_props);
+      session, Botan::EC_Group::from_name("secp384r1").DER_encode(), priv_generate_props);
 
    /************ generate ECDH key pair *************/
 
    Botan::PKCS11::EC_PublicKeyGenerationProperties pub_generate_props(
-      Botan::EC_Group::from_name("secp256r1").DER_encode());
+      Botan::EC_Group::from_name("secp384r1").DER_encode());
 
    pub_generate_props.set_label(label + "_PUB_KEY");
    pub_generate_props.set_token(true);
