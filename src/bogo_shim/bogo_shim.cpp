@@ -1264,7 +1264,26 @@ class Shim_Policy final : public Botan::TLS::Policy {
             return groups;
          }
 
-         return Botan::TLS::Policy::key_exchange_groups();
+         // BoGo's expectations are written against BoringSSL's default groups
+         // (which prefer X25519 over P-384), so lead with those, then the
+         // rest of the library defaults
+         std::vector<Botan::TLS::Group_Params> groups;
+         for(const Botan::TLS::Group_Params group : {Botan::TLS::Group_Params::HYBRID_X25519_ML_KEM_768,
+                                                     Botan::TLS::Group_Params::X25519,
+                                                     Botan::TLS::Group_Params::SECP256R1,
+                                                     Botan::TLS::Group_Params::SECP384R1}) {
+            if(group.is_available()) {
+               groups.push_back(group);
+            }
+         }
+
+         for(const auto group : Botan::TLS::Policy::key_exchange_groups()) {
+            if(!Botan::value_exists(groups, group)) {
+               groups.push_back(group);
+            }
+         }
+
+         return groups;
       }
 
       std::vector<Botan::TLS::Group_Params> key_exchange_groups_to_offer() const override {

@@ -897,25 +897,29 @@ policy settings from a file.
 
      Default:
 
-     Group_Params::X25519,
-     Group_Params::SECP256R1,
      Group_Params_Code::HYBRID_X25519_ML_KEM_768,
-     Group_Params_Code::HYBRID_SECP256R1_ML_KEM_768,
      Group_Params_Code::HYBRID_SECP384R1_ML_KEM_1024,
+     Group_Params_Code::HYBRID_SECP256R1_ML_KEM_768,
      Group_Params::X448,
      Group_Params::SECP384R1,
      Group_Params::SECP521R1,
-     Group_Params::BRAINPOOL256R1,
      Group_Params::BRAINPOOL384R1,
+     Group_Params::BRAINPOOL384R1TLS13,
      Group_Params::BRAINPOOL512R1,
-     Group_Params::FFDHE_2048,
-     Group_Params::FFDHE_3072,
+     Group_Params::BRAINPOOL512R1TLS13,
+     Group_Params::X25519,
+     Group_Params::SECP256R1
 
  .. cpp:function:: std::vector<Group_Param> key_exchange_groups_to_offer() const
 
      Return a list of groups to opportunistically offer key exchange information
      for in the initial ClientHello when offering TLS 1.3. This policy has no
      effect on TLS 1.2 connections.
+
+     Default: the most preferred post-quantum group from ``key_exchange_groups``
+     plus ``Group_Params::SECP384R1`` if enabled, otherwise the most preferred
+     ECC group. With the default groups that is ``HYBRID_X25519_ML_KEM_768`` and
+     ``SECP384R1``.
 
  .. cpp:function:: bool use_ecc_point_compression() const
 
@@ -1257,21 +1261,17 @@ Post-quantum-secure key exchange
 
 Botan allows TLS 1.3 handshakes using both pure post-quantum secure algorithms
 or a hybrid key exchange that combines a classical and a post-quantum secure
-algorithm. For the latter it implements the recent IETF
-`draft-ietf-tls-hybrid-design
-<https://datatracker.ietf.org/doc/draft-ietf-tls-hybrid-design>`_.
+algorithm. For the latter it implements :rfc:`9954`.
 
-Note that post-quantum key exchanges in TLS 1.3 are not conclusively
-standardized. Therefore, the key exchange group identifiers used by various TLS
-1.3 implementations are not consistent. Applications that wish to enable hybrid
-key exchanges must enable the hybrid algorithms in their TLS policy. Override
-`TLS::Policy::key_exchange_groups()` and return a list of the desired exchange
-groups. For text-based policy configurations use the identifiers in parenthesis.
+The default policy enables the ML-KEM hybrids, prefers them over all classical
+groups, and sends a ``HYBRID_X25519_ML_KEM_768`` key share in the initial
+ClientHello. To change this, override `TLS::Policy::key_exchange_groups()` and
+return a list of the desired exchange groups. For text-based policy
+configurations use the identifiers in parenthesis.
 
 Currently, Botan supports the following post-quantum secure key exchanges:
 
-* ML-KEM plus ECC hybrid, as deployed by Google, Cloudflare, etc and likely
-  to be in the future standardized by IETF
+* ML-KEM plus ECC hybrid, as specified in :rfc:`10024`
 
   * ``HYBRID_SECP256R1_ML_KEM_768`` ("secp256r1/ML-KEM-768")
   * ``HYBRID_SECP384R1_ML_KEM_1024`` ("secp384r1/ML-KEM-1024")

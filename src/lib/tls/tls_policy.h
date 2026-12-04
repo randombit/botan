@@ -124,18 +124,21 @@ class BOTAN_PUBLIC_API(2, 0) Policy /* NOLINT(*-special-member-functions) */ {
       bool allowed_signature_hash(std::string_view hash) const;
 
       /**
-      * Return a list of ECC curve and DH group TLS identifiers we are willing
-      * to use, in order of preference. The default ordering puts the best
-      * performing ECC first.
+      * Return a list of key exchange group TLS identifiers we are willing
+      * to use, in order of preference. The default ordering puts the
+      * post-quantum hybrids first, then classical groups with the 256-bit
+      * groups last.
       *
-      * Default: Group_Params::X25519, Group_Params::SECP256R1,
-      *          Group_Params::BRAINPOOL256R1, Group_Params::SECP384R1,
-      *          Group_Params::BRAINPOOL384R1, Group_Params::SECP521R1,
-      *          Group_Params::BRAINPOOL512R1, Group_Params::FFDHE_2048,
-      *          Group_Params::FFDHE_3072, Group_Params::FFDHE_4096,
-      *          Group_Params::FFDHE_6144, Group_Params::FFDHE_8192
+      * Default: Group_Params::HYBRID_X25519_ML_KEM_768,
+      *          Group_Params::HYBRID_SECP384R1_ML_KEM_1024,
+      *          Group_Params::HYBRID_SECP256R1_ML_KEM_768,
+      *          Group_Params::X448, Group_Params::SECP384R1,
+      *          Group_Params::SECP521R1, Group_Params::BRAINPOOL384R1,
+      *          Group_Params::BRAINPOOL384R1TLS13, Group_Params::BRAINPOOL512R1,
+      *          Group_Params::BRAINPOOL512R1TLS13, Group_Params::X25519,
+      *          Group_Params::SECP256R1
       *
-      * No other values are currently defined.
+      * Groups which are not available in this build are omitted.
       */
       virtual std::vector<Group_Params> key_exchange_groups() const;
 
@@ -146,7 +149,9 @@ class BOTAN_PUBLIC_API(2, 0) Policy /* NOLINT(*-special-member-functions) */ {
       * If an empty list is returned, no prepared key share offers are sent
       * and the decision of the group to use is left to the server.
       *
-      * Default: the most preferred group from key_exchange_groups().
+      * Default: the most preferred post-quantum group from key_exchange_groups(),
+      * plus Group_Params::SECP384R1 if enabled, otherwise the most preferred
+      * ECC group.
       *
       * @note Has an effect on TLS 1.3 clients, only.
       */

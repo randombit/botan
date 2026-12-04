@@ -141,7 +141,8 @@ class Shim_Policy final : public Botan::TLS::Policy {
             // default posture pins `uut { curves }` explicitly.
             // The same goes for the pure ML-KEM groups (draft-connolly): the
             // default policy offers only the ECDH hybrids, the library has all
-            // three parameter sets.
+            // three parameter sets. And for the 256-bit brainpool curves, which
+            // the default policy omits.
             auto groups = Botan::TLS::Policy::key_exchange_groups();
             for(const auto extra : {Botan::TLS::Group_Params_Code::FFDHE_2048,
                                     Botan::TLS::Group_Params_Code::FFDHE_3072,
@@ -150,7 +151,9 @@ class Shim_Policy final : public Botan::TLS::Policy {
                                     Botan::TLS::Group_Params_Code::FFDHE_8192,
                                     Botan::TLS::Group_Params_Code::ML_KEM_512,
                                     Botan::TLS::Group_Params_Code::ML_KEM_768,
-                                    Botan::TLS::Group_Params_Code::ML_KEM_1024}) {
+                                    Botan::TLS::Group_Params_Code::ML_KEM_1024,
+                                    Botan::TLS::Group_Params_Code::BRAINPOOL256R1,
+                                    Botan::TLS::Group_Params_Code::BRAINPOOL256R1TLS13}) {
                const Botan::TLS::Group_Params g(extra);
                if(g.is_available() && std::find(groups.begin(), groups.end(), g) == groups.end()) {
                   groups.push_back(g);

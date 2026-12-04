@@ -16,6 +16,7 @@
 #include <botan/tls_exceptn.h>
 #include <botan/tls_signature_scheme.h>
 #include <botan/internal/stl_util.h>
+#include <botan/internal/tls_messages_internal.h>
 #include <algorithm>
 #include <optional>
 #include <sstream>
@@ -178,24 +179,24 @@ Group_Params Policy::default_dh_group() const {
 }
 
 std::vector<Group_Params> Policy::key_exchange_groups() const {
+   // Post-quantum hybrids first, then classical groups with larger
+   // groups preferred over the 256-bit ones
    std::vector<Group_Params> groups = {
-      Group_Params::X25519,
-      Group_Params::SECP256R1,
-
       Group_Params_Code::HYBRID_X25519_ML_KEM_768,
-      Group_Params_Code::HYBRID_SECP256R1_ML_KEM_768,
       Group_Params_Code::HYBRID_SECP384R1_ML_KEM_1024,
+      Group_Params_Code::HYBRID_SECP256R1_ML_KEM_768,
 
       Group_Params::X448,
       Group_Params::SECP384R1,
       Group_Params::SECP521R1,
 
-      Group_Params::BRAINPOOL256R1,
-      Group_Params::BRAINPOOL256R1TLS13,
       Group_Params::BRAINPOOL384R1,
       Group_Params::BRAINPOOL384R1TLS13,
       Group_Params::BRAINPOOL512R1,
       Group_Params::BRAINPOOL512R1TLS13,
+
+      Group_Params::X25519,
+      Group_Params::SECP256R1,
    };
 
    // Some groups may have been disabled in the build
@@ -205,28 +206,36 @@ std::vector<Group_Params> Policy::key_exchange_groups() const {
 }
 
 std::vector<Group_Params> Policy::key_exchange_groups_to_offer() const {
+   const auto all_groups = key_exchange_groups();
+   BOTAN_ASSERT(!all_groups.empty(), "Policy allows at least one key exchange group");
+
+   // Key shares are only sent in TLS 1.3
+   const auto supported_groups = groups_usable_in_version(all_groups, Protocol_Version::TLS_V13);
+
    std::vector<Group_Params> groups_to_offer;
 
-   const auto supported_groups = key_exchange_groups();
-   BOTAN_ASSERT(!supported_groups.empty(), "Policy allows at least one key exchange group");
+   // Our most preferred post-quantum group
+   const auto pq = std::find_if(
+      supported_groups.begin(), supported_groups.end(), [](Group_Params g) { return g.is_post_quantum(); });
+   if(pq != supported_groups.end()) {
+      groups_to_offer.push_back(*pq);
+   }
 
-   /*
-   * Initially prefer sending a key share only of the first pure-ECC
-   * group, since these shares are small and PQ support is still not
-   * that widespread.
-   */
-   for(const auto group : key_exchange_groups()) {
-      if(group.is_pure_ecc_group()) {
-         groups_to_offer.push_back(group);
-         break;
+   // Plus P-384 for peers without PQ support, or failing that our most
+   // preferred ECC group
+   if(value_exists(supported_groups, Group_Params(Group_Params::SECP384R1))) {
+      groups_to_offer.push_back(Group_Params::SECP384R1);
+   } else {
+      const auto ecc = std::find_if(
+         supported_groups.begin(), supported_groups.end(), [](Group_Params g) { return g.is_pure_ecc_group(); });
+      if(ecc != supported_groups.end()) {
+         groups_to_offer.push_back(*ecc);
       }
    }
 
-   /*
-   * If for some reason no pure ECC groups are enabled then simply
-   * send a share of whatever the policy's top preference is.
-   */
-   if(groups_to_offer.empty()) {
+   // If for some reason neither is enabled then simply send a share of
+   // whatever the policy's top preference is.
+   if(groups_to_offer.empty() && !supported_groups.empty()) {
       groups_to_offer.push_back(supported_groups.front());
    }
 
