@@ -7,13 +7,13 @@
 #include <botan/internal/ec_inner_data.h>
 
 #include <botan/der_enc.h>
-#include <botan/internal/barrett.h>
 #include <botan/internal/ec_inner_pc.h>
 #include <botan/internal/fmt.h>
 #include <botan/internal/pcurves.h>
 #include <algorithm>
 
 #if defined(BOTAN_HAS_LEGACY_EC_POINT)
+   #include <botan/internal/barrett.h>
    #include <botan/internal/ec_inner_bn.h>
    #include <botan/internal/point_mul.h>
 #endif
@@ -59,14 +59,6 @@ EC_Group_Data::EC_Group_Data(const BigInt& p,
       m_has_cofactor(m_cofactor != 1),
       m_order_is_less_than_p(m_order < m_p),
       m_source(source) {
-   // Verify the generator (x, y) satisfies y^2 = x^3 + a*x + b (mod p)
-   const auto mod_p = Barrett_Reduction::for_public_modulus(m_p);
-   const BigInt y2 = mod_p.square(m_g_y);
-   const BigInt x3_ax_b = mod_p.reduce(mod_p.cube(m_g_x) + mod_p.multiply(m_a, m_g_x) + m_b);
-   if(y2 != x3_ax_b) {
-      throw Invalid_Argument("EC_Group generator is not on the curve");
-   }
-
    // TODO(Botan4) we can assume/assert the OID is set
    if(!m_oid.empty()) {
       DER_Encoder der(m_der_named_curve);

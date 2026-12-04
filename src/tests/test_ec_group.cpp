@@ -731,6 +731,11 @@ class EC_Group_Registration_Tests final : public Test {
                             "EC_Group generator is not on the curve",
                             [&]() { const Botan::EC_Group g(p, a, b, g_x, bad_g_y, order, 1, custom_oid); });
 
+         result.test_throws(
+            "register_custom_group rejects off-curve generator", "EC_Group generator is not on the curve", [&]() {
+               static_cast<void>(Botan::EC_Group::register_custom_group(custom_oid, p, a, b, g_x, bad_g_y, order));
+            });
+
          return result;
       }
 

@@ -878,77 +878,20 @@ bool EC_Group::operator==(const EC_Group& other) const {
            get_cofactor() == other.get_cofactor());
 }
 
-bool EC_Group::verify_group(RandomNumberGenerator& rng, bool strong) const {
-   // Trusted parameters, assumed correct
+bool EC_Group::verify_group(RandomNumberGenerator& /*rng*/, bool /*strong*/) const {
+   // Builtin groups are trusted, and all other groups were validated when created
    if(source() == EC_Group_Source::Builtin) {
       return true;
    }
 
-   // TODO(Botan4) this can probably all be removed once the deprecated EC_Group
-   // constructor is removed, since at that point it no longer becomes possible
-   // to create an EC_Group which fails to satisfy these conditions
-
-   const BigInt& p = get_p();
-   const BigInt& a = get_a();
-   const BigInt& b = get_b();
-   const BigInt& order = get_order();
-
-   if(p <= 3 || order <= 0) {
-      return false;
-   }
-   if(p == order) {
-      return false;
-   }
-   if(a < 0 || a >= p) {
-      return false;
-   }
-   if(b <= 0 || b >= p) {
-      return false;
-   }
-
-   const size_t test_prob = strong ? 128 : 12;  // matching bounds used elsewhere
-   const bool is_randomly_generated = false;
-
-   //check if field modulus is prime
-   if(!is_prime_vartime(p, rng, test_prob, is_randomly_generated)) {
-      return false;
-   }
-
-   //check if order is prime
-   if(!is_prime_vartime(order, rng, test_prob, is_randomly_generated)) {
-      return false;
-   }
-
-   //compute the discriminant: 4*a^3 + 27*b^2 which must be nonzero
-   const auto mod_p = Barrett_Reduction::for_public_modulus(p);
-
-   const BigInt discriminant = mod_p.reduce(mod_p.multiply(BigInt::from_s32(4), mod_p.cube(a)) +
-                                            mod_p.multiply(BigInt::from_s32(27), mod_p.square(b)));
-
-   if(discriminant == 0) {
-      return false;
-   }
-
-   //check for valid cofactor
-   if(get_cofactor() < 1) {
-      return false;
-   }
-
-   // Check that the generator (g_x, g_y) is on the curve: y^2 == x^3 + a*x + b
-   const BigInt& g_x = get_g_x();
-   const BigInt& g_y = get_g_y();
-   const BigInt y2 = mod_p.square(g_y);
-   const BigInt x3_ax_b = mod_p.reduce(mod_p.cube(g_x) + mod_p.multiply(a, g_x) + b);
-   if(y2 != x3_ax_b) {
-      return false;
-   }
-
-   // Check that the generator has the claimed order: [order]G == identity
-   if(!EC_Group::verify_generator_order(m_data)) {
-      return false;
-   }
-
 #if defined(BOTAN_HAS_LEGACY_EC_POINT)
+   // TODO(Botan4) remove these; they only matter for tiny groups created using
+   // the deprecated EC_Group constructor, which only the legacy backend supports
+
+   if(get_p() <= 3) {
+      return false;
+   }
+
    // Reject if [cofactor]G is the identity. pcurves does not support cofactor != 1
    // so this can only matter when the legacy backend is in use.
    if(has_cofactor()) {
@@ -958,11 +901,6 @@ bool EC_Group::verify_group(RandomNumberGenerator& rng, bool strong) const {
       }
    }
 #endif
-
-   // check the Hasse bound (roughly)
-   if((p - get_cofactor() * order).abs().bits() > (p.bits() / 2) + 1) {
-      return false;
-   }
 
    return true;
 }
