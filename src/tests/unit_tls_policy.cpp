@@ -21,6 +21,7 @@
    #include <botan/x509_crl.h>
    #include <botan/x509cert.h>
    #include <botan/internal/calendar.h>
+   #include <algorithm>
 #endif
 
 #if defined(BOTAN_HAS_RSA)
@@ -69,6 +70,7 @@ class TLS_Policy_Unit_Tests final : public Test {
          results.push_back(test_peer_key_acceptable_dh());
          results.push_back(test_key_exchange_groups_to_offer());
          results.push_back(test_signature_scheme_preference());
+         results.push_back(test_choose_key_exchange_group());
          results.push_back(test_require_extended_master_secret());
          results.push_back(test_dtls_refuses_weak_ciphersuites());
          results.push_back(test_default_groups_are_available());
@@ -443,19 +445,48 @@ class TLS_Policy_Unit_Tests final : public Test {
       static Test::Result test_key_exchange_groups_to_offer() {
          Test::Result result("TLS Policy key share offering");
 
-         const Botan::TLS::Policy default_policy;
-         result.test_sz_eq(
-            "default TLS Policy offers exactly one", default_policy.key_exchange_groups_to_offer().size(), 1);
-         result.test_is_true(
-            "default TLS Policy offers preferred group",
-            default_policy.key_exchange_groups().front() == default_policy.key_exchange_groups_to_offer().front());
-
+         using G = Botan::TLS::Group_Params;
          using TP = Botan::TLS::Text_Policy;
 
-         result.test_sz_eq(
-            "default behaviour from text policy (size)", TP("").key_exchange_groups_to_offer().size(), 1);
-         result.test_is_true("default behaviour from text policy (preferred)",
-                             TP("").key_exchange_groups().front() == TP("").key_exchange_groups_to_offer().front());
+         const auto same_groups = [](const std::vector<G>& a, const std::vector<G>& b) {
+            return a.size() == b.size() &&
+                   std::all_of(a.begin(), a.end(), [&](G g) { return std::find(b.begin(), b.end(), g) != b.end(); });
+         };
+
+         // Skips (rather than fails) when the build lacks one of the groups
+         const auto check_offers =
+            [&](std::string_view what, const std::vector<G>& groups, const std::vector<G>& expected) {
+               std::string config = "key_exchange_groups =";
+               for(const auto g : groups) {
+                  if(!g.is_available()) {
+                     return;
+                  }
+                  config += " " + g.to_string().value();
+               }
+               result.test_is_true(what, same_groups(TP(config).key_exchange_groups_to_offer(), expected));
+            };
+
+         const G x25519_mlkem768(G::HYBRID_X25519_ML_KEM_768);
+         const G p384(G::SECP384R1);
+
+         if(x25519_mlkem768.is_available() && p384.is_available()) {
+            const std::vector<G> expected = {x25519_mlkem768, p384};
+            result.test_is_true("default TLS Policy offers X25519/ML-KEM-768 and P-384",
+                                same_groups(Botan::TLS::Policy().key_exchange_groups_to_offer(), expected));
+            result.test_is_true("default behaviour from text policy",
+                                same_groups(TP("").key_exchange_groups_to_offer(), expected));
+         }
+
+         check_offers("first ECC group without PQ or P-384", {G::X25519, G::SECP256R1}, {G::X25519});
+         check_offers("P-384 even if not the first ECC group", {G::X25519, G::SECP256R1, G::SECP384R1}, {G::SECP384R1});
+         check_offers("first PQ group plus ECC",
+                      {G::HYBRID_SECP256R1_ML_KEM_768, G::HYBRID_X25519_ML_KEM_768, G::X25519},
+                      {G::HYBRID_SECP256R1_ML_KEM_768, G::X25519});
+         check_offers("PQ group only", {G::HYBRID_X25519_ML_KEM_768}, {G::HYBRID_X25519_ML_KEM_768});
+         check_offers("skips groups not usable in TLS 1.3",
+                      {G::BRAINPOOL512R1, G::BRAINPOOL256R1TLS13},
+                      {G::BRAINPOOL256R1TLS13});
+         check_offers("falls back to the first group", {G::FFDHE_2048, G::FFDHE_3072}, {G::FFDHE_2048});
 
          result.test_is_true("no offerings",
                              TP("key_exchange_groups_to_offer = none").key_exchange_groups_to_offer().empty());
@@ -484,6 +515,46 @@ class TLS_Policy_Unit_Tests final : public Test {
             }
          }
    #endif
+         return result;
+      }
+
+      static Test::Result test_choose_key_exchange_group() {
+         Test::Result result("TLS Policy default key exchange group selection");
+
+         using G = Botan::TLS::Group_Params;
+
+         // Skips (rather than fails) when the build lacks one of the groups
+         const auto check = [&](std::string_view what,
+                                const std::vector<G>& supported_by_peer,
+                                const std::vector<G>& offered_by_peer,
+                                G expected) {
+            for(const auto g : supported_by_peer) {
+               if(!g.is_available()) {
+                  return;
+               }
+            }
+            const auto chosen = Botan::TLS::Policy().choose_key_exchange_group(supported_by_peer, offered_by_peer);
+            result.test_u16_eq(what, chosen.wire_code(), expected.wire_code());
+         };
+
+         check("PQ share is taken",
+               {G::HYBRID_X25519_ML_KEM_768, G::X25519},
+               {G::HYBRID_X25519_ML_KEM_768, G::X25519},
+               G::HYBRID_X25519_ML_KEM_768);
+         check("PQ group without a share is requested",
+               {G::X25519, G::SECP256R1, G::HYBRID_X25519_ML_KEM_768},
+               {G::X25519},
+               G::HYBRID_X25519_ML_KEM_768);
+         check("peer's order decides between PQ shares",
+               {G::HYBRID_SECP256R1_ML_KEM_768, G::HYBRID_X25519_ML_KEM_768},
+               {G::HYBRID_SECP256R1_ML_KEM_768, G::HYBRID_X25519_ML_KEM_768},
+               G::HYBRID_SECP256R1_ML_KEM_768);
+         check("classical share is taken without PQ support",
+               {G::X25519, G::SECP256R1, G::SECP384R1},
+               {G::X25519},
+               G::X25519);
+         check("larger groups preferred without a share", {G::X25519, G::SECP256R1, G::SECP384R1}, {}, G::SECP384R1);
+
          return result;
       }
 };
