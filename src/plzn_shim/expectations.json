@@ -1,5 +1,10 @@
 {
   "schema_version": 1,
   "overrides": {},
-  "patterns": []
+  "patterns": [
+    {
+      "pattern": "dtls13/client-retransmits-final-flight-after-live-mtu-change",
+      "skip": "Botan's plzn shim does not implement plzn's set_mtu ('M') opcode for live MTU changes"
+    }
+  ]
 }
