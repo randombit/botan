@@ -1002,7 +1002,7 @@ EC Groups
 
 .. cpp:function:: int botan_ec_group_from_name(botan_ec_group_t* ec_group, const char* name)
 
-   Initialize an EC Group from a common group name (eg "secp256r1")
+   Initialize an EC Group from a common group name (eg "secp384r1")
 
 .. cpp:function:: int botan_ec_group_unregister(botan_asn1_oid_t oid)
 
