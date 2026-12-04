@@ -16,14 +16,17 @@
 #include <botan/ecdh.h>
 #include <botan/ocsp.h>
 #include <botan/pk_algs.h>
+#include <botan/pss_params.h>
 #include <botan/tls_algos.h>
 #include <botan/tls_exceptn.h>
 #include <botan/tls_policy.h>
 #include <botan/tls_session.h>
+#include <botan/tls_signature_scheme.h>
 #include <botan/x509path.h>
 #include <botan/internal/fmt.h>
 #include <botan/internal/stl_util.h>
 #include <botan/internal/tls_messages_internal.h>
+#include <algorithm>
 
 #if defined(BOTAN_HAS_X25519)
    #include <botan/x25519.h>
@@ -99,6 +102,32 @@ bool TLS::Callbacks::tls_should_persist_resumption_information(const Session& se
 namespace {
 
 /*
+* ECDSA schemes are matched by hash only, as the curve of an ECDSA scheme is
+* not constrained in TLS 1.2
+*/
+bool signature_matches_scheme(const AlgorithmIdentifier& signature_algorithm, TLS::Signature_Scheme scheme) {
+   const auto scheme_algorithm = scheme.algorithm_identifier();
+
+   if(scheme_algorithm.oid().empty() || scheme_algorithm.oid() != signature_algorithm.oid()) {
+      return false;
+   }
+
+   if(scheme_algorithm.oid() != OID::from_string("RSA/PSS")) {
+      return true;
+   }
+
+   try {
+      const PSS_Params expected(scheme_algorithm.parameters());
+      const PSS_Params params(signature_algorithm.parameters());
+      return params.hash_algid().oid() == expected.hash_algid().oid() &&
+             params.mgf_hash_algid().oid() == expected.mgf_hash_algid().oid() &&
+             params.salt_length() == expected.salt_length();
+   } catch(const Decoding_Error&) {
+      return false;
+   }
+}
+
+/*
 * The path validation policy which follows from a TLS policy
 */
 class Cert_Chain_Validation_Policy final : public Path_Validation_Policy {
@@ -127,6 +156,20 @@ class Cert_Chain_Validation_Policy final : public Path_Validation_Policy {
          } else {
             return true;
          }
+      }
+
+      bool certificate_signature_is_acceptable(const AlgorithmIdentifier& signature_algorithm,
+                                               const Public_Key& /*issuer_key*/) const override {
+         const auto schemes = m_policy.acceptable_certificate_signature_schemes();
+
+         // Restricting acceptable_signature_schemes() alone constrains only the handshake
+         if(!schemes.has_value()) {
+            return true;
+         }
+
+         return std::ranges::any_of(schemes.value(), [&](TLS::Signature_Scheme scheme) {
+            return signature_matches_scheme(signature_algorithm, scheme);
+         });
       }
 
       bool require_revocation_information() const override { return m_policy.require_cert_revocation_info(); }

@@ -385,7 +385,8 @@ CertificatePathStatusCodes PKIX::check_chain(const std::vector<X509_Certificate>
          }
 
          if(issuer_key) {
-            if(!restrictions.key_is_acceptable(*issuer_key)) {
+            if(!restrictions.key_is_acceptable(*issuer_key) ||
+               !restrictions.certificate_signature_is_acceptable(subject.signature_algorithm(), *issuer_key)) {
                status.insert(Certificate_Status_Code::SIGNATURE_METHOD_TOO_WEAK);
             }
 
@@ -1459,6 +1460,11 @@ bool Path_Validation_Policy::hash_is_trusted(std::string_view hash_name) const {
 
 bool Path_Validation_Policy::key_is_acceptable(const Public_Key& key) const {
    return key.estimated_strength() >= 110;
+}
+
+bool Path_Validation_Policy::certificate_signature_is_acceptable(const AlgorithmIdentifier& /*signature_algorithm*/,
+                                                                 const Public_Key& /*issuer_key*/) const {
+   return true;
 }
 
 bool Path_Validation_Policy::require_revocation_information() const {

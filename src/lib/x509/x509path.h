@@ -65,6 +65,20 @@ class BOTAN_PUBLIC_API(3, 15) Path_Validation_Policy /* NOLINT(*-special-member-
       virtual bool key_is_acceptable(const Public_Key& key) const;
 
       /**
+      * This is consulted for the signature on each certificate in the path,
+      * except the self-signature of the trust anchor. It is not consulted for
+      * signatures on CRLs or OCSP responses.
+      *
+      * The default accepts any signature algorithm
+      *
+      * @param signature_algorithm the signature algorithm of the certificate
+      * @param issuer_key the public key which signed the certificate
+      * @return true if the signature is accepted
+      */
+      virtual bool certificate_signature_is_acceptable(const AlgorithmIdentifier& signature_algorithm,
+                                                       const Public_Key& issuer_key) const;
+
+      /**
       * @return whether revocation information is required. Default is false
       */
       virtual bool require_revocation_information() const;

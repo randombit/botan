@@ -87,13 +87,16 @@ class BOTAN_PUBLIC_API(2, 0) Policy /* NOLINT(*-special-member-functions) */ {
 
       /**
       * Return a list of schemes we are willing to accept for signatures in
-      * certificates.
+      * certificates. If a list is returned, the default tls_verify_cert_chain()
+      * rejects a chain with any other signature, apart from that of the trust
+      * anchor.
       *
       * By default, the same restrictions as in acceptable_signature_schemes()
-      * apply.
+      * are advertised to the peer, but the signatures in the peer's chain are
+      * not checked against them.
       *
-      * @return std::nullopt if the same restrictions as defined in
-      *         acceptable_signature_schemes() should apply
+      * @return std::nullopt to advertise only acceptable_signature_schemes(),
+      *         without checking certificate signatures
       */
       virtual std::optional<std::vector<Signature_Scheme>> acceptable_certificate_signature_schemes() const;
 

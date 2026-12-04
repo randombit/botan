@@ -2588,6 +2588,70 @@ class Path_Validation_Policy_Tests final : public Test {
          return result;
       }
 
+      static Test::Result test_certificate_signature_hook() {
+         Test::Result result("X509 path validation certificate signature hook");
+
+      #if defined(BOTAN_HAS_SHA2_64)
+         if(!Botan::EC_Group::supports_named_group("secp384r1")) {
+            result.note_missing("secp384r1");
+            return result;
+         }
+
+         // Records each signature it is asked about, and rejects one signature algorithm
+         class Policy_Rejecting_Signature final : public Botan::Path_Validation_Policy {
+            public:
+               explicit Policy_Rejecting_Signature(std::string_view rejected) :
+                     m_rejected(Botan::OID::from_string(rejected)) {}
+
+               bool certificate_signature_is_acceptable(const Botan::AlgorithmIdentifier& signature_algorithm,
+                                                        const Botan::Public_Key& issuer_key) const override {
+                  m_seen.emplace_back(signature_algorithm.oid(), issuer_key.subject_public_key());
+                  return signature_algorithm.oid() != m_rejected;
+               }
+
+               const std::vector<std::pair<Botan::OID, std::vector<uint8_t>>>& seen() const { return m_seen; }
+
+            private:
+               Botan::OID m_rejected;
+               mutable std::vector<std::pair<Botan::OID, std::vector<uint8_t>>> m_seen;
+         };
+
+         // The root signs itself with ECDSA/SHA-512, and the end entity with ECDSA/SHA-384
+         const Botan::X509_Certificate root(Test::data_file("x509/tls_chain_sig_scheme/ecdsa_root.pem"));
+         const Botan::X509_Certificate leaf(Test::data_file("x509/tls_chain_sig_scheme/ecdsa_leaf.pem"));
+
+         Botan::Certificate_Store_In_Memory trusted;
+         trusted.add_certificate(root);
+
+         const auto validation_time = Botan::calendar_point(2027, 1, 1, 0, 0, 0).to_std_timepoint();
+
+         const auto validate = [&](const Botan::Path_Validation_Policy& policy) {
+            return Botan::x509_path_validate(leaf, policy, trusted, "", Botan::Usage_Type::UNSPECIFIED, validation_time)
+               .result();
+         };
+
+         const Policy_Rejecting_Signature rejecting_sha512("ECDSA/SHA-512");
+         result.test_enum_eq("Signature of the trust anchor is not checked",
+                             validate(rejecting_sha512),
+                             Botan::Certificate_Status_Code::OK);
+         result.test_sz_eq("Consulted once", rejecting_sha512.seen().size(), 1);
+         if(rejecting_sha512.seen().size() == 1) {
+            result.test_str_eq("With the end entity signature algorithm",
+                               rejecting_sha512.seen()[0].first.to_formatted_string(),
+                               "ECDSA/SHA-384");
+            result.test_bin_eq("With the issuer key",
+                               rejecting_sha512.seen()[0].second,
+                               root.subject_public_key()->subject_public_key());
+         }
+
+         result.test_enum_eq("Rejected certificate signature",
+                             validate(Policy_Rejecting_Signature("ECDSA/SHA-384")),
+                             Botan::Certificate_Status_Code::SIGNATURE_METHOD_TOO_WEAK);
+      #endif
+
+         return result;
+      }
+
       static Test::Result test_options() {
          Test::Result result("X509 path validation options");
 
@@ -2716,7 +2780,7 @@ class Path_Validation_Policy_Tests final : public Test {
             return {Test::Result::Note("X509 path validation policy", "Skipping due to missing filesystem access")};
          }
 
-         return {test_defaults(), test_custom_policy(), test_options()};
+         return {test_defaults(), test_custom_policy(), test_certificate_signature_hook(), test_options()};
       }
 };
 

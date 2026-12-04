@@ -49,7 +49,7 @@ std::vector<Signature_Scheme> Policy::acceptable_signature_schemes() const {
 }
 
 std::optional<std::vector<Signature_Scheme>> Policy::acceptable_certificate_signature_schemes() const {
-   // the restrictions of ::acceptable_signature_schemes() shall apply
+   // advertise only acceptable_signature_schemes(), and don't check certificate signatures
    return std::nullopt;
 }
 

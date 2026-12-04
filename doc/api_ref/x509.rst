@@ -623,6 +623,17 @@ and override just the decisions it wants to change.
      consulted for the key of the end entity certificate. The default
      accepts any key with an estimated strength of at least 110 bits.
 
+  .. cpp:function:: virtual bool certificate_signature_is_acceptable( \
+                       const AlgorithmIdentifier& signature_algorithm, \
+                       const Public_Key& issuer_key) const
+
+     Return true if the signature on a certificate, made by `issuer_key`
+     using `signature_algorithm`, is accepted, otherwise the error case
+     `SIGNATURE_METHOD_TOO_WEAK` results. This is consulted for each
+     certificate in the path except the trust anchor, whose own signature
+     is not checked. It is not consulted for signatures on CRLs or OCSP
+     responses. The default accepts any signature algorithm.
+
   .. cpp:function:: virtual bool require_revocation_information() const
 
      If true, then any path without revocation information (CRL or

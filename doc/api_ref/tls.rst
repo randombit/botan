@@ -106,7 +106,13 @@ additional information about the connection.
 
      Each key which signed a certificate or OCSP response in the chain must
      be an RSA, ECDSA or ML-DSA key, and its algorithm must be included in
-     ``allowed_signature_methods``.
+     ``allowed_signature_methods``. If
+     ``acceptable_certificate_signature_schemes`` returns a list, the
+     signature on each certificate other than the trust anchor must use
+     one of its schemes. ECDSA schemes are matched by their hash only,
+     since TLS 1.2 does not tie them to a curve. Restricting
+     ``acceptable_signature_schemes`` alone does not affect which
+     certificate signatures are accepted.
 
      If usage is `Usage_Type::TLS_SERVER_AUTH`, then *hostname* should
      match the information in the server certificate. If usage is

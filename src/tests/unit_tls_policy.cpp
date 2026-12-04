@@ -407,24 +407,31 @@ class TLS_Policy_Unit_Tests final : public Test {
          result.test_is_false("Chain rejected if ECDSA is not an allowed signature method",
                               chain_is_accepted(crl_sha256, TP("signature_methods = RSA")));
 
+         // A root issuing an end entity certificate, with the root trusted
+         const auto root_and_leaf_accepted =
+            [&](const std::string& root_file, const std::string& leaf_file, const Botan::TLS::Policy& policy) {
+               const Botan::X509_Certificate root(Test::data_file(root_file));
+               const Botan::X509_Certificate end_entity(Test::data_file(leaf_file));
+
+               Botan::Certificate_Store_In_Memory trusted;
+               trusted.add_certificate(root);
+
+               Fixed_Time_Callbacks callbacks(Botan::calendar_point(2027, 1, 1, 0, 0, 0).to_std_timepoint());
+               try {
+                  callbacks.tls_verify_cert_chain(
+                     {end_entity}, {}, {&trusted}, Botan::Usage_Type::UNSPECIFIED, "", policy);
+                  return true;
+               } catch(Botan::TLS::TLS_Exception&) {
+                  return false;
+               }
+            };
+
          // Each chain here is a root issuing a P-384 ECDSA end entity certificate
          const auto key_algo_chain_is_accepted = [&](const std::string& root_algo, const std::string& policy_text) {
             const std::string dir = "x509/tls_chain_key_algo/";
-            const Botan::X509_Certificate root(Test::data_file(dir + root_algo + "_root.pem"));
-            const Botan::X509_Certificate leaf(Test::data_file(dir + root_algo + "_leaf.pem"));
-
-            Botan::Certificate_Store_In_Memory trusted;
-            trusted.add_certificate(root);
-
-            const TP policy("require_cert_revocation_info = false\n" + policy_text);
-
-            Fixed_Time_Callbacks callbacks(Botan::calendar_point(2027, 1, 1, 0, 0, 0).to_std_timepoint());
-            try {
-               callbacks.tls_verify_cert_chain({leaf}, {}, {&trusted}, Botan::Usage_Type::UNSPECIFIED, "", policy);
-               return true;
-            } catch(Botan::TLS::TLS_Exception&) {
-               return false;
-            }
+            return root_and_leaf_accepted(dir + root_algo + "_root.pem",
+                                          dir + root_algo + "_leaf.pem",
+                                          TP("require_cert_revocation_info = false\n" + policy_text));
          };
 
       #if defined(BOTAN_HAS_ED25519)
@@ -475,6 +482,63 @@ class TLS_Policy_Unit_Tests final : public Test {
                              rsa_chain_is_accepted("minimum_ecdsa_group_size = 521"));
          result.test_is_false("RSA chain rejected if RSA is not an allowed signature method",
                               rsa_chain_is_accepted("signature_methods = ECDSA"));
+      #endif
+
+         using Sig = Botan::TLS::Signature_Scheme;
+
+         class Cert_Schemes_Policy final : public Botan::TLS::Text_Policy {
+            public:
+               explicit Cert_Schemes_Policy(std::optional<std::vector<Sig>> schemes, const std::string& text = "") :
+                     Text_Policy("require_cert_revocation_info = false\n" + text), m_schemes(std::move(schemes)) {}
+
+               std::optional<std::vector<Sig>> acceptable_certificate_signature_schemes() const override {
+                  return m_schemes;
+               }
+
+            private:
+               std::optional<std::vector<Sig>> m_schemes;
+         };
+
+         const std::string scheme_dir = "x509/tls_chain_sig_scheme/";
+
+      #if defined(BOTAN_HAS_SHA2_64)
+         // The root has a P-384 key, signs itself with SHA-512 and the end entity with SHA-384
+         if(Botan::EC_Group::supports_named_group("secp384r1")) {
+            const auto ecdsa_chain_is_accepted = [&](const Botan::TLS::Policy& policy) {
+               return root_and_leaf_accepted(scheme_dir + "ecdsa_root.pem", scheme_dir + "ecdsa_leaf.pem", policy);
+            };
+
+            result.test_is_true("Chain accepted by default",
+                                ecdsa_chain_is_accepted(Cert_Schemes_Policy(std::nullopt)));
+            result.test_is_true("Acceptable signature schemes do not apply to certificates",
+                                ecdsa_chain_is_accepted(
+                                   Cert_Schemes_Policy(std::nullopt, "acceptable_signature_schemes = ECDSA_SHA256")));
+            result.test_is_true("Signature of the trust anchor is not checked",
+                                ecdsa_chain_is_accepted(Cert_Schemes_Policy(std::vector<Sig>{Sig::ECDSA_SHA384})));
+            result.test_is_false(
+               "Chain rejected if its signature scheme is not acceptable",
+               ecdsa_chain_is_accepted(Cert_Schemes_Policy(std::vector<Sig>{Sig::ECDSA_SHA256, Sig::ECDSA_SHA512})));
+            result.test_is_false("Chain rejected if no certificate signature scheme is acceptable",
+                                 ecdsa_chain_is_accepted(Cert_Schemes_Policy(std::vector<Sig>{})));
+         }
+      #endif
+
+      #if defined(BOTAN_HAS_RSA) && defined(BOTAN_HAS_PSS) && defined(BOTAN_HAS_SHA2_64)
+         // The end entity certificates are signed with RSA-PSS and SHA-256, with a salt of 32 or 20 bytes
+         const auto pss_chain_is_accepted = [&](const std::string& leaf_file, std::optional<std::vector<Sig>> schemes) {
+            return root_and_leaf_accepted(
+               scheme_dir + "rsa_root.pem", scheme_dir + leaf_file, Cert_Schemes_Policy(std::move(schemes)));
+         };
+
+         result.test_is_true("RSA-PSS chain accepted by default",
+                             pss_chain_is_accepted("rsa_pss_leaf.pem", std::nullopt));
+         result.test_is_true("RSA-PSS chain accepted with its scheme",
+                             pss_chain_is_accepted("rsa_pss_leaf.pem", std::vector<Sig>{Sig::RSA_PSS_SHA256}));
+         result.test_is_false(
+            "RSA-PSS chain rejected with another hash",
+            pss_chain_is_accepted("rsa_pss_leaf.pem", std::vector<Sig>{Sig::RSA_PSS_SHA384, Sig::RSA_PKCS1_SHA256}));
+         result.test_is_false("RSA-PSS chain rejected with a salt shorter than the hash",
+                              pss_chain_is_accepted("rsa_pss_salt20_leaf.pem", std::vector<Sig>{Sig::RSA_PSS_SHA256}));
       #endif
    #endif
 
