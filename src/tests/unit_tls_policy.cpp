@@ -402,6 +402,41 @@ class TLS_Policy_Unit_Tests final : public Test {
             chain_is_accepted(crl_sha256, TP("minimum_signature_strength = 80\nminimum_ecdsa_group_size = 384")));
          result.test_is_true("Minimum RSA size does not apply to ECDSA keys",
                              chain_is_accepted(crl_sha256, TP("minimum_rsa_bits = 4096")));
+         result.test_is_false("Chain rejected if ECDSA is not an allowed signature method",
+                              chain_is_accepted(crl_sha256, TP("signature_methods = RSA")));
+
+         // Each chain here is a root issuing a P-384 ECDSA end entity certificate
+         const auto key_algo_chain_is_accepted = [&](const std::string& root_algo, const std::string& policy_text) {
+            const std::string dir = "x509/tls_chain_key_algo/";
+            const Botan::X509_Certificate root(Test::data_file(dir + root_algo + "_root.pem"));
+            const Botan::X509_Certificate leaf(Test::data_file(dir + root_algo + "_leaf.pem"));
+
+            Botan::Certificate_Store_In_Memory trusted;
+            trusted.add_certificate(root);
+
+            const TP policy("require_cert_revocation_info = false\n" + policy_text);
+
+            Fixed_Time_Callbacks callbacks(Botan::calendar_point(2027, 1, 1, 0, 0, 0).to_std_timepoint());
+            try {
+               callbacks.tls_verify_cert_chain({leaf}, {}, {&trusted}, Botan::Usage_Type::UNSPECIFIED, "", policy);
+               return true;
+            } catch(Botan::TLS::TLS_Exception&) {
+               return false;
+            }
+         };
+
+      #if defined(BOTAN_HAS_ED25519)
+         result.test_is_false("Chain with an Ed25519 issuer rejected", key_algo_chain_is_accepted("ed25519", ""));
+         result.test_is_false("Chain with an Ed25519 issuer rejected even if Ed25519 is allowed",
+                              key_algo_chain_is_accepted("ed25519", "signature_methods = ECDSA RSA Ed25519"));
+      #endif
+
+      #if defined(BOTAN_HAS_ML_DSA)
+         result.test_is_false("Chain with an ML-DSA issuer rejected if ML-DSA is not allowed",
+                              key_algo_chain_is_accepted("mldsa", "signature_methods = ECDSA RSA"));
+         result.test_is_true("Chain with an ML-DSA issuer accepted if ML-DSA is allowed",
+                             key_algo_chain_is_accepted("mldsa", "signature_methods = ECDSA RSA ML-DSA"));
+      #endif
 
       #if defined(BOTAN_HAS_RSA) && defined(BOTAN_HAS_EMSA_PKCS1)
          // Here both the intermediate and the root have 2048 bit RSA keys
@@ -436,6 +471,8 @@ class TLS_Policy_Unit_Tests final : public Test {
                               rsa_chain_is_accepted("minimum_signature_strength = 128\nminimum_rsa_bits = 1024"));
          result.test_is_true("Minimum ECDSA size does not apply to RSA keys",
                              rsa_chain_is_accepted("minimum_ecdsa_group_size = 521"));
+         result.test_is_false("RSA chain rejected if RSA is not an allowed signature method",
+                              rsa_chain_is_accepted("signature_methods = ECDSA"));
       #endif
    #endif
 

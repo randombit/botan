@@ -107,11 +107,19 @@ class Cert_Chain_Validation_Policy final : public Path_Validation_Policy {
       explicit Cert_Chain_Validation_Policy(const TLS::Policy& policy) : m_policy(policy) {}
 
       bool key_is_acceptable(const Public_Key& key) const override {
-         if(key.estimated_strength() < m_policy.minimum_signature_strength()) {
+         const std::string algo_name = key.algo_name();
+
+         if(algo_name != "RSA" && algo_name != "ECDSA" && algo_name != "ML-DSA") {
             return false;
          }
 
-         const std::string algo_name = key.algo_name();
+         if(!m_policy.allowed_signature_method(algo_name)) {
+            return false;
+         }
+
+         if(key.estimated_strength() < m_policy.minimum_signature_strength()) {
+            return false;
+         }
 
          if(algo_name == "RSA") {
             return key.key_length() >= m_policy.minimum_rsa_bits();

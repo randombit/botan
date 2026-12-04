@@ -66,6 +66,9 @@ class BOTAN_PUBLIC_API(2, 0) Policy /* NOLINT(*-special-member-functions) */ {
       /**
       * Returns a list of signature algorithms we are willing to
       * use, in order of preference.
+      *
+      * Keys which sign the peer's certificate chain must be RSA, ECDSA or
+      * ML-DSA keys of an algorithm included in this list.
       */
       virtual std::vector<std::string> allowed_signature_methods() const;
 

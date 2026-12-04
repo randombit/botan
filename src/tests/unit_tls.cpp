@@ -1136,7 +1136,7 @@ class TLS_Unit_Tests final : public Test {
          enable_versions(policy, legacy_versions());
 
          if(kex_policy.find("RSA") != std::string::npos) {
-            policy->set("signature_methods", "IMPLICIT");
+            policy->set("signature_methods", "RSA IMPLICIT");
          }
 
          const auto versions = versions_for_policy(results, legacy_versions(), cipher_policy, mac_policy);
@@ -1179,7 +1179,7 @@ class TLS_Unit_Tests final : public Test {
          enable_versions(policy, available_versions());
 
          if(kex_policy.find("RSA") != std::string::npos) {
-            policy->set("signature_methods", "IMPLICIT");
+            policy->set("signature_methods", "RSA IMPLICIT");
          }
 
          for(const auto& kv : extra_policies) {

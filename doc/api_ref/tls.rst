@@ -104,6 +104,10 @@ additional information about the connection.
      application which must accept them, for example for a private CA,
      has to override this function and perform its own path validation.
 
+     Each key which signed a certificate or OCSP response in the chain must
+     be an RSA, ECDSA or ML-DSA key, and its algorithm must be included in
+     ``allowed_signature_methods``.
+
      If usage is `Usage_Type::TLS_SERVER_AUTH`, then *hostname* should
      match the information in the server certificate. If usage is
      `TLS_CLIENT_AUTH`, then *hostname* specifies the host the client
@@ -890,6 +894,10 @@ policy settings from a file.
      "IMPLICIT" enables ciphersuites which are authenticated not by a signature
      but through a side-effect of the key exchange. In particular this setting
      is required to enable PSK and static RSA ciphersuites.
+
+     This list also restricts the keys which may sign the peer's certificate
+     chain; see ``tls_verify_cert_chain``. A policy using static RSA must
+     therefore list "RSA" as well as "IMPLICIT".
 
  .. cpp:function:: std::vector<Group_Params> key_exchange_groups() const
 
