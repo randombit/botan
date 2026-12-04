@@ -32,7 +32,7 @@ class BOTAN_PUBLIC_API(3, 4) Ed448_PublicKey : public virtual Public_Key {
    public:
       std::string algo_name() const override { return "Ed448"; }
 
-      size_t estimated_strength() const override { return 224; }
+      size_t estimated_strength() const override;
 
       size_t key_length() const override { return 448; }
 
