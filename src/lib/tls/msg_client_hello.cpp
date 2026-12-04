@@ -15,11 +15,17 @@
 
 #include <botan/hash.h>
 #include <botan/mac.h>
+#include <botan/mem_ops.h>
 #include <botan/rng.h>
 #include <botan/tls_callbacks.h>
 #include <botan/tls_policy.h>
+#include <botan/internal/concat_util.h>
+#include <botan/internal/ct_utils.h>
+#include <botan/internal/loadstor.h>
 #include <botan/internal/tls_reader.h>
 #include <algorithm>
+#include <array>
+#include <utility>
 
 namespace Botan::TLS {
 
@@ -44,20 +50,165 @@ std::vector<uint8_t> make_hello_random(RandomNumberGenerator& rng, Callbacks& cb
    return buf;
 }
 
-std::vector<uint8_t> calculate_cookie(std::span<const uint8_t> client_hello_bits,
-                                      std::string_view client_identity,
-                                      std::span<const uint8_t> cookie_secret) {
-   BOTAN_ARG_CHECK(!cookie_secret.empty(), "calculate_cookie: secret must not be empty");
+namespace {
+
+/*
+* A DTLS cookie is the time it was issued at, in seconds, then a tag naming the
+* association it was issued on, then a MAC over those two, the ClientHello and
+* the client's identity.
+*
+* RFC 6347 4.2.1 says
+*
+*    This specification increases the cookie size limit to 255 bytes for greater
+*    future flexibility. The limit remains 32 for previous versions of DTLS.
+*
+* However some DTLS 1.2 clients, including the latest versions of NSS and GnuTLS,
+* still reject a cookie larger than 32 bytes. So we truncate the MAC to 16 bytes
+* to stay within the DTLS 1.0 limit.
+*/
+constexpr size_t DTLS_COOKIE_TIMESTAMP_BYTES = 8;
+constexpr size_t DTLS_COOKIE_ASSOCIATION_BYTES = 8;
+constexpr size_t DTLS_COOKIE_MAC_BYTES = 16;
+constexpr size_t DTLS_COOKIE_BYTES =
+   DTLS_COOKIE_TIMESTAMP_BYTES + DTLS_COOKIE_ASSOCIATION_BYTES + DTLS_COOKIE_MAC_BYTES;
+static_assert(DTLS_COOKIE_BYTES <= 32);
+
+using CookieAssociationTag = std::array<uint8_t, DTLS_COOKIE_ASSOCIATION_BYTES>;
+using CookieMacBytes = std::array<uint8_t, DTLS_COOKIE_MAC_BYTES>;
+
+uint64_t dtls_cookie_timestamp(std::chrono::system_clock::time_point when) {
+   return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::seconds>(when.time_since_epoch()).count());
+}
+
+/*
+* Most cookies are issued to a client the server has no association with, and
+* name none: their tag is zero.
+*
+* The other kind is for a server which holds an association with the address a
+* ClientHello came from, and gives that association up to a client that returns
+* the cookie (RFC 6347 4.2.8). Such a cookie has to be one issued for that
+* purpose, on that association. Otherwise any ClientHello whose cookie is still
+* good would do, such as a late copy of the one which began the association, or
+* of one from an association that came before it on the same address.
+*
+* The association is named by a value it alone has, of which the tag is a MAC,
+* so nothing of that value can be learned from the tag. The tag is carried in
+* the cookie, and not folded into its MAC out of sight, so that a server which
+* never had the association can still check the cookie: the ClientHello may
+* well be handed on to one.
+*/
+CookieAssociationTag dtls_cookie_association_tag(std::span<const uint8_t> association,
+                                                 std::span<const uint8_t> cookie_secret) {
+   if(association.empty()) {
+      return CookieAssociationTag{};
+   }
+
+   BOTAN_ARG_CHECK(!cookie_secret.empty(), "DTLS cookie secret must not be empty");
 
    auto hmac = MessageAuthenticationCode::create_or_throw("HMAC(SHA-256)");
    hmac->set_key(cookie_secret);
 
+   // Never the first bytes of what the cookie's MAC covers, which begins with
+   // a time
+   hmac->update("DTLS cookie association");
+   hmac->update(association);
+
+   const auto mac = hmac->final_stdvec();
+   return typecast_copy<CookieAssociationTag>(std::span{mac}.first<DTLS_COOKIE_ASSOCIATION_BYTES>());
+}
+
+CookieMacBytes dtls_cookie_mac(uint64_t timestamp,
+                               std::span<const uint8_t, DTLS_COOKIE_ASSOCIATION_BYTES> association_tag,
+                               std::span<const uint8_t> client_hello_bits,
+                               std::string_view client_identity,
+                               std::span<const uint8_t> cookie_secret) {
+   BOTAN_ARG_CHECK(!cookie_secret.empty(), "DTLS cookie secret must not be empty");
+
+   BOTAN_ARG_CHECK(!client_identity.empty(), "DTLS cookie calculation requires the peer identity be set");
+
+   auto hmac = MessageAuthenticationCode::create_or_throw("HMAC(SHA-256)");
+   hmac->set_key(cookie_secret);
+
+   hmac->update_be(timestamp);
+   hmac->update(association_tag);
    hmac->update_be(static_cast<uint64_t>(client_hello_bits.size()));
    hmac->update(client_hello_bits);
    hmac->update_be(static_cast<uint64_t>(client_identity.size()));
    hmac->update(client_identity);
 
-   return hmac->final_stdvec();
+   const auto mac = hmac->final_stdvec();
+   return typecast_copy<CookieMacBytes>(std::span{mac}.first<DTLS_COOKIE_MAC_BYTES>());
+}
+
+}  // namespace
+
+std::vector<uint8_t> calculate_cookie(std::span<const uint8_t> client_hello_bits,
+                                      std::string_view client_identity,
+                                      std::span<const uint8_t> cookie_secret,
+                                      std::chrono::system_clock::time_point now,
+                                      std::span<const uint8_t> association) {
+   const uint64_t timestamp = dtls_cookie_timestamp(now);
+   const auto association_tag = dtls_cookie_association_tag(association, cookie_secret);
+
+   return concat<std::vector<uint8_t>>(
+      store_be(timestamp),
+      association_tag,
+      dtls_cookie_mac(timestamp, association_tag, client_hello_bits, client_identity, cookie_secret));
+}
+
+bool verify_dtls_cookie(std::span<const uint8_t> cookie,
+                        std::span<const uint8_t> client_hello_bits,
+                        std::string_view client_identity,
+                        std::span<const uint8_t> cookie_secret,
+                        std::chrono::system_clock::time_point now,
+                        std::optional<std::chrono::seconds> lifetime) {
+   // Either an unexpected cookie size or a CH without a cookie set; either way
+   // reject without wasting time on the MAC
+   if(cookie.size() != DTLS_COOKIE_BYTES) {
+      return false;
+   }
+
+   const uint64_t issued = load_be(cookie.first<DTLS_COOKIE_TIMESTAMP_BYTES>());
+
+   if(lifetime.has_value()) {
+      /*
+      We accept cookies even from the future with respect to our clock
+      since the cookie may have been issued by another server with the
+      same cookie secret whose clock is ahead of ours.
+      */
+
+      const uint64_t current = dtls_cookie_timestamp(now);
+      const uint64_t distance = (current >= issued) ? (current - issued) : (issued - current);
+
+      if(!std::cmp_less_equal(distance, lifetime->count())) {
+         return false;
+      }
+   }
+
+   const auto association_tag = cookie.subspan<DTLS_COOKIE_TIMESTAMP_BYTES, DTLS_COOKIE_ASSOCIATION_BYTES>();
+   const auto mac = dtls_cookie_mac(issued, association_tag, client_hello_bits, client_identity, cookie_secret);
+   return CT::is_equal<uint8_t>(cookie.last(DTLS_COOKIE_MAC_BYTES), mac).as_bool();
+}
+
+bool verify_dtls_cookie_for_association(std::span<const uint8_t> cookie,
+                                        std::span<const uint8_t> client_hello_bits,
+                                        std::string_view client_identity,
+                                        std::span<const uint8_t> cookie_secret,
+                                        std::chrono::system_clock::time_point now,
+                                        std::optional<std::chrono::seconds> lifetime,
+                                        std::span<const uint8_t> association) {
+   // Else the tag asked for would be the one of a cookie naming no association
+   BOTAN_ARG_CHECK(!association.empty(), "DTLS association must be identified");
+
+   if(!verify_dtls_cookie(cookie, client_hello_bits, client_identity, cookie_secret, now, lifetime)) {
+      return false;
+   }
+
+   const auto association_tag = dtls_cookie_association_tag(association, cookie_secret);
+
+   return CT::is_equal<uint8_t>(cookie.subspan(DTLS_COOKIE_TIMESTAMP_BYTES, DTLS_COOKIE_ASSOCIATION_BYTES),
+                                association_tag)
+      .as_bool();
 }
 
 Client_Hello_Internal::Client_Hello_Internal(std::span<const uint8_t> buf, TLS_Flavor flavor) {

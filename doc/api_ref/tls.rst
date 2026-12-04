@@ -1131,6 +1131,27 @@ policy settings from a file.
 
      Default: 32
 
+ .. cpp:function:: std::optional<std::chrono::seconds> dtls_cookie_lifetime() const
+
+     How long the cookie in a DTLS 1.2 HelloVerifyRequest or a DTLS 1.3
+     HelloRetryRequest is good for.
+
+     A DTLS 1.2 ClientHello returning an older cookie is answered with another
+     HelloVerifyRequest, as one without a cookie is, so a client that takes
+     longer than this to return its cookie needs one more round trip. DTLS 1.3
+     gives no second chance: the handshake is aborted, and the client has to
+     start over with a new initial ClientHello.
+
+     The cookie holds the time it was issued at, as given by
+     ``Callbacks::tls_current_timestamp``. Servers which share a cookie secret
+     must have sufficiently synchronized clocks, or they will reject each
+     others cookies.
+
+     If ``std::nullopt``, cookies have no expiration but instead are valid
+     until the cookie secret is rotated.
+
+     Default: 60 seconds
+
  .. cpp:function:: bool tls_13_middlebox_compatibility_mode() const
 
      Enables middlebox compatibility mode as defined in RFC 8446 Appendix D.4.

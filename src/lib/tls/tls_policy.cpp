@@ -471,6 +471,12 @@ bool Policy::allow_dtls_epoch0_restart() const {
    return false;
 }
 
+std::optional<std::chrono::seconds> Policy::dtls_cookie_lifetime() const {
+   // A client returns its cookie as soon as it gets it, so this only has to
+   // cover a round trip and a few retransmissions.
+   return std::chrono::seconds(60);
+}
+
 bool Policy::dtls_server_require_cookie_exchange() const {
    /*
    RFC 9147 Section 11 "Security Considerations":
