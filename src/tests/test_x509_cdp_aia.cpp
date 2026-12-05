@@ -430,7 +430,7 @@ Botan::Path_Validation_Result validate_with_crl(const Botan::X509_Certificate& l
    trusted.add_certificate(root);
    trusted.add_crl(crl);
 
-   const Botan::Path_Validation_Restrictions restrictions(/*require_rev=*/true, /*minimum_key_strength=*/80);
+   const auto restrictions = Botan::Path_Validation_Options().with_required_revocation_information();
    const std::vector<Botan::Certificate_Store*> stores{&trusted};
    const auto ref_time = std::chrono::system_clock::from_time_t(1893456000);  // 2030-01-01T00:00:00Z, mid-window
    return Botan::x509_path_validate(leaf, restrictions, stores, "", Botan::Usage_Type::UNSPECIFIED, ref_time);

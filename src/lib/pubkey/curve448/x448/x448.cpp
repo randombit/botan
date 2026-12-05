@@ -15,6 +15,7 @@
 #include <botan/internal/ct_utils.h>
 #include <botan/internal/pk_ops_impl.h>
 #include <botan/internal/pk_options_impl.h>
+#include <botan/internal/workfactor.h>
 #include <botan/internal/x448_internal.h>
 
 namespace Botan {
@@ -77,6 +78,10 @@ void load_x448_keypair(secure_vector<uint8_t> secret,
 }
 
 }  // namespace
+
+size_t X448_PublicKey::estimated_strength() const {
+   return ecp_work_factor(key_length());
+}
 
 AlgorithmIdentifier X448_PublicKey::algorithm_identifier() const {
    return AlgorithmIdentifier(object_identifier(), AlgorithmIdentifier::USE_EMPTY_PARAM);

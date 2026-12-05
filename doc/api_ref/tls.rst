@@ -104,6 +104,16 @@ additional information about the connection.
      application which must accept them, for example for a private CA,
      has to override this function and perform its own path validation.
 
+     Each key which signed a certificate or OCSP response in the chain must
+     be an RSA, ECDSA or ML-DSA key, and its algorithm must be included in
+     ``allowed_signature_methods``. If
+     ``acceptable_certificate_signature_schemes`` returns a list, the
+     signature on each certificate other than the trust anchor must use
+     one of its schemes. ECDSA schemes are matched by their hash only,
+     since TLS 1.2 does not tie them to a curve. Restricting
+     ``acceptable_signature_schemes`` alone does not affect which
+     certificate signatures are accepted.
+
      If usage is `Usage_Type::TLS_SERVER_AUTH`, then *hostname* should
      match the information in the server certificate. If usage is
      `TLS_CLIENT_AUTH`, then *hostname* specifies the host the client
@@ -891,6 +901,10 @@ policy settings from a file.
      but through a side-effect of the key exchange. In particular this setting
      is required to enable PSK and static RSA ciphersuites.
 
+     This list also restricts the keys which may sign the peer's certificate
+     chain; see ``tls_verify_cert_chain``. A policy using static RSA must
+     therefore list "RSA" as well as "IMPLICIT".
+
  .. cpp:function:: std::vector<Group_Params> key_exchange_groups() const
 
      Return a list of ECC curve and DH group TLS identifiers we are willing to use, in order of preference.
@@ -1019,7 +1033,9 @@ policy settings from a file.
      group parameter. Return the 2 Byte TLS group identifier specifying the group parameter a
      server should use.
 
-     Default: 2048 bit IETF IPsec group ("modp/ietf/2048")
+     Default: the first FFDHE group in ``key_exchange_groups`` of at least
+     ``minimum_dh_group_size`` bits, otherwise the smallest RFC 7919 group of
+     at least that size.
 
  .. cpp:function:: size_t minimum_dh_group_size() const
 
@@ -1028,6 +1044,9 @@ policy settings from a file.
      has only two options - accept the group, or reject it with a
      fatal alert then attempt to reconnect after disabling ephemeral
      Diffie-Hellman.
+
+     Groups from ``key_exchange_groups`` which are smaller than this are
+     neither offered nor selected.
 
      Default: 2048 bits
 
@@ -1053,7 +1072,10 @@ policy settings from a file.
 
  .. cpp:function:: size_t minimum_ecdh_group_size() const
 
-     Minimum size for ECDH keys (255 bits).
+     Minimum size for ECDH keys (255 bits). Groups from
+     ``key_exchange_groups`` which are smaller than this are neither offered
+     nor selected. The classical part of a hybrid post-quantum group is not
+     counted, so it does not prevent the use of a hybrid group.
 
  .. cpp:function:: void check_peer_key_acceptable(const Public_Key& public_key) const
 
@@ -1282,14 +1304,6 @@ Currently, Botan supports the following post-quantum secure key exchanges:
   * ``ML_KEM_512``
   * ``ML_KEM_768``
   * ``ML_KEM_1024``
-
-.. _tls_hybrid_client_example:
-
-Code Example: Hybrid TLS Client
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-.. literalinclude:: /../src/examples/tls_13_hybrid_key_exchange_client.cpp
-   :language: cpp
 
 TLS Custom Key Exchange Mechanisms
 ----------------------------------------

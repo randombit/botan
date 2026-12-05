@@ -78,7 +78,7 @@ still export secrets.
    Identifies a KEM. Implicitly constructible from a
    :cpp:enum:`HPKE::KEM_Code` enumerator or from a raw ``uint16_t`` read off
    the wire. The enumerators are also reachable through this type, as in
-   ``KEM_Id::DHKEM_X25519``.
+   ``KEM_Id::DHKEM_P384``.
 
    .. cpp:function:: uint16_t wire_code() const
 

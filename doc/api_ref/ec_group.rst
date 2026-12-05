@@ -21,7 +21,7 @@ fields are supported.
 
       .. cpp:function:: EC_Group::from_name(std::string_view name)
 
-         Initialize an ``EC_Group`` using a name (such as "secp256r1")
+         Initialize an ``EC_Group`` using a name (such as "secp384r1")
 
          The curve may not be available, based on the build configuration.
          If this is the case this function will throw `Not_Implemented`.
