@@ -10,13 +10,28 @@ General Notes
 New APIs and Features
 ----------------------------------------
 
+* Add support for ML-DSA signatures in TLS 1.3, using the code points from
+  draft-ietf-tls-mldsa. ML-DSA is enabled in the default policy, and is
+  preferred over ECDSA and RSA. (GH #4723 #6190)
+
+* Add ``Path_Validation_Policy``, which has a virtual function for each decision
+  made during X.509 path validation, so an application can customize which hash
+  functions and issuer keys are accepted. ``Path_Validation_Options`` implements
+  it with a builder style interface, and can additionally accept or forbid issuer
+  keys by algorithm and key length. (GH #6170)
+
+* Add new interfaces on ``TLS::Channel``, ``TLS::Session``, and ``TLS::Callbacks``
+  which provide RFC 7250 raw public keys as the encoded SubjectPublicKeyInfo
+  rather than the decoded ``Public_Key``. (GH #6171)
+
 * Add ``EC_AffinePoint::get_affine_x`` and ``EC_AffinePoint::get_affine_y``,
   to ease migrating applications from ``EC_Point``. (GH #6126)
 
 * Continue preparing for DTLS 1.3, including epoch and record number tracking
   in the TLS 1.3 record layer, and threading the protocol flavor through the
   TLS 1.3 handshake. ``TLS::Policy::allow_dtls13`` has been added, but DTLS 1.3
-  itself is not yet available. (GH #6055 #6062 #6104 #6115 #6127 #6132)
+  itself is not yet available. (GH #6055 #6062 #6104 #6115 #6127 #6132 #6074
+  #6088 #6166 #6169)
 
 Security and Hardening
 ----------------------------------------
@@ -27,6 +42,24 @@ Security and Hardening
   FrodoKEM, and HSS-LMS. Previously this was only done for McEliece and XMSS,
   and only by some of the encryption functions; other keys used AES-256/CBC.
   (GH #6158)
+
+* When a private key is encrypted with PKCS #8 using CBC mode, an HMAC-SHA-256
+  of the key is now included as an attribute of the ``PrivateKeyInfo``, and the
+  PBES2 salt is marked so that the MAC cannot be stripped. Other implementations
+  ignore the attribute. Keys encrypted with CBC by older versions or by other
+  libraries can still be decrypted as usual. (GH #6138)
+
+* A DTLS server now only accepts a cookie issued within the last 60 seconds;
+  this can be changed using the new ``TLS::Policy::dtls_cookie_lifetime``.
+  Previously a cookie remained valid until the cookie secret was changed.
+  (GH #6186)
+
+* The default ``TLS::Callbacks::tls_verify_cert_chain`` now applies
+  ``minimum_rsa_bits`` and ``minimum_ecdsa_group_size`` to every RSA or ECDSA
+  key which signed a certificate in the peer's chain; previously these applied
+  only to the peer's own key. With the default policy this rejects CA keys such
+  as P-224. SHA-1 signatures in the chain are also no longer accepted,
+  regardless of ``minimum_signature_strength``. (GH #6170)
 
 * Fix a side channel in variable point elliptic curve multiplication,
   introduced in 3.14.0. If the input point was the identity element, a
@@ -50,11 +83,37 @@ Security and Hardening
 Behavior Changes
 ----------------------------------------
 
+* The default TLS policy now prefers the ML-KEM hybrid groups over all classical
+  EC groups, with classical groups ordered by size with X25519 and P-256 last. The
+  256-bit brainpool curves are no longer enabled by default. A TLS 1.3 client now
+  sends key shares for its most preferred post-quantum group and for P-384 (with
+  the default policy, X25519/ML-KEM-768 and P-384), rather than only for X25519.
+  (GH #6188)
+
 * XMSS public keys and certificates now use the object identifier and public key
   encoding specified in RFC 9802. Older versions cannot load public keys or
   verify certificates written in this encoding. Keys and certificates using the
   previous OID and encoding (from draft-vangeest-x509-hash-sigs) are still
-  accepted for loading and signature verification.
+  accepted for loading and signature verification. (GH #5933)
+
+* XMSS and HSS-LMS private keys now use new object identifiers, and include
+  cached tree data so that signing does not need to recompute it. Performance of
+  XMSS and HSS signing operations improves by a factor of 100 or more. Private
+  keys in the previous format are still accepted, but the new format is always
+  written, and cannot be loaded by older versions. (GH #6164)
+
+* Loading a public or private key whose algorithm identifier is a signature
+  algorithm, such as ``sha256WithRSAEncryption``, now fails. Previously the key
+  type was inferred from the name of the OID. RSA keys using the RSASSA-PSS or
+  RSAES-OAEP OIDs are still accepted. (GH #6174)
+
+* Argon2 password hashes are now parsed strictly, accepting only the format
+  produced by ``argon2_generate_pwhash``, with parameters in the order m, t, p.
+  (GH #6174)
+
+* In the string form of ``X509_Cert_Options``, an empty field now leaves that
+  name unset. Previously empty fields were skipped, so for example ``CN//Org``
+  set the country to ``Org``. (GH #6174)
 
 * ``random_safe_prime``, and thus the generation of a strong prime ``DL_Group``,
   now always produces a prime p == 7 (mod 8), so the generator of such a group
@@ -103,6 +162,34 @@ Optimizations
   XMSS by 1.5-2x, and HSS-LMS signing and key generation by 2-3x on POWER10.
   (GH #6112)
 
+* Add parallel hashing using the ARMv8 SHA-256, SHA-512, and SHA-3
+  instructions. On Cortex-A520 this improves SLH-DSA by 25-115%, XMSS by
+  20-100%, and HSS-LMS by 3-35%. (GH #6181)
+
+* Improve SLH-DSA signing by batch hashing the lower layers of the trees, which
+  makes the SHA-2 192 and 256 bit parameter sets 14-35% faster, and by reducing
+  the overhead of batch hashing, which improves signing by a further 5-20%.
+  (GH #6167 #6184)
+
+* Optimizations improving Ed448 and X448, including ADX/BMI2 optimizations.
+  (GH #6161 #6175)
+
+* Optimize the basecase multiplication and squaring routines. (GH #6177)
+
+* RSA prime generation now rejects candidates that are not coprime to the
+  public exponent during sieving, which is 1-3% faster for e=65537 and up to 2x
+  faster for e=3. Computing the private exponent for e=3 or e=17 now avoids a
+  full modular inversion, as already was the case for e=65537. (GH #6178 #6182)
+
+* ML-KEM key generation retains the sampled matrix, so KEM operations using that
+  key immediately (notably, in ephemeral TLS key exchange) do not need to compute
+  it again. (GH #6123)
+
+* Avoid redundant work in several places, including validation of ``EC_Group``
+  parameters, decoding the public keys of the local certificate chain in TLS
+  1.3, DSA nonce generation, and some constant time operations.
+  (GH #6168 #6179 #6183 #6187)
+
 * HMAC now defers hashing the inner padded key until it is actually needed,
   rather than doing so eagerly after keying and after each message. (GH #6117)
 
@@ -126,6 +213,9 @@ Bug Fixes
 * Serpent now correctly reports its parallelism, which was previously always 4
   regardless of CPU support. (GH #6122)
 
+* ``TLS::Text_Policy`` lists may now be separated by tabs or runs of
+  whitespace, and a trailing space no longer causes an exception. (GH #6174)
+
 Deprecations and Cleanups
 ----------------------------------------
 
@@ -134,8 +224,29 @@ Deprecations and Cleanups
   ``power_b_p``, and ``multi_exponentiate``. These are no longer used within the
   library. (GH #6128 #6135)
 
+* Deprecate ``Path_Validation_Restrictions``; use ``Path_Validation_Options``,
+  or derive from ``Path_Validation_Policy``. The getters ``trusted_hashes`` and
+  ``minimum_key_strength`` are also deprecated. Passing the restrictions to the
+  path validation functions by implicit conversion (for example ``true`` or
+  ``{true, 80}``) no longer compiles. (GH #6170)
+
+* Deprecate the TLS interfaces which pass an RFC 7250 raw public key as a
+  ``Public_Key``, including ``TLS::Channel::peer_raw_public_key`` and the
+  ``TLS::Callbacks::tls_verify_raw_public_key`` overload taking a
+  ``Public_Key``. Note that compilers do not warn when overriding the
+  deprecated callback. (GH #6171)
+
+* Deprecate generating RSA keys with a public exponent other than 3, 17, or
+  65537. (GH #6178)
+
+* ``TLS::Channel::next_retransmission_timeout`` is no longer deprecated.
+  (GH #6166)
+
 * The header ``mem_ops.h`` is no longer deprecated. It will remain public in
   Botan4, though most of its contents will be removed. (GH #6110)
+
+* Remove support for the cycle counters of IA-64, PA-RISC, and Alpha, which had
+  not been tested on real hardware in many years. (GH #6176)
 
 Command Line Utility
 ----------------------------------------
@@ -158,14 +269,22 @@ Build and Infrastructure
   ``--ct-value-barrier-type=none`` (or ``volatile``). (GH #6134)
 
 * Fix various build issues, including missing module dependencies found when
-  testing minimized configurations, a workaround for a bug in MSVC 19.52, and
-  making the sodium compat layer available when SipHash is disabled.
-  (GH #6102 #6108 #6130)
+  testing minimized configurations, a workaround for a bug in MSVC 19.52,
+  making the sodium compat layer available when SipHash is disabled, and
+  minimized builds including both ``pkcs11`` and ``rsa``.
+  (GH #6102 #6108 #6130 #6180)
+
+* Add a shim and CI integration for testing TLS and DTLS using plzn.
+  (GH #6107 #6190)
+
+* Update the BoGo TLS test suite, and have the shim check the ``-expect-*``
+  options rather than accepting and then ignoring them. (GH #6172)
 
 * Fix various bugs in the fuzzers. (GH #6145)
 
-* CI fixes including working around a false positive in the MSVC ASan build.
-  (GH #6140)
+* CI fixes including working around a false positive in the MSVC ASan build,
+  disabling the thread pool in the sh4 build to avoid a hang on exit, and
+  tolerating the expired root certificate of the OQS test server. (GH #6140)
 
 Version 3.14.1, 2026-11-06
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
