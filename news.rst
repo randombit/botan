@@ -429,6 +429,13 @@ Behavior Changes
 * The ASN.1 pretty printer now formats integers of fewer than 32 bits in
   decimal; previously the limit was 16 bits. (GH #6025)
 
+* In ``configure.py`` the module selection switches ``--enable-modules``,
+  ``--disable-modules`` and ``--with-X``/``--without-X`` are now applied in the
+  order given on the command line, so that a later switch overrides an earlier
+  one. Previously ``--disable-modules`` always took precedence. For instance
+  ``--disable-modules='*avx2' --enable-modules=sha2_32_avx2`` now enables
+  ``sha2_32_avx2``. (GH #5253)
+
 Optimizations
 ----------------------------------------
 
