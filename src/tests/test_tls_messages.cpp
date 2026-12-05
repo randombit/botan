@@ -20,9 +20,13 @@
    #include <botan/tls_policy.h>
    #include <botan/tls_version.h>
    #include <botan/internal/loadstor.h>
+   #include <botan/internal/tls_messages_internal.h>
    #include <botan/internal/tls_reader.h>
    #include <algorithm>
+   #include <chrono>
    #include <exception>
+   #include <span>
+   #include <string_view>
 
    #if defined(BOTAN_HAS_TLS_12)
       #include <botan/tls_extensions.h>
@@ -46,21 +50,250 @@ namespace {
 Test::Result test_hello_verify_request() {
    Test::Result result("hello_verify_request construction");
 
-   const std::vector<uint8_t> test_data;
-   std::vector<uint8_t> key_data(32);
-   const Botan::SymmetricKey sk(key_data);
+   const auto client_hello = Botan::hex_decode("FEFD000102030405060708090A0B0C0D0E0F");
+   const std::string identity = "192.0.2.1:4433";
+   const std::vector<uint8_t> secret(32, 0x5A);
+   const auto issued = std::chrono::system_clock::time_point(std::chrono::seconds(0x0102030405));
 
-   // Compute cookie over an empty string with an empty test data
-   const Botan::TLS::Hello_Verify_Request hfr(test_data, "", sk);
+   // The cookie is the time it was issued at, a tag for the association it was
+   // issued on, and a MAC over those two, the ClientHello and the identity.
+   // The MAC is truncated so that the cookie fits the 32 bytes which is all
+   // DTLS 1.0 allowed for it.
+   const auto expected_cookie = [&](std::span<const uint8_t> association_tag) {
+      auto hmac = Botan::MessageAuthenticationCode::create_or_throw("HMAC(SHA-256)");
+      hmac->set_key(secret);
+      hmac->update_be(uint64_t(0x0102030405));
+      hmac->update(association_tag);
+      hmac->update_be(uint64_t(client_hello.size()));
+      hmac->update(client_hello);
+      hmac->update_be(uint64_t(identity.size()));
+      hmac->update(identity);
+      const auto mac = hmac->final<std::vector<uint8_t>>();
 
-   // Compute HMAC
-   auto hmac = Botan::MessageAuthenticationCode::create("HMAC(SHA-256)");
-   hmac->set_key(sk);
-   hmac->update_be(uint64_t(0));  // length of client hello
-   hmac->update_be(uint64_t(0));  // length of client identity
-   std::vector<uint8_t> test = hmac->final<std::vector<uint8_t>>();
+      auto cookie = Botan::hex_decode("0000000102030405");
+      cookie.insert(cookie.end(), association_tag.begin(), association_tag.end());
+      cookie.insert(cookie.end(), mac.begin(), mac.begin() + 16);
+      return cookie;
+   };
 
-   result.test_bin_eq("Cookie comparison", hfr.cookie(), test);
+   // Issued on no association, which a tag of zero says
+   const Botan::TLS::Hello_Verify_Request hvr(client_hello, identity, secret, issued);
+   const auto expected = expected_cookie(std::vector<uint8_t>(8, 0));
+
+   result.test_sz_eq("Cookie length", hvr.cookie().size(), 32);
+   result.test_bin_eq("Cookie comparison", hvr.cookie(), expected);
+
+   const auto message = hvr.serialize();
+   result.test_sz_eq("Message length", message.size(), 2 + 1 + 32);
+   result.test_bin_eq("Parsed cookie", Botan::TLS::Hello_Verify_Request(message).cookie(), expected);
+
+   // Issued on an association, whose tag is a MAC of what identifies it
+   const auto association = Botan::hex_decode("A0A1A2A3A4A5A6A7A8A9AAAB");
+
+   auto tag_hmac = Botan::MessageAuthenticationCode::create_or_throw("HMAC(SHA-256)");
+   tag_hmac->set_key(secret);
+   tag_hmac->update("DTLS cookie association");
+   tag_hmac->update(association);
+   const auto tag_mac = tag_hmac->final<std::vector<uint8_t>>();
+
+   const Botan::TLS::Hello_Verify_Request on_association(client_hello, identity, secret, issued, association);
+
+   result.test_sz_eq("Cookie length on an association", on_association.cookie().size(), 32);
+   result.test_bin_eq(
+      "Cookie comparison on an association", on_association.cookie(), expected_cookie(std::span{tag_mac}.first(8)));
+
+   return result;
+}
+
+Test::Result test_dtls_cookie_verification() {
+   Test::Result result("DTLS cookie verification");
+
+   using std::chrono::seconds;
+
+   const auto client_hello = Botan::hex_decode("FEFD000102030405060708090A0B0C0D0E0F");
+   const std::string identity = "192.0.2.1:4433";
+   const std::vector<uint8_t> secret(32, 0x5A);
+   const auto issued = std::chrono::system_clock::time_point(seconds(1767225600));
+   const seconds lifetime(60);
+
+   const auto cookie = Botan::TLS::calculate_cookie(client_hello, identity, secret, issued);
+
+   const auto accepted_after = [&](seconds elapsed, std::optional<seconds> for_lifetime) {
+      return Botan::TLS::verify_dtls_cookie(cookie, client_hello, identity, secret, issued + elapsed, for_lifetime);
+   };
+
+   result.test_is_true("good when issued", accepted_after(seconds(0), lifetime));
+   result.test_is_true("good within its lifetime", accepted_after(seconds(30), lifetime));
+   result.test_is_true("good at the end of its lifetime", accepted_after(seconds(60), lifetime));
+   result.test_is_false("expired a second later", accepted_after(seconds(61), lifetime));
+   result.test_is_false("expired a year later", accepted_after(std::chrono::hours(365 * 24), lifetime));
+   result.test_is_true("lifetime is the policy's to choose", accepted_after(seconds(61), seconds(3600)));
+   result.test_is_false("down to a second", accepted_after(seconds(2), seconds(1)));
+
+   // The clock checking a cookie is not necessarily the clock that dated it
+   result.test_is_true("good for a clock slightly behind", accepted_after(seconds(-5), lifetime));
+   result.test_is_true("good for a clock behind by its lifetime", accepted_after(seconds(-60), lifetime));
+   result.test_is_false("not good for a clock far behind", accepted_after(seconds(-61), lifetime));
+
+   result.test_is_true("without a lifetime there is no expiry",
+                       accepted_after(std::chrono::hours(365 * 24), std::nullopt));
+   result.test_is_true("in either direction", accepted_after(-std::chrono::hours(365 * 24), std::nullopt));
+
+   // Zero is a lifetime like any other, if not a useful one
+   result.test_is_true("lifetime of zero is good within the second", accepted_after(seconds(0), seconds(0)));
+   result.test_is_false("lifetime of zero expires a second later", accepted_after(seconds(1), seconds(0)));
+   result.test_is_false("lifetime of zero expires a second earlier", accepted_after(seconds(-1), seconds(0)));
+   result.test_is_false("a negative lifetime accepts nothing", accepted_after(seconds(0), seconds(-1)));
+
+   auto accepted = [&](std::span<const uint8_t> candidate,
+                       std::span<const uint8_t> for_client_hello,
+                       std::string_view for_identity,
+                       std::span<const uint8_t> under_secret,
+                       std::chrono::system_clock::time_point now) {
+      return Botan::TLS::verify_dtls_cookie(candidate, for_client_hello, for_identity, under_secret, now, lifetime);
+   };
+
+   result.test_is_true("good as issued", accepted(cookie, client_hello, identity, secret, issued));
+
+   bool any_modification_accepted = false;
+   for(size_t i = 0; i != cookie.size(); ++i) {
+      for(const uint8_t flip : {uint8_t(0x01), uint8_t(0x80)}) {
+         auto modified = cookie;
+         modified[i] ^= flip;
+         any_modification_accepted |= accepted(modified, client_hello, identity, secret, issued);
+      }
+   }
+   result.test_is_false("no modified cookie is accepted", any_modification_accepted);
+
+   // An expired cookie cannot be made good again by setting its time forward
+   const auto later = issued + std::chrono::hours(1);
+   auto redated = cookie;
+   Botan::store_be(uint64_t(1767225600 + 3600), redated.data());
+   result.test_is_false("expired an hour later", accepted(cookie, client_hello, identity, secret, later));
+   result.test_is_false("and stays so if redated", accepted(redated, client_hello, identity, secret, later));
+   const auto later_cookie = Botan::TLS::calculate_cookie(client_hello, identity, secret, later);
+   result.test_bin_eq(
+      "its time is that of a cookie issued then", std::span{redated}.first(8), std::span{later_cookie}.first(8));
+   result.test_bin_ne("but its MAC is not", redated, later_cookie);
+
+   // Cookies of the same ClientHello differ only by when they were issued
+   result.test_bin_ne("cookie depends on the time of issue",
+                      cookie,
+                      Botan::TLS::calculate_cookie(client_hello, identity, secret, issued + seconds(1)));
+   result.test_bin_eq(
+      "which is taken in whole seconds",
+      cookie,
+      Botan::TLS::calculate_cookie(client_hello, identity, secret, issued + std::chrono::milliseconds(999)));
+
+   const std::vector<uint8_t> no_cookie;
+   auto truncated = cookie;
+   truncated.pop_back();
+   auto extended = cookie;
+   extended.push_back(0);
+
+   result.test_is_false("an absent cookie", accepted(no_cookie, client_hello, identity, secret, issued));
+   result.test_is_false("a truncated cookie", accepted(truncated, client_hello, identity, secret, issued));
+   result.test_is_false("an extended cookie", accepted(extended, client_hello, identity, secret, issued));
+   result.test_is_false("a bare timestamp",
+                        accepted(std::span{cookie}.first(8), client_hello, identity, secret, issued));
+
+   auto other_client_hello = client_hello;
+   other_client_hello.back() ^= 0x01;
+   const std::vector<uint8_t> other_secret(32, 0xA5);
+
+   result.test_is_false("cookie of another ClientHello",
+                        accepted(cookie, other_client_hello, identity, secret, issued));
+   result.test_is_false("cookie of another identity", accepted(cookie, client_hello, "192.0.2.1:4434", secret, issued));
+   result.test_is_false("cookie under another secret", accepted(cookie, client_hello, identity, other_secret, issued));
+
+   // The ClientHello and the identity are both of variable length
+   const std::vector<uint8_t> shorter_client_hello(client_hello.begin(), client_hello.end() - 1);
+   const std::string longer_identity = std::string(1, static_cast<char>(client_hello.back())) + identity;
+   result.test_is_false("cookie with the boundary between its inputs moved",
+                        accepted(cookie, shorter_client_hello, longer_identity, secret, issued));
+
+   result.test_throws<Botan::Invalid_Argument>("no cookie without a secret", [&] {
+      Botan::TLS::calculate_cookie(client_hello, identity, std::span<const uint8_t>{}, issued);
+   });
+
+   // A server holding an association issues its cookies on that association.
+   // Such a cookie shows the client reachable like any other, and is the only
+   // kind that association is given up on.
+   const auto association = Botan::hex_decode("A0A1A2A3A4A5A6A7A8A9AAAB");
+   const auto other_association = Botan::hex_decode("A0A1A2A3A4A5A6A7A8A9AAAC");
+
+   const auto restart_cookie = Botan::TLS::calculate_cookie(client_hello, identity, secret, issued, association);
+
+   const auto accepted_for = [&](std::span<const uint8_t> candidate,
+                                 std::span<const uint8_t> for_association,
+                                 std::span<const uint8_t> for_client_hello,
+                                 std::string_view for_identity,
+                                 std::span<const uint8_t> under_secret,
+                                 std::chrono::system_clock::time_point now) {
+      return Botan::TLS::verify_dtls_cookie_for_association(
+         candidate, for_client_hello, for_identity, under_secret, now, lifetime, for_association);
+   };
+
+   result.test_sz_eq("cookie on an association has the same length", restart_cookie.size(), cookie.size());
+   result.test_bin_eq("and the same time of issue", std::span{restart_cookie}.first(8), std::span{cookie}.first(8));
+   result.test_bin_ne("but is another cookie", restart_cookie, cookie);
+   result.test_bin_ne("for each association",
+                      restart_cookie,
+                      Botan::TLS::calculate_cookie(client_hello, identity, secret, issued, other_association));
+
+   result.test_is_true("good for its association",
+                       accepted_for(restart_cookie, association, client_hello, identity, secret, issued));
+   result.test_is_false("not good for another association",
+                        accepted_for(restart_cookie, other_association, client_hello, identity, secret, issued));
+   result.test_is_false("cookie on no association is not good for one",
+                        accepted_for(cookie, association, client_hello, identity, secret, issued));
+
+   result.test_is_true("good for a server that has no association",
+                       accepted(restart_cookie, client_hello, identity, secret, issued));
+
+   result.test_is_true("good for its association at the end of its lifetime",
+                       accepted_for(restart_cookie, association, client_hello, identity, secret, issued + lifetime));
+   result.test_is_false(
+      "expired for its association a second later",
+      accepted_for(restart_cookie, association, client_hello, identity, secret, issued + lifetime + seconds(1)));
+   result.test_is_false("and for a server that has none",
+                        accepted(restart_cookie, client_hello, identity, secret, issued + lifetime + seconds(1)));
+
+   result.test_is_false("cookie of another ClientHello for its association",
+                        accepted_for(restart_cookie, association, other_client_hello, identity, secret, issued));
+   result.test_is_false("cookie of another identity for its association",
+                        accepted_for(restart_cookie, association, client_hello, "192.0.2.1:4434", secret, issued));
+   result.test_is_false("cookie under another secret for its association",
+                        accepted_for(restart_cookie, association, client_hello, identity, other_secret, issued));
+
+   // Naming an association is not something a client can do to a cookie it
+   // was issued without
+   auto renamed = cookie;
+   std::copy(restart_cookie.begin() + 8, restart_cookie.begin() + 16, renamed.begin() + 8);
+   result.test_is_false("cookie given the name of an association is not good for it",
+                        accepted_for(renamed, association, client_hello, identity, secret, issued));
+   result.test_is_false("or for anything else", accepted(renamed, client_hello, identity, secret, issued));
+
+   bool any_modification_accepted_for = false;
+   for(size_t i = 0; i != restart_cookie.size(); ++i) {
+      auto modified = restart_cookie;
+      modified[i] ^= 0x01;
+      any_modification_accepted_for |= accepted_for(modified, association, client_hello, identity, secret, issued);
+   }
+   result.test_is_false("no modified cookie is accepted for its association", any_modification_accepted_for);
+
+   // The name is not readable off the cookie by another holder of a secret
+   const auto under_other_secret =
+      Botan::TLS::calculate_cookie(client_hello, identity, other_secret, issued, association);
+   result.test_bin_ne("an association is named differently under each secret",
+                      std::span{restart_cookie}.subspan(8, 8),
+                      std::span{under_other_secret}.subspan(8, 8));
+
+   result.test_throws<Botan::Invalid_Argument>("no association to check for", [&] {
+      Botan::TLS::verify_dtls_cookie_for_association(
+         cookie, client_hello, identity, secret, issued, lifetime, std::span<const uint8_t>{});
+   });
+
    return result;
 }
 
@@ -304,6 +537,7 @@ class TLS_Message_Parsing_Test final : public Text_Based_Test {
          std::vector<Test::Result> results;
 
          results.push_back(test_hello_verify_request());
+         results.push_back(test_dtls_cookie_verification());
          results.push_back(test_srtp_extension());
          results.push_back(test_certificate_status_request());
          results.push_back(test_padding_extension());

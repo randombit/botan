@@ -13,8 +13,10 @@ namespace Botan::TLS {
 
 Hello_Verify_Request::Hello_Verify_Request(std::span<const uint8_t> client_hello_bits,
                                            std::string_view client_identity,
-                                           std::span<const uint8_t> cookie_secret) {
-   m_cookie = calculate_cookie(client_hello_bits, client_identity, cookie_secret);
+                                           std::span<const uint8_t> cookie_secret,
+                                           std::chrono::system_clock::time_point now,
+                                           std::span<const uint8_t> association) {
+   m_cookie = calculate_cookie(client_hello_bits, client_identity, cookie_secret, now, association);
 }
 
 std::vector<uint8_t> Hello_Verify_Request::serialize() const {

@@ -213,6 +213,20 @@ size_t Text_Policy::dtls_maximum_timeout() const {
    return get_len("dtls_maximum_timeout", Policy::dtls_maximum_timeout());
 }
 
+std::optional<std::chrono::seconds> Text_Policy::dtls_cookie_lifetime() const {
+   const std::string v = get_str("dtls_cookie_lifetime");
+
+   if(v.empty()) {
+      return Policy::dtls_cookie_lifetime();
+   }
+
+   if(v == "none") {
+      return std::nullopt;
+   }
+
+   return std::chrono::seconds(to_u32bit(v));
+}
+
 std::optional<size_t> Text_Policy::dtls_maximum_hello_verify_requests() const {
    const std::string v = get_str("dtls_maximum_hello_verify_requests");
 
