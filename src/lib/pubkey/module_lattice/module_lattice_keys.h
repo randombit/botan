@@ -14,6 +14,8 @@
 
 namespace Botan {
 
+// TODO(Botan4) revise the round 3 notes in this header when Kyber R3 is dropped
+
 /**
  * Encoding format of an ML-KEM or ML-DSA private key
  */

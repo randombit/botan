@@ -1,3 +1,5 @@
+# TODO(Botan4) remove this module when Kyber R3 is dropped
+
 <defines>
 KYBER_ROUND3 -> 20240117
 </defines>

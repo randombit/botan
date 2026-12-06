@@ -40,6 +40,8 @@ class ML_KEM_Operation_Base {
       std::shared_ptr<const MlKemPolyMat> m_At;
 };
 
+// TODO(Botan4) fold ML_KEM_Encryptor_Base and ML_KEM_Decryptor_Base into
+// ML_KEM_Encryptor and ML_KEM_Decryptor when Kyber R3 is dropped
 class ML_KEM_Encryptor_Base : public PK_Ops::KEM_Encryption_with_KDF,
                               protected ML_KEM_Operation_Base {
    public:

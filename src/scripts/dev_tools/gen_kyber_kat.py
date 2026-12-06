@@ -116,6 +116,7 @@ def compress_kat(kat, mode):
 def parse_arguments():
     parser = argparse.ArgumentParser()
     parser.add_argument("files", nargs="+", help="Input files")
+    # TODO(Botan4) remove this when Kyber R3 is dropped
     parser.add_argument("--kyber-r3", action="store_true", help="Enable Kyber R3 mode", default=False)
     parser.add_argument("--ml-kem-ipd", action="store_true", help="Enable ML-KEM initial public draft mode", default=False)
     parser.add_argument("--ml-kem", action="store_true", help="Enable ML-KEM final mode", default=False)

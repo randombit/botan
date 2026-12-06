@@ -23,6 +23,8 @@ namespace Botan {
 class BOTAN_PUBLIC_API(3, 0) ML_KEM_Mode final {
    public:
       enum Mode : uint8_t /* NOLINT(*-use-enum-class) */ {
+         // TODO(Botan4) remove all Kyber* values when Kyber R3 is dropped
+
          // Kyber512 as proposed in round 3 of the NIST competition
          Kyber512_R3 BOTAN_DEPRECATED("Kyber R3 is deprecated - use ML-KEM") = 0,
          // Kyber768 as proposed in round 3 of the NIST competition
@@ -54,12 +56,15 @@ class BOTAN_PUBLIC_API(3, 0) ML_KEM_Mode final {
 
       Mode mode() const { return m_mode; }
 
+      // TODO(Botan4) remove is_90s and is_modern when Kyber R3 is dropped
       BOTAN_DEPRECATED("Kyber 90s mode is deprecated") bool is_90s() const;
 
       BOTAN_DEPRECATED("Kyber 90s mode is deprecated") bool is_modern() const;
 
+      // TODO(Botan4) deprecate this, as it is always true, when Kyber R3 is dropped
       bool is_ml_kem() const;
 
+      // TODO(Botan4) remove this when Kyber R3 is dropped
       BOTAN_DEPRECATED("Kyber R3 is deprecated - use ML-KEM") bool is_kyber_round3() const;
 
       bool is_available() const;

@@ -106,6 +106,7 @@ class PerfTest_PK_KEM : public PerfTest {
 
 #endif
 
+// TODO(Botan4) remove this when Kyber R3 is dropped
 #if defined(BOTAN_HAS_KYBER) || defined(BOTAN_HAS_KYBER_90S)
 
 class PerfTest_Kyber final : public PerfTest_PK_KEM {

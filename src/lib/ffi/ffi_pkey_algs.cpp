@@ -1196,6 +1196,8 @@ int botan_pubkey_x448_get_pubkey(botan_pubkey_t key, uint8_t output[56]) {
 
 /*
 * Algorithm specific key operations: Kyber
+*
+* TODO(Botan4) remove these functions when Kyber R3 is dropped
 */
 
 int botan_privkey_load_kyber(botan_privkey_t* key, const uint8_t privkey[], size_t key_len) {

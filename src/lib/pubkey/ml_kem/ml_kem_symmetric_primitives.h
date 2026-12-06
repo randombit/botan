@@ -24,17 +24,18 @@
 namespace Botan {
 
 /**
- * Adapter class that uses polymorphy to distinguish
- * Kyber "modern" from Kyber "90s" modes.
+ * Adapter class that uses polymorphy to distinguish ML-KEM from the
+ * Kyber round 3 "modern" and "90s" modes.
  */
+// TODO(Botan4) merge this into ML_KEM_Symmetric_Primitives when Kyber R3 is dropped
 class ML_KEM_Symmetric_Primitives_Base /* NOLINT(*-special-member-functions) */ {
    public:
       virtual ~ML_KEM_Symmetric_Primitives_Base() = default;
 
-      // TODO: remove this once Kyber-R3 is removed
+      // TODO(Botan4) remove this when Kyber R3 is dropped
       MlKemMessage H(StrongSpan<const MlKemMessage> m) const { return create_H()->process<MlKemMessage>(m); }
 
-      // TODO: remove this once Kyber-R3 is removed
+      // TODO(Botan4) remove this when Kyber R3 is dropped
       KyberHashedCiphertext H(StrongSpan<const MlKemCompressedCiphertext> r) const {
          return create_H()->process<KyberHashedCiphertext>(r);
       }
@@ -65,7 +66,7 @@ class ML_KEM_Symmetric_Primitives_Base /* NOLINT(*-special-member-functions) */ 
          return j->final<MlKemSharedSecret>();
       }
 
-      // TODO: remove this once Kyber-R3 is removed
+      // TODO(Botan4) remove this when Kyber R3 is dropped
       void KDF(StrongSpan<MlKemSharedSecret> out,
                StrongSpan<const MlKemSharedSecret> shared_secret,
                StrongSpan<const KyberHashedCiphertext> hashed_ciphertext) const {
@@ -175,12 +176,14 @@ class ML_KEM_Symmetric_Primitives_Base /* NOLINT(*-special-member-functions) */ 
          engine->batch_hash(outputs, inputs);
       }
 
+      // TODO(Botan4) ML-KEM always has a domain separator, simplify this when Kyber R3 is dropped
       virtual std::optional<std::array<uint8_t, 1>> seed_expansion_domain_separator(
          const MlKemConstants& mode) const = 0;
 
       virtual std::unique_ptr<HashFunction> create_G() const = 0;
       virtual std::unique_ptr<HashFunction> create_H() const = 0;
       virtual std::unique_ptr<HashFunction> create_J() const = 0;
+      // TODO(Botan4) remove this when Kyber R3 is dropped
       virtual std::unique_ptr<HashFunction> create_KDF() const = 0;
 
       virtual std::unique_ptr<Botan::XOF> create_PRF(std::span<const uint8_t> seed, uint8_t nonce) const = 0;

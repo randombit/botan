@@ -26,6 +26,7 @@
 #include <botan/internal/ml_kem_types.h>
 #include <botan/internal/pk_options_impl.h>
 
+// TODO(Botan4) remove this when Kyber R3 is dropped
 #if defined(BOTAN_HAS_KYBER) || defined(BOTAN_HAS_KYBER_90S)
    #include <botan/internal/kyber_round3_impl.h>
 #endif
@@ -38,6 +39,7 @@ namespace Botan {
 namespace {
 
 ML_KEM_Mode::Mode ml_kem_mode_from_string(std::string_view str) {
+   // TODO(Botan4) remove the Kyber names when Kyber R3 is dropped
    if(str == "Kyber-512-90s-r3") {
       return ML_KEM_Mode::Kyber512_90s;
    }
@@ -91,6 +93,7 @@ OID ML_KEM_Mode::object_identifier() const {
 
 std::string ML_KEM_Mode::to_string() const {
    switch(m_mode) {
+      // TODO(Botan4) remove the Kyber cases when Kyber R3 is dropped
       case Kyber512_90s:
          return "Kyber-512-90s-r3";
       case Kyber768_90s:
@@ -114,6 +117,7 @@ std::string ML_KEM_Mode::to_string() const {
    BOTAN_ASSERT_UNREACHABLE();
 }
 
+// TODO(Botan4) remove is_90s and is_modern when Kyber R3 is dropped
 bool ML_KEM_Mode::is_90s() const {
    return m_mode == Kyber512_90s || m_mode == Kyber768_90s || m_mode == Kyber1024_90s;
 }
@@ -126,6 +130,7 @@ bool ML_KEM_Mode::is_ml_kem() const {
    return m_mode == ML_KEM_Mode::ML_KEM_512 || m_mode == ML_KEM_Mode::ML_KEM_768 || m_mode == ML_KEM_Mode::ML_KEM_1024;
 }
 
+// TODO(Botan4) remove this when Kyber R3 is dropped
 bool ML_KEM_Mode::is_kyber_round3() const {
    return m_mode == ML_KEM_Mode::Kyber512_R3 || m_mode == ML_KEM_Mode::Kyber768_R3 ||
           m_mode == ML_KEM_Mode::Kyber1024_R3 || m_mode == ML_KEM_Mode::Kyber512_90s ||
@@ -133,6 +138,7 @@ bool ML_KEM_Mode::is_kyber_round3() const {
 }
 
 bool ML_KEM_Mode::is_available() const {
+   // TODO(Botan4) remove the Kyber checks when Kyber R3 is dropped
 #if defined(BOTAN_HAS_KYBER)
    if(is_kyber_round3() && is_modern()) {
       return true;
@@ -157,6 +163,7 @@ ML_KEM_Mode ML_KEM_PublicKey::mode() const {
 }
 
 std::string ML_KEM_PublicKey::algo_name() const {
+   // TODO(Botan4) always return "ML-KEM" when Kyber R3 is dropped
    return mode().is_ml_kem() ? "ML-KEM" : "Kyber";
 }
 
@@ -221,6 +228,7 @@ std::unique_ptr<Private_Key> ML_KEM_PublicKey::generate_another(RandomNumberGene
 /**
  * NIST FIPS 203, Algorithms 19 (ML-KEM.KeyGen)
  */
+// TODO(Botan4) always default to MlPrivateKeyFormat::Seed when Kyber R3 is dropped
 ML_KEM_PrivateKey::ML_KEM_PrivateKey(RandomNumberGenerator& rng, ML_KEM_Mode mode) :
       m_private_key_format(mode.is_ml_kem() ? MlPrivateKeyFormat::Seed : MlPrivateKeyFormat::Expanded) {
    std::tie(m_public, m_private) =
@@ -241,6 +249,7 @@ ML_KEM_PrivateKey::ML_KEM_PrivateKey(std::span<const uint8_t> sk, ML_KEM_Mode m)
       m_private_key_format(MlPrivateKeyFormat::Expanded) {
    MlKemConstants mode(m);
 
+   // TODO(Botan4) keep only the ML-KEM branch when Kyber R3 is dropped
    if(mode.mode().is_ml_kem()) {
       auto decoded = decode_ml_kem_private_key(sk, std::move(mode));
       m_public = std::move(decoded.keypair.first);
@@ -286,6 +295,7 @@ std::unique_ptr<PK_Ops::KEM_Encryption> ML_KEM_PublicKey::_create_kem_encryption
    const PK_KEM_Options_Reader& options) const {
    require_software_provider(options, algo_name());
 
+   // TODO(Botan4) remove this when Kyber R3 is dropped
 #if defined(BOTAN_HAS_KYBER) || defined(BOTAN_HAS_KYBER_90S)
    if(mode().is_kyber_round3()) {
       return std::make_unique<Kyber_KEM_Encryptor>(m_public, options);
@@ -304,6 +314,7 @@ std::unique_ptr<PK_Ops::KEM_Decryption> ML_KEM_PrivateKey::_create_kem_decryptio
    BOTAN_UNUSED(rng);
    require_software_provider(options, algo_name());
 
+   // TODO(Botan4) remove this when Kyber R3 is dropped
 #if defined(BOTAN_HAS_KYBER) || defined(BOTAN_HAS_KYBER_90S)
    if(mode().is_kyber_round3()) {
       return std::make_unique<Kyber_KEM_Decryptor>(m_private, m_public, options);
@@ -324,6 +335,7 @@ MlPrivateKeyFormat ML_KEM_PrivateKey::private_key_format() const {
 secure_vector<uint8_t> ML_KEM_PrivateKey::formatted_raw_private_key_bits(MlPrivateKeyFormat format) const {
    switch(format) {
       case MlPrivateKeyFormat::Seed:
+         // TODO(Botan4) remove this check when Kyber R3 is dropped
          if(mode().is_kyber_round3()) {
             throw Encoding_Error("Kyber round 3 private keys only support the expanded format");
          }
@@ -345,6 +357,7 @@ secure_vector<uint8_t> ML_KEM_PrivateKey::formatted_private_key_bits(MlPrivateKe
       return encode_ml_kem_private_key({m_public, m_private}, format);
    }
    // Kyber round 3 has no ASN.1 wrapping, the raw expanded key is the PKCS#8 content
+   // TODO(Botan4) remove this when Kyber R3 is dropped
    if(format != MlPrivateKeyFormat::Expanded) {
       throw Encoding_Error("Kyber round 3 private keys only support the expanded format");
    }

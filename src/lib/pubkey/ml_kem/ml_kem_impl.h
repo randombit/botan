@@ -72,6 +72,7 @@ class ML_KEM_Symmetric_Primitives final : public ML_KEM_Symmetric_Primitives_Bas
          return HashFunction::create_or_throw("SHAKE-256(256)");
       }
 
+      // TODO(Botan4) remove this when Kyber R3 is dropped
       std::unique_ptr<HashFunction> create_KDF() const override {
          throw Invalid_State("ML-KEM does not support KDF()");
       }

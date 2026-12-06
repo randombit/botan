@@ -155,6 +155,7 @@ MlKemInternalKeypair decode_ml_kem_expanded(std::span<const uint8_t> expanded, M
 }  // namespace
 
 MlKemDecodedKeypair decode_ml_kem_private_key(std::span<const uint8_t> private_key, MlKemConstants mode) {
+   // TODO(Botan4) remove this check when Kyber R3 is dropped
    BOTAN_ARG_CHECK(mode.mode().is_ml_kem(), "RFC 9935 private key encodings are only defined for ML-KEM");
 
    if(private_key.size() == mode.seed_private_key_bytes()) {
@@ -239,6 +240,7 @@ MlKemDecodedKeypair decode_ml_kem_private_key(std::span<const uint8_t> private_k
 
 secure_vector<uint8_t> encode_ml_kem_private_key(const MlKemInternalKeypair& keypair, MlPrivateKeyFormat format) {
    BOTAN_ASSERT_NONNULL(keypair.second);
+   // TODO(Botan4) remove this check when Kyber R3 is dropped
    BOTAN_ARG_CHECK(keypair.second->mode().mode().is_ml_kem(),
                    "RFC 9935 private key encodings are only defined for ML-KEM");
    if(format != MlPrivateKeyFormat::Expanded && !keypair.second->seed().d.has_value()) {

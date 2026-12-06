@@ -14,6 +14,7 @@
 #include <botan/internal/ml_kem_impl.h>
 #include <botan/internal/pqcrystals_helpers.h>
 
+// TODO(Botan4) remove these when Kyber R3 is dropped
 #if defined(BOTAN_HAS_KYBER)
    #include <botan/internal/kyber_modern.h>
 #endif
@@ -25,6 +26,7 @@
 namespace Botan {
 
 MlKemConstants::MlKemConstants(ML_KEM_Mode mode) : m_mode(mode) {
+   // TODO(Botan4) remove the Kyber cases when Kyber R3 is dropped
    switch(mode.mode()) {
       case ML_KEM_Mode::Kyber512_R3:
       case ML_KEM_Mode::Kyber512_90s:
@@ -60,6 +62,7 @@ MlKemConstants::MlKemConstants(ML_KEM_Mode mode) : m_mode(mode) {
          BOTAN_ASSERT_UNREACHABLE();
    }
 
+      // TODO(Botan4) remove these when Kyber R3 is dropped
 #ifdef BOTAN_HAS_KYBER_90S
    if(mode.is_kyber_round3() && mode.is_90s()) {
       m_symmetric_primitives = std::make_unique<Kyber_90s_Symmetric_Primitives>();
@@ -84,6 +87,7 @@ MlKemConstants::MlKemConstants(ML_KEM_Mode mode) : m_mode(mode) {
       static_cast<uint32_t>(m_polynomial_vector_bytes + public_key_bytes() + PUBLIC_KEY_HASH_BYTES + SEED_BYTES);
    m_seed_private_key_bytes = 2 * SEED_BYTES;
 
+   // TODO(Botan4) remove this check when Kyber R3 is dropped
    if(!m_symmetric_primitives) {
       throw Not_Implemented("requested Kyber mode is not enabled in this build");
    }

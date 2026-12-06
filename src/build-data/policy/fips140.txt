@@ -154,6 +154,7 @@ mce
 rfc6979
 dilithium_round3
 dilithium_aes
+# TODO(Botan4) remove these when Kyber R3 is dropped
 kyber_round3
 kyber_90s
 frodokem

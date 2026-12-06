@@ -63,7 +63,7 @@ using MlKemHashedPublicKey = Strong<std::vector<uint8_t>, struct MlKemHashedPubl
 using MlKemCompressedCiphertext = Strong<std::vector<uint8_t>, struct MlKemCompressedCiphertext_>;
 
 /// Hash of the compressed and serialized ciphertext value
-/// TODO: Remove this once Kyber-R3 is removed
+/// TODO(Botan4) remove this when Kyber R3 is dropped
 using KyberHashedCiphertext = Strong<std::vector<uint8_t>, struct KyberHashedCiphertext_>;
 
 /// Variant value of either a MlKemSeedSigma or a MlKemEncryptionRandomness

@@ -2826,6 +2826,8 @@ int botan_pubkey_load_ml_dsa(botan_pubkey_t* key, const uint8_t pubkey[], size_t
 * Note that Kyber R3 support is somewhat deprecated and may be removed in a
 * future major release. Using the final ML-KEM is highly recommended in any new
 * system.
+*
+* TODO(Botan4) remove these functions when Kyber R3 is dropped
 */
 
 /**
