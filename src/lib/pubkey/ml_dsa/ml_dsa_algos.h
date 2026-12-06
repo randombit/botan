@@ -18,18 +18,18 @@
 
 namespace Botan {
 
-class DilithiumBatchXOF;
+class MlDsaBatchXOF;
 
 }
 
-namespace Botan::Dilithium_Algos {
+namespace Botan::ML_DSA_Algos {
 
-DilithiumInternalKeypair expand_keypair(DilithiumSeedRandomness xi, DilithiumConstants mode);
+MlDsaInternalKeypair expand_keypair(MlDsaSeedRandomness xi, MlDsaConstants mode);
 
-DilithiumPolyMatNTT expand_A(StrongSpan<const DilithiumSeedRho> rho, const DilithiumConstants& mode);
+MlDsaPolyMatNTT expand_A(StrongSpan<const MlDsaSeedRho> rho, const MlDsaConstants& mode);
 
-std::pair<DilithiumPolyVec, DilithiumPolyVec> expand_s(StrongSpan<const DilithiumSeedRhoPrime> rhoprime,
-                                                       const DilithiumConstants& mode);
+std::pair<MlDsaPolyVec, MlDsaPolyVec> expand_s(StrongSpan<const MlDsaSeedRhoPrime> rhoprime,
+                                               const MlDsaConstants& mode);
 
 /**
  * NIST FIPS 204, Algorithm 34 (ExpandMask)
@@ -40,7 +40,7 @@ std::pair<DilithiumPolyVec, DilithiumPolyVec> expand_s(StrongSpan<const Dilithiu
  */
 class Mask_Expander final {
    public:
-      Mask_Expander(StrongSpan<const DilithiumSeedRhoPrime> rhoprime, const DilithiumConstants& mode);
+      Mask_Expander(StrongSpan<const MlDsaSeedRhoPrime> rhoprime, const MlDsaConstants& mode);
       ~Mask_Expander();
 
       Mask_Expander(const Mask_Expander&) = delete;
@@ -48,47 +48,47 @@ class Mask_Expander final {
       Mask_Expander(Mask_Expander&&) = delete;
       Mask_Expander& operator=(Mask_Expander&&) = delete;
 
-      DilithiumPolyVec expand_mask(uint16_t nonce, const DilithiumConstants& mode);
+      MlDsaPolyVec expand_mask(uint16_t nonce, const MlDsaConstants& mode);
 
    private:
-      std::unique_ptr<DilithiumBatchXOF> m_xof;
+      std::unique_ptr<MlDsaBatchXOF> m_xof;
       secure_vector<uint8_t> m_buffer;
       std::vector<uint16_t> m_nonces;
       std::vector<std::span<uint8_t>> m_outputs;
 };
 
-DilithiumSerializedCommitment encode_commitment(const DilithiumPolyVec& w1, const DilithiumConstants& mode);
+MlDsaSerializedCommitment encode_commitment(const MlDsaPolyVec& w1, const MlDsaConstants& mode);
 
-DilithiumPoly sample_in_ball(StrongSpan<const DilithiumCommitmentHash> seed, const DilithiumConstants& mode);
+MlDsaPoly sample_in_ball(StrongSpan<const MlDsaCommitmentHash> seed, const MlDsaConstants& mode);
 
-std::optional<std::tuple<DilithiumCommitmentHash, DilithiumPolyVec, DilithiumPolyVec>> decode_signature(
-   StrongSpan<const DilithiumSerializedSignature> sig, const DilithiumConstants& mode);
+std::optional<std::tuple<MlDsaCommitmentHash, MlDsaPolyVec, MlDsaPolyVec>> decode_signature(
+   StrongSpan<const MlDsaSerializedSignature> sig, const MlDsaConstants& mode);
 
-DilithiumSerializedSignature encode_signature(StrongSpan<const DilithiumCommitmentHash> c,
-                                              const DilithiumPolyVec& response,
-                                              const DilithiumPolyVec& hint,
-                                              const DilithiumConstants& mode);
+MlDsaSerializedSignature encode_signature(StrongSpan<const MlDsaCommitmentHash> c,
+                                          const MlDsaPolyVec& response,
+                                          const MlDsaPolyVec& hint,
+                                          const MlDsaConstants& mode);
 
-DilithiumSerializedPublicKey encode_public_key(StrongSpan<const DilithiumSeedRho> rho,
-                                               const DilithiumPolyVec& t1,
-                                               const DilithiumConstants& mode);
+MlDsaSerializedPublicKey encode_public_key(StrongSpan<const MlDsaSeedRho> rho,
+                                           const MlDsaPolyVec& t1,
+                                           const MlDsaConstants& mode);
 
-std::pair<DilithiumSeedRho, DilithiumPolyVec> decode_public_key(StrongSpan<const DilithiumSerializedPublicKey> pk,
-                                                                const DilithiumConstants& mode);
-DilithiumSerializedPrivateKey encode_keypair(const DilithiumInternalKeypair& keypair);
+std::pair<MlDsaSeedRho, MlDsaPolyVec> decode_public_key(StrongSpan<const MlDsaSerializedPublicKey> pk,
+                                                        const MlDsaConstants& mode);
+MlDsaSerializedPrivateKey encode_keypair(const MlDsaInternalKeypair& keypair);
 
-DilithiumInternalKeypair decode_keypair(StrongSpan<const DilithiumSerializedPrivateKey> sk, DilithiumConstants mode);
+MlDsaInternalKeypair decode_keypair(StrongSpan<const MlDsaSerializedPrivateKey> sk, MlDsaConstants mode);
 
-std::pair<DilithiumPolyVec, DilithiumPolyVec> power2round(const DilithiumPolyVec& vec);
+std::pair<MlDsaPolyVec, MlDsaPolyVec> power2round(const MlDsaPolyVec& vec);
 
-std::pair<DilithiumPolyVec, DilithiumPolyVec> decompose(const DilithiumPolyVec& vec, const DilithiumConstants& mode);
+std::pair<MlDsaPolyVec, MlDsaPolyVec> decompose(const MlDsaPolyVec& vec, const MlDsaConstants& mode);
 
-DilithiumPolyVec make_hint(const DilithiumPolyVec& z, const DilithiumPolyVec& r, const DilithiumConstants& mode);
+MlDsaPolyVec make_hint(const MlDsaPolyVec& z, const MlDsaPolyVec& r, const MlDsaConstants& mode);
 
-void use_hint(DilithiumPolyVec& vec, const DilithiumPolyVec& hints, const DilithiumConstants& mode);
+void use_hint(MlDsaPolyVec& vec, const MlDsaPolyVec& hints, const MlDsaConstants& mode);
 
-bool infinity_norm_within_bound(const DilithiumPolyVec& vec, size_t bound);
+bool infinity_norm_within_bound(const MlDsaPolyVec& vec, size_t bound);
 
-}  // namespace Botan::Dilithium_Algos
+}  // namespace Botan::ML_DSA_Algos
 
 #endif

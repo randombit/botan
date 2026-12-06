@@ -21,15 +21,15 @@ class RandomNumberGenerator;
 
 /**
  * Wrapper type for the H() function calculating the message representative for
- * the Dilithium signature scheme. This wrapper may be used multiple times.
+ * the ML-DSA signature scheme. This wrapper may be used multiple times.
  *
  * Namely: mu = H(tr || M)
  */
-class DilithiumMessageHash /* NOLINT(*-special-member-functions) */ {
+class ML_DSA_MessageHash_Base /* NOLINT(*-special-member-functions) */ {
    public:
-      explicit DilithiumMessageHash(DilithiumHashedPublicKey tr, std::span<const uint8_t> user_context = {});
+      explicit ML_DSA_MessageHash_Base(MlDsaHashedPublicKey tr, std::span<const uint8_t> user_context = {});
 
-      virtual ~DilithiumMessageHash();
+      virtual ~ML_DSA_MessageHash_Base();
 
       std::string name() const;
 
@@ -50,10 +50,10 @@ class DilithiumMessageHash /* NOLINT(*-special-member-functions) */ {
          m_shake->update(data);
       }
 
-      DilithiumMessageRepresentative final() {
+      MlDsaMessageRepresentative final() {
          ensure_started();
          const scoped_cleanup clean([this]() { clear(); });
-         return m_shake->output<DilithiumMessageRepresentative>(DilithiumConstants::MESSAGE_HASH_BYTES);
+         return m_shake->output<MlDsaMessageRepresentative>(MlDsaConstants::MESSAGE_HASH_BYTES);
       }
 
    private:
@@ -70,7 +70,7 @@ class DilithiumMessageHash /* NOLINT(*-special-member-functions) */ {
       }
 
    private:
-      DilithiumHashedPublicKey m_tr;
+      MlDsaHashedPublicKey m_tr;
       std::vector<uint8_t> m_user_context;
       bool m_was_started = false;
       std::unique_ptr<XOF> m_shake;
@@ -81,9 +81,9 @@ class DilithiumMessageHash /* NOLINT(*-special-member-functions) */ {
 * reusable across multiple batch calls within a single operation
 * (e.g. the iterations of the signing rejection loop).
 */
-class DilithiumBatchXOF /* NOLINT(*-special-member-functions) */ {
+class MlDsaBatchXOF /* NOLINT(*-special-member-functions) */ {
    public:
-      virtual ~DilithiumBatchXOF() = default;
+      virtual ~MlDsaBatchXOF() = default;
 
       /// Fills outputs[i] with the leading XOF output for nonces[i]
       virtual void output(std::span<std::span<uint8_t>> outputs, std::span<const uint16_t> nonces) const = 0;
@@ -95,9 +95,9 @@ class DilithiumBatchXOF /* NOLINT(*-special-member-functions) */ {
 * was not standardized in the FIPS 204; ML-DSA always uses SHAKE. Once we decide
 * to remove the AES variant, this can be removed.
 */
-class DilithiumXOF /* NOLINT(*-special-member-functions) */ {
+class MlDsaXOF /* NOLINT(*-special-member-functions) */ {
    public:
-      virtual ~DilithiumXOF() = default;
+      virtual ~MlDsaXOF() = default;
 
       virtual std::unique_ptr<XOF> XOF128(std::span<const uint8_t> seed, uint16_t nonce) const = 0;
       virtual std::unique_ptr<XOF> XOF256(std::span<const uint8_t> seed, uint16_t nonce) const = 0;
@@ -107,8 +107,8 @@ class DilithiumXOF /* NOLINT(*-special-member-functions) */ {
       * @p output_bytes per lane. The default falls back to scalar
       * XOF256 invocations.
       */
-      virtual std::unique_ptr<DilithiumBatchXOF> XOF256_batch_context(std::span<const uint8_t> seed,
-                                                                      size_t output_bytes) const;
+      virtual std::unique_ptr<MlDsaBatchXOF> XOF256_batch_context(std::span<const uint8_t> seed,
+                                                                  size_t output_bytes) const;
 
       /**
       * Batched variant of XOF128: fills outputs[i] with the leading XOF
@@ -142,37 +142,37 @@ class DilithiumXOF /* NOLINT(*-special-member-functions) */ {
 * Adapter class that uses polymorphy to distinguish
 * Dilithium "common" from Dilithium "AES" modes.
 */
-class Dilithium_Symmetric_Primitives_Base {
+class ML_DSA_Symmetric_Primitives_Base {
    protected:
-      Dilithium_Symmetric_Primitives_Base(const DilithiumConstants& mode, std::unique_ptr<DilithiumXOF> xof_adapter);
+      ML_DSA_Symmetric_Primitives_Base(const MlDsaConstants& mode, std::unique_ptr<MlDsaXOF> xof_adapter);
 
    public:
-      static std::unique_ptr<Dilithium_Symmetric_Primitives_Base> create(const DilithiumConstants& mode);
+      static std::unique_ptr<ML_DSA_Symmetric_Primitives_Base> create(const MlDsaConstants& mode);
 
-      virtual ~Dilithium_Symmetric_Primitives_Base() = default;
-      Dilithium_Symmetric_Primitives_Base(const Dilithium_Symmetric_Primitives_Base&) = delete;
-      Dilithium_Symmetric_Primitives_Base& operator=(const Dilithium_Symmetric_Primitives_Base&) = delete;
-      Dilithium_Symmetric_Primitives_Base(Dilithium_Symmetric_Primitives_Base&&) = delete;
-      Dilithium_Symmetric_Primitives_Base& operator=(Dilithium_Symmetric_Primitives_Base&&) = delete;
+      virtual ~ML_DSA_Symmetric_Primitives_Base() = default;
+      ML_DSA_Symmetric_Primitives_Base(const ML_DSA_Symmetric_Primitives_Base&) = delete;
+      ML_DSA_Symmetric_Primitives_Base& operator=(const ML_DSA_Symmetric_Primitives_Base&) = delete;
+      ML_DSA_Symmetric_Primitives_Base(ML_DSA_Symmetric_Primitives_Base&&) = delete;
+      ML_DSA_Symmetric_Primitives_Base& operator=(ML_DSA_Symmetric_Primitives_Base&&) = delete;
 
-      virtual std::unique_ptr<DilithiumMessageHash> get_message_hash(DilithiumHashedPublicKey tr,
-                                                                     std::span<const uint8_t> user_context) const {
-         return std::make_unique<DilithiumMessageHash>(std::move(tr), user_context);
+      virtual std::unique_ptr<ML_DSA_MessageHash_Base> get_message_hash(MlDsaHashedPublicKey tr,
+                                                                        std::span<const uint8_t> user_context) const {
+         return std::make_unique<ML_DSA_MessageHash_Base>(std::move(tr), user_context);
       }
 
       /// Computes the private random seed rho prime used for signing
       /// if a @p rng is given, the seed is randomized
-      virtual DilithiumSeedRhoPrime H_maybe_randomized(
-         StrongSpan<const DilithiumSigningSeedK> k,
-         StrongSpan<const DilithiumMessageRepresentative> mu,
+      virtual MlDsaSeedRhoPrime H_maybe_randomized(
+         StrongSpan<const MlDsaSigningSeedK> k,
+         StrongSpan<const MlDsaMessageRepresentative> mu,
          std::optional<std::reference_wrapper<RandomNumberGenerator>> rng) const = 0;
 
-      DilithiumHashedPublicKey H(StrongSpan<const DilithiumSerializedPublicKey> pk) const {
-         return H_256<DilithiumHashedPublicKey>(m_public_key_hash_bytes, pk);
+      MlDsaHashedPublicKey H(StrongSpan<const MlDsaSerializedPublicKey> pk) const {
+         return H_256<MlDsaHashedPublicKey>(m_public_key_hash_bytes, pk);
       }
 
-      std::tuple<DilithiumSeedRho, DilithiumSeedRhoPrime, DilithiumSigningSeedK> H(
-         StrongSpan<const DilithiumSeedRandomness> seed) const {
+      std::tuple<MlDsaSeedRho, MlDsaSeedRhoPrime, MlDsaSigningSeedK> H(
+         StrongSpan<const MlDsaSeedRandomness> seed) const {
          auto xof = XOF::create_or_throw("SHAKE-256");
          xof->update(seed);
          if(auto domsep = seed_expansion_domain_separator()) {
@@ -182,50 +182,50 @@ class Dilithium_Symmetric_Primitives_Base {
          // Note: The order of invocations in an initializer list is not
          //       guaranteed by the C++ standard. Hence, we have to store the
          //       results in variables to ensure the correct order of execution.
-         auto rho = xof->output<DilithiumSeedRho>(DilithiumConstants::SEED_RHO_BYTES);
-         auto rhoprime = xof->output<DilithiumSeedRhoPrime>(DilithiumConstants::SEED_RHOPRIME_BYTES);
-         auto k = xof->output<DilithiumSigningSeedK>(DilithiumConstants::SEED_SIGNING_KEY_BYTES);
+         auto rho = xof->output<MlDsaSeedRho>(MlDsaConstants::SEED_RHO_BYTES);
+         auto rhoprime = xof->output<MlDsaSeedRhoPrime>(MlDsaConstants::SEED_RHOPRIME_BYTES);
+         auto k = xof->output<MlDsaSigningSeedK>(MlDsaConstants::SEED_SIGNING_KEY_BYTES);
 
          return {std::move(rho), std::move(rhoprime), std::move(k)};
       }
 
-      DilithiumCommitmentHash H(StrongSpan<const DilithiumMessageRepresentative> mu,
-                                StrongSpan<const DilithiumSerializedCommitment> w1) const {
-         return H_256<DilithiumCommitmentHash>(m_commitment_hash_length_bytes, mu, w1);
+      MlDsaCommitmentHash H(StrongSpan<const MlDsaMessageRepresentative> mu,
+                            StrongSpan<const MlDsaSerializedCommitment> w1) const {
+         return H_256<MlDsaCommitmentHash>(m_commitment_hash_length_bytes, mu, w1);
       }
 
-      std::unique_ptr<XOF> H(StrongSpan<const DilithiumCommitmentHash> seed) const {
+      std::unique_ptr<XOF> H(StrongSpan<const MlDsaCommitmentHash> seed) const {
          auto xof = XOF::create_or_throw("SHAKE-256");
          xof->update(truncate_commitment_hash(seed));
          return xof;
       }
 
-      std::unique_ptr<XOF> H(StrongSpan<const DilithiumSeedRho> seed, uint16_t nonce) const {
+      std::unique_ptr<XOF> H(StrongSpan<const MlDsaSeedRho> seed, uint16_t nonce) const {
          return m_xof_adapter->XOF128(seed, nonce);
       }
 
-      std::unique_ptr<XOF> H(StrongSpan<const DilithiumSeedRhoPrime> seed, uint16_t nonce) const {
+      std::unique_ptr<XOF> H(StrongSpan<const MlDsaSeedRhoPrime> seed, uint16_t nonce) const {
          return m_xof_adapter->XOF256(seed, nonce);
       }
 
       /// Batched variant of H(seed, nonce): outputs[i] receives the leading
       /// XOF output for nonces[i]
       void H_batch(std::span<std::span<uint8_t>> outputs,
-                   StrongSpan<const DilithiumSeedRho> seed,
+                   StrongSpan<const MlDsaSeedRho> seed,
                    std::span<const uint16_t> nonces) const {
          m_xof_adapter->XOF128_batch(outputs, seed, nonces);
       }
 
       void H_batch(std::span<std::span<uint8_t>> outputs,
-                   StrongSpan<const DilithiumSeedRhoPrime> seed,
+                   StrongSpan<const MlDsaSeedRhoPrime> seed,
                    std::span<const uint16_t> nonces) const {
          m_xof_adapter->XOF256_batch(outputs, seed, nonces);
       }
 
       /// Reusable batched variant of H(seed, nonce) bound to @p seed,
       /// producing @p output_bytes per lane
-      std::unique_ptr<DilithiumBatchXOF> H_batch_context(StrongSpan<const DilithiumSeedRhoPrime> seed,
-                                                         size_t output_bytes) const {
+      std::unique_ptr<MlDsaBatchXOF> H_batch_context(StrongSpan<const MlDsaSeedRhoPrime> seed,
+                                                     size_t output_bytes) const {
          return m_xof_adapter->XOF256_batch_context(seed, output_bytes);
       }
 
@@ -235,8 +235,8 @@ class Dilithium_Symmetric_Primitives_Base {
        * to the correct length. This is a customization point to enable support
        * for the final ML-DSA standard.
        */
-      virtual StrongSpan<const DilithiumCommitmentHash> truncate_commitment_hash(
-         StrongSpan<const DilithiumCommitmentHash> seed) const = 0;
+      virtual StrongSpan<const MlDsaCommitmentHash> truncate_commitment_hash(
+         StrongSpan<const MlDsaCommitmentHash> seed) const = 0;
 
       /**
        * Creates the domain separator for the initial seed expansion.
@@ -257,7 +257,7 @@ class Dilithium_Symmetric_Primitives_Base {
       size_t m_public_key_hash_bytes;
       ML_DSA_Mode m_mode;
 
-      std::unique_ptr<DilithiumXOF> m_xof_adapter;
+      std::unique_ptr<MlDsaXOF> m_xof_adapter;
 };
 
 }  // namespace Botan

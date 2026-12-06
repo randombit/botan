@@ -29,7 +29,7 @@
 #include <algorithm>
 #include <utility>
 
-namespace Botan::Dilithium_Algos {
+namespace Botan::ML_DSA_Algos {
 
 namespace {
 
@@ -42,22 +42,22 @@ constexpr auto is_negative_mask(T x) {
    return CT::Mask<unsigned_T>::expand_top_bit(static_cast<unsigned_T>(x));
 }
 
-template <DilithiumConstants::T b>
-constexpr std::make_unsigned_t<DilithiumConstants::T> map_range(DilithiumConstants::T c) {
+template <MlDsaConstants::T b>
+constexpr std::make_unsigned_t<MlDsaConstants::T> map_range(MlDsaConstants::T c) {
    // NIST FIPS 204, Algorithm 17 (BitPack)
    //   c is in range [-a, b] and must be mapped to [0, a + b] as follows:
    BOTAN_DEBUG_ASSERT(b - c >= 0);
    return b - c;
 }
 
-template <DilithiumConstants::T b>
-constexpr DilithiumConstants::T unmap_range(std::make_unsigned_t<DilithiumConstants::T> c) {
+template <MlDsaConstants::T b>
+constexpr MlDsaConstants::T unmap_range(std::make_unsigned_t<MlDsaConstants::T> c) {
    // NIST FIPS 204, Algorithm 19 (BitUnpack)
    //   c is in range [0, a + b] and must be mapped to [-a, b] as follows:
-   return static_cast<DilithiumConstants::T>(b - c);
+   return static_cast<MlDsaConstants::T>(b - c);
 }
 
-template <DilithiumConstants::T a, DilithiumConstants::T b, CRYSTALS::crystals_trait PolyTrait, CRYSTALS::Domain D>
+template <MlDsaConstants::T a, MlDsaConstants::T b, CRYSTALS::crystals_trait PolyTrait, CRYSTALS::Domain D>
 constexpr void poly_pack(const CRYSTALS::Polynomial<PolyTrait, D>& p, BufferStuffer& stuffer) {
    if constexpr(a == 0) {
       // If `a` is 0, we assume SimpleBitPack (Algorithm 16) where the
@@ -70,8 +70,8 @@ constexpr void poly_pack(const CRYSTALS::Polynomial<PolyTrait, D>& p, BufferStuf
    }
 }
 
-template <DilithiumConstants::T a,
-          DilithiumConstants::T b,
+template <MlDsaConstants::T a,
+          MlDsaConstants::T b,
           CRYSTALS::byte_source ByteSourceT,
           CRYSTALS::crystals_trait PolyTrait,
           CRYSTALS::Domain D>
@@ -100,8 +100,8 @@ constexpr void poly_unpack(CRYSTALS::Polynomial<PolyTrait, D>& p, ByteSourceT& g
  * NIST FIPS 204, Algorithm 16 (SimpleBitPack)
  * (for a = 2^(bitlen(q-1)-d) - 1)
  */
-void poly_pack_t1(const DilithiumPoly& p, BufferStuffer& stuffer) {
-   constexpr auto b = (1 << (bitlen(DilithiumConstants::Q - 1) - DilithiumConstants::D)) - 1;
+void poly_pack_t1(const MlDsaPoly& p, BufferStuffer& stuffer) {
+   constexpr auto b = (1 << (bitlen(MlDsaConstants::Q - 1) - MlDsaConstants::D)) - 1;
    poly_pack<0, b>(p, stuffer);
 }
 
@@ -109,9 +109,9 @@ void poly_pack_t1(const DilithiumPoly& p, BufferStuffer& stuffer) {
  * NIST FIPS 204, Algorithm 16 (SimpleBitPack)
  * (for a = (q-1)/(2*gamma2-1))
  */
-void poly_pack_w1(const DilithiumPoly& p, BufferStuffer& stuffer, const DilithiumConstants& mode) {
-   using Gamma2 = DilithiumConstants::DilithiumGamma2;
-   const auto calculate_b = [](auto gamma2) { return ((DilithiumConstants::Q - 1) / (2 * gamma2)) - 1; };
+void poly_pack_w1(const MlDsaPoly& p, BufferStuffer& stuffer, const MlDsaConstants& mode) {
+   using Gamma2 = MlDsaConstants::MlDsaGamma2;
+   const auto calculate_b = [](auto gamma2) { return ((MlDsaConstants::Q - 1) / (2 * gamma2)) - 1; };
    switch(mode.gamma2()) {
       case Gamma2::Qminus1DividedBy88:
          return poly_pack<0, calculate_b(Gamma2::Qminus1DividedBy88)>(p, stuffer);
@@ -126,8 +126,8 @@ void poly_pack_w1(const DilithiumPoly& p, BufferStuffer& stuffer, const Dilithiu
  * NIST FIPS 204, Algorithm 17 (BitPack)
  * (for a = -gamma1 - 1, b = gamma1)
  */
-void poly_pack_gamma1(const DilithiumPoly& p, BufferStuffer& stuffer, const DilithiumConstants& mode) {
-   using Gamma1 = DilithiumConstants::DilithiumGamma1;
+void poly_pack_gamma1(const MlDsaPoly& p, BufferStuffer& stuffer, const MlDsaConstants& mode) {
+   using Gamma1 = MlDsaConstants::MlDsaGamma1;
    switch(mode.gamma1()) {
       case Gamma1::ToThe17th:
          return poly_pack<Gamma1::ToThe17th - 1, Gamma1::ToThe17th>(p, stuffer);
@@ -142,8 +142,8 @@ void poly_pack_gamma1(const DilithiumPoly& p, BufferStuffer& stuffer, const Dili
  * NIST FIPS 204, Algorithm 17 (BitPack)
  * (for a = -eta, b = eta)
  */
-void poly_pack_eta(const DilithiumPoly& p, BufferStuffer& stuffer, const DilithiumConstants& mode) {
-   using Eta = DilithiumConstants::DilithiumEta;
+void poly_pack_eta(const MlDsaPoly& p, BufferStuffer& stuffer, const MlDsaConstants& mode) {
+   using Eta = MlDsaConstants::MlDsaEta;
    switch(mode.eta()) {
       case Eta::_2:
          return poly_pack<Eta::_2, Eta::_2>(p, stuffer);
@@ -158,8 +158,8 @@ void poly_pack_eta(const DilithiumPoly& p, BufferStuffer& stuffer, const Dilithi
  * NIST FIPS 204, Algorithm 17 (BitPack)
  * (for a = -2^(d-1) - 1, b = 2^(d-1))
  */
-void poly_pack_t0(const DilithiumPoly& p, BufferStuffer& stuffer) {
-   constexpr auto TwoToTheDminus1 = 1 << (DilithiumConstants::D - 1);
+void poly_pack_t0(const MlDsaPoly& p, BufferStuffer& stuffer) {
+   constexpr auto TwoToTheDminus1 = 1 << (MlDsaConstants::D - 1);
    poly_pack<TwoToTheDminus1 - 1, TwoToTheDminus1>(p, stuffer);
 }
 
@@ -167,8 +167,8 @@ void poly_pack_t0(const DilithiumPoly& p, BufferStuffer& stuffer) {
  * NIST FIPS 204, Algorithm 18 (SimpleBitUnpack)
  * (for a = 2^(bitlen(q-1)-d) - 1)
  */
-void poly_unpack_t1(DilithiumPoly& p, BufferSlicer& slicer) {
-   constexpr auto b = (1 << (bitlen(DilithiumConstants::Q - 1) - DilithiumConstants::D)) - 1;
+void poly_unpack_t1(MlDsaPoly& p, BufferSlicer& slicer) {
+   constexpr auto b = (1 << (bitlen(MlDsaConstants::Q - 1) - MlDsaConstants::D)) - 1;
    // The range of valid output coefficients [0, b] fully covers the encodeable
    // range. Hence, no range check is needed despite this being exposed to
    // potentially untrusted serialized public keys.
@@ -181,8 +181,8 @@ void poly_unpack_t1(DilithiumPoly& p, BufferSlicer& slicer) {
  * (for a = -gamma1 - 1, b = gamma1)
  */
 template <typename ByteSourceT>
-void poly_unpack_gamma1(DilithiumPoly& p, ByteSourceT& byte_source, const DilithiumConstants& mode) {
-   using Gamma1 = DilithiumConstants::DilithiumGamma1;
+void poly_unpack_gamma1(MlDsaPoly& p, ByteSourceT& byte_source, const MlDsaConstants& mode) {
+   using Gamma1 = MlDsaConstants::MlDsaGamma1;
    switch(mode.gamma1()) {
       case Gamma1::ToThe17th:
          return poly_unpack<Gamma1::ToThe17th - 1, Gamma1::ToThe17th>(p, byte_source);
@@ -197,8 +197,8 @@ void poly_unpack_gamma1(DilithiumPoly& p, ByteSourceT& byte_source, const Dilith
  * NIST FIPS 204, Algorithm 19 (BitUnpack)
  * (for a = -eta, b = eta)
  */
-void poly_unpack_eta(DilithiumPoly& p, BufferSlicer& slicer, const DilithiumConstants& mode, bool check_range = false) {
-   using Eta = DilithiumConstants::DilithiumEta;
+void poly_unpack_eta(MlDsaPoly& p, BufferSlicer& slicer, const MlDsaConstants& mode, bool check_range = false) {
+   using Eta = MlDsaConstants::MlDsaEta;
    switch(mode.eta()) {
       case Eta::_2:
          return poly_unpack<Eta::_2, Eta::_2>(p, slicer, check_range);
@@ -213,15 +213,15 @@ void poly_unpack_eta(DilithiumPoly& p, BufferSlicer& slicer, const DilithiumCons
  * NIST FIPS 204, Algorithm 19 (BitUnpack)
  * (for a = -2^(d-1) - 1, b = 2^(d-1))
  */
-void poly_unpack_t0(DilithiumPoly& p, BufferSlicer& slicer) {
-   constexpr auto TwoToTheDminus1 = 1 << (DilithiumConstants::D - 1);
+void poly_unpack_t0(MlDsaPoly& p, BufferSlicer& slicer) {
+   constexpr auto TwoToTheDminus1 = 1 << (MlDsaConstants::D - 1);
    poly_unpack<TwoToTheDminus1 - 1, TwoToTheDminus1>(p, slicer);
 }
 
 /**
  * NIST FIPS 204, Algorithm 20 (HintBitPack)
  */
-void hint_pack(const DilithiumPolyVec& h, BufferStuffer& stuffer, const DilithiumConstants& mode) {
+void hint_pack(const MlDsaPolyVec& h, BufferStuffer& stuffer, const MlDsaConstants& mode) {
    BOTAN_ASSERT_NOMSG(h.size() == mode.k());
    BOTAN_DEBUG_ASSERT(h.ct_validate_value_range(0, 1));
 
@@ -246,11 +246,11 @@ void hint_pack(const DilithiumPolyVec& h, BufferStuffer& stuffer, const Dilithiu
 /**
  * NIST FIPS 204, Algorithm 21 (HintBitUnpack)
  */
-std::optional<DilithiumPolyVec> hint_unpack(BufferSlicer& slicer, const DilithiumConstants& mode) {
+std::optional<MlDsaPolyVec> hint_unpack(BufferSlicer& slicer, const MlDsaConstants& mode) {
    BufferSlicer bit_positions(slicer.take(mode.omega()));
    BufferSlicer offsets(slicer.take(mode.k()));
 
-   DilithiumPolyVec hint(mode.k());
+   MlDsaPolyVec hint(mode.k());
    uint8_t index = 0;
    for(auto& p : hint) {
       const auto end_index = offsets.take_byte();
@@ -303,16 +303,16 @@ std::optional<DilithiumPolyVec> hint_unpack(BufferSlicer& slicer, const Dilithiu
  * TODO(Botan4): This should be refactored after PrivateKey does not inherit
  *               from PublicKey anymore.
  */
-std::pair<DilithiumPolyVec, DilithiumPolyVec> compute_t1_and_t0(const DilithiumPolyMatNTT& A,
-                                                                const DilithiumPolyVec& s1,
-                                                                const DilithiumPolyVec& s2) {
+std::pair<MlDsaPolyVec, MlDsaPolyVec> compute_t1_and_t0(const MlDsaPolyMatNTT& A,
+                                                        const MlDsaPolyVec& s1,
+                                                        const MlDsaPolyVec& s2) {
    auto t_hat = A * ntt(s1.clone());
    t_hat.reduce();
    auto t = inverse_ntt(std::move(t_hat));
    t += s2;
    t.conditional_add_q();
 
-   return Dilithium_Algos::power2round(t);
+   return ML_DSA_Algos::power2round(t);
 }
 
 }  // namespace
@@ -320,10 +320,10 @@ std::pair<DilithiumPolyVec, DilithiumPolyVec> compute_t1_and_t0(const DilithiumP
 /**
  * NIST FIPS 204, Algorithm 22 (pkEncode)
  */
-DilithiumSerializedPublicKey encode_public_key(StrongSpan<const DilithiumSeedRho> rho,
-                                               const DilithiumPolyVec& t1,
-                                               const DilithiumConstants& mode) {
-   DilithiumSerializedPublicKey pk(mode.public_key_bytes());
+MlDsaSerializedPublicKey encode_public_key(StrongSpan<const MlDsaSeedRho> rho,
+                                           const MlDsaPolyVec& t1,
+                                           const MlDsaConstants& mode) {
+   MlDsaSerializedPublicKey pk(mode.public_key_bytes());
    BufferStuffer stuffer(pk);
 
    stuffer.append(rho);
@@ -338,16 +338,16 @@ DilithiumSerializedPublicKey encode_public_key(StrongSpan<const DilithiumSeedRho
 /**
  * NIST FIPS 204, Algorithm 23 (pkDecode)
  */
-std::pair<DilithiumSeedRho, DilithiumPolyVec> decode_public_key(StrongSpan<const DilithiumSerializedPublicKey> pk,
-                                                                const DilithiumConstants& mode) {
+std::pair<MlDsaSeedRho, MlDsaPolyVec> decode_public_key(StrongSpan<const MlDsaSerializedPublicKey> pk,
+                                                        const MlDsaConstants& mode) {
    if(pk.size() != mode.public_key_bytes()) {
       throw Decoding_Error("Dilithium: Invalid public key length");
    }
 
    BufferSlicer slicer(pk);
-   auto rho = slicer.copy<DilithiumSeedRho>(DilithiumConstants::SEED_RHO_BYTES);
+   auto rho = slicer.copy<MlDsaSeedRho>(MlDsaConstants::SEED_RHO_BYTES);
 
-   DilithiumPolyVec t1(mode.k());
+   MlDsaPolyVec t1(mode.k());
    for(auto& p : t1) {
       poly_unpack_t1(p, slicer);
    }
@@ -359,14 +359,14 @@ std::pair<DilithiumSeedRho, DilithiumPolyVec> decode_public_key(StrongSpan<const
 /**
  * NIST FIPS 204, Algorithm 24 (skEncode)
  */
-DilithiumSerializedPrivateKey encode_keypair(const DilithiumInternalKeypair& keypair) {
+MlDsaSerializedPrivateKey encode_keypair(const MlDsaInternalKeypair& keypair) {
    const auto& [pk, sk] = keypair;
    BOTAN_ASSERT_NONNULL(pk);
    BOTAN_ASSERT_NONNULL(sk);
    const auto& mode = sk->mode();
    const auto scope = CT::scoped_poison(*sk);
 
-   DilithiumSerializedPrivateKey serialization(mode.private_key_bytes());
+   MlDsaSerializedPrivateKey serialization(mode.private_key_bytes());
    BufferStuffer stuffer(serialization);
 
    stuffer.append(pk->rho());
@@ -400,7 +400,7 @@ DilithiumSerializedPrivateKey encode_keypair(const DilithiumInternalKeypair& key
  * TODO(Botan4): This should be refactored after PrivateKey does not inherit
  *               from PublicKey anymore.
  */
-DilithiumInternalKeypair decode_keypair(StrongSpan<const DilithiumSerializedPrivateKey> sk, DilithiumConstants mode) {
+MlDsaInternalKeypair decode_keypair(StrongSpan<const MlDsaSerializedPrivateKey> sk, MlDsaConstants mode) {
    const auto scope = CT::scoped_poison(sk);
 
    if(sk.size() != mode.private_key_bytes()) {
@@ -409,21 +409,21 @@ DilithiumInternalKeypair decode_keypair(StrongSpan<const DilithiumSerializedPriv
 
    BufferSlicer slicer(sk);
 
-   auto rho = slicer.copy<DilithiumSeedRho>(DilithiumConstants::SEED_RHO_BYTES);
-   auto K = slicer.copy<DilithiumSigningSeedK>(DilithiumConstants::SEED_SIGNING_KEY_BYTES);
-   const auto tr = slicer.copy<DilithiumHashedPublicKey>(mode.public_key_hash_bytes());
+   auto rho = slicer.copy<MlDsaSeedRho>(MlDsaConstants::SEED_RHO_BYTES);
+   auto K = slicer.copy<MlDsaSigningSeedK>(MlDsaConstants::SEED_SIGNING_KEY_BYTES);
+   const auto tr = slicer.copy<MlDsaHashedPublicKey>(mode.public_key_hash_bytes());
 
-   DilithiumPolyVec s1(mode.l());
+   MlDsaPolyVec s1(mode.l());
    for(auto& p : s1) {
       poly_unpack_eta(p, slicer, mode, true /* check decoded value range */);
    }
 
-   DilithiumPolyVec s2(mode.k());
+   MlDsaPolyVec s2(mode.k());
    for(auto& p : s2) {
       poly_unpack_eta(p, slicer, mode, true /* check decoded value range */);
    }
 
-   DilithiumPolyVec t0(mode.k());
+   MlDsaPolyVec t0(mode.k());
    for(auto& p : t0) {
       poly_unpack_t0(p, slicer);
    }
@@ -441,14 +441,14 @@ DilithiumInternalKeypair decode_keypair(StrongSpan<const DilithiumSerializedPriv
 
    CT::unpoison(t1);  // part of the public key
 
-   DilithiumInternalKeypair keypair{
-      std::make_shared<Dilithium_PublicKeyInternal>(mode, std::move(rho), std::move(t1)),
-      std::make_shared<Dilithium_PrivateKeyInternal>(std::move(mode),
-                                                     std::nullopt,  // decoding cannot recover the private seed
-                                                     std::move(K),
-                                                     std::move(s1),
-                                                     std::move(s2),
-                                                     std::move(t0)),
+   MlDsaInternalKeypair keypair{
+      std::make_shared<ML_DSA_PublicKeyInternal>(mode, std::move(rho), std::move(t1)),
+      std::make_shared<ML_DSA_PrivateKeyInternal>(std::move(mode),
+                                                  std::nullopt,  // decoding cannot recover the private seed
+                                                  std::move(K),
+                                                  std::move(s1),
+                                                  std::move(s2),
+                                                  std::move(t0)),
    };
 
    CT::unpoison(tr);  // hash of the public key
@@ -471,11 +471,11 @@ DilithiumInternalKeypair decode_keypair(StrongSpan<const DilithiumSerializedPriv
 /**
  * NIST FIPS 204, Algorithm 26 (sigEncode)
  */
-DilithiumSerializedSignature encode_signature(StrongSpan<const DilithiumCommitmentHash> c,
-                                              const DilithiumPolyVec& response,
-                                              const DilithiumPolyVec& hint,
-                                              const DilithiumConstants& mode) {
-   DilithiumSerializedSignature sig(mode.signature_bytes());
+MlDsaSerializedSignature encode_signature(StrongSpan<const MlDsaCommitmentHash> c,
+                                          const MlDsaPolyVec& response,
+                                          const MlDsaPolyVec& hint,
+                                          const MlDsaConstants& mode) {
+   MlDsaSerializedSignature sig(mode.signature_bytes());
    BufferStuffer stuffer(sig);
 
    stuffer.append(c);
@@ -490,14 +490,14 @@ DilithiumSerializedSignature encode_signature(StrongSpan<const DilithiumCommitme
 /**
  * NIST FIPS 204, Algorithm 27 (sigDecode)
  */
-std::optional<std::tuple<DilithiumCommitmentHash, DilithiumPolyVec, DilithiumPolyVec>> decode_signature(
-   StrongSpan<const DilithiumSerializedSignature> sig, const DilithiumConstants& mode) {
+std::optional<std::tuple<MlDsaCommitmentHash, MlDsaPolyVec, MlDsaPolyVec>> decode_signature(
+   StrongSpan<const MlDsaSerializedSignature> sig, const MlDsaConstants& mode) {
    BufferSlicer slicer(sig);
    BOTAN_ASSERT_NOMSG(slicer.remaining() == mode.signature_bytes());
 
-   auto commitment_hash = slicer.copy<DilithiumCommitmentHash>(mode.commitment_hash_full_bytes());
+   auto commitment_hash = slicer.copy<MlDsaCommitmentHash>(mode.commitment_hash_full_bytes());
 
-   DilithiumPolyVec response(mode.l());
+   MlDsaPolyVec response(mode.l());
    for(auto& p : response) {
       poly_unpack_gamma1(p, slicer, mode);
    }
@@ -515,8 +515,8 @@ std::optional<std::tuple<DilithiumCommitmentHash, DilithiumPolyVec, DilithiumPol
 /**
  * NIST FIPS 204, Algorithm 28 (w1Encode)
  */
-DilithiumSerializedCommitment encode_commitment(const DilithiumPolyVec& w1, const DilithiumConstants& mode) {
-   DilithiumSerializedCommitment commitment(mode.serialized_commitment_bytes());
+MlDsaSerializedCommitment encode_commitment(const MlDsaPolyVec& w1, const MlDsaConstants& mode) {
+   MlDsaSerializedCommitment commitment(mode.serialized_commitment_bytes());
    BufferStuffer stuffer(commitment);
 
    for(const auto& p : w1) {
@@ -529,12 +529,12 @@ DilithiumSerializedCommitment encode_commitment(const DilithiumPolyVec& w1, cons
 /**
  * NIST FIPS 204, Algorithm 29 (SampleInBall)
  */
-DilithiumPoly sample_in_ball(StrongSpan<const DilithiumCommitmentHash> seed, const DilithiumConstants& mode) {
+MlDsaPoly sample_in_ball(StrongSpan<const MlDsaCommitmentHash> seed, const MlDsaConstants& mode) {
    // This generator resembles the while loop in the spec.
    auto xof = mode.symmetric_primitives().H(seed);
-   auto bounded_xof = Bounded_XOF<DilithiumConstants::SAMPLE_IN_BALL_XOF_BOUND + 8>(*xof);
+   auto bounded_xof = Bounded_XOF<MlDsaConstants::SAMPLE_IN_BALL_XOF_BOUND + 8>(*xof);
 
-   DilithiumPoly c;
+   MlDsaPoly c;
    uint64_t signs = load_le(bounded_xof.next<8>());
    for(size_t i = c.size() - mode.tau(); i < c.size(); ++i) {
       const auto j = bounded_xof.next_byte([i](uint8_t byte) { return byte <= i; });
@@ -554,31 +554,31 @@ namespace {
 /**
  * NIST FIPS 204, Algorithm 30 (RejNTTPoly)
  */
-void sample_ntt_uniform(StrongSpan<const DilithiumSeedRho> rho,
-                        DilithiumPolyNTT& p,
+void sample_ntt_uniform(StrongSpan<const MlDsaSeedRho> rho,
+                        MlDsaPolyNTT& p,
                         uint16_t nonce,
-                        const DilithiumConstants& mode) {
+                        const MlDsaConstants& mode) {
    /**
     * A generator that returns the next coefficient sampled from the XOF,
     * according to: NIST FIPS 204, Algorithm 14 (CoeffFromThreeBytes).
     */
    auto xof = mode.symmetric_primitives().H(rho, nonce);
-   auto bounded_xof = Bounded_XOF<DilithiumConstants::SAMPLE_NTT_POLY_FROM_XOF_BOUND>(*xof);
+   auto bounded_xof = Bounded_XOF<MlDsaConstants::SAMPLE_NTT_POLY_FROM_XOF_BOUND>(*xof);
 
    for(auto& coeff : p) {
       coeff =
          bounded_xof.next<3>([](const auto bytes) { return make_uint32(0, bytes[2], bytes[1], bytes[0]) & 0x7FFFFF; },
-                             [](const uint32_t z) { return z < DilithiumConstants::Q; });
+                             [](const uint32_t z) { return z < MlDsaConstants::Q; });
    }
 
-   BOTAN_DEBUG_ASSERT(p.ct_validate_value_range(0, DilithiumConstants::Q - 1));
+   BOTAN_DEBUG_ASSERT(p.ct_validate_value_range(0, MlDsaConstants::Q - 1));
 }
 
 /**
  * As above, but sampling from a pre-squeezed XOF output buffer. Returns
  * false if the buffer did not contain enough accepted candidates.
  */
-bool sample_ntt_uniform_from_buffer(DilithiumPolyNTT& p, std::span<const uint8_t> buf) {
+bool sample_ntt_uniform_from_buffer(MlDsaPolyNTT& p, std::span<const uint8_t> buf) {
    size_t pos = 0;
 
    for(auto& coeff : p) {
@@ -588,14 +588,14 @@ bool sample_ntt_uniform_from_buffer(DilithiumPolyNTT& p, std::span<const uint8_t
          }
          const uint32_t z = make_uint32(0, buf[pos + 2], buf[pos + 1], buf[pos]) & 0x7FFFFF;
          pos += 3;
-         if(z < DilithiumConstants::Q) {
+         if(z < MlDsaConstants::Q) {
             coeff = static_cast<int32_t>(z);
             break;
          }
       }
    }
 
-   BOTAN_DEBUG_ASSERT(p.ct_validate_value_range(0, DilithiumConstants::Q - 1));
+   BOTAN_DEBUG_ASSERT(p.ct_validate_value_range(0, MlDsaConstants::Q - 1));
    return true;
 }
 
@@ -604,16 +604,16 @@ bool sample_ntt_uniform_from_buffer(DilithiumPolyNTT& p, std::span<const uint8_t
  *
  * Magic numbers for (b mod 5) are taken from the reference implementation.
  */
-template <DilithiumConstants::DilithiumEta eta>
+template <MlDsaConstants::MlDsaEta eta>
 std::optional<int32_t> coeff_from_halfbyte(uint8_t b) {
    BOTAN_DEBUG_ASSERT(b < 16);
 
-   if constexpr(eta == DilithiumConstants::DilithiumEta::_2) {
+   if constexpr(eta == MlDsaConstants::MlDsaEta::_2) {
       if(CT::driveby_unpoison(b < 15)) {
          b = b - (205U * b >> 10) * 5;  // b = b mod 5
          return 2 - b;
       }
-   } else if constexpr(eta == DilithiumConstants::DilithiumEta::_4) {
+   } else if constexpr(eta == MlDsaConstants::MlDsaEta::_4) {
       if(CT::driveby_unpoison(b < 9)) {
          return 4 - b;
       }
@@ -622,12 +622,12 @@ std::optional<int32_t> coeff_from_halfbyte(uint8_t b) {
    return std::nullopt;
 }
 
-template <DilithiumConstants::DilithiumEta eta>
-void sample_uniform_eta(DilithiumPoly& p, Botan::XOF& xof) {
+template <MlDsaConstants::MlDsaEta eta>
+void sample_uniform_eta(MlDsaPoly& p, Botan::XOF& xof) {
    // A generator that returns the next coefficient sampled from the XOF. As the
    // sampling uses half-bytes, this keeps track of the additionally sampled
    // coefficient as needed.
-   auto next_coeff = [bounded_xof = Bounded_XOF<DilithiumConstants::SAMPLE_POLY_FROM_XOF_BOUND>(xof),
+   auto next_coeff = [bounded_xof = Bounded_XOF<MlDsaConstants::SAMPLE_POLY_FROM_XOF_BOUND>(xof),
                       stashed_coeff = std::optional<int32_t>{}]() mutable -> int32_t {
       if(auto stashed = std::exchange(stashed_coeff, std::nullopt)) {
          return *stashed;
@@ -658,8 +658,8 @@ void sample_uniform_eta(DilithiumPoly& p, Botan::XOF& xof) {
  * As above, but sampling from a pre-squeezed XOF output buffer. Returns
  * false if the buffer did not contain enough accepted candidates.
  */
-template <DilithiumConstants::DilithiumEta eta>
-bool sample_uniform_eta_from_buffer(DilithiumPoly& p, std::span<const uint8_t> buf) {
+template <MlDsaConstants::MlDsaEta eta>
+bool sample_uniform_eta_from_buffer(MlDsaPoly& p, std::span<const uint8_t> buf) {
    size_t pos = 0;
    std::optional<int32_t> stashed_coeff;
 
@@ -695,11 +695,11 @@ bool sample_uniform_eta_from_buffer(DilithiumPoly& p, std::span<const uint8_t> b
 /**
  * NIST FIPS 204, Algorithm 31 (RejBoundedPoly)
  */
-void sample_uniform_eta(StrongSpan<const DilithiumSeedRhoPrime> rhoprime,
-                        DilithiumPoly& p,
+void sample_uniform_eta(StrongSpan<const MlDsaSeedRhoPrime> rhoprime,
+                        MlDsaPoly& p,
                         uint16_t nonce,
-                        const DilithiumConstants& mode) {
-   using Eta = DilithiumConstants::DilithiumEta;
+                        const MlDsaConstants& mode) {
+   using Eta = MlDsaConstants::MlDsaEta;
 
    auto xof = mode.symmetric_primitives().H(rhoprime, nonce);
    switch(mode.eta()) {
@@ -725,8 +725,8 @@ void sample_uniform_eta(StrongSpan<const DilithiumSeedRhoPrime> rhoprime,
  * Lines 5-7 are extracted into a separate function, see above. The key
  * encoding is deferred until the user explicitly invokes the encoding.
  */
-DilithiumInternalKeypair expand_keypair(DilithiumSeedRandomness xi, DilithiumConstants mode) {
-   if(xi.size() != DilithiumConstants::SEED_RANDOMNESS_BYTES) {
+MlDsaInternalKeypair expand_keypair(MlDsaSeedRandomness xi, MlDsaConstants mode) {
+   if(xi.size() != MlDsaConstants::SEED_RANDOMNESS_BYTES) {
       throw Decoding_Error("Invalid ML-DSA seed size");
    }
    const auto& sympriv = mode.symmetric_primitives();
@@ -735,15 +735,15 @@ DilithiumInternalKeypair expand_keypair(DilithiumSeedRandomness xi, DilithiumCon
    auto [rho, rhoprime, K] = sympriv.H(xi);
    CT::unpoison(rho);  // rho is public (seed for the public matrix A)
 
-   const auto A = Dilithium_Algos::expand_A(rho, mode);
-   auto [s1, s2] = Dilithium_Algos::expand_s(rhoprime, mode);
-   auto [t1, t0] = Dilithium_Algos::compute_t1_and_t0(A, s1, s2);
+   const auto A = ML_DSA_Algos::expand_A(rho, mode);
+   auto [s1, s2] = ML_DSA_Algos::expand_s(rhoprime, mode);
+   auto [t1, t0] = ML_DSA_Algos::compute_t1_and_t0(A, s1, s2);
 
    CT::unpoison(t1);  // part of the public key
 
-   DilithiumInternalKeypair keypair{
-      std::make_shared<Dilithium_PublicKeyInternal>(mode, std::move(rho), std::move(t1)),
-      std::make_shared<Dilithium_PrivateKeyInternal>(
+   MlDsaInternalKeypair keypair{
+      std::make_shared<ML_DSA_PublicKeyInternal>(mode, std::move(rho), std::move(t1)),
+      std::make_shared<ML_DSA_PrivateKeyInternal>(
          std::move(mode), std::move(xi), std::move(K), std::move(s1), std::move(s2), std::move(t0)),
    };
 
@@ -758,8 +758,8 @@ DilithiumInternalKeypair expand_keypair(DilithiumSeedRandomness xi, DilithiumCon
  * Note that the actual concatenation of rho, s and r is done downstream
  * in the sampling function.
  */
-DilithiumPolyMatNTT expand_A(StrongSpan<const DilithiumSeedRho> rho, const DilithiumConstants& mode) {
-   DilithiumPolyMatNTT A(mode.k(), mode.l());
+MlDsaPolyMatNTT expand_A(StrongSpan<const MlDsaSeedRho> rho, const MlDsaConstants& mode) {
+   MlDsaPolyMatNTT A(mode.k(), mode.l());
 
    // Pre-squeeze the XOFs of all matrix entries at once, sized so that the
    // rejection sampling loop practically never needs more (280 candidates
@@ -798,11 +798,11 @@ DilithiumPolyMatNTT expand_A(StrongSpan<const DilithiumSeedRho> rho, const Dilit
 /**
  * NIST FIPS 204, Algorithm 33 (ExpandS)
  */
-std::pair<DilithiumPolyVec, DilithiumPolyVec> expand_s(StrongSpan<const DilithiumSeedRhoPrime> rhoprime,
-                                                       const DilithiumConstants& mode) {
-   using Eta = DilithiumConstants::DilithiumEta;
+std::pair<MlDsaPolyVec, MlDsaPolyVec> expand_s(StrongSpan<const MlDsaSeedRhoPrime> rhoprime,
+                                               const MlDsaConstants& mode) {
+   using Eta = MlDsaConstants::MlDsaEta;
 
-   auto result = std::make_pair(DilithiumPolyVec(mode.l()), DilithiumPolyVec(mode.k()));
+   auto result = std::make_pair(MlDsaPolyVec(mode.l()), MlDsaPolyVec(mode.k()));
    auto& [s1, s2] = result;
 
    // Pre-squeeze the XOFs of all polynomials at once, sized so that the
@@ -825,7 +825,7 @@ std::pair<DilithiumPolyVec, DilithiumPolyVec> expand_s(StrongSpan<const Dilithiu
    mode.symmetric_primitives().H_batch(outputs, rhoprime, nonces);
 
    uint16_t nonce = 0;
-   auto sample = [&](DilithiumPoly& p) {
+   auto sample = [&](MlDsaPoly& p) {
       const bool sampled = [&] {
          switch(mode.eta()) {
             case Eta::_2:
@@ -860,8 +860,8 @@ std::pair<DilithiumPolyVec, DilithiumPolyVec> expand_s(StrongSpan<const Dilithiu
 
 namespace {
 
-size_t expand_mask_poly_bytes(const DilithiumConstants& mode) {
-   using Gamma1 = DilithiumConstants::DilithiumGamma1;
+size_t expand_mask_poly_bytes(const MlDsaConstants& mode) {
+   using Gamma1 = MlDsaConstants::MlDsaGamma1;
 
    // Unlike the expansions of A and s1/s2 this does not use rejection
    // sampling, so the XOF output length per polynomial is fixed
@@ -870,7 +870,7 @@ size_t expand_mask_poly_bytes(const DilithiumConstants& mode) {
 
 }  // namespace
 
-Mask_Expander::Mask_Expander(StrongSpan<const DilithiumSeedRhoPrime> rhoprime, const DilithiumConstants& mode) :
+Mask_Expander::Mask_Expander(StrongSpan<const MlDsaSeedRhoPrime> rhoprime, const MlDsaConstants& mode) :
       m_xof(mode.symmetric_primitives().H_batch_context(rhoprime, expand_mask_poly_bytes(mode))),
       m_buffer(mode.l() * expand_mask_poly_bytes(mode)),
       m_nonces(mode.l()),
@@ -883,8 +883,8 @@ Mask_Expander::Mask_Expander(StrongSpan<const DilithiumSeedRhoPrime> rhoprime, c
 
 Mask_Expander::~Mask_Expander() = default;
 
-DilithiumPolyVec Mask_Expander::expand_mask(uint16_t nonce, const DilithiumConstants& mode) {
-   DilithiumPolyVec s(mode.l());
+MlDsaPolyVec Mask_Expander::expand_mask(uint16_t nonce, const MlDsaConstants& mode) {
+   MlDsaPolyVec s(mode.l());
    BOTAN_ASSERT_NOMSG(s.size() == m_outputs.size());
 
    for(size_t i = 0; i < m_nonces.size(); ++i) {
@@ -908,15 +908,15 @@ DilithiumPolyVec Mask_Expander::expand_mask(uint16_t nonce, const DilithiumConst
  * performs the power2round operation on each coefficient in the vector.
  * The actual Algorithm 35 as specified is actually just the inner lambda.
  */
-std::pair<DilithiumPolyVec, DilithiumPolyVec> power2round(const DilithiumPolyVec& vec) {
+std::pair<MlDsaPolyVec, MlDsaPolyVec> power2round(const MlDsaPolyVec& vec) {
    // This procedure is taken verbatim from Dilithium's reference implementation.
-   const auto power2round = [d = DilithiumConstants::D](int32_t r) -> std::pair<int32_t, int32_t> {
+   const auto power2round = [d = MlDsaConstants::D](int32_t r) -> std::pair<int32_t, int32_t> {
       const int32_t r1 = (r + (1 << (d - 1)) - 1) >> d;
       const int32_t r0 = r - (r1 << d);
       return {r1, r0};
    };
 
-   auto result = std::make_pair(DilithiumPolyVec(vec.size()), DilithiumPolyVec(vec.size()));
+   auto result = std::make_pair(MlDsaPolyVec(vec.size()), MlDsaPolyVec(vec.size()));
 
    for(size_t i = 0; i < vec.size(); ++i) {
       for(size_t j = 0; j < vec[i].size(); ++j) {
@@ -936,14 +936,14 @@ namespace {
  * the magic numbers that depend on the values of Q and gamma2 and ensure that
  * this operation is done in constant-time.
  */
-template <DilithiumConstants::DilithiumGamma2 gamma2>
+template <MlDsaConstants::MlDsaGamma2 gamma2>
 std::pair<int32_t, int32_t> decompose(int32_t r) {
    int32_t r1 = (r + 127) >> 7;
 
-   if constexpr(gamma2 == DilithiumConstants::DilithiumGamma2::Qminus1DividedBy32) {
+   if constexpr(gamma2 == MlDsaConstants::MlDsaGamma2::Qminus1DividedBy32) {
       r1 = (r1 * 1025 + (1 << 21)) >> 22;
       r1 &= 15;
-   } else if constexpr(gamma2 == DilithiumConstants::DilithiumGamma2::Qminus1DividedBy88) {
+   } else if constexpr(gamma2 == MlDsaConstants::MlDsaGamma2::Qminus1DividedBy88) {
       r1 = (r1 * 11275 + (1 << 23)) >> 24;
       r1 = is_negative_mask(43 - r1).if_not_set_return(r1);
    }
@@ -951,7 +951,7 @@ std::pair<int32_t, int32_t> decompose(int32_t r) {
    int32_t r0 = r - r1 * 2 * gamma2;
 
    // reduce r0 mod q
-   r0 -= is_negative_mask((DilithiumConstants::Q - 1) / 2 - r0).if_set_return(DilithiumConstants::Q);
+   r0 -= is_negative_mask((MlDsaConstants::Q - 1) / 2 - r0).if_set_return(MlDsaConstants::Q);
 
    return {r1, r0};
 }
@@ -960,9 +960,9 @@ std::pair<int32_t, int32_t> decompose(int32_t r) {
  * This is templated on all possible values of gamma2 to allow for compile-time
  * optimization given the statically known value of gamma2.
  */
-template <DilithiumConstants::DilithiumGamma2 gamma2>
-std::pair<DilithiumPolyVec, DilithiumPolyVec> decompose_all_coefficients(const DilithiumPolyVec& vec) {
-   auto result = std::make_pair(DilithiumPolyVec(vec.size()), DilithiumPolyVec(vec.size()));
+template <MlDsaConstants::MlDsaGamma2 gamma2>
+std::pair<MlDsaPolyVec, MlDsaPolyVec> decompose_all_coefficients(const MlDsaPolyVec& vec) {
+   auto result = std::make_pair(MlDsaPolyVec(vec.size()), MlDsaPolyVec(vec.size()));
 
    for(size_t i = 0; i < vec.size(); ++i) {
       for(size_t j = 0; j < vec[i].size(); ++j) {
@@ -981,8 +981,8 @@ std::pair<DilithiumPolyVec, DilithiumPolyVec> decompose_all_coefficients(const D
  * Algorithms 37 (HighBits) and 38 (LowBits) are not implemented explicitly,
  * simply use the first (HighBits) and second (LowBits) element of the result.
  */
-std::pair<DilithiumPolyVec, DilithiumPolyVec> decompose(const DilithiumPolyVec& vec, const DilithiumConstants& mode) {
-   using Gamma2 = DilithiumConstants::DilithiumGamma2;
+std::pair<MlDsaPolyVec, MlDsaPolyVec> decompose(const MlDsaPolyVec& vec, const MlDsaConstants& mode) {
+   using Gamma2 = MlDsaConstants::MlDsaGamma2;
    switch(mode.gamma2()) {
       case Gamma2::Qminus1DividedBy32:
          return decompose_all_coefficients<Gamma2::Qminus1DividedBy32>(vec);
@@ -1005,11 +1005,11 @@ std::pair<DilithiumPolyVec, DilithiumPolyVec> decompose(const DilithiumPolyVec& 
  * TODO: This is taken from the reference implementation. We should implement it
  *       as specified in the spec, and see if that has any performance impact.
  */
-DilithiumPolyVec make_hint(const DilithiumPolyVec& z, const DilithiumPolyVec& r, const DilithiumConstants& mode) {
+MlDsaPolyVec make_hint(const MlDsaPolyVec& z, const MlDsaPolyVec& r, const MlDsaConstants& mode) {
    BOTAN_DEBUG_ASSERT(z.size() == r.size());
 
    const auto make_hint = [gamma2 = uint32_t(mode.gamma2()),
-                           q_gamma2 = static_cast<uint32_t>(DilithiumConstants::Q) - uint32_t(mode.gamma2())](
+                           q_gamma2 = static_cast<uint32_t>(MlDsaConstants::Q) - uint32_t(mode.gamma2())](
                              int32_t c0, int32_t c1) -> CT::Choice {
       BOTAN_DEBUG_ASSERT(c0 >= 0);
       BOTAN_DEBUG_ASSERT(c1 >= 0);
@@ -1022,7 +1022,7 @@ DilithiumPolyVec make_hint(const DilithiumPolyVec& z, const DilithiumPolyVec& r,
          .as_choice();
    };
 
-   DilithiumPolyVec hint(r.size());
+   MlDsaPolyVec hint(r.size());
 
    for(size_t i = 0; i < r.size(); ++i) {
       for(size_t j = 0; j < r[i].size(); ++j) {
@@ -1041,9 +1041,9 @@ namespace {
  * This is templated on all possible values of gamma2 to allow for compile-time
  * optimization given the statically known value of gamma2.
  */
-template <DilithiumConstants::DilithiumGamma2 gamma2>
-void use_hint_on_coefficients(const DilithiumPolyVec& hints, DilithiumPolyVec& vec) {
-   constexpr auto m = (DilithiumConstants::Q - 1) / (2 * gamma2);
+template <MlDsaConstants::MlDsaGamma2 gamma2>
+void use_hint_on_coefficients(const MlDsaPolyVec& hints, MlDsaPolyVec& vec) {
+   constexpr auto m = (MlDsaConstants::Q - 1) / (2 * gamma2);
 
    auto modulo_m = [](int32_t r1) -> int32_t {
       BOTAN_DEBUG_ASSERT(r1 >= -static_cast<decltype(r1)>(m) && r1 <= static_cast<decltype(r1)>(m));
@@ -1080,12 +1080,12 @@ void use_hint_on_coefficients(const DilithiumPolyVec& hints, DilithiumPolyVec& v
  * for the entire polynomial vector. The specified algorithm is equivalent to
  * the inner lambdas of 'use_hint_with_coefficients'.
  */
-void use_hint(DilithiumPolyVec& vec, const DilithiumPolyVec& hints, const DilithiumConstants& mode) {
+void use_hint(MlDsaPolyVec& vec, const MlDsaPolyVec& hints, const MlDsaConstants& mode) {
    BOTAN_DEBUG_ASSERT(hints.size() == vec.size());
    BOTAN_DEBUG_ASSERT(hints.ct_validate_value_range(0, 1));
-   BOTAN_DEBUG_ASSERT(vec.ct_validate_value_range(0, DilithiumConstants::Q - 1));
+   BOTAN_DEBUG_ASSERT(vec.ct_validate_value_range(0, MlDsaConstants::Q - 1));
 
-   using Gamma2 = DilithiumConstants::DilithiumGamma2;
+   using Gamma2 = MlDsaConstants::MlDsaGamma2;
    switch(mode.gamma2()) {
       case Gamma2::Qminus1DividedBy32:
          use_hint_on_coefficients<Gamma2::Qminus1DividedBy32>(hints, vec);
@@ -1095,11 +1095,11 @@ void use_hint(DilithiumPolyVec& vec, const DilithiumPolyVec& hints, const Dilith
          break;
    }
 
-   BOTAN_DEBUG_ASSERT(vec.ct_validate_value_range(0, (DilithiumConstants::Q - 1) / (2 * mode.gamma2())));
+   BOTAN_DEBUG_ASSERT(vec.ct_validate_value_range(0, (MlDsaConstants::Q - 1) / (2 * mode.gamma2())));
 }
 
-bool infinity_norm_within_bound(const DilithiumPolyVec& vec, size_t bound) {
-   BOTAN_DEBUG_ASSERT(bound <= (DilithiumConstants::Q - 1) / 8);
+bool infinity_norm_within_bound(const MlDsaPolyVec& vec, size_t bound) {
+   BOTAN_DEBUG_ASSERT(bound <= (MlDsaConstants::Q - 1) / 8);
 
    // It is ok to leak which coefficient violates the bound as the probability
    // for each coefficient is independent of secret data but we must not leak
@@ -1116,4 +1116,4 @@ bool infinity_norm_within_bound(const DilithiumPolyVec& vec, size_t bound) {
    return true;
 }
 
-}  // namespace Botan::Dilithium_Algos
+}  // namespace Botan::ML_DSA_Algos

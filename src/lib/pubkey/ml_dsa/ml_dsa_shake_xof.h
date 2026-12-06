@@ -13,16 +13,16 @@
 
 namespace Botan {
 
-class DilithiumShakeXOF final : public DilithiumXOF {
+class MlDsaShakeXOF final : public MlDsaXOF {
    public:
-      DilithiumShakeXOF() = default;
+      MlDsaShakeXOF() = default;
 
-      ~DilithiumShakeXOF() override;
+      ~MlDsaShakeXOF() override;
 
-      DilithiumShakeXOF(const DilithiumShakeXOF& other) = delete;
-      DilithiumShakeXOF(DilithiumShakeXOF&& other) = delete;
-      DilithiumShakeXOF& operator=(const DilithiumShakeXOF& other) = delete;
-      DilithiumShakeXOF& operator=(DilithiumShakeXOF&& other) = delete;
+      MlDsaShakeXOF(const MlDsaShakeXOF& other) = delete;
+      MlDsaShakeXOF(MlDsaShakeXOF&& other) = delete;
+      MlDsaShakeXOF& operator=(const MlDsaShakeXOF& other) = delete;
+      MlDsaShakeXOF& operator=(MlDsaShakeXOF&& other) = delete;
 
       std::unique_ptr<XOF> XOF128(std::span<const uint8_t> seed, uint16_t nonce) const override {
          return createXOF("SHAKE-128", seed, nonce);
@@ -44,8 +44,8 @@ class DilithiumShakeXOF final : public DilithiumXOF {
          xof_batch("SHAKE-256", outputs, seed, nonces);
       }
 
-      std::unique_ptr<DilithiumBatchXOF> XOF256_batch_context(std::span<const uint8_t> seed,
-                                                              size_t output_bytes) const override;
+      std::unique_ptr<MlDsaBatchXOF> XOF256_batch_context(std::span<const uint8_t> seed,
+                                                          size_t output_bytes) const override;
 
    private:
       static std::unique_ptr<Botan::XOF> createXOF(std::string_view name,

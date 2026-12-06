@@ -17,40 +17,37 @@
 
 namespace Botan {
 
-class Dilithium_Expanded_Keypair_Codec final : public Dilithium_Keypair_Codec {
+class Dilithium_Expanded_Keypair_Codec final : public ML_DSA_Keypair_Codec {
    public:
-      secure_vector<uint8_t> encode_keypair(const DilithiumInternalKeypair& keypair,
+      secure_vector<uint8_t> encode_keypair(const MlDsaInternalKeypair& keypair,
                                             MlPrivateKeyFormat format) const override;
-      DilithiumDecodedKeypair decode_keypair(std::span<const uint8_t> private_key,
-                                             DilithiumConstants mode) const override;
+      MlDsaDecodedKeypair decode_keypair(std::span<const uint8_t> private_key, MlDsaConstants mode) const override;
 };
 
-class Dilithium_Round3_Symmetric_Primitives : public Dilithium_Symmetric_Primitives_Base {
+class Dilithium_Round3_Symmetric_Primitives : public ML_DSA_Symmetric_Primitives_Base {
    private:
       /// Rho prime (deterministic) computation for Dilithium R3 instances
-      DilithiumSeedRhoPrime H(StrongSpan<const DilithiumSigningSeedK> k,
-                              StrongSpan<const DilithiumMessageRepresentative> mu) const {
-         return H_256<DilithiumSeedRhoPrime>(DilithiumConstants::SEED_RHOPRIME_BYTES, k, mu);
+      MlDsaSeedRhoPrime H(StrongSpan<const MlDsaSigningSeedK> k,
+                          StrongSpan<const MlDsaMessageRepresentative> mu) const {
+         return H_256<MlDsaSeedRhoPrime>(MlDsaConstants::SEED_RHOPRIME_BYTES, k, mu);
       }
 
    public:
-      using Dilithium_Symmetric_Primitives_Base::Dilithium_Symmetric_Primitives_Base;
+      using ML_DSA_Symmetric_Primitives_Base::ML_DSA_Symmetric_Primitives_Base;
 
-      DilithiumSeedRhoPrime H_maybe_randomized(
-         StrongSpan<const DilithiumSigningSeedK> k,
-         StrongSpan<const DilithiumMessageRepresentative> mu,
+      MlDsaSeedRhoPrime H_maybe_randomized(
+         StrongSpan<const MlDsaSigningSeedK> k,
+         StrongSpan<const MlDsaMessageRepresentative> mu,
          std::optional<std::reference_wrapper<RandomNumberGenerator>> rng) const final {
          // Dilitihium R3, Figure 4, l. 12:
          //   p' in {0, 1}^512 := H(K || mu) (or p' <- {0, 1}^512 for randomized signing)
-         return (rng.has_value())
-                   ? rng->get().random_vec<DilithiumSeedRhoPrime>(DilithiumConstants::SEED_RHOPRIME_BYTES)
-                   : H(k, mu);
+         return (rng.has_value()) ? rng->get().random_vec<MlDsaSeedRhoPrime>(MlDsaConstants::SEED_RHOPRIME_BYTES)
+                                  : H(k, mu);
       }
 
-      StrongSpan<const DilithiumCommitmentHash> truncate_commitment_hash(
-         StrongSpan<const DilithiumCommitmentHash> seed) const final {
-         return StrongSpan<const DilithiumCommitmentHash>(
-            seed.get().first(DilithiumConstants::COMMITMENT_HASH_C1_BYTES));
+      StrongSpan<const MlDsaCommitmentHash> truncate_commitment_hash(
+         StrongSpan<const MlDsaCommitmentHash> seed) const final {
+         return StrongSpan<const MlDsaCommitmentHash>(seed.get().first(MlDsaConstants::COMMITMENT_HASH_C1_BYTES));
       }
 
       std::optional<std::array<uint8_t, 2>> seed_expansion_domain_separator() const final {

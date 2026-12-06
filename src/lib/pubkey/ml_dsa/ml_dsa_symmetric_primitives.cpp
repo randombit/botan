@@ -26,9 +26,9 @@ namespace Botan {
 
 namespace {
 
-class Scalar_Batch_XOF final : public DilithiumBatchXOF {
+class Scalar_Batch_XOF final : public MlDsaBatchXOF {
    public:
-      Scalar_Batch_XOF(const DilithiumXOF& xof, std::span<const uint8_t> seed) :
+      Scalar_Batch_XOF(const MlDsaXOF& xof, std::span<const uint8_t> seed) :
             m_xof(xof), m_seed(seed.begin(), seed.end()) {}
 
       void output(std::span<std::span<uint8_t>> outputs, std::span<const uint16_t> nonces) const override {
@@ -40,38 +40,37 @@ class Scalar_Batch_XOF final : public DilithiumBatchXOF {
       }
 
    private:
-      const DilithiumXOF& m_xof;
+      const MlDsaXOF& m_xof;
       secure_vector<uint8_t> m_seed;
 };
 
 }  // namespace
 
-std::unique_ptr<DilithiumBatchXOF> DilithiumXOF::XOF256_batch_context(std::span<const uint8_t> seed,
-                                                                      size_t output_bytes) const {
+std::unique_ptr<MlDsaBatchXOF> MlDsaXOF::XOF256_batch_context(std::span<const uint8_t> seed,
+                                                              size_t output_bytes) const {
    BOTAN_UNUSED(output_bytes);
    return std::make_unique<Scalar_Batch_XOF>(*this, seed);
 }
 
-DilithiumMessageHash::DilithiumMessageHash(DilithiumHashedPublicKey tr, std::span<const uint8_t> user_context) :
+ML_DSA_MessageHash_Base::ML_DSA_MessageHash_Base(MlDsaHashedPublicKey tr, std::span<const uint8_t> user_context) :
       m_tr(std::move(tr)),
       m_user_context(user_context.begin(), user_context.end()),
       m_shake(XOF::create_or_throw("SHAKE-256")) {}
 
-DilithiumMessageHash::~DilithiumMessageHash() = default;
+ML_DSA_MessageHash_Base::~ML_DSA_MessageHash_Base() = default;
 
-std::string DilithiumMessageHash::name() const {
-   return Botan::fmt("{}({})", m_shake->name(), DilithiumConstants::MESSAGE_HASH_BYTES * 8);
+std::string ML_DSA_MessageHash_Base::name() const {
+   return Botan::fmt("{}({})", m_shake->name(), MlDsaConstants::MESSAGE_HASH_BYTES * 8);
 }
 
-Dilithium_Symmetric_Primitives_Base::Dilithium_Symmetric_Primitives_Base(const DilithiumConstants& mode,
-                                                                         std::unique_ptr<DilithiumXOF> xof_adapter) :
+ML_DSA_Symmetric_Primitives_Base::ML_DSA_Symmetric_Primitives_Base(const MlDsaConstants& mode,
+                                                                   std::unique_ptr<MlDsaXOF> xof_adapter) :
       m_commitment_hash_length_bytes(mode.commitment_hash_full_bytes()),
       m_public_key_hash_bytes(mode.public_key_hash_bytes()),
       m_mode(mode.mode()),
       m_xof_adapter(std::move(xof_adapter)) {}
 
-std::unique_ptr<Dilithium_Symmetric_Primitives_Base> Dilithium_Symmetric_Primitives_Base::create(
-   const DilithiumConstants& mode) {
+std::unique_ptr<ML_DSA_Symmetric_Primitives_Base> ML_DSA_Symmetric_Primitives_Base::create(const MlDsaConstants& mode) {
    if(mode.is_ml_dsa()) {
       return std::make_unique<ML_DSA_Symmetric_Primitives>(mode);
    }

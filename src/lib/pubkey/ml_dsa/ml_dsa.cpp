@@ -33,7 +33,7 @@
 namespace Botan {
 namespace {
 
-ML_DSA_Mode::Mode dilithium_mode_from_string(std::string_view str) {
+ML_DSA_Mode::Mode ml_dsa_mode_from_string(std::string_view str) {
    if(str == "Dilithium-4x4-r3") {
       return ML_DSA_Mode::Dilithium4x4;
    }
@@ -65,9 +65,9 @@ ML_DSA_Mode::Mode dilithium_mode_from_string(std::string_view str) {
    throw Invalid_Argument(fmt("'{}' is not a valid Dilithium mode name", str));
 }
 
-ML_DSA_Mode::Mode dilithium_mode_from_oid(const OID& oid) {
+ML_DSA_Mode::Mode ml_dsa_mode_from_oid(const OID& oid) {
    if(const auto name = oid.registered_name()) {
-      return dilithium_mode_from_string(*name);
+      return ml_dsa_mode_from_string(*name);
    }
 
    throw Invalid_Argument(fmt("OID '{}' is not registered as a Dilithium/ML-DSA mode", oid));
@@ -75,9 +75,9 @@ ML_DSA_Mode::Mode dilithium_mode_from_oid(const OID& oid) {
 
 }  // namespace
 
-ML_DSA_Mode::ML_DSA_Mode(const OID& oid) : m_mode(dilithium_mode_from_oid(oid)) {}
+ML_DSA_Mode::ML_DSA_Mode(const OID& oid) : m_mode(ml_dsa_mode_from_oid(oid)) {}
 
-ML_DSA_Mode::ML_DSA_Mode(std::string_view str) : m_mode(dilithium_mode_from_string(str)) {}
+ML_DSA_Mode::ML_DSA_Mode(std::string_view str) : m_mode(ml_dsa_mode_from_string(str)) {}
 
 OID ML_DSA_Mode::object_identifier() const {
    return OID::from_string(to_string());
@@ -136,7 +136,7 @@ bool ML_DSA_Mode::is_available() const {
 
 namespace {
 
-void validate_dilithium_options(const PK_Signature_Options_Reader& options, const ML_DSA_Mode& mode) {
+void validate_ml_dsa_options(const PK_Signature_Options_Reader& options, const ML_DSA_Mode& mode) {
    /*
    * The "salt" is the randomness drawn during hedged signing. Its size is fixed
    * by the scheme, so the option is accepted only if it names that size:
@@ -148,7 +148,7 @@ void validate_dilithium_options(const PK_Signature_Options_Reader& options, cons
                       "Dilithium cannot support a salt while also being deterministic");
 
       const size_t randomness_bytes =
-         mode.is_ml_dsa() ? DilithiumConstants::OPTIONAL_RANDOMNESS_BYTES : DilithiumConstants::SEED_RHOPRIME_BYTES;
+         mode.is_ml_dsa() ? MlDsaConstants::OPTIONAL_RANDOMNESS_BYTES : MlDsaConstants::SEED_RHOPRIME_BYTES;
 
       if(options.salt_size().value() != randomness_bytes) {
          throw Invalid_Argument(fmt("{} can only be used with a {} byte salt", mode.to_string(), randomness_bytes));
@@ -171,9 +171,9 @@ void validate_dilithium_options(const PK_Signature_Options_Reader& options, cons
 // The signature and verification operations should be in an anonymous namespace
 // as well, but cannot due to an apparent bug in MSVC
 
-class Dilithium_Signature_Operation final : public PK_Ops::Signature {
+class ML_DSA_Signature_Operation final : public PK_Ops::Signature {
    public:
-      Dilithium_Signature_Operation(DilithiumInternalKeypair keypair, const PK_Signature_Options_Reader& options) :
+      ML_DSA_Signature_Operation(MlDsaInternalKeypair keypair, const PK_Signature_Options_Reader& options) :
             m_keypair(std::move(keypair)),
 
             // FIPS 204, Section 3.4
@@ -186,8 +186,8 @@ class Dilithium_Signature_Operation final : public PK_Ops::Signature {
             m_s1(ntt(m_keypair.second->s1().clone())),
             m_s2(ntt(m_keypair.second->s2().clone())),
             m_t0(ntt(m_keypair.second->t0().clone())),
-            m_A(Dilithium_Algos::expand_A(m_keypair.first->rho(), m_keypair.second->mode())) {
-         validate_dilithium_options(options, m_keypair.second->mode().mode());
+            m_A(ML_DSA_Algos::expand_A(m_keypair.first->rho(), m_keypair.second->mode())) {
+         validate_ml_dsa_options(options, m_keypair.second->mode().mode());
       }
 
       void update(std::span<const uint8_t> input) override { m_h->update(input); }
@@ -213,9 +213,9 @@ class Dilithium_Signature_Operation final : public PK_Ops::Signature {
          const auto rhoprime = sympri.H_maybe_randomized(m_keypair.second->signing_seed(), mu, maybe(rng));
          CT::poison(rhoprime);
 
-         Dilithium_Algos::Mask_Expander y_xof(rhoprime, mode);
+         ML_DSA_Algos::Mask_Expander y_xof(rhoprime, mode);
 
-         for(uint16_t nonce = 0, n = 0; n <= DilithiumConstants::SIGNING_LOOP_BOUND; ++n, nonce += mode.l()) {
+         for(uint16_t nonce = 0, n = 0; n <= MlDsaConstants::SIGNING_LOOP_BOUND; ++n, nonce += mode.l()) {
             const auto y = y_xof.expand_mask(nonce, mode);
 
             auto w_ntt = m_A * ntt(y.clone());
@@ -223,16 +223,16 @@ class Dilithium_Signature_Operation final : public PK_Ops::Signature {
             auto w = inverse_ntt(std::move(w_ntt));
             w.conditional_add_q();
 
-            auto [w1, w0] = Dilithium_Algos::decompose(w, mode);
-            const auto ch = CT::driveby_unpoison(sympri.H(mu, Dilithium_Algos::encode_commitment(w1, mode)));
+            auto [w1, w0] = ML_DSA_Algos::decompose(w, mode);
+            const auto ch = CT::driveby_unpoison(sympri.H(mu, ML_DSA_Algos::encode_commitment(w1, mode)));
 
-            const auto c = ntt(Dilithium_Algos::sample_in_ball(ch, mode));
+            const auto c = ntt(ML_DSA_Algos::sample_in_ball(ch, mode));
             const auto cs1 = inverse_ntt(c * m_s1);
             auto z = y + cs1;
             z.reduce();
 
             // We validate the infinity norm of z before proceeding to calculate cs2
-            if(!Dilithium_Algos::infinity_norm_within_bound(z, to_underlying(mode.gamma1()) - mode.beta())) {
+            if(!ML_DSA_Algos::infinity_norm_within_bound(z, to_underlying(mode.gamma1()) - mode.beta())) {
                continue;
             }
             CT::unpoison(z);  // part of the signature
@@ -245,14 +245,14 @@ class Dilithium_Signature_Operation final : public PK_Ops::Signature {
             w0 -= cs2;
             w0.reduce();
             const auto& r0 = w0;
-            if(!Dilithium_Algos::infinity_norm_within_bound(r0, to_underlying(mode.gamma2()) - mode.beta())) {
+            if(!ML_DSA_Algos::infinity_norm_within_bound(r0, to_underlying(mode.gamma2()) - mode.beta())) {
                continue;
             }
 
             auto ct0 = inverse_ntt(c * m_t0);
             ct0.reduce();
             // We validate the infinity norm of ct0 before proceeding to calculate the hint.
-            if(!Dilithium_Algos::infinity_norm_within_bound(ct0, mode.gamma2())) {
+            if(!ML_DSA_Algos::infinity_norm_within_bound(ct0, mode.gamma2())) {
                continue;
             }
 
@@ -260,13 +260,13 @@ class Dilithium_Signature_Operation final : public PK_Ops::Signature {
             w0.conditional_add_q();
             const auto& w0cs2ct0 = w0;
 
-            const auto hint = Dilithium_Algos::make_hint(w0cs2ct0, w1, mode);
+            const auto hint = ML_DSA_Algos::make_hint(w0cs2ct0, w1, mode);
             if(CT::driveby_unpoison(hint.hamming_weight()) > mode.omega()) {
                continue;
             }
             CT::unpoison(hint);  // part of the signature
 
-            return Dilithium_Algos::encode_signature(ch, z, hint, mode).get();
+            return ML_DSA_Algos::encode_signature(ch, z, hint, mode).get();
          }
 
          throw Internal_Error("ML-DSA/Dilithium signature loop did not terminate");
@@ -291,23 +291,23 @@ class Dilithium_Signature_Operation final : public PK_Ops::Signature {
       }
 
    private:
-      DilithiumInternalKeypair m_keypair;
+      MlDsaInternalKeypair m_keypair;
       bool m_randomized;
-      std::unique_ptr<DilithiumMessageHash> m_h;
+      std::unique_ptr<ML_DSA_MessageHash_Base> m_h;
 
-      const DilithiumPolyVecNTT m_s1;
-      const DilithiumPolyVecNTT m_s2;
-      const DilithiumPolyVecNTT m_t0;
-      const DilithiumPolyMatNTT m_A;
+      const MlDsaPolyVecNTT m_s1;
+      const MlDsaPolyVecNTT m_s2;
+      const MlDsaPolyVecNTT m_t0;
+      const MlDsaPolyMatNTT m_A;
 };
 
-class Dilithium_Verification_Operation final : public PK_Ops::Verification {
+class ML_DSA_Verification_Operation final : public PK_Ops::Verification {
    public:
-      Dilithium_Verification_Operation(std::shared_ptr<const Dilithium_PublicKeyInternal> pubkey,
-                                       const PK_Signature_Options_Reader& options) :
+      ML_DSA_Verification_Operation(std::shared_ptr<const ML_DSA_PublicKeyInternal> pubkey,
+                                    const PK_Signature_Options_Reader& options) :
             m_pub_key(std::move(pubkey)),
-            m_A(Dilithium_Algos::expand_A(m_pub_key->rho(), m_pub_key->mode())),
-            m_t1_ntt_shifted(ntt(m_pub_key->t1() << DilithiumConstants::D)),
+            m_A(ML_DSA_Algos::expand_A(m_pub_key->rho(), m_pub_key->mode())),
+            m_t1_ntt_shifted(ntt(m_pub_key->t1() << MlDsaConstants::D)),
             m_h(m_pub_key->mode().symmetric_primitives().get_message_hash(
                m_pub_key->tr(), options.context().value_or(std::vector<uint8_t>{}))) {}
 
@@ -326,7 +326,7 @@ class Dilithium_Verification_Operation final : public PK_Ops::Verification {
       bool is_valid_signature(std::span<const uint8_t> sig) override {
          const auto& mode = m_pub_key->mode();
          const auto& sympri = mode.symmetric_primitives();
-         const StrongSpan<const DilithiumSerializedSignature> sig_bytes(sig);
+         const StrongSpan<const MlDsaSerializedSignature> sig_bytes(sig);
 
          const auto mu = m_h->final();
 
@@ -334,7 +334,7 @@ class Dilithium_Verification_Operation final : public PK_Ops::Verification {
             return false;
          }
 
-         auto signature = Dilithium_Algos::decode_signature(sig_bytes, mode);
+         auto signature = ML_DSA_Algos::decode_signature(sig_bytes, mode);
          if(!signature.has_value()) {
             return false;
          }
@@ -345,19 +345,19 @@ class Dilithium_Verification_Operation final : public PK_Ops::Verification {
             return false;
          }
 
-         if(!Dilithium_Algos::infinity_norm_within_bound(z, to_underlying(mode.gamma1()) - mode.beta())) {
+         if(!ML_DSA_Algos::infinity_norm_within_bound(z, to_underlying(mode.gamma1()) - mode.beta())) {
             return false;
          }
 
-         const auto c_hat = ntt(Dilithium_Algos::sample_in_ball(ch, mode));
+         const auto c_hat = ntt(ML_DSA_Algos::sample_in_ball(ch, mode));
          auto w_approx = m_A * ntt(std::move(z));
          w_approx -= c_hat * m_t1_ntt_shifted;
          w_approx.reduce();
          auto w1 = inverse_ntt(std::move(w_approx));
          w1.conditional_add_q();
-         Dilithium_Algos::use_hint(w1, h, mode);
+         ML_DSA_Algos::use_hint(w1, h, mode);
 
-         const auto chprime = sympri.H(mu, Dilithium_Algos::encode_commitment(w1, mode));
+         const auto chprime = sympri.H(mu, ML_DSA_Algos::encode_commitment(w1, mode));
 
          BOTAN_ASSERT_NOMSG(ch.size() == chprime.size());
          return std::equal(ch.begin(), ch.end(), chprime.begin());
@@ -366,10 +366,10 @@ class Dilithium_Verification_Operation final : public PK_Ops::Verification {
       std::string hash_function() const override { return m_h->name(); }
 
    private:
-      std::shared_ptr<const Dilithium_PublicKeyInternal> m_pub_key;
-      DilithiumPolyMatNTT m_A;
-      DilithiumPolyVecNTT m_t1_ntt_shifted;
-      std::unique_ptr<DilithiumMessageHash> m_h;
+      std::shared_ptr<const ML_DSA_PublicKeyInternal> m_pub_key;
+      MlDsaPolyMatNTT m_A;
+      MlDsaPolyVecNTT m_t1_ntt_shifted;
+      std::unique_ptr<ML_DSA_MessageHash_Base> m_h;
 };
 
 ML_DSA_PublicKey::ML_DSA_PublicKey(const AlgorithmIdentifier& alg_id, std::span<const uint8_t> pk) :
@@ -381,10 +381,10 @@ ML_DSA_PublicKey::ML_DSA_PublicKey(const AlgorithmIdentifier& alg_id, std::span<
 }
 
 ML_DSA_PublicKey::ML_DSA_PublicKey(std::span<const uint8_t> pk, ML_DSA_Mode m) {
-   DilithiumConstants mode(m);
+   MlDsaConstants mode(m);
    BOTAN_ARG_CHECK(mode.mode().is_available(), "Dilithium/ML-DSA mode is not available in this build");
 
-   m_public = Dilithium_PublicKeyInternal::decode(std::move(mode), StrongSpan<const DilithiumSerializedPublicKey>(pk));
+   m_public = ML_DSA_PublicKeyInternal::decode(std::move(mode), StrongSpan<const MlDsaSerializedPublicKey>(pk));
 }
 
 std::string ML_DSA_PublicKey::algo_name() const {
@@ -441,11 +441,11 @@ std::unique_ptr<Private_Key> ML_DSA_PublicKey::generate_another(RandomNumberGene
 
 std::unique_ptr<PK_Ops::Verification> ML_DSA_PublicKey::_create_verification_op(
    const PK_Signature_Options_Reader& options) const {
-   validate_dilithium_options(options, m_public->mode().mode());
+   validate_ml_dsa_options(options, m_public->mode().mode());
 
    require_software_provider(options, algo_name());
 
-   return std::make_unique<Dilithium_Verification_Operation>(m_public, options);
+   return std::make_unique<ML_DSA_Verification_Operation>(m_public, options);
 }
 
 std::unique_ptr<PK_Ops::Verification> ML_DSA_PublicKey::create_x509_verification_op(const AlgorithmIdentifier& alg_id,
@@ -454,7 +454,7 @@ std::unique_ptr<PK_Ops::Verification> ML_DSA_PublicKey::create_x509_verification
       if(alg_id != this->algorithm_identifier()) {
          throw Decoding_Error("Unexpected AlgorithmIdentifier for Dilithium X.509 signature");
       }
-      return std::make_unique<Dilithium_Verification_Operation>(
+      return std::make_unique<ML_DSA_Verification_Operation>(
          m_public, PK_Options_Reader_Access::for_verification(PK_Signature_Options()));
    }
    throw Provider_Not_Found(algo_name(), provider);
@@ -471,11 +471,11 @@ std::unique_ptr<PK_Ops::Verification> ML_DSA_PublicKey::create_x509_verification
  * needed for the decoding of a private key.
  */
 ML_DSA_PrivateKey::ML_DSA_PrivateKey(RandomNumberGenerator& rng, ML_DSA_Mode m) {
-   DilithiumConstants mode(m);
+   MlDsaConstants mode(m);
    BOTAN_ARG_CHECK(mode.mode().is_available(), "Dilithium/ML-DSA mode is not available in this build");
    m_private_key_format = mode.is_ml_dsa() ? MlPrivateKeyFormat::Seed : MlPrivateKeyFormat::Expanded;
-   std::tie(m_public, m_private) = Dilithium_Algos::expand_keypair(
-      rng.random_vec<DilithiumSeedRandomness>(DilithiumConstants::SEED_RANDOMNESS_BYTES), std::move(mode));
+   std::tie(m_public, m_private) = ML_DSA_Algos::expand_keypair(
+      rng.random_vec<MlDsaSeedRandomness>(MlDsaConstants::SEED_RANDOMNESS_BYTES), std::move(mode));
 }
 
 ML_DSA_PrivateKey::ML_DSA_PrivateKey(const AlgorithmIdentifier& alg_id, std::span<const uint8_t> sk) :
@@ -487,7 +487,7 @@ ML_DSA_PrivateKey::ML_DSA_PrivateKey(const AlgorithmIdentifier& alg_id, std::spa
 }
 
 ML_DSA_PrivateKey::ML_DSA_PrivateKey(std::span<const uint8_t> sk, ML_DSA_Mode m) {
-   DilithiumConstants mode(m);
+   MlDsaConstants mode(m);
    const auto& codec = mode.keypair_codec();
    auto decoded = codec.decode_keypair(sk, std::move(mode));
    m_public = std::move(decoded.keypair.first);
@@ -512,7 +512,7 @@ secure_vector<uint8_t> ML_DSA_PrivateKey::formatted_raw_private_key_bits(MlPriva
          return seed->get();
       }
       case MlPrivateKeyFormat::Expanded:
-         return Dilithium_Algos::encode_keypair({m_public, m_private}).get();
+         return ML_DSA_Algos::encode_keypair({m_public, m_private}).get();
       case MlPrivateKeyFormat::Both:
          throw Encoding_Error(
             "there is no raw encoding of an ML-DSA private key containing both seed and expanded key");
@@ -538,7 +538,7 @@ std::unique_ptr<PK_Ops::Signature> ML_DSA_PrivateKey::_create_signature_op(
 
    require_software_provider(options, algo_name());
 
-   return std::make_unique<Dilithium_Signature_Operation>(DilithiumInternalKeypair{m_public, m_private}, options);
+   return std::make_unique<ML_DSA_Signature_Operation>(MlDsaInternalKeypair{m_public, m_private}, options);
 }
 
 bool ML_DSA_PrivateKey::check_key(RandomNumberGenerator& rng, bool strong) const {

@@ -17,9 +17,9 @@
 
 namespace Botan {
 
-class DilithiumPolyTraits final : public CRYSTALS::Trait_Base<DilithiumConstants, DilithiumPolyTraits> {
+class MlDsaPolyTraits final : public CRYSTALS::Trait_Base<MlDsaConstants, MlDsaPolyTraits> {
    private:
-      friend class CRYSTALS::Trait_Base<DilithiumConstants, DilithiumPolyTraits>;
+      friend class CRYSTALS::Trait_Base<MlDsaConstants, MlDsaPolyTraits>;
 
       static constexpr T montgomery_reduce_coefficient(T2 a) {
          const T2 t = static_cast<T>(static_cast<T2>(static_cast<T>(a)) * Q_inverse);

@@ -61,8 +61,8 @@ class BOTAN_PUBLIC_API(3, 0) ML_DSA_Mode final {
       Mode m_mode;
 };
 
-class Dilithium_PublicKeyInternal;
-class Dilithium_PrivateKeyInternal;
+class ML_DSA_PublicKeyInternal;
+class ML_DSA_PrivateKeyInternal;
 
 /**
  * This implementation is based on
@@ -105,10 +105,10 @@ class BOTAN_PUBLIC_API(3, 0) ML_DSA_PublicKey : public virtual Public_Key {
    protected:
       ML_DSA_PublicKey() = default;
 
-      friend class Dilithium_Verification_Operation;
-      friend class Dilithium_Signature_Operation;
+      friend class ML_DSA_Verification_Operation;
+      friend class ML_DSA_Signature_Operation;
 
-      std::shared_ptr<const Dilithium_PublicKeyInternal> m_public;  // NOLINT(*non-private-member-variable*)
+      std::shared_ptr<const ML_DSA_PublicKeyInternal> m_public;  // NOLINT(*non-private-member-variable*)
 };
 
 BOTAN_DIAGNOSTIC_PUSH
@@ -186,9 +186,9 @@ class BOTAN_PUBLIC_API(3, 0) ML_DSA_PrivateKey final : public virtual ML_DSA_Pub
       BOTAN_DEPRECATED("Dilithium R3 is deprecated - use ML-DSA") bool is_dilithium_round3() const;
 
    private:
-      friend class Dilithium_Signature_Operation;
+      friend class ML_DSA_Signature_Operation;
 
-      std::shared_ptr<const Dilithium_PrivateKeyInternal> m_private;
+      std::shared_ptr<const ML_DSA_PrivateKeyInternal> m_private;
       MlPrivateKeyFormat m_private_key_format;
 };
 

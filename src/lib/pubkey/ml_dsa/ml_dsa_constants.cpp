@@ -54,9 +54,9 @@ uint32_t commitment_hash_full_size(ML_DSA_Mode mode) {
 
 }  // namespace
 
-DilithiumConstants::~DilithiumConstants() = default;
+MlDsaConstants::~MlDsaConstants() = default;
 
-DilithiumConstants::DilithiumConstants(ML_DSA_Mode mode) :
+MlDsaConstants::MlDsaConstants(ML_DSA_Mode mode) :
       m_mode(mode),
       m_public_key_hash_bytes(public_key_hash_size(m_mode)),
       m_commitment_hash_full_bytes(commitment_hash_full_size(m_mode)) {
@@ -64,41 +64,41 @@ DilithiumConstants::DilithiumConstants(ML_DSA_Mode mode) :
       case Botan::ML_DSA_Mode::Dilithium4x4:
       case Botan::ML_DSA_Mode::Dilithium4x4_AES:
       case Botan::ML_DSA_Mode::ML_DSA_4x4:
-         m_tau = DilithiumTau::_39;
-         m_lambda = DilithiumLambda::_128;
-         m_gamma1 = DilithiumGamma1::ToThe17th;
-         m_gamma2 = DilithiumGamma2::Qminus1DividedBy88;
+         m_tau = MlDsaTau::_39;
+         m_lambda = MlDsaLambda::_128;
+         m_gamma1 = MlDsaGamma1::ToThe17th;
+         m_gamma2 = MlDsaGamma2::Qminus1DividedBy88;
          m_k = 4;
          m_l = 4;
-         m_eta = DilithiumEta::_2;
-         m_beta = DilithiumBeta::_78;
-         m_omega = DilithiumOmega::_80;
+         m_eta = MlDsaEta::_2;
+         m_beta = MlDsaBeta::_78;
+         m_omega = MlDsaOmega::_80;
          break;
       case Botan::ML_DSA_Mode::Dilithium6x5:
       case Botan::ML_DSA_Mode::Dilithium6x5_AES:
       case Botan::ML_DSA_Mode::ML_DSA_6x5:
-         m_tau = DilithiumTau::_49;
-         m_lambda = DilithiumLambda::_192;
-         m_gamma1 = DilithiumGamma1::ToThe19th;
-         m_gamma2 = DilithiumGamma2::Qminus1DividedBy32;
+         m_tau = MlDsaTau::_49;
+         m_lambda = MlDsaLambda::_192;
+         m_gamma1 = MlDsaGamma1::ToThe19th;
+         m_gamma2 = MlDsaGamma2::Qminus1DividedBy32;
          m_k = 6;
          m_l = 5;
-         m_eta = DilithiumEta::_4;
-         m_beta = DilithiumBeta::_196;
-         m_omega = DilithiumOmega::_55;
+         m_eta = MlDsaEta::_4;
+         m_beta = MlDsaBeta::_196;
+         m_omega = MlDsaOmega::_55;
          break;
       case Botan::ML_DSA_Mode::Dilithium8x7:
       case Botan::ML_DSA_Mode::Dilithium8x7_AES:
       case Botan::ML_DSA_Mode::ML_DSA_8x7:
-         m_tau = DilithiumTau::_60;
-         m_lambda = DilithiumLambda::_256;
-         m_gamma1 = DilithiumGamma1::ToThe19th;
-         m_gamma2 = DilithiumGamma2::Qminus1DividedBy32;
+         m_tau = MlDsaTau::_60;
+         m_lambda = MlDsaLambda::_256;
+         m_gamma1 = MlDsaGamma1::ToThe19th;
+         m_gamma2 = MlDsaGamma2::Qminus1DividedBy32;
          m_k = 8;
          m_l = 7;
-         m_eta = DilithiumEta::_2;
-         m_beta = DilithiumBeta::_120;
-         m_omega = DilithiumOmega::_75;
+         m_eta = MlDsaEta::_2;
+         m_beta = MlDsaBeta::_120;
+         m_omega = MlDsaOmega::_75;
          break;
       default:
          BOTAN_ASSERT_UNREACHABLE();
@@ -117,8 +117,8 @@ DilithiumConstants::DilithiumConstants(ML_DSA_Mode mode) :
    m_signature_bytes = m_commitment_hash_full_bytes + z_bytes + hint_bytes;
    m_serialized_commitment_bytes = 32 * m_k * bitlen(((Q - 1) / (2 * m_gamma2)) - 1);
 
-   m_symmetric_primitives = Dilithium_Symmetric_Primitives_Base::create(*this);
-   m_keypair_codec = Dilithium_Keypair_Codec::create(mode);
+   m_symmetric_primitives = ML_DSA_Symmetric_Primitives_Base::create(*this);
+   m_keypair_codec = ML_DSA_Keypair_Codec::create(mode);
 }
 
 }  // namespace Botan

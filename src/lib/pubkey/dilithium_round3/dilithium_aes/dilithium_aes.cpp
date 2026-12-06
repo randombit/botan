@@ -17,7 +17,7 @@ namespace Botan {
 
 namespace {
 
-class AES_XOF final : public DilithiumXOF {
+class AES_XOF final : public MlDsaXOF {
    public:
       std::unique_ptr<Botan::XOF> XOF128(std::span<const uint8_t> seed, uint16_t nonce) const override {
          return create_xof(seed, nonce);
@@ -50,7 +50,7 @@ class AES_XOF final : public DilithiumXOF {
 
 }  // namespace
 
-Dilithium_AES_Symmetric_Primitives::Dilithium_AES_Symmetric_Primitives(const DilithiumConstants& mode) :
+Dilithium_AES_Symmetric_Primitives::Dilithium_AES_Symmetric_Primitives(const MlDsaConstants& mode) :
       Dilithium_Round3_Symmetric_Primitives(mode, std::make_unique<AES_XOF>()) {}
 
 }  // namespace Botan

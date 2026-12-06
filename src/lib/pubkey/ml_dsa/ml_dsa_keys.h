@@ -22,42 +22,41 @@
 namespace Botan {
 
 /// A decoded private key together with the encoding format it was found in
-struct DilithiumDecodedKeypair {
-      DilithiumInternalKeypair keypair;
+struct MlDsaDecodedKeypair {
+      MlDsaInternalKeypair keypair;
       MlPrivateKeyFormat format;
 };
 
-class Dilithium_Keypair_Codec /* NOLINT(*-special-member-functions) */ {
+class ML_DSA_Keypair_Codec /* NOLINT(*-special-member-functions) */ {
    public:
-      static std::unique_ptr<Dilithium_Keypair_Codec> create(ML_DSA_Mode mode);
+      static std::unique_ptr<ML_DSA_Keypair_Codec> create(ML_DSA_Mode mode);
 
-      virtual ~Dilithium_Keypair_Codec() = default;
+      virtual ~ML_DSA_Keypair_Codec() = default;
 
       /**
        * Encodes the private key in the given @p format as content of the
        * PKCS#8 privateKey field.
        * @throws Encoding_Error if the key cannot be encoded in @p format
        */
-      virtual secure_vector<uint8_t> encode_keypair(const DilithiumInternalKeypair& keypair,
+      virtual secure_vector<uint8_t> encode_keypair(const MlDsaInternalKeypair& keypair,
                                                     MlPrivateKeyFormat format) const = 0;
 
       /**
        * Decodes any supported private key encoding and reports the format
        * that was detected.
        */
-      virtual DilithiumDecodedKeypair decode_keypair(std::span<const uint8_t> private_key,
-                                                     DilithiumConstants mode) const = 0;
+      virtual MlDsaDecodedKeypair decode_keypair(std::span<const uint8_t> private_key, MlDsaConstants mode) const = 0;
 };
 
-class Dilithium_PublicKeyInternal final {
+class ML_DSA_PublicKeyInternal final {
    public:
-      static std::shared_ptr<Dilithium_PublicKeyInternal> decode(
-         DilithiumConstants mode, StrongSpan<const DilithiumSerializedPublicKey> raw_pk) {
-         auto [rho, t1] = Dilithium_Algos::decode_public_key(raw_pk, mode);
-         return std::make_shared<Dilithium_PublicKeyInternal>(std::move(mode), std::move(rho), std::move(t1));
+      static std::shared_ptr<ML_DSA_PublicKeyInternal> decode(MlDsaConstants mode,
+                                                              StrongSpan<const MlDsaSerializedPublicKey> raw_pk) {
+         auto [rho, t1] = ML_DSA_Algos::decode_public_key(raw_pk, mode);
+         return std::make_shared<ML_DSA_PublicKeyInternal>(std::move(mode), std::move(rho), std::move(t1));
       }
 
-      Dilithium_PublicKeyInternal(DilithiumConstants mode, DilithiumSeedRho rho, DilithiumPolyVec t1) :
+      ML_DSA_PublicKeyInternal(MlDsaConstants mode, MlDsaSeedRho rho, MlDsaPolyVec t1) :
             m_mode(std::move(mode)),
             m_rho(std::move(rho)),
             m_t1(std::move(t1)),
@@ -67,31 +66,31 @@ class Dilithium_PublicKeyInternal final {
       }
 
    public:
-      DilithiumSerializedPublicKey raw_pk() const { return Dilithium_Algos::encode_public_key(m_rho, m_t1, m_mode); }
+      MlDsaSerializedPublicKey raw_pk() const { return ML_DSA_Algos::encode_public_key(m_rho, m_t1, m_mode); }
 
-      const DilithiumHashedPublicKey& tr() const { return m_tr; }
+      const MlDsaHashedPublicKey& tr() const { return m_tr; }
 
-      const DilithiumPolyVec& t1() const { return m_t1; }
+      const MlDsaPolyVec& t1() const { return m_t1; }
 
-      const DilithiumSeedRho& rho() const { return m_rho; }
+      const MlDsaSeedRho& rho() const { return m_rho; }
 
-      const DilithiumConstants& mode() const { return m_mode; }
+      const MlDsaConstants& mode() const { return m_mode; }
 
    private:
-      const DilithiumConstants m_mode;
-      DilithiumSeedRho m_rho;
-      DilithiumPolyVec m_t1;
-      DilithiumHashedPublicKey m_tr;
+      const MlDsaConstants m_mode;
+      MlDsaSeedRho m_rho;
+      MlDsaPolyVec m_t1;
+      MlDsaHashedPublicKey m_tr;
 };
 
-class Dilithium_PrivateKeyInternal final {
+class ML_DSA_PrivateKeyInternal final {
    public:
-      Dilithium_PrivateKeyInternal(DilithiumConstants mode,
-                                   std::optional<DilithiumSeedRandomness> seed,
-                                   DilithiumSigningSeedK signing_seed,
-                                   DilithiumPolyVec s1,
-                                   DilithiumPolyVec s2,
-                                   DilithiumPolyVec t0) :
+      ML_DSA_PrivateKeyInternal(MlDsaConstants mode,
+                                std::optional<MlDsaSeedRandomness> seed,
+                                MlDsaSigningSeedK signing_seed,
+                                MlDsaPolyVec s1,
+                                MlDsaPolyVec s2,
+                                MlDsaPolyVec t0) :
             m_mode(std::move(mode)),
             m_seed(std::move(seed)),
             m_signing_seed(std::move(signing_seed)),
@@ -100,17 +99,17 @@ class Dilithium_PrivateKeyInternal final {
             m_s2(std::move(s2)) {}
 
    public:
-      const DilithiumConstants& mode() const { return m_mode; }
+      const MlDsaConstants& mode() const { return m_mode; }
 
-      const std::optional<DilithiumSeedRandomness>& seed() const { return m_seed; }
+      const std::optional<MlDsaSeedRandomness>& seed() const { return m_seed; }
 
-      const DilithiumSigningSeedK& signing_seed() const { return m_signing_seed; }
+      const MlDsaSigningSeedK& signing_seed() const { return m_signing_seed; }
 
-      const DilithiumPolyVec& s1() const { return m_s1; }
+      const MlDsaPolyVec& s1() const { return m_s1; }
 
-      const DilithiumPolyVec& s2() const { return m_s2; }
+      const MlDsaPolyVec& s2() const { return m_s2; }
 
-      const DilithiumPolyVec& t0() const { return m_t0; }
+      const MlDsaPolyVec& t0() const { return m_t0; }
 
       void _const_time_poison() const {
          // Note: m_rho and m_tr is public knowledge
@@ -124,12 +123,12 @@ class Dilithium_PrivateKeyInternal final {
       }
 
    private:
-      const DilithiumConstants m_mode;
-      std::optional<DilithiumSeedRandomness> m_seed;
-      DilithiumSigningSeedK m_signing_seed;
-      DilithiumPolyVec m_t0;
-      DilithiumPolyVec m_s1;
-      DilithiumPolyVec m_s2;
+      const MlDsaConstants m_mode;
+      std::optional<MlDsaSeedRandomness> m_seed;
+      MlDsaSigningSeedK m_signing_seed;
+      MlDsaPolyVec m_t0;
+      MlDsaPolyVec m_s1;
+      MlDsaPolyVec m_s2;
 };
 
 }  // namespace Botan

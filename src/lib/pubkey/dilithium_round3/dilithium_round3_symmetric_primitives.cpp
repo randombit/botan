@@ -15,23 +15,23 @@
 
 namespace Botan {
 
-secure_vector<uint8_t> Dilithium_Expanded_Keypair_Codec::encode_keypair(const DilithiumInternalKeypair& keypair,
+secure_vector<uint8_t> Dilithium_Expanded_Keypair_Codec::encode_keypair(const MlDsaInternalKeypair& keypair,
                                                                         MlPrivateKeyFormat format) const {
    if(format != MlPrivateKeyFormat::Expanded) {
       throw Encoding_Error("Dilithium round 3 private keys only support the expanded format");
    }
-   return Dilithium_Algos::encode_keypair(keypair).get();
+   return ML_DSA_Algos::encode_keypair(keypair).get();
 }
 
-DilithiumDecodedKeypair Dilithium_Expanded_Keypair_Codec::decode_keypair(std::span<const uint8_t> private_key,
-                                                                         DilithiumConstants mode) const {
+MlDsaDecodedKeypair Dilithium_Expanded_Keypair_Codec::decode_keypair(std::span<const uint8_t> private_key,
+                                                                     MlDsaConstants mode) const {
    BOTAN_ARG_CHECK(mode.mode().is_available(), "Dilithium/ML-DSA mode is not available in this build");
    if(private_key.size() != mode.private_key_bytes()) {
       throw Decoding_Error("Dilithium: Invalid private key length");
    }
    return {
       .keypair =
-         Dilithium_Algos::decode_keypair(StrongSpan<const DilithiumSerializedPrivateKey>(private_key), std::move(mode)),
+         ML_DSA_Algos::decode_keypair(StrongSpan<const MlDsaSerializedPrivateKey>(private_key), std::move(mode)),
       .format = MlPrivateKeyFormat::Expanded,
    };
 }

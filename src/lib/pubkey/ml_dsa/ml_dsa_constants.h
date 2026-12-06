@@ -16,13 +16,13 @@
 
 namespace Botan {
 
-class Dilithium_Symmetric_Primitives_Base;
-class Dilithium_Keypair_Codec;
+class ML_DSA_Symmetric_Primitives_Base;
+class ML_DSA_Keypair_Codec;
 
 /**
  * Algorithm constants and parameter-set dependent values
  */
-class DilithiumConstants final {
+class MlDsaConstants final {
    public:
       /// base data type for most calculations
       using T = int32_t;
@@ -72,30 +72,30 @@ class DilithiumConstants final {
    public:
       // NOLINTBEGIN(*-use-enum-class)
 
-      enum DilithiumTau : uint8_t { _39 = 39, _49 = 49, _60 = 60 };
+      enum MlDsaTau : uint8_t { _39 = 39, _49 = 49, _60 = 60 };
 
-      enum DilithiumLambda : uint16_t { _128 = 128, _192 = 192, _256 = 256 };
+      enum MlDsaLambda : uint16_t { _128 = 128, _192 = 192, _256 = 256 };
 
-      enum DilithiumGamma1 : uint32_t { ToThe17th = (1 << 17), ToThe19th = (1 << 19) };
+      enum MlDsaGamma1 : uint32_t { ToThe17th = (1 << 17), ToThe19th = (1 << 19) };
 
-      enum DilithiumGamma2 : uint32_t { Qminus1DividedBy88 = (Q - 1) / 88, Qminus1DividedBy32 = (Q - 1) / 32 };
+      enum MlDsaGamma2 : uint32_t { Qminus1DividedBy88 = (Q - 1) / 88, Qminus1DividedBy32 = (Q - 1) / 32 };
 
-      enum DilithiumEta : uint8_t { _2 = 2, _4 = 4 };
+      enum MlDsaEta : uint8_t { _2 = 2, _4 = 4 };
 
-      enum DilithiumBeta : uint8_t { _78 = 78, _196 = 196, _120 = 120 };
+      enum MlDsaBeta : uint8_t { _78 = 78, _196 = 196, _120 = 120 };
 
-      enum DilithiumOmega : uint8_t { _80 = 80, _55 = 55, _75 = 75 };
+      enum MlDsaOmega : uint8_t { _80 = 80, _55 = 55, _75 = 75 };
 
       // NOLINTEND(*-use-enum-class)
 
-      explicit DilithiumConstants(ML_DSA_Mode dimension);
-      ~DilithiumConstants();
+      explicit MlDsaConstants(ML_DSA_Mode dimension);
+      ~MlDsaConstants();
 
-      DilithiumConstants(const DilithiumConstants& other) : DilithiumConstants(other.m_mode) {}
+      MlDsaConstants(const MlDsaConstants& other) : MlDsaConstants(other.m_mode) {}
 
-      DilithiumConstants(DilithiumConstants&& other) = default;
-      DilithiumConstants& operator=(const DilithiumConstants& other) = delete;
-      DilithiumConstants& operator=(DilithiumConstants&& other) = default;
+      MlDsaConstants(MlDsaConstants&& other) = default;
+      MlDsaConstants& operator=(const MlDsaConstants& other) = delete;
+      MlDsaConstants& operator=(MlDsaConstants&& other) = default;
 
       bool is_modern() const { return m_mode.is_modern(); }
 
@@ -108,16 +108,16 @@ class DilithiumConstants final {
       /// @{
 
       /// hamming weight of the polynomial 'c' sampled from the commitment's hash
-      DilithiumTau tau() const { return m_tau; }
+      MlDsaTau tau() const { return m_tau; }
 
       /// collision strength of the commitment hash function
-      DilithiumLambda lambda() const { return m_lambda; }
+      MlDsaLambda lambda() const { return m_lambda; }
 
       /// coefficient range of the randomly sampled mask 'y'
-      DilithiumGamma1 gamma1() const { return m_gamma1; }
+      MlDsaGamma1 gamma1() const { return m_gamma1; }
 
       /// low-order rounding range for decomposing the commitment from polynomial vector 'w'
-      DilithiumGamma2 gamma2() const { return m_gamma2; }
+      MlDsaGamma2 gamma2() const { return m_gamma2; }
 
       /// dimensions of the expanded matrix A
       uint8_t k() const { return m_k; }
@@ -126,13 +126,13 @@ class DilithiumConstants final {
       uint8_t l() const { return m_l; }
 
       /// coefficient range of the private key's polynomial vectors 's1' and 's2'
-      DilithiumEta eta() const { return m_eta; }
+      MlDsaEta eta() const { return m_eta; }
 
       /// tau * eta
-      DilithiumBeta beta() const { return m_beta; }
+      MlDsaBeta beta() const { return m_beta; }
 
       /// maximal hamming weight of the hint polynomial vector 'h'
-      DilithiumOmega omega() const { return m_omega; }
+      MlDsaOmega omega() const { return m_omega; }
 
       /// length of the public key hash 'tr' in bytes (differs between R3 and ML-DSA)
       size_t public_key_hash_bytes() const { return m_public_key_hash_bytes; }
@@ -164,22 +164,22 @@ class DilithiumConstants final {
       /// @returns one of {44, 65, 87}
       size_t canonical_parameter_set_identifier() const { return k() * 10 + l(); }
 
-      Dilithium_Symmetric_Primitives_Base& symmetric_primitives() const { return *m_symmetric_primitives; }
+      ML_DSA_Symmetric_Primitives_Base& symmetric_primitives() const { return *m_symmetric_primitives; }
 
-      Dilithium_Keypair_Codec& keypair_codec() const { return *m_keypair_codec; }
+      ML_DSA_Keypair_Codec& keypair_codec() const { return *m_keypair_codec; }
 
    private:
       ML_DSA_Mode m_mode;
 
-      DilithiumTau m_tau;
-      DilithiumLambda m_lambda;
-      DilithiumGamma1 m_gamma1;
-      DilithiumGamma2 m_gamma2;
+      MlDsaTau m_tau;
+      MlDsaLambda m_lambda;
+      MlDsaGamma1 m_gamma1;
+      MlDsaGamma2 m_gamma2;
       uint8_t m_k;
       uint8_t m_l;
-      DilithiumEta m_eta;
-      DilithiumBeta m_beta;
-      DilithiumOmega m_omega;
+      MlDsaEta m_eta;
+      MlDsaBeta m_beta;
+      MlDsaOmega m_omega;
       uint32_t m_public_key_hash_bytes;
       uint32_t m_commitment_hash_full_bytes;
 
@@ -189,8 +189,8 @@ class DilithiumConstants final {
       uint32_t m_serialized_commitment_bytes;
 
       // Mode dependent primitives
-      std::unique_ptr<Dilithium_Symmetric_Primitives_Base> m_symmetric_primitives;
-      std::unique_ptr<Dilithium_Keypair_Codec> m_keypair_codec;
+      std::unique_ptr<ML_DSA_Symmetric_Primitives_Base> m_symmetric_primitives;
+      std::unique_ptr<ML_DSA_Keypair_Codec> m_keypair_codec;
 };
 
 }  // namespace Botan

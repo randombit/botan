@@ -14,12 +14,12 @@
 
 namespace Botan {
 
-DilithiumShakeXOF::~DilithiumShakeXOF() = default;
+MlDsaShakeXOF::~MlDsaShakeXOF() = default;
 
 //static
-std::unique_ptr<Botan::XOF> DilithiumShakeXOF::createXOF(std::string_view name,
-                                                         std::span<const uint8_t> seed,
-                                                         uint16_t nonce) {
+std::unique_ptr<Botan::XOF> MlDsaShakeXOF::createXOF(std::string_view name,
+                                                     std::span<const uint8_t> seed,
+                                                     uint16_t nonce) {
    auto xof = Botan::XOF::create_or_throw(name);
    xof->update(seed);
    xof->update(store_le(nonce));
@@ -46,7 +46,7 @@ void engine_xof_batch(Hash_Engine& engine, std::span<std::span<uint8_t>> outputs
    engine.batch_hash(outputs, std::span(inputs).first(nonces.size()));
 }
 
-class Engine_Batch_XOF final : public DilithiumBatchXOF {
+class Engine_Batch_XOF final : public MlDsaBatchXOF {
    public:
       explicit Engine_Batch_XOF(std::unique_ptr<Hash_Engine> engine) : m_engine(std::move(engine)) {}
 
@@ -61,10 +61,10 @@ class Engine_Batch_XOF final : public DilithiumBatchXOF {
 }  // namespace
 
 //static
-void DilithiumShakeXOF::xof_batch(std::string_view name,
-                                  std::span<std::span<uint8_t>> outputs,
-                                  std::span<const uint8_t> seed,
-                                  std::span<const uint16_t> nonces) {
+void MlDsaShakeXOF::xof_batch(std::string_view name,
+                              std::span<std::span<uint8_t>> outputs,
+                              std::span<const uint8_t> seed,
+                              std::span<const uint16_t> nonces) {
    BOTAN_ASSERT_NOMSG(outputs.size() == nonces.size());
    if(outputs.empty()) {
       return;
@@ -74,8 +74,8 @@ void DilithiumShakeXOF::xof_batch(std::string_view name,
    engine_xof_batch(*engine, outputs, nonces);
 }
 
-std::unique_ptr<DilithiumBatchXOF> DilithiumShakeXOF::XOF256_batch_context(std::span<const uint8_t> seed,
-                                                                           size_t output_bytes) const {
+std::unique_ptr<MlDsaBatchXOF> MlDsaShakeXOF::XOF256_batch_context(std::span<const uint8_t> seed,
+                                                                   size_t output_bytes) const {
    return std::make_unique<Engine_Batch_XOF>(
       Hash_Engine::create_or_throw(fmt("SHAKE-256({})", 8 * output_bytes), seed));
 }
