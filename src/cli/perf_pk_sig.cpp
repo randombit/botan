@@ -343,6 +343,7 @@ BOTAN_REGISTER_PERF_TEST("HSS-LMS", PerfTest_HSS_LMS);
 
 #endif
 
+// TODO(Botan4) remove this when SPHINCS+ is dropped
 #if defined(BOTAN_HAS_SPHINCS_PLUS)
 
 class PerfTest_SPHINCSp final : public PerfTest_PKSig {

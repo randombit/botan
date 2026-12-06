@@ -19,6 +19,7 @@ namespace {
 /// @returns pair: (parameter set, hash type)
 std::pair<SLH_DSA_Parameter_Set, SLH_DSA_Hash_Type> set_and_hash_from_name(std::string_view name) {
    // SPHINCS+ Round 3.1 instances
+   // TODO(Botan4) remove these when SPHINCS+ is dropped
    if(name == "SphincsPlus-sha2-128s-r3.1") {
       return {SLH_DSA_Parameter_Set::Sphincs128Small, SLH_DSA_Hash_Type::Sha256};
    }
@@ -123,6 +124,7 @@ std::pair<SLH_DSA_Parameter_Set, SLH_DSA_Hash_Type> set_and_hash_from_name(std::
    throw Lookup_Error(fmt("No SLH-DSA (or SPHINCS+) parameter supported for: {}", name));
 }
 
+// TODO(Botan4) remove the Sphincs* cases and Haraka when SPHINCS+ is dropped
 std::string name_from_set_and_hash(SLH_DSA_Parameter_Set set, SLH_DSA_Hash_Type hash) {
    if(hash == SLH_DSA_Hash_Type::Sha256) {
       switch(set) {
@@ -211,6 +213,7 @@ std::string name_from_set_and_hash(SLH_DSA_Parameter_Set set, SLH_DSA_Hash_Type 
    throw Invalid_Argument("Cannot serialize invalid parameter combination");
 }
 
+// TODO(Botan4) remove this when SPHINCS+ is dropped
 constexpr bool is_slh_dsa_set(SLH_DSA_Parameter_Set set) {
    switch(set) {
       case SLH_DSA_Parameter_Set::SLHDSA128Small:
@@ -243,6 +246,7 @@ SLH_DSA_Parameters::SLH_DSA_Parameters(SLH_DSA_Parameter_Set set,
                                        uint32_t w,
                                        uint32_t bitsec) :
       m_set(set), m_hash_type(hash_type), m_n(n), m_h(h), m_d(d), m_a(a), m_k(k), m_w(w), m_bitsec(bitsec) {
+   // TODO(Botan4) remove this when SPHINCS+ is dropped
    BOTAN_ARG_CHECK(!(hash_type == SLH_DSA_Hash_Type::Haraka && is_slh_dsa_set(set)),
                    "Haraka is not available for SLH-DSA");
    BOTAN_ARG_CHECK(w == 4 || w == 16 || w == 256, "Winternitz parameter must be one of 4, 16, 256");
@@ -285,6 +289,7 @@ SLH_DSA_Parameters::SLH_DSA_Parameters(SLH_DSA_Parameter_Set set,
    m_h_msg_digest_bytes = m_fors_message_bytes + m_tree_digest_bytes + m_leaf_digest_bytes;
 }
 
+// TODO(Botan4) simplify this when SPHINCS+ is dropped
 bool SLH_DSA_Parameters::is_available() const {
    [[maybe_unused]] const bool is_slh_dsa = is_slh_dsa_set(m_set);
 #ifdef BOTAN_HAS_SLH_DSA_WITH_SHA2
@@ -313,6 +318,7 @@ bool SLH_DSA_Parameters::is_available() const {
 SLH_DSA_Parameters SLH_DSA_Parameters::create(
    SLH_DSA_Parameter_Set set, SLH_DSA_Hash_Type hash /*, SlhDsaInputMode input_mode [TODO: prehash mode]*/) {
    // See FIPS 205, Table 2
+   // TODO(Botan4) remove the Sphincs* cases when SPHINCS+ is dropped
    switch(set) {
       case SLH_DSA_Parameter_Set::Sphincs128Small:
       case SLH_DSA_Parameter_Set::SLHDSA128Small:
@@ -343,6 +349,7 @@ SLH_DSA_Parameters SLH_DSA_Parameters::create(std::string_view name) {
    return SLH_DSA_Parameters::create(param_set, hash_type);
 }
 
+// TODO(Botan4) deprecate this, as it is always true, when SPHINCS+ is dropped
 bool SLH_DSA_Parameters::is_slh_dsa() const {
    return is_slh_dsa_set(m_set);
 }
@@ -353,6 +360,7 @@ std::string SLH_DSA_Parameters::hash_name() const {
          return "SHA-256";
       case SLH_DSA_Hash_Type::Shake256:
          return fmt("SHAKE-256({})", 8 * n());
+      // TODO(Botan4) remove this when SPHINCS+ is dropped
       case SLH_DSA_Hash_Type::Haraka:
          return "Haraka";
    }

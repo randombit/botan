@@ -91,6 +91,7 @@ class BOTAN_PUBLIC_API(3, 1) SLH_DSA_Parameters final {
       /**
        * @returns true for SLH-DSA parameter sets. False for SPHINCS+ Round 3.1 parameter sets.
        */
+      // TODO(Botan4) deprecate this, as it is always true, when SPHINCS+ is dropped
       bool is_slh_dsa() const;
 
       /**
@@ -334,6 +335,8 @@ BOTAN_DIAGNOSTIC_IGNORE_INHERITED_VIA_DOMINANCE
  *
  * For legacy usage of SPHINCS+ Round 3 (deprecated), the parameter sets
  * Sphincs128Small, ..., Sphincs256Fast are used.
+ *
+ * TODO(Botan4) update this documentation when SPHINCS+ is dropped
  *
  * Note that the parameter sets denoted as 'small' optimize for signature size
  * at the expense of signing speed, whereas 'fast' trades larger signatures for

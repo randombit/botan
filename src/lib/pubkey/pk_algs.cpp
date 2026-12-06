@@ -277,6 +277,7 @@ std::unique_ptr<Public_Key> load_public_key(const AlgorithmIdentifier& alg_id,
    }
 #endif
 
+// TODO(Botan4) remove this when SPHINCS+ is dropped
 #if defined(BOTAN_HAS_SPHINCS_PLUS)
    if(alg_name == "SPHINCS+" || alg_name.starts_with("SphincsPlus-")) {
       return std::make_unique<SLH_DSA_PublicKey>(alg_id, key_bits);
@@ -437,6 +438,7 @@ std::unique_ptr<Private_Key> load_private_key(const AlgorithmIdentifier& alg_id,
    }
 #endif
 
+// TODO(Botan4) remove this when SPHINCS+ is dropped
 #if defined(BOTAN_HAS_SPHINCS_PLUS)
    if(alg_name == "SPHINCS+" || alg_name.starts_with("SphincsPlus-")) {
       return std::make_unique<SLH_DSA_PrivateKey>(alg_id, key_bits);
@@ -632,6 +634,7 @@ std::unique_ptr<Private_Key> create_private_key(std::string_view alg_name,
    }
 #endif
 
+// TODO(Botan4) remove this when SPHINCS+ is dropped
 #if defined(BOTAN_HAS_SPHINCS_PLUS)
    if(alg_name == "SPHINCS+" || alg_name == "SphincsPlus") {
       const auto sphincs_params = SLH_DSA_Parameters::create(params);

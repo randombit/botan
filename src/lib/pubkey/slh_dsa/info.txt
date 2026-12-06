@@ -13,6 +13,7 @@ type -> "Internal"
 
 <header:public>
 slh_dsa.h
+# TODO(Botan4) remove these when SPHINCS+ is dropped
 sphincsplus.h
 sp_parameters.h
 </header:public>
