@@ -1,8 +1,5 @@
 /*
- * Tests for Crystals Kyber
- * - simple roundtrip test
- * - KAT tests using the KAT vectors from
- *   https://csrc.nist.gov/CSRC/media/Projects/post-quantum-cryptography/documents/round-3/submissions/Kyber-Round3.zip
+ * Tests for ML-KEM
  *
  * (C) 2021-2024 Jack Lloyd
  * (C) 2021-2022 Manuel Glaser and Michael Boric, Rohde & Schwarz Cybersecurity
@@ -45,9 +42,12 @@ namespace {
 
 #if defined(BOTAN_HAS_ML_KEM)
 
-class KYBER_Tests final : public Test {
+class ML_KEM_Roundtrip_Tests final : public Test {
    public:
-      static Test::Result run_kyber_test(const char* test_name, Botan::ML_KEM_Mode mode, size_t strength, size_t psid) {
+      static Test::Result run_roundtrip_test(const char* test_name,
+                                             Botan::ML_KEM_Mode mode,
+                                             size_t strength,
+                                             size_t psid) {
          Test::Result result(test_name);
 
          if(!mode.is_available()) {
@@ -111,79 +111,48 @@ class KYBER_Tests final : public Test {
 
       std::vector<Test::Result> run() override {
          return {
-            run_kyber_test("Kyber512_90s API", Botan::ML_KEM_Mode::Kyber512_90s, 128, 512),
-            run_kyber_test("Kyber768_90s API", Botan::ML_KEM_Mode::Kyber768_90s, 192, 768),
-            run_kyber_test("Kyber1024_90s API", Botan::ML_KEM_Mode::Kyber1024_90s, 256, 1024),
-            run_kyber_test("Kyber512 API", Botan::ML_KEM_Mode::Kyber512_R3, 128, 512),
-            run_kyber_test("Kyber768 API", Botan::ML_KEM_Mode::Kyber768_R3, 192, 768),
-            run_kyber_test("Kyber1024 API", Botan::ML_KEM_Mode::Kyber1024_R3, 256, 1024),
-            run_kyber_test("ML-KEM-512 API", Botan::ML_KEM_Mode::ML_KEM_512, 128, 512),
-            run_kyber_test("ML-KEM-768 API", Botan::ML_KEM_Mode::ML_KEM_768, 192, 768),
-            run_kyber_test("ML-KEM-1024 API", Botan::ML_KEM_Mode::ML_KEM_1024, 256, 1024),
+            run_roundtrip_test("ML-KEM-512 API", Botan::ML_KEM_Mode::ML_KEM_512, 128, 512),
+            run_roundtrip_test("ML-KEM-768 API", Botan::ML_KEM_Mode::ML_KEM_768, 192, 768),
+            run_roundtrip_test("ML-KEM-1024 API", Botan::ML_KEM_Mode::ML_KEM_1024, 256, 1024),
          };
       }
 };
 
-BOTAN_REGISTER_TEST("pubkey", "kyber_pairwise", KYBER_Tests);
+BOTAN_REGISTER_TEST("pubkey", "ml_kem_pairwise", ML_KEM_Roundtrip_Tests);
 
 namespace {
 
-class Kyber_KAT_Tests : public PK_PQC_KEM_KAT_Test {
-   protected:
-      Kyber_KAT_Tests(const std::string& algo_name,
-                      const std::string& kat_file,
-                      const std::string& further_optional_keys = "") :
-            PK_PQC_KEM_KAT_Test(algo_name, kat_file, further_optional_keys) {}
+class ML_KEM_KAT_Tests final : public PK_PQC_KEM_KAT_Test {
+   public:
+      ML_KEM_KAT_Tests() : PK_PQC_KEM_KAT_Test("ML-KEM", "pubkey/ml_kem.vec", "CT_N,SS_N") {}
 
    private:
       Botan::ML_KEM_Mode get_mode(const std::string& mode) const { return Botan::ML_KEM_Mode(mode); }
 
       bool is_available(const std::string& mode) const final { return get_mode(mode).is_available(); }
 
-      std::vector<uint8_t> map_value(const std::string& mode,
+      std::vector<uint8_t> map_value(const std::string& /*mode*/,
                                      std::span<const uint8_t> value,
                                      VarType var_type) const final {
          if(var_type == VarType::SharedSecret) {
             return {value.begin(), value.end()};
          }
 
-         // We use different hash functions for Kyber 90s, as those are
-         // consistent with the algorithm requirements of the implementations.
-         const std::string_view hash_name = get_mode(mode).is_90s() ? "SHA-256" : "SHAKE-256(128)";
-
-         auto hash = Botan::HashFunction::create_or_throw(hash_name);
+         auto hash = Botan::HashFunction::create_or_throw("SHAKE-256(128)");
          const auto digest = hash->process(value);
          return {digest.begin(), digest.begin() + 16};
       }
 
-      Fixed_Output_RNG rng_for_keygen(const std::string& mode, Botan::RandomNumberGenerator& rng) const final {
-         if(get_mode(mode).is_kyber_round3()) {
-            const auto seed = rng.random_vec(32);
-            const auto z = rng.random_vec(32);
-            return Fixed_Output_RNG(Botan::concat(seed, z));
-         } else if(get_mode(mode).is_ml_kem()) {
-            const auto z = rng.random_vec(32);
-            const auto d = rng.random_vec(32);
-            return Fixed_Output_RNG(Botan::concat(d, z));
-         } else {
-            return Fixed_Output_RNG(rng.random_vec(64));
-         }
+      Fixed_Output_RNG rng_for_keygen(const std::string& /*mode*/, Botan::RandomNumberGenerator& rng) const final {
+         const auto z = rng.random_vec(32);
+         const auto d = rng.random_vec(32);
+         return Fixed_Output_RNG(Botan::concat(d, z));
       }
 
       Fixed_Output_RNG rng_for_encapsulation(const std::string& /*mode*/,
                                              Botan::RandomNumberGenerator& rng) const final {
          return Fixed_Output_RNG(rng.random_vec(32));
       }
-};
-
-class KyberR3_KAT_Tests : public Kyber_KAT_Tests {
-   public:
-      KyberR3_KAT_Tests() : Kyber_KAT_Tests("Kyber", "pubkey/kyber_kat.vec") {}
-};
-
-class ML_KEM_KAT_Tests : public Kyber_KAT_Tests {
-   public:
-      ML_KEM_KAT_Tests() : Kyber_KAT_Tests("ML-KEM", "pubkey/ml_kem.vec", "CT_N,SS_N") {}
 };
 
 class ML_KEM_ACVP_KAT_KeyGen_Tests : public PK_PQC_KEM_ACVP_KAT_KeyGen_Test {
@@ -219,7 +188,6 @@ class ML_KEM_PQC_KEM_ACVP_KAT_Encap_Test : public PK_PQC_KEM_ACVP_KAT_Encap_Test
 
 }  // namespace
 
-BOTAN_REGISTER_TEST("pubkey", "kyber_kat", KyberR3_KAT_Tests);
 BOTAN_REGISTER_TEST("pubkey", "ml_kem_kat", ML_KEM_KAT_Tests);
 BOTAN_REGISTER_TEST("pubkey", "ml_kem_acvp_kat_keygen", ML_KEM_ACVP_KAT_KeyGen_Tests);
 BOTAN_REGISTER_TEST("pubkey", "ml_kem_acvp_kat_encap", ML_KEM_PQC_KEM_ACVP_KAT_Encap_Test);
@@ -228,9 +196,9 @@ BOTAN_REGISTER_TEST("pubkey", "ml_kem_acvp_kat_encap", ML_KEM_PQC_KEM_ACVP_KAT_E
 // provide the private key's seed values.
 //BOTAN_REGISTER_TEST("pubkey", "ml_kem_acvp_kat_decap", ML_KEM_PQC_KEM_ACVP_KAT_Decap_Test);
 
-class Kyber_Encoding_Test : public Text_Based_Test {
+class ML_KEM_Encoding_Test final : public Text_Based_Test {
    public:
-      Kyber_Encoding_Test() : Text_Based_Test("pubkey/kyber_encodings.vec", "PrivateRaw,PublicRaw", "Error") {}
+      ML_KEM_Encoding_Test() : Text_Based_Test("pubkey/ml_kem_encodings.vec", "PrivateRaw,PublicRaw", "Error") {}
 
    public:
       bool skip_this_test(const std::string& algo_name, const VarMap& /*vars*/) override {
@@ -238,7 +206,7 @@ class Kyber_Encoding_Test : public Text_Based_Test {
       }
 
       Test::Result run_one_test(const std::string& algo_name, const VarMap& vars) override {
-         Test::Result result("kyber_encodings");
+         Test::Result result("ml_kem_encodings");
 
          const auto mode = Botan::ML_KEM_Mode(algo_name);
          const auto pk_raw = Botan::hex_decode(vars.get_req_str("PublicRaw"));
@@ -281,36 +249,26 @@ class Kyber_Encoding_Test : public Text_Based_Test {
             result.test_throws<Botan::Encoding_Error>(
                "no raw encoding of Both", [&] { skr->formatted_raw_private_key_bits(MlPrivateKeyFormat::Both); });
 
-            if(mode.is_ml_kem()) {
-               // The PKCS#8 content is the RFC 9935 encoding of the raw key
-               Botan::secure_vector<uint8_t> unwrapped;
-               if(format == MlPrivateKeyFormat::Seed) {
-                  Botan::BER_Decoder(skr->private_key_bits())
-                     .decode(unwrapped,
-                             Botan::ASN1_Type::OctetString,
-                             Botan::ASN1_Type(0),
-                             Botan::ASN1_Class::ContextSpecific)
-                     .verify_end();
-               } else {
-                  Botan::BER_Decoder(skr->private_key_bits())
-                     .decode(unwrapped, Botan::ASN1_Type::OctetString)
-                     .verify_end();
-               }
-               result.test_bin_eq("RFC 9935 encoding wraps the raw key", unwrapped, sk_raw);
-
-               const Botan::ML_KEM_PrivateKey reloaded(skr->private_key_bits(), mode);
-               result.test_enum_eq(
-                  "format is retained by the RFC 9935 encoding", reloaded.private_key_format(), format);
-               result.test_bin_eq("RFC 9935 encoding round trip", reloaded.raw_private_key_bits(), sk_raw);
+            // The PKCS#8 content is the RFC 9935 encoding of the raw key
+            Botan::secure_vector<uint8_t> unwrapped;
+            if(format == MlPrivateKeyFormat::Seed) {
+               Botan::BER_Decoder(skr->private_key_bits())
+                  .decode(
+                     unwrapped, Botan::ASN1_Type::OctetString, Botan::ASN1_Type(0), Botan::ASN1_Class::ContextSpecific)
+                  .verify_end();
             } else {
-               result.test_bin_eq("round 3 sk's encoding of sk", skr->private_key_bits(), sk_raw);
-               result.test_throws<Botan::Encoding_Error>(
-                  "no Both encoding for round 3", [&] { skr->formatted_private_key_bits(MlPrivateKeyFormat::Both); });
+               Botan::BER_Decoder(skr->private_key_bits())
+                  .decode(unwrapped, Botan::ASN1_Type::OctetString)
+                  .verify_end();
             }
+            result.test_bin_eq("RFC 9935 encoding wraps the raw key", unwrapped, sk_raw);
+
+            const Botan::ML_KEM_PrivateKey reloaded(skr->private_key_bits(), mode);
+            result.test_enum_eq("format is retained by the RFC 9935 encoding", reloaded.private_key_format(), format);
+            result.test_bin_eq("RFC 9935 encoding round trip", reloaded.raw_private_key_bits(), sk_raw);
 
             // expanded vs seed encoding
             if(format == MlPrivateKeyFormat::Seed) {
-               result.test_is_true("only ML-KEM supports the seed format", mode.is_ml_kem());
                result.test_bin_eq(
                   "sk's seed encoding of sk", skr->formatted_raw_private_key_bits(MlPrivateKeyFormat::Seed), sk_raw);
 
@@ -356,7 +314,7 @@ class Kyber_Encoding_Test : public Text_Based_Test {
       }
 };
 
-BOTAN_REGISTER_TEST("pubkey", "kyber_encodings", Kyber_Encoding_Test);
+BOTAN_REGISTER_TEST("pubkey", "ml_kem_encodings", ML_KEM_Encoding_Test);
 
 /**
  * ML-KEM private key encodings (RFC 9935 CHOICE alternatives and the raw
@@ -421,7 +379,7 @@ BOTAN_REGISTER_TEST("pubkey", "ml_kem_privkey_encodings", ML_KEM_Privkey_Encodin
  * Tests the private key format handling (Module_Lattice_PrivateKey interface)
  * with freshly generated keys for all available modes.
  */
-class Kyber_Privkey_Format_Tests final : public Test {
+class ML_KEM_Privkey_Format_Tests final : public Test {
    public:
       static Test::Result run_ml_kem(const char* test_name, Botan::ML_KEM_Mode mode) {
          Test::Result result(test_name);
@@ -502,56 +460,16 @@ class Kyber_Privkey_Format_Tests final : public Test {
          return result;
       }
 
-      static Test::Result run_round3(const char* test_name, Botan::ML_KEM_Mode mode) {
-         Test::Result result(test_name);
-         if(!mode.is_available()) {
-            result.note_missing(mode.to_string());
-            return result;
-         }
-         using Botan::MlPrivateKeyFormat;
-         auto rng = Test::new_rng(test_name);
-
-         const Botan::ML_KEM_PrivateKey priv_key(*rng, mode);
-         result.test_enum_eq(
-            "Kyber round 3 key has format Expanded", priv_key.private_key_format(), MlPrivateKeyFormat::Expanded);
-         const auto expanded = priv_key.private_key_bits();
-         result.test_bin_eq("raw_private_key_bits()", priv_key.raw_private_key_bits(), expanded);
-         result.test_bin_eq("formatted_raw_private_key_bits(Expanded)",
-                            priv_key.formatted_raw_private_key_bits(MlPrivateKeyFormat::Expanded),
-                            expanded);
-         result.test_bin_eq("formatted_private_key_bits(Expanded)",
-                            priv_key.formatted_private_key_bits(MlPrivateKeyFormat::Expanded),
-                            expanded);
-         for(const auto format : {MlPrivateKeyFormat::Seed, MlPrivateKeyFormat::Both}) {
-            result.test_throws<Botan::Encoding_Error>("round 3 key supports only Expanded (raw)",
-                                                      [&] { priv_key.formatted_raw_private_key_bits(format); });
-            result.test_throws<Botan::Encoding_Error>("round 3 key supports only Expanded",
-                                                      [&] { priv_key.formatted_private_key_bits(format); });
-         }
-         const Botan::ML_KEM_PrivateKey decoded(expanded, mode);
-         result.test_enum_eq(
-            "decoded round 3 key has format Expanded", decoded.private_key_format(), MlPrivateKeyFormat::Expanded);
-         result.test_bin_eq("decoded round 3 key re-encodes identically", decoded.private_key_bits(), expanded);
-
-         return result;
-      }
-
       std::vector<Test::Result> run() override {
          return {
             run_ml_kem("ML-KEM-512_formats", Botan::ML_KEM_Mode::ML_KEM_512),
             run_ml_kem("ML-KEM-768_formats", Botan::ML_KEM_Mode::ML_KEM_768),
             run_ml_kem("ML-KEM-1024_formats", Botan::ML_KEM_Mode::ML_KEM_1024),
-            run_round3("Kyber-512-r3_formats", Botan::ML_KEM_Mode::Kyber512_R3),
-            run_round3("Kyber-768-r3_formats", Botan::ML_KEM_Mode::Kyber768_R3),
-            run_round3("Kyber-1024-r3_formats", Botan::ML_KEM_Mode::Kyber1024_R3),
-            run_round3("Kyber-512-90s-r3_formats", Botan::ML_KEM_Mode::Kyber512_90s),
-            run_round3("Kyber-768-90s-r3_formats", Botan::ML_KEM_Mode::Kyber768_90s),
-            run_round3("Kyber-1024-90s-r3_formats", Botan::ML_KEM_Mode::Kyber1024_90s),
          };
       }
 };
 
-BOTAN_REGISTER_TEST("pubkey", "kyber_private_key_formats", Kyber_Privkey_Format_Tests);
+BOTAN_REGISTER_TEST("pubkey", "ml_kem_private_key_formats", ML_KEM_Privkey_Format_Tests);
 
    #if defined(BOTAN_TARGET_OS_HAS_FILESYSTEM)
 
@@ -740,33 +658,15 @@ class MLKEM_Privkey_Tests final : public Test {
       }
 };
 
-BOTAN_REGISTER_TEST("pubkey", "mlkem_private_key", MLKEM_Privkey_Tests);
+BOTAN_REGISTER_TEST("pubkey", "ml_kem_private_key", MLKEM_Privkey_Tests);
 
    #endif
 
-class Kyber_Keygen_Tests final : public PK_Key_Generation_Test {
+class ML_KEM_Keygen_Tests final : public PK_Key_Generation_Test {
    public:
-      std::vector<std::string> keygen_params() const override {
-         return {
-   #if defined(BOTAN_HAS_KYBER_90S)
-            "Kyber-512-90s-r3", "Kyber-768-90s-r3", "Kyber-1024-90s-r3",
-   #endif
-   #if defined(BOTAN_HAS_KYBER)
-               "Kyber-512-r3", "Kyber-768-r3", "Kyber-1024-r3",
-   #endif
-               "ML-KEM-512", "ML-KEM-768", "ML-KEM-1024",
-         };
-      }
+      std::vector<std::string> keygen_params() const override { return {"ML-KEM-512", "ML-KEM-768", "ML-KEM-1024"}; }
 
-      std::string algo_name(std::string_view param) const override {
-         if(param.starts_with("Kyber-")) {
-            return "Kyber";
-         } else {
-            return "ML-KEM";
-         }
-      }
-
-      std::string algo_name() const override { throw Test_Error("No default algo name set for Kyber"); }
+      std::string algo_name() const override { return "ML-KEM"; }
 
       std::unique_ptr<Botan::Public_Key> public_key_from_raw(std::string_view keygen_params,
                                                              std::string_view /* provider */,
@@ -775,7 +675,7 @@ class Kyber_Keygen_Tests final : public PK_Key_Generation_Test {
       }
 };
 
-BOTAN_REGISTER_TEST("pubkey", "kyber_keygen", Kyber_Keygen_Tests);
+BOTAN_REGISTER_TEST("pubkey", "ml_kem_keygen", ML_KEM_Keygen_Tests);
 
 namespace {
 
@@ -845,7 +745,7 @@ void test_compress_roundtrip(Test::Result& result) {
    result.test_success();
 }
 
-std::vector<Test::Result> test_kyber_helpers() {
+std::vector<Test::Result> test_ml_kem_helpers() {
    return {
       Botan_Tests::CHECK("compress<1>", [](Test::Result& res) { test_compress<1>(res); }),
       Botan_Tests::CHECK("compress<4>", [](Test::Result& res) { test_compress<4>(res); }),
@@ -870,7 +770,7 @@ std::vector<Test::Result> test_kyber_helpers() {
 /**
  * Checks the ML-KEM NTT and basemul computations
  */
-std::vector<Test::Result> test_kyber_ntt() {
+std::vector<Test::Result> test_ml_kem_ntt() {
    using Traits = Botan::MlKemPolyTraits;
    using Poly = std::array<int16_t, Botan::MlKemConstants::N>;
    constexpr int32_t q = Botan::MlKemConstants::Q;
@@ -891,7 +791,7 @@ std::vector<Test::Result> test_kyber_ntt() {
    };
 
    auto rng = Test::new_rng(__func__);
-   Test::Result result("Kyber NTT computation");
+   Test::Result result("ML-KEM NTT computation");
 
    constexpr size_t runs = 1000;
 
@@ -949,7 +849,7 @@ std::vector<Test::Result> test_kyber_ntt() {
 /**
  * Checks validation of ML-KEM keys in the expanded private key format
  */
-std::vector<Test::Result> test_kyber_key_validation() {
+std::vector<Test::Result> test_ml_kem_key_validation() {
    Test::Result result("ML-KEM key validation");
 
    const Botan::ML_KEM_Mode mode(Botan::ML_KEM_Mode::ML_KEM_768);
@@ -1027,9 +927,9 @@ std::vector<Test::Result> test_kyber_key_validation() {
 
 }  // namespace
 
-BOTAN_REGISTER_TEST_FN("pubkey", "kyber_helpers", test_kyber_helpers);
-BOTAN_REGISTER_TEST_FN("pubkey", "kyber_ntt", test_kyber_ntt);
-BOTAN_REGISTER_TEST_FN("pubkey", "kyber_key_validation", test_kyber_key_validation);
+BOTAN_REGISTER_TEST_FN("pubkey", "ml_kem_helpers", test_ml_kem_helpers);
+BOTAN_REGISTER_TEST_FN("pubkey", "ml_kem_ntt", test_ml_kem_ntt);
+BOTAN_REGISTER_TEST_FN("pubkey", "ml_kem_key_validation", test_ml_kem_key_validation);
 
 #endif
 

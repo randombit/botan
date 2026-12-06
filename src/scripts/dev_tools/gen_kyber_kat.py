@@ -3,7 +3,7 @@
 #
 # Strips the KAT harness in the Kyber reference implementation down to a less
 # space consuming version. This script was used to generate:
-#   * `src/tests/data/pubkey/kyber_kat.vec` and
+#   * `src/tests/data/pubkey/kyber_r3_kat.vec` and
 #   * `src/tests/data/pubkey/ml_kem_ipd.vec`
 # test data from the *.rsp files in the reference implementation repository.
 #
@@ -182,7 +182,7 @@ def selected_mode(args):
 
 def output_file(mode):
     if mode == "Kyber-r3":
-        return "src/tests/data/pubkey/kyber_kat.vec"
+        return "src/tests/data/pubkey/kyber_r3_kat.vec"
     if mode == "ML-KEM-ipd":
         return "src/tests/data/pubkey/ml_kem_ipd.vec"
     if mode == "ML-KEM":
