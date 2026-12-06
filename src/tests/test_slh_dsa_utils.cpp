@@ -16,7 +16,7 @@ namespace Botan_Tests {
 
 namespace {
 
-std::vector<Test::Result> test_sphincsplus_address() {
+std::vector<Test::Result> test_slh_dsa_address() {
    auto sha256 = [](const Botan::SLH_DSA_Address& adrs) {
       auto h = Botan::HashFunction::create_or_throw("SHA-256");
       h->update(adrs.to_bytes());
@@ -102,7 +102,7 @@ std::vector<Test::Result> test_sphincsplus_address() {
 
 }  // namespace
 
-BOTAN_REGISTER_TEST_FN("pubkey", "sphincsplus_address", test_sphincsplus_address);
+BOTAN_REGISTER_TEST_FN("pubkey", "slh_dsa_address", test_slh_dsa_address);
 
 }  // namespace Botan_Tests
 

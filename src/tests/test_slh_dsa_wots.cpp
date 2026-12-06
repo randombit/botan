@@ -21,7 +21,7 @@ namespace Botan_Tests {
 
 namespace {
 
-class SPHINCS_Plus_WOTS_Test final : public Text_Based_Test {
+class SLH_DSA_WOTS_Test_Base : public Text_Based_Test {
    private:
       static std::pair<Botan::SLH_DSA_Address, Botan::TreeNodeIndex> read_address_and_leaf_idx(
          std::span<const uint8_t> address_buffer) {
@@ -36,8 +36,8 @@ class SPHINCS_Plus_WOTS_Test final : public Text_Based_Test {
       }
 
    public:
-      SPHINCS_Plus_WOTS_Test() :
-            Text_Based_Test("pubkey/sphincsplus_wots.vec",
+      explicit SLH_DSA_WOTS_Test_Base(const std::string& data_file) :
+            Text_Based_Test(data_file,
                             "SphincsParameterSet,Address,SecretSeed,PublicSeed,HashedWotsPk,Msg,HashedWotsSig") {}
 
       bool skip_this_test(const std::string& /*header*/, const VarMap& vars) override {
@@ -121,7 +121,22 @@ class SPHINCS_Plus_WOTS_Test final : public Text_Based_Test {
       }
 };
 
+class SLH_DSA_WOTS_Test final : public SLH_DSA_WOTS_Test_Base {
+   public:
+      SLH_DSA_WOTS_Test() : SLH_DSA_WOTS_Test_Base("pubkey/slh_dsa_wots.vec") {}
+};
+
+BOTAN_REGISTER_TEST("pubkey", "slh_dsa_wots", SLH_DSA_WOTS_Test);
+
+   // TODO(Botan4) remove this when SPHINCS+ is dropped
+   #if defined(BOTAN_HAS_SPHINCS_PLUS)
+class SPHINCS_Plus_WOTS_Test final : public SLH_DSA_WOTS_Test_Base {
+   public:
+      SPHINCS_Plus_WOTS_Test() : SLH_DSA_WOTS_Test_Base("pubkey/sphincsplus_wots.vec") {}
+};
+
 BOTAN_REGISTER_TEST("pubkey", "sphincsplus_wots", SPHINCS_Plus_WOTS_Test);
+   #endif
 
 }  // namespace
 

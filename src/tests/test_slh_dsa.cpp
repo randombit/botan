@@ -32,9 +32,9 @@ namespace {
 /**
  * Test all implemented SLH-DSA instances using the data of the KAT files.
  */
-class SPHINCS_Plus_Test_Base : public Text_Based_Test {
+class SLH_DSA_KAT_Test_Base : public Text_Based_Test {
    public:
-      explicit SPHINCS_Plus_Test_Base(std::string_view kat_path) :
+      explicit SLH_DSA_KAT_Test_Base(std::string_view kat_path) :
             Text_Based_Test(std::string(kat_path), "SphincsParameterSet,seed,pk,sk,msg,HashSigRand", "HashSigDet") {}
 
       bool skip_this_test(const std::string& /*header*/, const VarMap& vars) override {
@@ -52,6 +52,7 @@ class SPHINCS_Plus_Test_Base : public Text_Based_Test {
    #endif
 
          // Execute the small (slow) instances only with --run-long-tests
+         // TODO(Botan4) remove the Sphincs* cases when SPHINCS+ is dropped
          switch(params.parameter_set()) {
             case Botan::SLH_DSA_Parameter_Set::Sphincs128Fast:
             case Botan::SLH_DSA_Parameter_Set::Sphincs192Fast:
@@ -155,6 +156,7 @@ class SPHINCS_Plus_Test_Base : public Text_Based_Test {
          // Run additional parsing and re-verification tests on one parameter
          // set only to save test runtime. Given the current test vector we will
          // run this exactly once per hash function.
+         // TODO(Botan4) remove the Sphincs128Fast case when SPHINCS+ is dropped
          if(params.parameter_set() == Botan::SLH_DSA_Parameter_Set::Sphincs128Fast ||
             params.parameter_set() == Botan::SLH_DSA_Parameter_Set::SLHDSA128Fast) {
             // Deserialization of Keypair from test vector
@@ -193,53 +195,89 @@ class SPHINCS_Plus_Test_Base : public Text_Based_Test {
       }
 };
 
-class SPHINCS_Plus_Test final : public SPHINCS_Plus_Test_Base {
+class SLH_DSA_Test final : public SLH_DSA_KAT_Test_Base {
    public:
-      SPHINCS_Plus_Test() : SPHINCS_Plus_Test_Base("pubkey/sphincsplus.vec") {}
+      SLH_DSA_Test() : SLH_DSA_KAT_Test_Base("pubkey/slh_dsa.vec") {}
 };
 
-class SLH_DSA_Test final : public SPHINCS_Plus_Test_Base {
+   // TODO(Botan4) remove this when SPHINCS+ is dropped
+   #if defined(BOTAN_HAS_SPHINCS_PLUS)
+class SPHINCS_Plus_Test final : public SLH_DSA_KAT_Test_Base {
    public:
-      SLH_DSA_Test() : SPHINCS_Plus_Test_Base("pubkey/slh_dsa.vec") {}
+      SPHINCS_Plus_Test() : SLH_DSA_KAT_Test_Base("pubkey/sphincsplus.vec") {}
 };
+   #endif
 
-class SPHINCS_Plus_Keygen_Tests final : public PK_Key_Generation_Test {
-   public:
-      std::vector<std::string> keygen_params() const override {
-         const std::vector<std::string> short_test_params = {
-            "SphincsPlus-shake-128s-r3.1",
-            "SLH-DSA-SHAKE-128s",
-            "SphincsPlus-sha2-128f-r3.1",
-            "SLH-DSA-SHA2-128f",
-         };
-         const std::vector<std::string> all_params = {
-            "SphincsPlus-shake-128s-r3.1", "SphincsPlus-shake-128f-r3.1", "SphincsPlus-shake-192s-r3.1",
-            "SphincsPlus-shake-192f-r3.1", "SphincsPlus-shake-256s-r3.1", "SphincsPlus-shake-256f-r3.1",
-            "SLH-DSA-SHAKE-128s",          "SLH-DSA-SHAKE-128f",          "SLH-DSA-SHAKE-192s",
-            "SLH-DSA-SHAKE-192f",          "SLH-DSA-SHAKE-256s",          "SLH-DSA-SHAKE-256f",
-            "SphincsPlus-sha2-128s-r3.1",  "SphincsPlus-sha2-128f-r3.1",  "SphincsPlus-sha2-192s-r3.1",
-            "SphincsPlus-sha2-192f-r3.1",  "SphincsPlus-sha2-256s-r3.1",  "SphincsPlus-sha2-256f-r3.1",
-            "SLH-DSA-SHA2-128s",           "SLH-DSA-SHA2-128f",           "SLH-DSA-SHA2-192s",
-            "SLH-DSA-SHA2-192f",           "SLH-DSA-SHA2-256s",           "SLH-DSA-SHA2-256f",
-         };
+class SLH_DSA_Keygen_Test_Base : public PK_Key_Generation_Test {
+   protected:
+      static std::vector<std::string> available_params(const std::vector<std::string>& short_test_params,
+                                                       const std::vector<std::string>& all_params) {
          const auto& tested_params = Test::run_long_tests() ? all_params : short_test_params;
-         std::vector<std::string> available_params;
+         std::vector<std::string> available;
          for(const auto& param : tested_params) {
             if(Botan::SLH_DSA_Parameters::create(param).is_available()) {
-               available_params.push_back(param);
+               available.push_back(param);
             }
          }
-         return available_params;
+         return available;
       }
 
-      std::string algo_name() const override { return "SLH-DSA"; }
-
+   public:
       std::unique_ptr<Botan::Public_Key> public_key_from_raw(std::string_view keygen_params,
                                                              std::string_view /* provider */,
                                                              std::span<const uint8_t> raw_pk) const override {
          return std::make_unique<Botan::SLH_DSA_PublicKey>(raw_pk, Botan::SLH_DSA_Parameters::create(keygen_params));
       }
 };
+
+class SLH_DSA_Keygen_Tests final : public SLH_DSA_Keygen_Test_Base {
+   public:
+      std::vector<std::string> keygen_params() const override {
+         return available_params({"SLH-DSA-SHAKE-128s", "SLH-DSA-SHA2-128f"},
+                                 {
+                                    "SLH-DSA-SHAKE-128s",
+                                    "SLH-DSA-SHAKE-128f",
+                                    "SLH-DSA-SHAKE-192s",
+                                    "SLH-DSA-SHAKE-192f",
+                                    "SLH-DSA-SHAKE-256s",
+                                    "SLH-DSA-SHAKE-256f",
+                                    "SLH-DSA-SHA2-128s",
+                                    "SLH-DSA-SHA2-128f",
+                                    "SLH-DSA-SHA2-192s",
+                                    "SLH-DSA-SHA2-192f",
+                                    "SLH-DSA-SHA2-256s",
+                                    "SLH-DSA-SHA2-256f",
+                                 });
+      }
+
+      std::string algo_name() const override { return "SLH-DSA"; }
+};
+
+   // TODO(Botan4) remove this when SPHINCS+ is dropped
+   #if defined(BOTAN_HAS_SPHINCS_PLUS)
+class SPHINCS_Plus_Keygen_Tests final : public SLH_DSA_Keygen_Test_Base {
+   public:
+      std::vector<std::string> keygen_params() const override {
+         return available_params({"SphincsPlus-shake-128s-r3.1", "SphincsPlus-sha2-128f-r3.1"},
+                                 {
+                                    "SphincsPlus-shake-128s-r3.1",
+                                    "SphincsPlus-shake-128f-r3.1",
+                                    "SphincsPlus-shake-192s-r3.1",
+                                    "SphincsPlus-shake-192f-r3.1",
+                                    "SphincsPlus-shake-256s-r3.1",
+                                    "SphincsPlus-shake-256f-r3.1",
+                                    "SphincsPlus-sha2-128s-r3.1",
+                                    "SphincsPlus-sha2-128f-r3.1",
+                                    "SphincsPlus-sha2-192s-r3.1",
+                                    "SphincsPlus-sha2-192f-r3.1",
+                                    "SphincsPlus-sha2-256s-r3.1",
+                                    "SphincsPlus-sha2-256f-r3.1",
+                                 });
+      }
+
+      std::string algo_name() const override { return "SPHINCS+"; }
+};
+   #endif
 
 class Generic_SlhDsa_Signature_Tests final : public PK_Signature_Generation_Test {
    public:
@@ -344,14 +382,19 @@ class SLH_DSA_X509_Tests : public Test {
 };
    #endif
 
-BOTAN_REGISTER_TEST("pubkey", "sphincsplus", SPHINCS_Plus_Test);
 BOTAN_REGISTER_TEST("pubkey", "slh_dsa", SLH_DSA_Test);
-BOTAN_REGISTER_TEST("pubkey", "slh_dsa_keygen", SPHINCS_Plus_Keygen_Tests);
+BOTAN_REGISTER_TEST("pubkey", "slh_dsa_keygen", SLH_DSA_Keygen_Tests);
 BOTAN_REGISTER_TEST("pubkey", "slh_dsa_sign_generic", Generic_SlhDsa_Signature_Tests);
 BOTAN_REGISTER_TEST("pubkey", "slh_dsa_verify_generic", Generic_SlhDsa_Verification_Tests);
 
    #if defined(BOTAN_HAS_X509_CERTIFICATES) && defined(BOTAN_TARGET_OS_HAS_FILESYSTEM)
 BOTAN_REGISTER_TEST("pubkey", "slh_dsa_x509", SLH_DSA_X509_Tests);
+   #endif
+
+   // TODO(Botan4) remove this when SPHINCS+ is dropped
+   #if defined(BOTAN_HAS_SPHINCS_PLUS)
+BOTAN_REGISTER_TEST("pubkey", "sphincsplus", SPHINCS_Plus_Test);
+BOTAN_REGISTER_TEST("pubkey", "sphincsplus_keygen", SPHINCS_Plus_Keygen_Tests);
    #endif
 
 }  // namespace
