@@ -1,5 +1,5 @@
 /*
- * Crystals Kyber Internal Key Types
+ * ML-KEM Internal Key Types
  *
  * (C) 2021-2024 Jack Lloyd
  * (C) 2021-2022 Manuel Glaser and Michael Boric, Rohde & Schwarz Cybersecurity
@@ -24,7 +24,7 @@ namespace Botan {
 
 namespace {
 
-KyberSerializedPublicKey validate_public_key_length(KyberSerializedPublicKey public_key, size_t expected_length) {
+MlKemSerializedPublicKey validate_public_key_length(MlKemSerializedPublicKey public_key, size_t expected_length) {
    if(public_key.size() != expected_length) {
       throw Decoding_Error("Public key does not have the correct byte count");
    }
@@ -42,29 +42,29 @@ KyberSerializedPublicKey validate_public_key_length(KyberSerializedPublicKey pub
  *
  * Expanded Secret Key: sk  := (sk' || pk || H(pk) || z)
  */
-KyberInternalKeypair Expanded_Keypair_Codec::decode_keypair(std::span<const uint8_t> sk, KyberConstants mode) const {
+MlKemInternalKeypair Expanded_Keypair_Codec::decode_keypair(std::span<const uint8_t> sk, MlKemConstants mode) const {
    const auto scope = CT::scoped_poison(sk);
    BufferSlicer s(sk);
 
-   auto skpv = Kyber_Algos::decode_polynomial_vector(s.take(mode.polynomial_vector_bytes()), mode);
-   auto pub_key = s.copy<KyberSerializedPublicKey>(mode.public_key_bytes());
-   auto puk_key_hash = s.take<KyberHashedPublicKey>(KyberConstants::PUBLIC_KEY_HASH_BYTES);
-   auto z = s.copy<KyberImplicitRejectionValue>(KyberConstants::SEED_BYTES);
+   auto skpv = ML_KEM_Algos::decode_polynomial_vector(s.take(mode.polynomial_vector_bytes()), mode);
+   auto pub_key = s.copy<MlKemSerializedPublicKey>(mode.public_key_bytes());
+   auto puk_key_hash = s.take<MlKemHashedPublicKey>(MlKemConstants::PUBLIC_KEY_HASH_BYTES);
+   auto z = s.copy<MlKemImplicitRejectionValue>(MlKemConstants::SEED_BYTES);
 
    BOTAN_ASSERT_NOMSG(s.empty());
 
    CT::unpoison_all(pub_key, puk_key_hash, skpv, z);
 
    // Needed for the consistency check below, and kept with the public key for the KEM operations
-   const auto rho = KyberSeedRho(std::span{pub_key}.last(KyberConstants::SEED_BYTES));
-   const auto At = std::make_shared<const KyberPolyMat>(Kyber_Algos::sample_matrix(rho, true /* transposed */, mode));
+   const auto rho = MlKemSeedRho(std::span{pub_key}.last(MlKemConstants::SEED_BYTES));
+   const auto At = std::make_shared<const MlKemPolyMat>(ML_KEM_Algos::sample_matrix(rho, true /* transposed */, mode));
 
-   KyberInternalKeypair keypair{
-      std::make_shared<Kyber_PublicKeyInternal>(mode, std::move(pub_key), At),
-      std::make_shared<Kyber_PrivateKeyInternal>(
+   MlKemInternalKeypair keypair{
+      std::make_shared<ML_KEM_PublicKeyInternal>(mode, std::move(pub_key), At),
+      std::make_shared<ML_KEM_PrivateKeyInternal>(
          std::move(mode),
          std::move(skpv),
-         KyberPrivateKeySeed{std::nullopt,  // Reading from an expanded and encoded
+         MlKemPrivateKeySeed{std::nullopt,  // Reading from an expanded and encoded
                              // private key cannot reconstruct the
                              // original seed from key generation.
                              std::move(z)}),
@@ -92,7 +92,7 @@ KyberInternalKeypair Expanded_Keypair_Codec::decode_keypair(std::span<const uint
       const auto& priv = *keypair.second;
       const auto& sym = pk.mode().symmetric_primitives();
       const auto& pk_hash = pk.H_public_key_bits_raw();
-      const KyberMessage m(pk_hash.begin(), pk_hash.end());
+      const MlKemMessage m(pk_hash.begin(), pk_hash.end());
       const auto [K, r] = sym.G(m, pk_hash);
       BOTAN_UNUSED(K);
       const auto ct = pk.indcpa_encrypt(m, r, *At, pk.mode());
@@ -105,12 +105,12 @@ KyberInternalKeypair Expanded_Keypair_Codec::decode_keypair(std::span<const uint
    return keypair;
 }
 
-secure_vector<uint8_t> Expanded_Keypair_Codec::encode_keypair(KyberInternalKeypair keypair) const {
+secure_vector<uint8_t> Expanded_Keypair_Codec::encode_keypair(MlKemInternalKeypair keypair) const {
    BOTAN_ASSERT_NONNULL(keypair.first);
    BOTAN_ASSERT_NONNULL(keypair.second);
    const auto& mode = keypair.first->mode();
    const auto scope = CT::scoped_poison(*keypair.second);
-   auto result = concat(Kyber_Algos::encode_polynomial_vector(keypair.second->s(), mode),
+   auto result = concat(ML_KEM_Algos::encode_polynomial_vector(keypair.second->s(), mode),
                         keypair.first->public_key_bits_raw(),
                         keypair.first->H_public_key_bits_raw(),
                         keypair.second->z());
@@ -118,18 +118,18 @@ secure_vector<uint8_t> Expanded_Keypair_Codec::encode_keypair(KyberInternalKeypa
    return result;
 }
 
-KyberInternalKeypair Seed_Expanding_Keypair_Codec::decode_keypair(std::span<const uint8_t> private_key,
-                                                                  KyberConstants mode) const {
+MlKemInternalKeypair Seed_Expanding_Keypair_Codec::decode_keypair(std::span<const uint8_t> private_key,
+                                                                  MlKemConstants mode) const {
    BufferSlicer s(private_key);
-   auto seed = KyberPrivateKeySeed{
-      s.copy<KyberSeedRandomness>(KyberConstants::SEED_BYTES),
-      s.copy<KyberImplicitRejectionValue>(KyberConstants::SEED_BYTES),
+   auto seed = MlKemPrivateKeySeed{
+      s.copy<MlKemSeedRandomness>(MlKemConstants::SEED_BYTES),
+      s.copy<MlKemImplicitRejectionValue>(MlKemConstants::SEED_BYTES),
    };
    BOTAN_ASSERT_NOMSG(s.empty());
-   return Kyber_Algos::expand_keypair(std::move(seed), std::move(mode));
+   return ML_KEM_Algos::expand_keypair(std::move(seed), std::move(mode));
 }
 
-secure_vector<uint8_t> Seed_Expanding_Keypair_Codec::encode_keypair(KyberInternalKeypair keypair) const {
+secure_vector<uint8_t> Seed_Expanding_Keypair_Codec::encode_keypair(MlKemInternalKeypair keypair) const {
    BOTAN_ASSERT_NONNULL(keypair.second);
    const auto& seed = keypair.second->seed();
    BOTAN_ARG_CHECK(seed.d.has_value(), "Cannot encode keypair without the full private seed");
@@ -138,14 +138,14 @@ secure_vector<uint8_t> Seed_Expanding_Keypair_Codec::encode_keypair(KyberInterna
 
 namespace {
 
-KyberInternalKeypair decode_ml_kem_seed(std::span<const uint8_t> seed, KyberConstants mode) {
+MlKemInternalKeypair decode_ml_kem_seed(std::span<const uint8_t> seed, MlKemConstants mode) {
    if(seed.size() != mode.seed_private_key_bytes()) {
       throw Decoding_Error("invalid length of ML-KEM private key seed");
    }
    return Seed_Expanding_Keypair_Codec().decode_keypair(seed, std::move(mode));
 }
 
-KyberInternalKeypair decode_ml_kem_expanded(std::span<const uint8_t> expanded, KyberConstants mode) {
+MlKemInternalKeypair decode_ml_kem_expanded(std::span<const uint8_t> expanded, MlKemConstants mode) {
    if(expanded.size() != mode.expanded_private_key_bytes()) {
       throw Decoding_Error("invalid length of ML-KEM expanded private key");
    }
@@ -154,7 +154,7 @@ KyberInternalKeypair decode_ml_kem_expanded(std::span<const uint8_t> expanded, K
 
 }  // namespace
 
-KyberDecodedKeypair decode_ml_kem_private_key(std::span<const uint8_t> private_key, KyberConstants mode) {
+MlKemDecodedKeypair decode_ml_kem_private_key(std::span<const uint8_t> private_key, MlKemConstants mode) {
    BOTAN_ARG_CHECK(mode.mode().is_ml_kem(), "RFC 9935 private key encodings are only defined for ML-KEM");
 
    if(private_key.size() == mode.seed_private_key_bytes()) {
@@ -237,7 +237,7 @@ KyberDecodedKeypair decode_ml_kem_private_key(std::span<const uint8_t> private_k
    throw Decoding_Error("Invalid ML-KEM private key encoding");
 }
 
-secure_vector<uint8_t> encode_ml_kem_private_key(const KyberInternalKeypair& keypair, MlPrivateKeyFormat format) {
+secure_vector<uint8_t> encode_ml_kem_private_key(const MlKemInternalKeypair& keypair, MlPrivateKeyFormat format) {
    BOTAN_ASSERT_NONNULL(keypair.second);
    BOTAN_ARG_CHECK(keypair.second->mode().mode().is_ml_kem(),
                    "RFC 9935 private key encodings are only defined for ML-KEM");
@@ -271,23 +271,23 @@ secure_vector<uint8_t> encode_ml_kem_private_key(const KyberInternalKeypair& key
    return der_enc.get_contents();
 }
 
-Kyber_PublicKeyInternal::Kyber_PublicKeyInternal(KyberConstants mode,
-                                                 KyberSerializedPublicKey public_key,
-                                                 std::shared_ptr<const KyberPolyMat> At) :
+ML_KEM_PublicKeyInternal::ML_KEM_PublicKeyInternal(MlKemConstants mode,
+                                                   MlKemSerializedPublicKey public_key,
+                                                   std::shared_ptr<const MlKemPolyMat> At) :
       m_mode(std::move(mode)),
       m_public_key_bits_raw(validate_public_key_length(std::move(public_key), m_mode.public_key_bytes())),
       m_H_public_key_bits_raw(m_mode.symmetric_primitives().H(m_public_key_bits_raw)),
-      m_t(Kyber_Algos::decode_polynomial_vector(
+      m_t(ML_KEM_Algos::decode_polynomial_vector(
          std::span{m_public_key_bits_raw}.first(m_mode.polynomial_vector_bytes()), m_mode)),
-      m_rho(std::span{m_public_key_bits_raw}.last(Botan::KyberConstants::SEED_BYTES)),
+      m_rho(std::span{m_public_key_bits_raw}.last(Botan::MlKemConstants::SEED_BYTES)),
       m_At(std::move(At)) {}
 
-Kyber_PublicKeyInternal::Kyber_PublicKeyInternal(KyberConstants mode,
-                                                 KyberPolyVecNTT t,
-                                                 KyberSeedRho rho,
-                                                 std::shared_ptr<const KyberPolyMat> At) :
+ML_KEM_PublicKeyInternal::ML_KEM_PublicKeyInternal(MlKemConstants mode,
+                                                   MlKemPolyVecNTT t,
+                                                   MlKemSeedRho rho,
+                                                   std::shared_ptr<const MlKemPolyMat> At) :
       m_mode(std::move(mode)),
-      m_public_key_bits_raw(concat(Kyber_Algos::encode_polynomial_vector<std::vector<uint8_t>>(t, m_mode), rho)),
+      m_public_key_bits_raw(concat(ML_KEM_Algos::encode_polynomial_vector<std::vector<uint8_t>>(t, m_mode), rho)),
       m_H_public_key_bits_raw(m_mode.symmetric_primitives().H(m_public_key_bits_raw)),
       m_t(std::move(t)),
       m_rho(std::move(rho)),
@@ -303,13 +303,13 @@ Kyber_PublicKeyInternal::Kyber_PublicKeyInternal(KyberConstants mode,
  *
  * The sampling loops spelled out in FIPS 203 are hidden in the sample_* functions.
  */
-void Kyber_PublicKeyInternal::indcpa_encrypt(StrongSpan<KyberCompressedCiphertext> out_ct,
-                                             StrongSpan<const KyberMessage> m,
-                                             StrongSpan<const KyberEncryptionRandomness> r,
-                                             const KyberPolyMat& At,
-                                             const KyberConstants& mode) const {
+void ML_KEM_PublicKeyInternal::indcpa_encrypt(StrongSpan<MlKemCompressedCiphertext> out_ct,
+                                              StrongSpan<const MlKemMessage> m,
+                                              StrongSpan<const MlKemEncryptionRandomness> r,
+                                              const MlKemPolyMat& At,
+                                              const MlKemConstants& mode) const {
    // The nonce N is handled internally by the PolynomialSampler
-   Kyber_Algos::PolynomialSampler ps(r, mode);
+   ML_KEM_Algos::PolynomialSampler ps(r, mode);
    const auto y = ntt(ps.sample_polynomial_vector_cbd_eta1());
    const auto [e1, e2] = ps.sample_polynomial_vector_and_poly_cbd_eta2();
 
@@ -317,13 +317,13 @@ void Kyber_PublicKeyInternal::indcpa_encrypt(StrongSpan<KyberCompressedCiphertex
    u += e1;
    u.reduce();
 
-   const auto mu = Kyber_Algos::polynomial_from_message(m);
+   const auto mu = ML_KEM_Algos::polynomial_from_message(m);
    auto v = inverse_ntt(m_t * y);
    v += e2;
    v += mu;
    v.reduce();
 
-   Kyber_Algos::compress_ciphertext(out_ct, u, v, m_mode);
+   ML_KEM_Algos::compress_ciphertext(out_ct, u, v, m_mode);
 }
 
 /**
@@ -332,11 +332,11 @@ void Kyber_PublicKeyInternal::indcpa_encrypt(StrongSpan<KyberCompressedCiphertex
  * s^T is already decoded and available as a member variable. This allows to reuse
  * the structure for multiple decryptions.
  */
-KyberMessage Kyber_PrivateKeyInternal::indcpa_decrypt(StrongSpan<const KyberCompressedCiphertext> ct) const {
-   auto [u, v] = Kyber_Algos::decompress_ciphertext(ct, m_mode);
+MlKemMessage ML_KEM_PrivateKeyInternal::indcpa_decrypt(StrongSpan<const MlKemCompressedCiphertext> ct) const {
+   auto [u, v] = ML_KEM_Algos::decompress_ciphertext(ct, m_mode);
    v -= inverse_ntt(m_s * ntt(std::move(u)));
    v.reduce();
-   return Kyber_Algos::polynomial_to_message(v);
+   return ML_KEM_Algos::polynomial_to_message(v);
 }
 
 }  // namespace Botan

@@ -1,5 +1,5 @@
 /*
- * Crystals Kyber Internal Helpers
+ * ML-KEM Internal Helpers
  *
  * Further changes
  * (C) 2024 Jack Lloyd
@@ -8,14 +8,14 @@
  * Botan is released under the Simplified BSD License (see license.txt)
  */
 
-#ifndef BOTAN_KYBER_HELPERS_H_
-#define BOTAN_KYBER_HELPERS_H_
+#ifndef BOTAN_ML_KEM_HELPERS_H_
+#define BOTAN_ML_KEM_HELPERS_H_
 
 #include <botan/internal/ct_utils.h>
 #include <botan/internal/loadstor.h>
 #include <botan/internal/ml_kem_constants.h>
 
-namespace Botan::Kyber_Algos {
+namespace Botan::ML_KEM_Algos {
 
 /**
  * Special load_le<> that takes 3 bytes and returns a 32-bit integer.
@@ -29,9 +29,9 @@ inline uint32_t load_le3(std::span<const uint8_t, 3> in) {
  */
 template <size_t d>
    requires(d > 0 && d < 12)
-constexpr std::make_unsigned_t<KyberConstants::T> compress(KyberConstants::T x) {
-   BOTAN_DEBUG_ASSERT(x >= 0 && x < KyberConstants::Q);
-   const uint32_t n = (static_cast<uint32_t>(x) << d) + KyberConstants::Q / 2;
+constexpr std::make_unsigned_t<MlKemConstants::T> compress(MlKemConstants::T x) {
+   BOTAN_DEBUG_ASSERT(x >= 0 && x < MlKemConstants::Q);
+   const uint32_t n = (static_cast<uint32_t>(x) << d) + MlKemConstants::Q / 2;
 
    // This is a mitigation for a potential side channel called "KyberSlash".
    //
@@ -46,8 +46,8 @@ constexpr std::make_unsigned_t<KyberConstants::T> compress(KyberConstants::T x) 
    //   See "Hacker's Delight" (Second Edition) by Henry S. Warren, Jr.
    //   Chapter 10-9 "Unsigned Division by Divisors >= 1"
    BOTAN_DEBUG_ASSERT(n < (1 << 23));
-   static_assert(KyberConstants::Q == 3329);
-   using unsigned_T = std::make_unsigned_t<KyberConstants::T>;
+   static_assert(MlKemConstants::Q == 3329);
+   using unsigned_T = std::make_unsigned_t<MlKemConstants::T>;
 
    constexpr uint64_t m = 2580335;
    constexpr size_t p = 33;
@@ -60,16 +60,16 @@ constexpr std::make_unsigned_t<KyberConstants::T> compress(KyberConstants::T x) 
  */
 template <size_t d>
    requires(d > 0 && d < 12)
-constexpr KyberConstants::T decompress(std::make_unsigned_t<KyberConstants::T> x) {
+constexpr MlKemConstants::T decompress(std::make_unsigned_t<MlKemConstants::T> x) {
    BOTAN_DEBUG_ASSERT(x >= 0 && x < (1 << d));
 
    constexpr uint32_t offset = 1 << (d - 1);
    constexpr uint32_t mask = (1 << d) - 1;
 
-   const uint32_t xq = CT::value_barrier(static_cast<uint32_t>(x) & mask) * KyberConstants::Q;
-   return static_cast<KyberConstants::T>((xq + offset) >> d);
+   const uint32_t xq = CT::value_barrier(static_cast<uint32_t>(x) & mask) * MlKemConstants::Q;
+   return static_cast<MlKemConstants::T>((xq + offset) >> d);
 }
 
-}  // namespace Botan::Kyber_Algos
+}  // namespace Botan::ML_KEM_Algos
 
 #endif

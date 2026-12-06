@@ -1,5 +1,5 @@
 /*
- * Crystals Kyber Constants
+ * ML-KEM Constants
  *
  * (C) 2021-2024 Jack Lloyd
  * (C) 2021-2022 Manuel Glaser and Michael Boric, Rohde & Schwarz Cybersecurity
@@ -24,36 +24,36 @@
 
 namespace Botan {
 
-KyberConstants::KyberConstants(ML_KEM_Mode mode) : m_mode(mode) {
+MlKemConstants::MlKemConstants(ML_KEM_Mode mode) : m_mode(mode) {
    switch(mode.mode()) {
       case ML_KEM_Mode::Kyber512_R3:
       case ML_KEM_Mode::Kyber512_90s:
       case ML_KEM_Mode::ML_KEM_512:
-         m_nist_strength = KyberStrength::_128;
+         m_nist_strength = MlKemStrength::_128;
          m_k = 2;
-         m_eta1 = KyberEta::_3;
-         m_du = KyberDu::_10;
-         m_dv = KyberDv::_4;
+         m_eta1 = MlKemEta::_3;
+         m_du = MlKemDu::_10;
+         m_dv = MlKemDv::_4;
          break;
 
       case ML_KEM_Mode::Kyber768_R3:
       case ML_KEM_Mode::Kyber768_90s:
       case ML_KEM_Mode::ML_KEM_768:
-         m_nist_strength = KyberStrength::_192;
+         m_nist_strength = MlKemStrength::_192;
          m_k = 3;
-         m_eta1 = KyberEta::_2;
-         m_du = KyberDu::_10;
-         m_dv = KyberDv::_4;
+         m_eta1 = MlKemEta::_2;
+         m_du = MlKemDu::_10;
+         m_dv = MlKemDv::_4;
          break;
 
       case ML_KEM_Mode::Kyber1024_R3:
       case ML_KEM_Mode::Kyber1024_90s:
       case ML_KEM_Mode::ML_KEM_1024:
-         m_nist_strength = KyberStrength::_256;
+         m_nist_strength = MlKemStrength::_256;
          m_k = 4;
-         m_eta1 = KyberEta::_2;
-         m_du = KyberDu::_11;
-         m_dv = KyberDv::_5;
+         m_eta1 = MlKemEta::_2;
+         m_du = MlKemDu::_11;
+         m_dv = MlKemDv::_5;
          break;
 
       default:
@@ -89,6 +89,6 @@ KyberConstants::KyberConstants(ML_KEM_Mode mode) : m_mode(mode) {
    }
 }
 
-KyberConstants::~KyberConstants() = default;
+MlKemConstants::~MlKemConstants() = default;
 
 }  // namespace Botan

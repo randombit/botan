@@ -1,5 +1,5 @@
 /*
- * Crystals Kyber Internal Algorithms
+ * ML-KEM Internal Algorithms
  * Based on the public domain reference implementation by the
  * designers (https://github.com/pq-crystals/kyber)
  *
@@ -12,8 +12,8 @@
  * Botan is released under the Simplified BSD License (see license.txt)
  */
 
-#ifndef BOTAN_KYBER_ALGOS_H_
-#define BOTAN_KYBER_ALGOS_H_
+#ifndef BOTAN_ML_KEM_ALGOS_H_
+#define BOTAN_ML_KEM_ALGOS_H_
 
 #include <botan/internal/concat_util.h>
 #include <botan/internal/ml_kem_symmetric_primitives.h>
@@ -21,34 +21,34 @@
 
 #include <array>
 
-namespace Botan::Kyber_Algos {
+namespace Botan::ML_KEM_Algos {
 
-void encode_polynomial_vector(std::span<uint8_t> out, const KyberPolyVecNTT& p);
+void encode_polynomial_vector(std::span<uint8_t> out, const MlKemPolyVecNTT& p);
 
-KyberPolyVecNTT decode_polynomial_vector(std::span<const uint8_t> a, const KyberConstants& mode);
+MlKemPolyVecNTT decode_polynomial_vector(std::span<const uint8_t> a, const MlKemConstants& mode);
 
-KyberPoly polynomial_from_message(StrongSpan<const KyberMessage> msg);
+MlKemPoly polynomial_from_message(StrongSpan<const MlKemMessage> msg);
 
-KyberMessage polynomial_to_message(const KyberPoly& p);
+MlKemMessage polynomial_to_message(const MlKemPoly& p);
 
-KyberInternalKeypair expand_keypair(KyberPrivateKeySeed seed, KyberConstants mode);
+MlKemInternalKeypair expand_keypair(MlKemPrivateKeySeed seed, MlKemConstants mode);
 
-void compress_ciphertext(StrongSpan<KyberCompressedCiphertext> out,
-                         const KyberPolyVec& u,
-                         const KyberPoly& v,
-                         const KyberConstants& m_mode);
+void compress_ciphertext(StrongSpan<MlKemCompressedCiphertext> out,
+                         const MlKemPolyVec& u,
+                         const MlKemPoly& v,
+                         const MlKemConstants& m_mode);
 
-std::pair<KyberPolyVec, KyberPoly> decompress_ciphertext(StrongSpan<const KyberCompressedCiphertext> ct,
-                                                         const KyberConstants& mode);
+std::pair<MlKemPolyVec, MlKemPoly> decompress_ciphertext(StrongSpan<const MlKemCompressedCiphertext> ct,
+                                                         const MlKemConstants& mode);
 
-KyberPolyMat sample_matrix(StrongSpan<const KyberSeedRho> seed, bool transposed, const KyberConstants& mode);
+MlKemPolyMat sample_matrix(StrongSpan<const MlKemSeedRho> seed, bool transposed, const MlKemConstants& mode);
 
-void sample_polynomial_from_cbd(KyberPoly& poly,
-                                KyberConstants::KyberEta eta,
-                                StrongSpan<const KyberSamplingRandomness> randomness);
+void sample_polynomial_from_cbd(MlKemPoly& poly,
+                                MlKemConstants::MlKemEta eta,
+                                StrongSpan<const MlKemSamplingRandomness> randomness);
 
 template <concepts::resizable_byte_buffer T = secure_vector<uint8_t>>
-T encode_polynomial_vector(const KyberPolyVecNTT& vec, const KyberConstants& mode) {
+T encode_polynomial_vector(const MlKemPolyVecNTT& vec, const MlKemConstants& mode) {
    T r(mode.polynomial_vector_bytes());
    encode_polynomial_vector(r, vec);
    return r;
@@ -61,21 +61,21 @@ T encode_polynomial_vector(const KyberPolyVecNTT& vec, const KyberConstants& mod
  * of the continuous nonce value internally.
  */
 template <typename SeedT>
-   requires std::same_as<KyberSeedSigma, SeedT> || std::same_as<KyberEncryptionRandomness, SeedT>
+   requires std::same_as<MlKemSeedSigma, SeedT> || std::same_as<MlKemEncryptionRandomness, SeedT>
 class PolynomialSampler {
    public:
-      PolynomialSampler(StrongSpan<const SeedT> seed, const KyberConstants& mode) :
+      PolynomialSampler(StrongSpan<const SeedT> seed, const MlKemConstants& mode) :
             m_seed(seed), m_mode(mode), m_nonce(0) {}
 
-      KyberPolyVec sample_polynomial_vector_cbd_eta1() {
-         KyberPolyVec vec(m_mode.k());
+      MlKemPolyVec sample_polynomial_vector_cbd_eta1() {
+         MlKemPolyVec vec(m_mode.k());
          sample_polys_cbd(vec.polynomials(), m_mode.eta1());
          return vec;
       }
 
       /// Samples two polynomial vectors in a single PRF batch
-      std::pair<KyberPolyVec, KyberPolyVec> sample_polynomial_vector_pair_cbd_eta1() {
-         auto result = std::make_pair(KyberPolyVec(m_mode.k()), KyberPolyVec(m_mode.k()));
+      std::pair<MlKemPolyVec, MlKemPolyVec> sample_polynomial_vector_pair_cbd_eta1() {
+         auto result = std::make_pair(MlKemPolyVec(m_mode.k()), MlKemPolyVec(m_mode.k()));
          sample_polys_cbd(concat(result.first.polynomials(),  //
                                  result.second.polynomials()),
                           m_mode.eta1());
@@ -83,20 +83,20 @@ class PolynomialSampler {
       }
 
       /// Samples a polynomial vector and a single polynomial in one PRF batch
-      std::pair<KyberPolyVec, KyberPoly> sample_polynomial_vector_and_poly_cbd_eta2()
-         requires std::same_as<KyberEncryptionRandomness, SeedT>
+      std::pair<MlKemPolyVec, MlKemPoly> sample_polynomial_vector_and_poly_cbd_eta2()
+         requires std::same_as<MlKemEncryptionRandomness, SeedT>
       {
-         std::pair<KyberPolyVec, KyberPoly> result{KyberPolyVec(m_mode.k()), KyberPoly()};
+         std::pair<MlKemPolyVec, MlKemPoly> result{MlKemPolyVec(m_mode.k()), MlKemPoly()};
          sample_polys_cbd(concat(result.first.polynomials(), std::array{&result.second}), m_mode.eta2());
          return result;
       }
 
    private:
-      static size_t cbd_randomness_bytes(const KyberPoly& poly, KyberConstants::KyberEta eta) {
+      static size_t cbd_randomness_bytes(const MlKemPoly& poly, MlKemConstants::MlKemEta eta) {
          switch(eta) {
-            case KyberConstants::KyberEta::_2:
+            case MlKemConstants::MlKemEta::_2:
                return 2 * poly.size() / 4;
-            case KyberConstants::KyberEta::_3:
+            case MlKemConstants::MlKemEta::_3:
                return 3 * poly.size() / 4;
          }
 
@@ -105,12 +105,12 @@ class PolynomialSampler {
 
       /// Samples all @p polys with consecutive nonces, allowing the PRF
       /// outputs to be produced in one batch
-      void sample_polys_cbd(std::span<KyberPoly* const> polys, KyberConstants::KyberEta eta) {
+      void sample_polys_cbd(std::span<MlKemPoly* const> polys, MlKemConstants::MlKemEta eta) {
          BOTAN_ASSERT_NOMSG(!polys.empty());
          const size_t poly_bytes = cbd_randomness_bytes(*polys[0], eta);
 
-         KyberSamplingRandomness randomness(polys.size() * poly_bytes);
-         std::vector<StrongSpan<KyberSamplingRandomness>> outputs(polys.size());
+         MlKemSamplingRandomness randomness(polys.size() * poly_bytes);
+         std::vector<StrongSpan<MlKemSamplingRandomness>> outputs(polys.size());
          for(size_t i = 0; i < polys.size(); ++i) {
             outputs[i] = StrongSpan(randomness).subspan(i * poly_bytes, poly_bytes);
          }
@@ -126,13 +126,13 @@ class PolynomialSampler {
 
    private:
       StrongSpan<const SeedT> m_seed;
-      const KyberConstants& m_mode;
+      const MlKemConstants& m_mode;
       uint8_t m_nonce;
 };
 
 template <typename T>
-PolynomialSampler(T, const KyberConstants&) -> PolynomialSampler<T>;
+PolynomialSampler(T, const MlKemConstants&) -> PolynomialSampler<T>;
 
-}  // namespace Botan::Kyber_Algos
+}  // namespace Botan::ML_KEM_Algos
 
 #endif

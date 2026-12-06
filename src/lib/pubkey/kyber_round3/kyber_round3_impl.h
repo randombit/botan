@@ -17,36 +17,36 @@
 
 namespace Botan {
 
-class Kyber_KEM_Encryptor final : public Kyber_KEM_Encryptor_Base {
+class Kyber_KEM_Encryptor final : public ML_KEM_Encryptor_Base {
    public:
-      Kyber_KEM_Encryptor(std::shared_ptr<const Kyber_PublicKeyInternal> key, const PK_KEM_Options_Reader& options) :
-            Kyber_KEM_Encryptor_Base(options, *key), m_public_key(std::move(key)) {}
+      Kyber_KEM_Encryptor(std::shared_ptr<const ML_KEM_PublicKeyInternal> key, const PK_KEM_Options_Reader& options) :
+            ML_KEM_Encryptor_Base(options, *key), m_public_key(std::move(key)) {}
 
    protected:
-      void encapsulate(StrongSpan<KyberCompressedCiphertext> out_encapsulated_key,
-                       StrongSpan<KyberSharedSecret> out_shared_key,
+      void encapsulate(StrongSpan<MlKemCompressedCiphertext> out_encapsulated_key,
+                       StrongSpan<MlKemSharedSecret> out_shared_key,
                        RandomNumberGenerator& rng) override;
 
    private:
-      std::shared_ptr<const Kyber_PublicKeyInternal> m_public_key;
+      std::shared_ptr<const ML_KEM_PublicKeyInternal> m_public_key;
 };
 
-class Kyber_KEM_Decryptor final : public Kyber_KEM_Decryptor_Base {
+class Kyber_KEM_Decryptor final : public ML_KEM_Decryptor_Base {
    public:
-      Kyber_KEM_Decryptor(std::shared_ptr<const Kyber_PrivateKeyInternal> private_key,
-                          std::shared_ptr<const Kyber_PublicKeyInternal> public_key,
+      Kyber_KEM_Decryptor(std::shared_ptr<const ML_KEM_PrivateKeyInternal> private_key,
+                          std::shared_ptr<const ML_KEM_PublicKeyInternal> public_key,
                           const PK_KEM_Options_Reader& options) :
-            Kyber_KEM_Decryptor_Base(options, *public_key),
+            ML_KEM_Decryptor_Base(options, *public_key),
             m_public_key(std::move(public_key)),
             m_private_key(std::move(private_key)) {}
 
    protected:
-      void decapsulate(StrongSpan<KyberSharedSecret> out_shared_key,
-                       StrongSpan<const KyberCompressedCiphertext> encapsulated_key) override;
+      void decapsulate(StrongSpan<MlKemSharedSecret> out_shared_key,
+                       StrongSpan<const MlKemCompressedCiphertext> encapsulated_key) override;
 
    private:
-      std::shared_ptr<const Kyber_PublicKeyInternal> m_public_key;
-      std::shared_ptr<const Kyber_PrivateKeyInternal> m_private_key;
+      std::shared_ptr<const ML_KEM_PublicKeyInternal> m_public_key;
+      std::shared_ptr<const ML_KEM_PrivateKeyInternal> m_private_key;
 };
 
 }  // namespace Botan

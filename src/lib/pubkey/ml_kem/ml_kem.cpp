@@ -1,5 +1,5 @@
 /*
- * Crystals Kyber key encapsulation mechanism
+ * Module Lattice Key Encapsulation Mechanism (ML-KEM)
  * Based on the public domain reference implementation by the
  * designers (https://github.com/pq-crystals/kyber)
  *
@@ -37,7 +37,7 @@ namespace Botan {
 
 namespace {
 
-ML_KEM_Mode::Mode kyber_mode_from_string(std::string_view str) {
+ML_KEM_Mode::Mode ml_kem_mode_from_string(std::string_view str) {
    if(str == "Kyber-512-90s-r3") {
       return ML_KEM_Mode::Kyber512_90s;
    }
@@ -69,9 +69,9 @@ ML_KEM_Mode::Mode kyber_mode_from_string(std::string_view str) {
    throw Invalid_Argument(fmt("'{}' is not a valid Kyber mode name", str));
 }
 
-ML_KEM_Mode::Mode kyber_mode_from_oid(const OID& oid) {
+ML_KEM_Mode::Mode ml_kem_mode_from_oid(const OID& oid) {
    if(const auto name = oid.registered_name()) {
-      return kyber_mode_from_string(*name);
+      return ml_kem_mode_from_string(*name);
    }
 
    throw Invalid_Argument(fmt("OID '{}' is not registered as a Kyber/ML-KEM mode", oid));
@@ -81,9 +81,9 @@ ML_KEM_Mode::Mode kyber_mode_from_oid(const OID& oid) {
 
 ML_KEM_Mode::ML_KEM_Mode(Mode mode) : m_mode(mode) {}
 
-ML_KEM_Mode::ML_KEM_Mode(const OID& oid) : m_mode(kyber_mode_from_oid(oid)) {}
+ML_KEM_Mode::ML_KEM_Mode(const OID& oid) : m_mode(ml_kem_mode_from_oid(oid)) {}
 
-ML_KEM_Mode::ML_KEM_Mode(std::string_view str) : m_mode(kyber_mode_from_string(str)) {}
+ML_KEM_Mode::ML_KEM_Mode(std::string_view str) : m_mode(ml_kem_mode_from_string(str)) {}
 
 OID ML_KEM_Mode::object_identifier() const {
    return OID::from_string(to_string());
@@ -185,14 +185,14 @@ ML_KEM_PublicKey::ML_KEM_PublicKey(const AlgorithmIdentifier& alg_id, std::span<
 }
 
 ML_KEM_PublicKey::ML_KEM_PublicKey(std::span<const uint8_t> pub_key, ML_KEM_Mode mode) {
-   m_public = std::make_shared<Kyber_PublicKeyInternal>(mode, KyberSerializedPublicKey(pub_key));
+   m_public = std::make_shared<ML_KEM_PublicKeyInternal>(mode, MlKemSerializedPublicKey(pub_key));
 }
 
 ML_KEM_PublicKey::ML_KEM_PublicKey(const ML_KEM_PublicKey& other) :
-      m_public(std::make_shared<Kyber_PublicKeyInternal>(other.m_public->mode(),
-                                                         other.m_public->t().clone(),
-                                                         other.m_public->rho(),
-                                                         other.m_public->precomputed_matrix_At())) {}
+      m_public(std::make_shared<ML_KEM_PublicKeyInternal>(other.m_public->mode(),
+                                                          other.m_public->t().clone(),
+                                                          other.m_public->rho(),
+                                                          other.m_public->precomputed_matrix_At())) {}
 
 std::vector<uint8_t> ML_KEM_PublicKey::raw_public_key_bits() const {
    return m_public->public_key_bits_raw().get();
@@ -210,7 +210,7 @@ size_t ML_KEM_PublicKey::key_length() const {
 
 bool ML_KEM_PublicKey::check_key(RandomNumberGenerator& /*rng*/, bool /*strong*/) const {
    // Every possible check (length, coefficient range of t) is already performed
-   // when the key is decoded; see Kyber_PublicKeyInternal.
+   // when the key is decoded; see ML_KEM_PublicKeyInternal.
    return true;
 }
 
@@ -224,9 +224,9 @@ std::unique_ptr<Private_Key> ML_KEM_PublicKey::generate_another(RandomNumberGene
 ML_KEM_PrivateKey::ML_KEM_PrivateKey(RandomNumberGenerator& rng, ML_KEM_Mode mode) :
       m_private_key_format(mode.is_ml_kem() ? MlPrivateKeyFormat::Seed : MlPrivateKeyFormat::Expanded) {
    std::tie(m_public, m_private) =
-      Kyber_Algos::expand_keypair({rng.random_vec<KyberSeedRandomness>(KyberConstants::SEED_BYTES),
-                                   rng.random_vec<KyberImplicitRejectionValue>(KyberConstants::SEED_BYTES)},
-                                  mode);
+      ML_KEM_Algos::expand_keypair({rng.random_vec<MlKemSeedRandomness>(MlKemConstants::SEED_BYTES),
+                                    rng.random_vec<MlKemImplicitRejectionValue>(MlKemConstants::SEED_BYTES)},
+                                   mode);
 }
 
 ML_KEM_PrivateKey::ML_KEM_PrivateKey(const AlgorithmIdentifier& alg_id, std::span<const uint8_t> key_bits) :
@@ -239,7 +239,7 @@ ML_KEM_PrivateKey::ML_KEM_PrivateKey(const AlgorithmIdentifier& alg_id, std::spa
 
 ML_KEM_PrivateKey::ML_KEM_PrivateKey(std::span<const uint8_t> sk, ML_KEM_Mode m) :
       m_private_key_format(MlPrivateKeyFormat::Expanded) {
-   KyberConstants mode(m);
+   MlKemConstants mode(m);
 
    if(mode.mode().is_ml_kem()) {
       auto decoded = decode_ml_kem_private_key(sk, std::move(mode));

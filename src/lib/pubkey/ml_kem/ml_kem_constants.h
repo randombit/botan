@@ -1,5 +1,5 @@
 /*
- * Crystals Kyber Constants
+ * ML-KEM Constants
  *
  * (C) 2021-2024 Jack Lloyd
  * (C) 2021-2022 Manuel Glaser and Michael Boric, Rohde & Schwarz Cybersecurity
@@ -9,16 +9,16 @@
  * Botan is released under the Simplified BSD License (see license.txt)
  */
 
-#ifndef BOTAN_KYBER_CONSTANTS_H_
-#define BOTAN_KYBER_CONSTANTS_H_
+#ifndef BOTAN_ML_KEM_CONSTANTS_H_
+#define BOTAN_ML_KEM_CONSTANTS_H_
 
 #include <botan/ml_kem.h>
 
 namespace Botan {
 
-class Kyber_Symmetric_Primitives;
+class ML_KEM_Symmetric_Primitives_Base;
 
-class KyberConstants final {
+class MlKemConstants final {
    public:
       /// base data type for most calculations
       using T = int16_t;
@@ -49,26 +49,26 @@ class KyberConstants final {
    public:
       // NOLINTBEGIN(*-use-enum-class)
 
-      enum KyberEta : uint8_t { _2 = 2, _3 = 3 };
+      enum MlKemEta : uint8_t { _2 = 2, _3 = 3 };
 
-      enum KyberDu : uint8_t { _10 = 10, _11 = 11 };
+      enum MlKemDu : uint8_t { _10 = 10, _11 = 11 };
 
-      enum KyberDv : uint8_t { _4 = 4, _5 = 5 };
+      enum MlKemDv : uint8_t { _4 = 4, _5 = 5 };
 
-      enum KyberStrength : uint16_t { _128 = 128, _192 = 192, _256 = 256 };
+      enum MlKemStrength : uint16_t { _128 = 128, _192 = 192, _256 = 256 };
 
       // NOLINTEND(*-use-enum-class)
 
    public:
-      /* NOLINT(*-explicit-conversions,*-explicit-constructor) */ KyberConstants(ML_KEM_Mode mode);
+      /* NOLINT(*-explicit-conversions,*-explicit-constructor) */ MlKemConstants(ML_KEM_Mode mode);
 
-      ~KyberConstants();
+      ~MlKemConstants();
 
-      KyberConstants(const KyberConstants& other) : KyberConstants(other.m_mode) {}
+      MlKemConstants(const MlKemConstants& other) : MlKemConstants(other.m_mode) {}
 
-      KyberConstants(KyberConstants&& other) = default;
-      KyberConstants& operator=(const KyberConstants& other) = delete;
-      KyberConstants& operator=(KyberConstants&& other) = default;
+      MlKemConstants(MlKemConstants&& other) = default;
+      MlKemConstants& operator=(const MlKemConstants& other) = delete;
+      MlKemConstants& operator=(MlKemConstants&& other) = default;
 
       ML_KEM_Mode mode() const { return m_mode; }
 
@@ -80,15 +80,15 @@ class KyberConstants final {
 
       uint8_t k() const { return m_k; }
 
-      KyberEta eta1() const { return m_eta1; }
+      MlKemEta eta1() const { return m_eta1; }
 
-      constexpr KyberEta eta2() const { return KyberEta::_2; }
+      constexpr MlKemEta eta2() const { return MlKemEta::_2; }
 
-      KyberDu d_u() const { return m_du; }
+      MlKemDu d_u() const { return m_du; }
 
-      KyberDv d_v() const { return m_dv; }
+      MlKemDv d_v() const { return m_dv; }
 
-      KyberStrength estimated_strength() const { return m_nist_strength; }
+      MlKemStrength estimated_strength() const { return m_nist_strength; }
 
       /// @}
 
@@ -122,15 +122,15 @@ class KyberConstants final {
 
       /// @}
 
-      Kyber_Symmetric_Primitives& symmetric_primitives() const { return *m_symmetric_primitives; }
+      ML_KEM_Symmetric_Primitives_Base& symmetric_primitives() const { return *m_symmetric_primitives; }
 
    private:
       ML_KEM_Mode m_mode;
 
-      KyberStrength m_nist_strength;
-      KyberEta m_eta1;
-      KyberDu m_du;
-      KyberDv m_dv;
+      MlKemStrength m_nist_strength;
+      MlKemEta m_eta1;
+      MlKemDu m_du;
+      MlKemDv m_dv;
       uint8_t m_k;
 
       uint32_t m_polynomial_vector_bytes;
@@ -140,7 +140,7 @@ class KyberConstants final {
       uint32_t m_expanded_private_key_bytes;
       uint32_t m_seed_private_key_bytes;
 
-      std::unique_ptr<Kyber_Symmetric_Primitives> m_symmetric_primitives;
+      std::unique_ptr<ML_KEM_Symmetric_Primitives_Base> m_symmetric_primitives;
 };
 
 }  // namespace Botan

@@ -782,12 +782,12 @@ namespace {
 template <size_t d>
 void test_compress(Test::Result& res) {
    using namespace Botan;
-   constexpr auto q = KyberConstants::Q;
+   constexpr auto q = MlKemConstants::Q;
 
    res.start_timer();
 
    for(uint16_t x = 0; x < q; ++x) {
-      const uint32_t c = Kyber_Algos::compress<d>(x);
+      const uint32_t c = ML_KEM_Algos::compress<d>(x);
       constexpr auto twotothed = (uint32_t(1) << d);
       const auto e = ((twotothed * x + (q / 2)) / q) % twotothed;
 
@@ -804,7 +804,7 @@ void test_compress(Test::Result& res) {
 template <size_t d>
 void test_decompress(Test::Result& result) {
    using namespace Botan;
-   constexpr auto q = KyberConstants::Q;
+   constexpr auto q = MlKemConstants::Q;
 
    result.start_timer();
 
@@ -812,7 +812,7 @@ void test_decompress(Test::Result& result) {
    const from_t twotothed = static_cast<from_t>(from_t(1) << d);
 
    for(from_t y = 0; y < twotothed; ++y) {
-      const uint32_t c = Kyber_Algos::decompress<d>(y);
+      const uint32_t c = ML_KEM_Algos::decompress<d>(y);
       const uint32_t e = (q * y + (twotothed / 2)) / twotothed;
 
       if(c != e) {
@@ -828,13 +828,13 @@ void test_decompress(Test::Result& result) {
 template <size_t d>
 void test_compress_roundtrip(Test::Result& result) {
    using namespace Botan;
-   constexpr auto q = KyberConstants::Q;
+   constexpr auto q = MlKemConstants::Q;
 
    result.start_timer();
 
    // NOLINTNEXTLINE(*-redundant-expression)
    for(uint16_t x = 0; x < q && x < (1 << d); ++x) {
-      const uint16_t c = Kyber_Algos::compress<d>(Kyber_Algos::decompress<d>(x));
+      const uint16_t c = ML_KEM_Algos::compress<d>(ML_KEM_Algos::decompress<d>(x));
       if(x != c) {
          result.test_failure(fmt("compress<{}>(decompress<{}>({})) != {}", d, d, x, c));
          return;
@@ -871,9 +871,9 @@ std::vector<Test::Result> test_kyber_helpers() {
  * Checks the ML-KEM NTT and basemul computations
  */
 std::vector<Test::Result> test_kyber_ntt() {
-   using Traits = Botan::KyberPolyTraits;
-   using Poly = std::array<int16_t, Botan::KyberConstants::N>;
-   constexpr int32_t q = Botan::KyberConstants::Q;
+   using Traits = Botan::MlKemPolyTraits;
+   using Poly = std::array<int16_t, Botan::MlKemConstants::N>;
+   constexpr int32_t q = Botan::MlKemConstants::Q;
    constexpr int32_t R = 65536 % q;  // inverse_ntt leaves this Montgomery factor in
 
    const auto modq = [](int64_t x) { return static_cast<int32_t>(((x % q) + q) % q); };
@@ -916,7 +916,7 @@ std::vector<Test::Result> test_kyber_ntt() {
       const auto b = random_poly(*rng);
 
       // Schoolbook multiplication in Z_q[X] / (X^256 + 1)
-      std::array<int64_t, Botan::KyberConstants::N> expected{};
+      std::array<int64_t, Botan::MlKemConstants::N> expected{};
       for(size_t j = 0; j < a.size(); ++j) {
          for(size_t k = 0; k < b.size(); ++k) {
             const int64_t prod = static_cast<int64_t>(a[j]) * b[k];
@@ -983,7 +983,7 @@ std::vector<Test::Result> test_kyber_key_validation() {
       bool flipped = false;
       for(size_t i = 0; i + 1 < ek_offset; i += 3) {
          const auto coeff = static_cast<uint16_t>(corrupted[i] | ((corrupted[i + 1] & 0x0F) << 8));
-         if((coeff ^ 1) < Botan::KyberConstants::Q) {
+         if((coeff ^ 1) < Botan::MlKemConstants::Q) {
             corrupted[i] ^= 0x01;
             flipped = true;
             break;

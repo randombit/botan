@@ -19,10 +19,10 @@
 
 namespace Botan {
 
-class Kyber_Modern_Symmetric_Primitives final : public Kyber_Symmetric_Primitives {
+class Kyber_Modern_Symmetric_Primitives final : public ML_KEM_Symmetric_Primitives_Base {
    protected:
       std::optional<std::array<uint8_t, 1>> seed_expansion_domain_separator(
-         const KyberConstants& /*constants*/) const override {
+         const MlKemConstants& /*constants*/) const override {
          return {};
       }
 
@@ -66,7 +66,7 @@ class Kyber_Modern_Symmetric_Primitives final : public Kyber_Symmetric_Primitive
       }
 
       void XOF_batch(std::span<std::span<uint8_t>> outputs,
-                     StrongSpan<const KyberSeedRho> seed,
+                     StrongSpan<const MlKemSeedRho> seed,
                      std::span<const std::tuple<uint8_t, uint8_t>> positions) const override {
          shake_XOF_batch(outputs, seed, positions);
       }

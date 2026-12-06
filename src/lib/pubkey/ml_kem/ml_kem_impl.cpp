@@ -21,12 +21,12 @@ namespace Botan {
  * Generation of the random value is inlined with its usage. The public matrix
  * A^T as well as H(pk) are precomputed and readily available.
  */
-void ML_KEM_Encryptor::encapsulate(StrongSpan<KyberCompressedCiphertext> out_encapsulated_key,
-                                   StrongSpan<KyberSharedSecret> out_shared_key,
+void ML_KEM_Encryptor::encapsulate(StrongSpan<MlKemCompressedCiphertext> out_encapsulated_key,
+                                   StrongSpan<MlKemSharedSecret> out_shared_key,
                                    RandomNumberGenerator& rng) {
    const auto& sym = mode().symmetric_primitives();
 
-   const auto m = rng.random_vec<KyberMessage>(KyberConstants::SEED_BYTES);
+   const auto m = rng.random_vec<MlKemMessage>(MlKemConstants::SEED_BYTES);
    const auto scope = CT::scoped_poison(m);
 
    const auto [K, r] = sym.G(m, m_public_key->H_public_key_bits_raw());
@@ -44,8 +44,8 @@ void ML_KEM_Encryptor::encapsulate(StrongSpan<KyberCompressedCiphertext> out_enc
  * don't need to be decoded. The checks stated in FIPS 203, Section 7.3 are
  * performed before decoding the keys and the ciphertext.
  */
-void ML_KEM_Decryptor::decapsulate(StrongSpan<KyberSharedSecret> out_shared_key,
-                                   StrongSpan<const KyberCompressedCiphertext> c) {
+void ML_KEM_Decryptor::decapsulate(StrongSpan<MlKemSharedSecret> out_shared_key,
+                                   StrongSpan<const MlKemCompressedCiphertext> c) {
    const auto scope = CT::scoped_poison(*m_private_key);
 
    const auto& sym = mode().symmetric_primitives();

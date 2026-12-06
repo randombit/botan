@@ -1,5 +1,5 @@
 /*
- * Crystals Kyber Polynomial Adapter
+ * ML-KEM Polynomial Adapter
  *
  * (C) 2021-2024 Jack Lloyd
  * (C) 2021-2022 Manuel Glaser and Michael Boric, Rohde & Schwarz Cybersecurity
@@ -9,8 +9,8 @@
  * Botan is released under the Simplified BSD License (see license.txt)
  */
 
-#ifndef BOTAN_KYBER_POLYNOMIAL_H_
-#define BOTAN_KYBER_POLYNOMIAL_H_
+#ifndef BOTAN_ML_KEM_POLYNOMIAL_H_
+#define BOTAN_ML_KEM_POLYNOMIAL_H_
 
 #include <botan/internal/ml_kem_constants.h>
 #include <botan/internal/pqcrystals.h>
@@ -24,11 +24,11 @@
 
 namespace Botan {
 
-class Kyber_Symmetric_Primitives;
+class ML_KEM_Symmetric_Primitives_Base;
 
-class KyberPolyTraits final : public CRYSTALS::Trait_Base<KyberConstants, KyberPolyTraits> {
+class MlKemPolyTraits final : public CRYSTALS::Trait_Base<MlKemConstants, MlKemPolyTraits> {
    private:
-      friend class CRYSTALS::Trait_Base<KyberConstants, KyberPolyTraits>;
+      friend class CRYSTALS::Trait_Base<MlKemConstants, MlKemPolyTraits>;
 
       constexpr static T montgomery_reduce_coefficient(T2 a) {
          const T u = static_cast<T>(static_cast<T>(a) * Q_inverse);
@@ -61,7 +61,7 @@ class KyberPolyTraits final : public CRYSTALS::Trait_Base<KyberConstants, KyberP
       constexpr static void ntt(std::span<T, N> p) {
 #if defined(BOTAN_HAS_ML_KEM_NTT_AVX2)
          if(!std::is_constant_evaluated() && CPUID::has(CPUID::Feature::AVX2)) {
-            return Kyber_AVX2::ntt(p);
+            return ML_KEM_AVX2::ntt(p);
          }
 #endif
 
@@ -93,7 +93,7 @@ class KyberPolyTraits final : public CRYSTALS::Trait_Base<KyberConstants, KyberP
       static constexpr void inverse_ntt(std::span<T, N> p) {
 #if defined(BOTAN_HAS_ML_KEM_NTT_AVX2)
          if(!std::is_constant_evaluated() && CPUID::has(CPUID::Feature::AVX2)) {
-            return Kyber_AVX2::inverse_ntt(p);
+            return ML_KEM_AVX2::inverse_ntt(p);
          }
 #endif
 
@@ -124,7 +124,7 @@ class KyberPolyTraits final : public CRYSTALS::Trait_Base<KyberConstants, KyberP
                                                       std::span<const T, N> rhs) {
 #if defined(BOTAN_HAS_ML_KEM_NTT_AVX2)
          if(!std::is_constant_evaluated() && CPUID::has(CPUID::Feature::AVX2)) {
-            return Kyber_AVX2::poly_pointwise_montgomery(result, lhs, rhs);
+            return ML_KEM_AVX2::poly_pointwise_montgomery(result, lhs, rhs);
          }
 #endif
 

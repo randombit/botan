@@ -11,7 +11,7 @@
 #include <array>
 #include <immintrin.h>
 
-namespace Botan::Kyber_AVX2 {
+namespace Botan::ML_KEM_AVX2 {
 
 namespace {
 
@@ -145,19 +145,19 @@ class Tables final {
          // z * q^-1 mod 2^16, the second multiplier of a Montgomery multiplication by z
          const auto times_qinv = [](int32_t z) -> int16_t {
             // Using unsigned arithmetic to work around a false positive warning with GCC -fwrapv
-            const uint32_t zq = static_cast<uint32_t>(z) * static_cast<uint32_t>(KyberPolyTraits::q_inverse());
+            const uint32_t zq = static_cast<uint32_t>(z) * static_cast<uint32_t>(MlKemPolyTraits::q_inverse());
             return static_cast<int16_t>(static_cast<uint16_t>(zq));
          };
 
          // The scalar Montgomery reduction
          const auto mont_reduce = [&](int32_t a) -> int16_t {
             const int16_t u = times_qinv(a);
-            const int32_t t = a - static_cast<int32_t>(u) * KyberConstants::Q;
+            const int32_t t = a - static_cast<int32_t>(u) * MlKemConstants::Q;
             return static_cast<int16_t>(t >> 16);
          };
 
          Tables t;
-         const auto& zetas = KyberPolyTraits::zeta_table();
+         const auto& zetas = MlKemPolyTraits::zeta_table();
 
          for(size_t i = 0; i < 128; ++i) {
             t.m_z[i] = zetas[i];
@@ -200,7 +200,7 @@ class Tables final {
          }
 
          // The final scaling of the inverse NTT, folded into its last layer
-         t.m_fm = KyberPolyTraits::inverse_ntt_scale();
+         t.m_fm = MlKemPolyTraits::inverse_ntt_scale();
          t.m_fmq = times_qinv(t.m_fm);
          t.m_fz = mont_reduce(static_cast<int32_t>(zetas[1]) * t.m_fm);
          t.m_fzq = times_qinv(t.m_fz);
@@ -337,12 +337,12 @@ BOTAN_FN_ISA_AVX2 BOTAN_FORCE_INLINE void distance_2_to_4(SIMD_16x16& a, SIMD_16
 }  // namespace
 
 /*
- * Same structure as KyberPolyTraits::ntt: no reduction between the layers
+ * Same structure as MlKemPolyTraits::ntt: no reduction between the layers
  * (the coefficients stay below 8q in magnitude), Barrett at the end.
  */
 BOTAN_FN_ISA_AVX2 void ntt(std::span<int16_t, 256> p) {
    int16_t* c = p.data();
-   const auto q = SIMD_16x16::splat(KyberConstants::Q);
+   const auto q = SIMD_16x16::splat(MlKemConstants::Q);
 
    size_t k = 1;
    for(size_t len = 128; len >= 16; len >>= 1) {
@@ -358,7 +358,7 @@ BOTAN_FN_ISA_AVX2 void ntt(std::span<int16_t, 256> p) {
       }
    }
 
-   const auto v = SIMD_16x16::splat(KyberPolyTraits::BARRETT_V);
+   const auto v = SIMD_16x16::splat(MlKemPolyTraits::BARRETT_V);
    for(size_t blk = 0; blk < 8; ++blk) {
       int16_t* cb = c + 32 * blk;
       auto a = SIMD_16x16::load(cb);
@@ -380,7 +380,7 @@ BOTAN_FN_ISA_AVX2 void ntt(std::span<int16_t, 256> p) {
 }
 
 /*
- * Unlike KyberPolyTraits::inverse_ntt, the sums are only reduced after every
+ * Unlike MlKemPolyTraits::inverse_ntt, the sums are only reduced after every
  * second layer. Starting from coefficients in (-q, q), a layer at most
  * doubles the magnitude of its sums, while its differences are reduced by the
  * Montgomery multiplication. So the sums reach 4q before each reduction and
@@ -389,8 +389,8 @@ BOTAN_FN_ISA_AVX2 void ntt(std::span<int16_t, 256> p) {
  */
 BOTAN_FN_ISA_AVX2 void inverse_ntt(std::span<int16_t, 256> p) {
    int16_t* c = p.data();
-   const auto q = SIMD_16x16::splat(KyberConstants::Q);
-   const auto v = SIMD_16x16::splat(KyberPolyTraits::BARRETT_V);
+   const auto q = SIMD_16x16::splat(MlKemConstants::Q);
+   const auto v = SIMD_16x16::splat(MlKemPolyTraits::BARRETT_V);
 
    for(size_t blk = 0; blk < 8; ++blk) {
       int16_t* cb = c + 32 * blk;
@@ -446,8 +446,8 @@ BOTAN_FN_ISA_AVX2 void inverse_ntt(std::span<int16_t, 256> p) {
 BOTAN_FN_ISA_AVX2 void poly_pointwise_montgomery(std::span<int16_t, 256> result,
                                                  std::span<const int16_t, 256> lhs,
                                                  std::span<const int16_t, 256> rhs) {
-   const auto q = SIMD_16x16::splat(KyberConstants::Q);
-   const auto qinv = SIMD_16x16::splat(KyberPolyTraits::q_inverse());
+   const auto q = SIMD_16x16::splat(MlKemConstants::Q);
+   const auto qinv = SIMD_16x16::splat(MlKemPolyTraits::q_inverse());
 
    for(size_t i = 0; i < 16; ++i) {
       const auto a = SIMD_16x16::load(lhs.data() + 16 * i);
@@ -465,4 +465,4 @@ BOTAN_FN_ISA_AVX2 void poly_pointwise_montgomery(std::span<int16_t, 256> result,
    }
 }
 
-}  // namespace Botan::Kyber_AVX2
+}  // namespace Botan::ML_KEM_AVX2

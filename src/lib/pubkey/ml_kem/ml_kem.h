@@ -72,8 +72,8 @@ class BOTAN_PUBLIC_API(3, 0) ML_KEM_Mode final {
       Mode m_mode;
 };
 
-class Kyber_PublicKeyInternal;
-class Kyber_PrivateKeyInternal;
+class ML_KEM_PublicKeyInternal;
+class ML_KEM_PrivateKeyInternal;
 
 class BOTAN_PUBLIC_API(3, 0) ML_KEM_PublicKey : public virtual Public_Key {
    public:
@@ -118,7 +118,7 @@ class BOTAN_PUBLIC_API(3, 0) ML_KEM_PublicKey : public virtual Public_Key {
    protected:
       ML_KEM_PublicKey() = default;
 
-      std::shared_ptr<const Kyber_PublicKeyInternal> m_public;  // NOLINT(*non-private-member-variable*)
+      std::shared_ptr<const ML_KEM_PublicKeyInternal> m_public;  // NOLINT(*non-private-member-variable*)
 };
 
 BOTAN_DIAGNOSTIC_PUSH
@@ -200,7 +200,7 @@ class BOTAN_PUBLIC_API(3, 0) ML_KEM_PrivateKey final : public virtual ML_KEM_Pub
       }
 
    private:
-      std::shared_ptr<const Kyber_PrivateKeyInternal> m_private;
+      std::shared_ptr<const ML_KEM_PrivateKeyInternal> m_private;
       MlPrivateKeyFormat m_private_key_format;
 };
 

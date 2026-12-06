@@ -1,5 +1,5 @@
 /*
- * Symmetric primitives for Kyber (modern)
+ * Symmetric primitives for ML-KEM
  * (C) 2022 Jack Lloyd
  * (C) 2022 Hannes Rantzsch, René Meusel, neXenio GmbH
  * (C) 2024 René Meusel, Rohde & Schwarz Cybersecurity
@@ -7,8 +7,8 @@
  * Botan is released under the Simplified BSD License (see license.txt)
  */
 
-#ifndef BOTAN_KYBER_SYMMETRIC_PRIMITIVES_H_
-#define BOTAN_KYBER_SYMMETRIC_PRIMITIVES_H_
+#ifndef BOTAN_ML_KEM_SYMMETRIC_PRIMITIVES_H_
+#define BOTAN_ML_KEM_SYMMETRIC_PRIMITIVES_H_
 
 #include <botan/hash.h>
 #include <botan/xof.h>
@@ -27,47 +27,47 @@ namespace Botan {
  * Adapter class that uses polymorphy to distinguish
  * Kyber "modern" from Kyber "90s" modes.
  */
-class Kyber_Symmetric_Primitives /* NOLINT(*-special-member-functions) */ {
+class ML_KEM_Symmetric_Primitives_Base /* NOLINT(*-special-member-functions) */ {
    public:
-      virtual ~Kyber_Symmetric_Primitives() = default;
+      virtual ~ML_KEM_Symmetric_Primitives_Base() = default;
 
       // TODO: remove this once Kyber-R3 is removed
-      KyberMessage H(StrongSpan<const KyberMessage> m) const { return create_H()->process<KyberMessage>(m); }
+      MlKemMessage H(StrongSpan<const MlKemMessage> m) const { return create_H()->process<MlKemMessage>(m); }
 
       // TODO: remove this once Kyber-R3 is removed
-      KyberHashedCiphertext H(StrongSpan<const KyberCompressedCiphertext> r) const {
+      KyberHashedCiphertext H(StrongSpan<const MlKemCompressedCiphertext> r) const {
          return create_H()->process<KyberHashedCiphertext>(r);
       }
 
-      KyberHashedPublicKey H(StrongSpan<const KyberSerializedPublicKey> pk) const {
-         return create_H()->process<KyberHashedPublicKey>(pk);
+      MlKemHashedPublicKey H(StrongSpan<const MlKemSerializedPublicKey> pk) const {
+         return create_H()->process<MlKemHashedPublicKey>(pk);
       }
 
-      std::pair<KyberSeedRho, KyberSeedSigma> G(StrongSpan<const KyberSeedRandomness> seed,
-                                                const KyberConstants& mode) const {
+      std::pair<MlKemSeedRho, MlKemSeedSigma> G(StrongSpan<const MlKemSeedRandomness> seed,
+                                                const MlKemConstants& mode) const {
          if(auto domsep = seed_expansion_domain_separator(mode)) {
-            return G_split<KyberSeedRho, KyberSeedSigma>(seed, *domsep);
+            return G_split<MlKemSeedRho, MlKemSeedSigma>(seed, *domsep);
          } else {
-            return G_split<KyberSeedRho, KyberSeedSigma>(seed);
+            return G_split<MlKemSeedRho, MlKemSeedSigma>(seed);
          }
       }
 
-      std::pair<KyberSharedSecret, KyberEncryptionRandomness> G(
-         StrongSpan<const KyberMessage> msg, StrongSpan<const KyberHashedPublicKey> pubkey_hash) const {
-         return G_split<KyberSharedSecret, KyberEncryptionRandomness>(msg, pubkey_hash);
+      std::pair<MlKemSharedSecret, MlKemEncryptionRandomness> G(
+         StrongSpan<const MlKemMessage> msg, StrongSpan<const MlKemHashedPublicKey> pubkey_hash) const {
+         return G_split<MlKemSharedSecret, MlKemEncryptionRandomness>(msg, pubkey_hash);
       }
 
-      KyberSharedSecret J(StrongSpan<const KyberImplicitRejectionValue> rejection_value,
-                          StrongSpan<const KyberCompressedCiphertext> ciphertext) const {
+      MlKemSharedSecret J(StrongSpan<const MlKemImplicitRejectionValue> rejection_value,
+                          StrongSpan<const MlKemCompressedCiphertext> ciphertext) const {
          auto j = create_J();
          j->update(rejection_value);
          j->update(ciphertext);
-         return j->final<KyberSharedSecret>();
+         return j->final<MlKemSharedSecret>();
       }
 
       // TODO: remove this once Kyber-R3 is removed
-      void KDF(StrongSpan<KyberSharedSecret> out,
-               StrongSpan<const KyberSharedSecret> shared_secret,
+      void KDF(StrongSpan<MlKemSharedSecret> out,
+               StrongSpan<const MlKemSharedSecret> shared_secret,
                StrongSpan<const KyberHashedCiphertext> hashed_ciphertext) const {
          auto kdf = create_KDF();
          kdf->update(shared_secret);
@@ -75,16 +75,16 @@ class Kyber_Symmetric_Primitives /* NOLINT(*-special-member-functions) */ {
          kdf->final(out);
       }
 
-      KyberSamplingRandomness PRF(KyberSigmaOrEncryptionRandomness seed,
+      MlKemSamplingRandomness PRF(MlKemSigmaOrEncryptionRandomness seed,
                                   const uint8_t nonce,
                                   const size_t outlen) const {
          const auto bare_seed_span = std::visit([&](const auto s) { return s.get(); }, seed);
-         return create_PRF(bare_seed_span, nonce)->output<KyberSamplingRandomness>(outlen);
+         return create_PRF(bare_seed_span, nonce)->output<MlKemSamplingRandomness>(outlen);
       }
 
       /// Setup an XOF object for matrix sampling
       void setup_XOF(std::unique_ptr<Botan::XOF>& xof,
-                     StrongSpan<const KyberSeedRho> seed,
+                     StrongSpan<const MlKemSeedRho> seed,
                      std::tuple<uint8_t, uint8_t> matrix_position) const {
          if(!xof) {
             xof = create_XOF(seed, matrix_position);
@@ -105,7 +105,7 @@ class Kyber_Symmetric_Primitives /* NOLINT(*-special-member-functions) */ {
       /// Batched variant of setup_XOF + output: outputs[i] receives the
       /// leading XOF output for positions[i]. All outputs are equally sized.
       virtual void XOF_batch(std::span<std::span<uint8_t>> outputs,
-                             StrongSpan<const KyberSeedRho> seed,
+                             StrongSpan<const MlKemSeedRho> seed,
                              std::span<const std::tuple<uint8_t, uint8_t>> positions) const {
          BOTAN_ASSERT_NOMSG(outputs.size() == positions.size());
          std::unique_ptr<Botan::XOF> xof;
@@ -122,7 +122,7 @@ class Kyber_Symmetric_Primitives /* NOLINT(*-special-member-functions) */ {
       /// Each PRF output fits in a single Keccak block, so a multi-buffer
       /// hash engine (whose setup is bound to the per-operation seed)
       /// cannot amortize its creation cost here and scalar XOFs are used.
-      void PRF_batch(std::span<const StrongSpan<KyberSamplingRandomness>> outputs,
+      void PRF_batch(std::span<const StrongSpan<MlKemSamplingRandomness>> outputs,
                      std::span<const uint8_t> seed,
                      uint8_t first_nonce) const {
          std::unique_ptr<Botan::XOF> xof;
@@ -144,8 +144,8 @@ class Kyber_Symmetric_Primitives /* NOLINT(*-special-member-functions) */ {
 
          BufferSlicer bs(s);
          std::pair<T1, T2> result;
-         result.first = bs.copy<T1>(KyberConstants::SEED_BYTES);
-         result.second = bs.copy<T2>(KyberConstants::SEED_BYTES);
+         result.first = bs.copy<T1>(MlKemConstants::SEED_BYTES);
+         result.second = bs.copy<T2>(MlKemConstants::SEED_BYTES);
          BOTAN_ASSERT_NOMSG(bs.empty());
          return result;
       }
@@ -154,7 +154,7 @@ class Kyber_Symmetric_Primitives /* NOLINT(*-special-member-functions) */ {
       /// Batch implementations for the SHAKE-based instantiations (used by
       /// the ML-KEM and Kyber round 3 specializations)
       static void shake_XOF_batch(std::span<std::span<uint8_t>> outputs,
-                                  StrongSpan<const KyberSeedRho> seed,
+                                  StrongSpan<const MlKemSeedRho> seed,
                                   std::span<const std::tuple<uint8_t, uint8_t>> positions) {
          BOTAN_ASSERT_NOMSG(outputs.size() == positions.size());
          if(outputs.empty()) {
@@ -176,7 +176,7 @@ class Kyber_Symmetric_Primitives /* NOLINT(*-special-member-functions) */ {
       }
 
       virtual std::optional<std::array<uint8_t, 1>> seed_expansion_domain_separator(
-         const KyberConstants& mode) const = 0;
+         const MlKemConstants& mode) const = 0;
 
       virtual std::unique_ptr<HashFunction> create_G() const = 0;
       virtual std::unique_ptr<HashFunction> create_H() const = 0;

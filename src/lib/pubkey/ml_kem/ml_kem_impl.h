@@ -22,41 +22,41 @@
 
 namespace Botan {
 
-class ML_KEM_Encryptor final : public Kyber_KEM_Encryptor_Base {
+class ML_KEM_Encryptor final : public ML_KEM_Encryptor_Base {
    public:
-      ML_KEM_Encryptor(std::shared_ptr<const Kyber_PublicKeyInternal> key, const PK_KEM_Options_Reader& options) :
-            Kyber_KEM_Encryptor_Base(options, *key), m_public_key(std::move(key)) {}
+      ML_KEM_Encryptor(std::shared_ptr<const ML_KEM_PublicKeyInternal> key, const PK_KEM_Options_Reader& options) :
+            ML_KEM_Encryptor_Base(options, *key), m_public_key(std::move(key)) {}
 
    protected:
-      void encapsulate(StrongSpan<KyberCompressedCiphertext> out_encapsulated_key,
-                       StrongSpan<KyberSharedSecret> out_shared_key,
+      void encapsulate(StrongSpan<MlKemCompressedCiphertext> out_encapsulated_key,
+                       StrongSpan<MlKemSharedSecret> out_shared_key,
                        RandomNumberGenerator& rng) override;
 
    private:
-      std::shared_ptr<const Kyber_PublicKeyInternal> m_public_key;
+      std::shared_ptr<const ML_KEM_PublicKeyInternal> m_public_key;
 };
 
-class ML_KEM_Decryptor final : public Kyber_KEM_Decryptor_Base {
+class ML_KEM_Decryptor final : public ML_KEM_Decryptor_Base {
    public:
-      ML_KEM_Decryptor(std::shared_ptr<const Kyber_PrivateKeyInternal> private_key,
-                       std::shared_ptr<const Kyber_PublicKeyInternal> public_key,
+      ML_KEM_Decryptor(std::shared_ptr<const ML_KEM_PrivateKeyInternal> private_key,
+                       std::shared_ptr<const ML_KEM_PublicKeyInternal> public_key,
                        const PK_KEM_Options_Reader& options) :
-            Kyber_KEM_Decryptor_Base(options, *public_key),
+            ML_KEM_Decryptor_Base(options, *public_key),
             m_public_key(std::move(public_key)),
             m_private_key(std::move(private_key)) {}
 
    protected:
-      void decapsulate(StrongSpan<KyberSharedSecret> out_shared_key,
-                       StrongSpan<const KyberCompressedCiphertext> encapsulated_key) override;
+      void decapsulate(StrongSpan<MlKemSharedSecret> out_shared_key,
+                       StrongSpan<const MlKemCompressedCiphertext> encapsulated_key) override;
 
    private:
-      std::shared_ptr<const Kyber_PublicKeyInternal> m_public_key;
-      std::shared_ptr<const Kyber_PrivateKeyInternal> m_private_key;
+      std::shared_ptr<const ML_KEM_PublicKeyInternal> m_public_key;
+      std::shared_ptr<const ML_KEM_PrivateKeyInternal> m_private_key;
 };
 
-class ML_KEM_Symmetric_Primitives final : public Kyber_Symmetric_Primitives {
+class ML_KEM_Symmetric_Primitives final : public ML_KEM_Symmetric_Primitives_Base {
    protected:
-      std::optional<std::array<uint8_t, 1>> seed_expansion_domain_separator(const KyberConstants& mode) const override {
+      std::optional<std::array<uint8_t, 1>> seed_expansion_domain_separator(const MlKemConstants& mode) const override {
          // NIST FIPS 203, Algorithm 13 (K-PKE.KeyGen)
          //    Byte 33 of the input to G is the module dimension k from {2,3,4}.
          //    This is included to establish domain separation between the three
@@ -104,7 +104,7 @@ class ML_KEM_Symmetric_Primitives final : public Kyber_Symmetric_Primitives {
       }
 
       void XOF_batch(std::span<std::span<uint8_t>> outputs,
-                     StrongSpan<const KyberSeedRho> seed,
+                     StrongSpan<const MlKemSeedRho> seed,
                      std::span<const std::tuple<uint8_t, uint8_t>> positions) const override {
          shake_XOF_batch(outputs, seed, positions);
       }

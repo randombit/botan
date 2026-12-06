@@ -1,5 +1,5 @@
 /*
- * Crystals Kyber Internal Algorithms
+ * ML-KEM Internal Algorithms
  * Based on the public domain reference implementation by the
  * designers (https://github.com/pq-crystals/kyber)
  *
@@ -25,7 +25,7 @@
 
 #include <utility>
 
-namespace Botan::Kyber_Algos {
+namespace Botan::ML_KEM_Algos {
 
 namespace {
 
@@ -35,15 +35,15 @@ namespace {
  */
 template <size_t d>
    requires(d < 12)
-void poly_compress_and_encode(BufferStuffer& bs, const KyberPoly& p) {
+void poly_compress_and_encode(BufferStuffer& bs, const MlKemPoly& p) {
    CRYSTALS::pack<(1 << d) - 1>(p, bs, compress<d>);
 }
 
 /**
  * NIST FIPS 203, Algorithm 5 (ByteEncode) for d == 12
  */
-void byte_encode(BufferStuffer& bs, const KyberPolyNTT& p) {
-   CRYSTALS::pack<KyberConstants::Q - 1>(p, bs);
+void byte_encode(BufferStuffer& bs, const MlKemPolyNTT& p) {
+   CRYSTALS::pack<MlKemConstants::Q - 1>(p, bs);
 }
 
 /**
@@ -52,17 +52,17 @@ void byte_encode(BufferStuffer& bs, const KyberPolyNTT& p) {
  */
 template <size_t d>
    requires(d < 12)
-void poly_decode_and_decompress(KyberPoly& p, BufferSlicer& bs) {
+void poly_decode_and_decompress(MlKemPoly& p, BufferSlicer& bs) {
    CRYSTALS::unpack<(1 << d) - 1>(p, bs, decompress<d>);
 }
 
 /**
  * NIST FIPS 203, Algorithm 6 (ByteDecode) for d == 12
  */
-void byte_decode(KyberPolyNTT& p, BufferSlicer& bs) {
-   CRYSTALS::unpack<KyberConstants::Q - 1>(p, bs);
+void byte_decode(MlKemPolyNTT& p, BufferSlicer& bs) {
+   CRYSTALS::unpack<MlKemConstants::Q - 1>(p, bs);
 
-   if(!p.ct_validate_value_range(0, KyberConstants::Q - 1)) {
+   if(!p.ct_validate_value_range(0, MlKemConstants::Q - 1)) {
       throw Decoding_Error("Decoded polynomial coefficients out of range");
    }
 }
@@ -74,15 +74,15 @@ void byte_decode(KyberPolyNTT& p, BufferSlicer& bs) {
  * seed + two bytes of indices prior to invoking this function.
  * See sample_matrix() below.
  */
-void sample_ntt_uniform(KyberPolyNTT& p, XOF& xof) {
+void sample_ntt_uniform(MlKemPolyNTT& p, XOF& xof) {
    // A generator that returns the next coefficient sampled from the XOF. As the
    // sampling uses half-bytes, this keeps track of the additionally sampled
    // coefficient as needed.
    auto sample = [stashed_coeff = std::optional<uint16_t>{},
                   bounded_xof =
-                     Bounded_XOF<KyberConstants::SAMPLE_NTT_POLY_FROM_XOF_BOUND>(xof)]() mutable -> uint16_t {
+                     Bounded_XOF<MlKemConstants::SAMPLE_NTT_POLY_FROM_XOF_BOUND>(xof)]() mutable -> uint16_t {
       auto lowerthan_q = [](uint32_t d) -> std::optional<uint16_t> {
-         if(d < KyberConstants::Q) {
+         if(d < MlKemConstants::Q) {
             return static_cast<uint16_t>(d);
          } else {
             return std::nullopt;
@@ -118,10 +118,10 @@ void sample_ntt_uniform(KyberPolyNTT& p, XOF& xof) {
  * As above, but sampling from a pre-squeezed XOF output buffer. Returns
  * false if the buffer did not contain enough accepted candidates.
  */
-bool sample_ntt_uniform_from_buffer(KyberPolyNTT& p, std::span<const uint8_t> buf) {
+bool sample_ntt_uniform_from_buffer(MlKemPolyNTT& p, std::span<const uint8_t> buf) {
    auto sample = [in = buf, stashed_coeff = std::optional<uint16_t>{}]() mutable -> std::optional<uint16_t> {
       const auto lowerthan_q = [](uint32_t d) -> std::optional<uint16_t> {
-         if(d < KyberConstants::Q) {
+         if(d < MlKemConstants::Q) {
             return static_cast<uint16_t>(d);
          } else {
             return std::nullopt;
@@ -168,15 +168,15 @@ bool sample_ntt_uniform_from_buffer(KyberPolyNTT& p, std::span<const uint8_t> bu
  * Implementations for eta = 2 and eta = 3 are provided separately as template
  * specializations below.
  */
-template <KyberConstants::KyberEta eta>
-void sample_poly_cbd(KyberPoly& poly, StrongSpan<const KyberSamplingRandomness> randomness);
+template <MlKemConstants::MlKemEta eta>
+void sample_poly_cbd(MlKemPoly& poly, StrongSpan<const MlKemSamplingRandomness> randomness);
 
 /**
  * NIST FIPS 203, Algorithm 8 (SamplePolyCBD) for eta = 2
  */
 template <>
-void sample_poly_cbd<KyberConstants::KyberEta::_2>(KyberPoly& poly,
-                                                   StrongSpan<const KyberSamplingRandomness> randomness) {
+void sample_poly_cbd<MlKemConstants::MlKemEta::_2>(MlKemPoly& poly,
+                                                   StrongSpan<const MlKemSamplingRandomness> randomness) {
    BufferSlicer bs(randomness);
 
    for(size_t i = 0; i < poly.size() / 8; ++i) {
@@ -204,8 +204,8 @@ void sample_poly_cbd<KyberConstants::KyberEta::_2>(KyberPoly& poly,
  * NIST FIPS 203, Algorithm 8 (SamplePolyCBD) for eta = 3
  */
 template <>
-void sample_poly_cbd<KyberConstants::KyberEta::_3>(KyberPoly& poly,
-                                                   StrongSpan<const KyberSamplingRandomness> randomness) {
+void sample_poly_cbd<MlKemConstants::MlKemEta::_3>(MlKemPoly& poly,
+                                                   StrongSpan<const MlKemSamplingRandomness> randomness) {
    BufferSlicer bs(randomness);
 
    for(size_t i = 0; i < poly.size() / 4; ++i) {
@@ -232,7 +232,7 @@ void sample_poly_cbd<KyberConstants::KyberEta::_3>(KyberPoly& poly,
 
 }  // namespace
 
-void encode_polynomial_vector(std::span<uint8_t> out, const KyberPolyVecNTT& vec) {
+void encode_polynomial_vector(std::span<uint8_t> out, const MlKemPolyVecNTT& vec) {
    BufferStuffer bs(out);
    for(const auto& v : vec) {
       byte_encode(bs, v);
@@ -240,8 +240,8 @@ void encode_polynomial_vector(std::span<uint8_t> out, const KyberPolyVecNTT& vec
    BOTAN_ASSERT_NOMSG(bs.full());
 }
 
-KyberPolyVecNTT decode_polynomial_vector(std::span<const uint8_t> a, const KyberConstants& mode) {
-   KyberPolyVecNTT vec(mode.k());
+MlKemPolyVecNTT decode_polynomial_vector(std::span<const uint8_t> a, const MlKemConstants& mode) {
+   MlKemPolyVecNTT vec(mode.k());
 
    BufferSlicer bs(a);
    for(auto& p : vec) {
@@ -252,16 +252,16 @@ KyberPolyVecNTT decode_polynomial_vector(std::span<const uint8_t> a, const Kyber
    return vec;
 }
 
-KyberPoly polynomial_from_message(StrongSpan<const KyberMessage> msg) {
-   BOTAN_ASSERT(msg.size() == KyberConstants::N / 8, "message length must be N/8 bytes");
-   KyberPoly r;
+MlKemPoly polynomial_from_message(StrongSpan<const MlKemMessage> msg) {
+   BOTAN_ASSERT(msg.size() == MlKemConstants::N / 8, "message length must be N/8 bytes");
+   MlKemPoly r;
    BufferSlicer bs(msg);
    poly_decode_and_decompress<1>(r, bs);
    return r;
 }
 
-KyberMessage polynomial_to_message(const KyberPoly& p) {
-   KyberMessage result(p.size() / 8);
+MlKemMessage polynomial_to_message(const MlKemPoly& p) {
+   MlKemMessage result(p.size() / 8);
    BufferStuffer bs(result);
    poly_compress_and_encode<1>(bs, p);
    return result;
@@ -270,21 +270,21 @@ KyberMessage polynomial_to_message(const KyberPoly& p) {
 namespace {
 
 template <size_t d>
-void polyvec_compress_and_encode(BufferStuffer& sink, const KyberPolyVec& polyvec) {
+void polyvec_compress_and_encode(BufferStuffer& sink, const MlKemPolyVec& polyvec) {
    for(const auto& p : polyvec) {
       poly_compress_and_encode<d>(sink, p);
    }
 }
 
-void compress_polyvec(std::span<uint8_t> out, const KyberPolyVec& pv, const KyberConstants& mode) {
+void compress_polyvec(std::span<uint8_t> out, const MlKemPolyVec& pv, const MlKemConstants& mode) {
    BufferStuffer bs(out);
 
    switch(mode.d_u()) {
-      case KyberConstants::KyberDu::_10:
+      case MlKemConstants::MlKemDu::_10:
          polyvec_compress_and_encode<10>(bs, pv);
          BOTAN_ASSERT_NOMSG(bs.full());
          return;
-      case KyberConstants::KyberDu::_11:
+      case MlKemConstants::MlKemDu::_11:
          polyvec_compress_and_encode<11>(bs, pv);
          BOTAN_ASSERT_NOMSG(bs.full());
          return;
@@ -293,15 +293,15 @@ void compress_polyvec(std::span<uint8_t> out, const KyberPolyVec& pv, const Kybe
    BOTAN_ASSERT_UNREACHABLE();
 }
 
-void compress_poly(std::span<uint8_t> out, const KyberPoly& p, const KyberConstants& mode) {
+void compress_poly(std::span<uint8_t> out, const MlKemPoly& p, const MlKemConstants& mode) {
    BufferStuffer bs(out);
 
    switch(mode.d_v()) {
-      case KyberConstants::KyberDv::_4:
+      case MlKemConstants::MlKemDv::_4:
          poly_compress_and_encode<4>(bs, p);
          BOTAN_ASSERT_NOMSG(bs.full());
          return;
-      case KyberConstants::KyberDv::_5:
+      case MlKemConstants::MlKemDv::_5:
          poly_compress_and_encode<5>(bs, p);
          BOTAN_ASSERT_NOMSG(bs.full());
          return;
@@ -311,25 +311,25 @@ void compress_poly(std::span<uint8_t> out, const KyberPoly& p, const KyberConsta
 }
 
 template <size_t d>
-void polyvec_decode_and_decompress(KyberPolyVec& polyvec, BufferSlicer& source) {
+void polyvec_decode_and_decompress(MlKemPolyVec& polyvec, BufferSlicer& source) {
    for(auto& p : polyvec) {
       poly_decode_and_decompress<d>(p, source);
    }
 }
 
-KyberPolyVec decompress_polynomial_vector(std::span<const uint8_t> buffer, const KyberConstants& mode) {
+MlKemPolyVec decompress_polynomial_vector(std::span<const uint8_t> buffer, const MlKemConstants& mode) {
    BOTAN_ASSERT(buffer.size() == mode.polynomial_vector_compressed_bytes(),
                 "unexpected length of compressed polynomial vector");
 
-   KyberPolyVec r(mode.k());
+   MlKemPolyVec r(mode.k());
    BufferSlicer bs(buffer);
 
    switch(mode.d_u()) {
-      case KyberConstants::KyberDu::_10:
+      case MlKemConstants::MlKemDu::_10:
          polyvec_decode_and_decompress<10>(r, bs);
          BOTAN_ASSERT_NOMSG(bs.empty());
          return r;
-      case KyberConstants::KyberDu::_11:
+      case MlKemConstants::MlKemDu::_11:
          polyvec_decode_and_decompress<11>(r, bs);
          BOTAN_ASSERT_NOMSG(bs.empty());
          return r;
@@ -338,18 +338,18 @@ KyberPolyVec decompress_polynomial_vector(std::span<const uint8_t> buffer, const
    BOTAN_ASSERT_UNREACHABLE();
 }
 
-KyberPoly decompress_polynomial(std::span<const uint8_t> buffer, const KyberConstants& mode) {
+MlKemPoly decompress_polynomial(std::span<const uint8_t> buffer, const MlKemConstants& mode) {
    BOTAN_ASSERT(buffer.size() == mode.polynomial_compressed_bytes(), "unexpected length of compressed polynomial");
 
-   KyberPoly r;
+   MlKemPoly r;
    BufferSlicer bs(buffer);
 
    switch(mode.d_v()) {
-      case KyberConstants::KyberDv::_4:
+      case MlKemConstants::MlKemDv::_4:
          poly_decode_and_decompress<4>(r, bs);
          BOTAN_ASSERT_NOMSG(bs.empty());
          return r;
-      case KyberConstants::KyberDv::_5:
+      case MlKemConstants::MlKemDv::_5:
          poly_decode_and_decompress<5>(r, bs);
          BOTAN_ASSERT_NOMSG(bs.empty());
          return r;
@@ -369,7 +369,7 @@ KyberPoly decompress_polynomial(std::span<const uint8_t> buffer, const KyberCons
  * FIPS 203 are hidden in the sample_* functions. The keys are kept in memory
  * without serialization, which is deferred until requested.
  */
-KyberInternalKeypair expand_keypair(KyberPrivateKeySeed seed, KyberConstants mode) {
+MlKemInternalKeypair expand_keypair(MlKemPrivateKeySeed seed, MlKemConstants mode) {
    BOTAN_ARG_CHECK(seed.d.has_value(), "Cannot expand keypair without the full private seed");
    const auto& d = seed.d.value();
 
@@ -379,10 +379,10 @@ KyberInternalKeypair expand_keypair(KyberPrivateKeySeed seed, KyberConstants mod
 
    // Algorithm 13 (K-PKE.KeyGen) ----------------
 
-   const auto A = Kyber_Algos::sample_matrix(rho, false /* not transposed */, mode);
+   const auto A = ML_KEM_Algos::sample_matrix(rho, false /* not transposed */, mode);
 
    // The nonce N is handled internally by the PolynomialSampler
-   Kyber_Algos::PolynomialSampler ps(sigma, mode);
+   ML_KEM_Algos::PolynomialSampler ps(sigma, mode);
    auto [s_std, e_std] = ps.sample_polynomial_vector_pair_cbd_eta1();
    auto s = ntt(std::move(s_std));
    const auto e = ntt(std::move(e_std));
@@ -402,7 +402,7 @@ KyberInternalKeypair expand_keypair(KyberPrivateKeySeed seed, KyberConstants mod
 
    // The KEM operations need the transpose of A, so keep it rather than
    // sampling the matrix again
-   auto At = std::make_shared<KyberPolyMat>(mode.k(), mode.k());
+   auto At = std::make_shared<MlKemPolyMat>(mode.k(), mode.k());
    for(size_t i = 0; i != mode.k(); ++i) {
       for(size_t j = 0; j != mode.k(); ++j) {
          copy_mem((*At)[i][j].coefficients(), A[j][i].coefficients());
@@ -410,23 +410,23 @@ KyberInternalKeypair expand_keypair(KyberPrivateKeySeed seed, KyberConstants mod
    }
 
    return {
-      std::make_shared<Kyber_PublicKeyInternal>(mode, std::move(t), std::move(rho), std::move(At)),
-      std::make_shared<Kyber_PrivateKeyInternal>(std::move(mode), std::move(s), std::move(seed)),
+      std::make_shared<ML_KEM_PublicKeyInternal>(mode, std::move(t), std::move(rho), std::move(At)),
+      std::make_shared<ML_KEM_PrivateKeyInternal>(std::move(mode), std::move(s), std::move(seed)),
    };
 }
 
-void compress_ciphertext(StrongSpan<KyberCompressedCiphertext> out,
-                         const KyberPolyVec& u,
-                         const KyberPoly& v,
-                         const KyberConstants& m_mode) {
+void compress_ciphertext(StrongSpan<MlKemCompressedCiphertext> out,
+                         const MlKemPolyVec& u,
+                         const MlKemPoly& v,
+                         const MlKemConstants& m_mode) {
    BufferStuffer bs(out);
    compress_polyvec(bs.next(m_mode.polynomial_vector_compressed_bytes()), u, m_mode);
    compress_poly(bs.next(m_mode.polynomial_compressed_bytes()), v, m_mode);
    BOTAN_ASSERT_NOMSG(bs.full());
 }
 
-std::pair<KyberPolyVec, KyberPoly> decompress_ciphertext(StrongSpan<const KyberCompressedCiphertext> ct,
-                                                         const KyberConstants& mode) {
+std::pair<MlKemPolyVec, MlKemPoly> decompress_ciphertext(StrongSpan<const MlKemCompressedCiphertext> ct,
+                                                         const MlKemConstants& mode) {
    const size_t pvb = mode.polynomial_vector_compressed_bytes();
    const size_t pcb = mode.polynomial_compressed_bytes();
 
@@ -443,10 +443,10 @@ std::pair<KyberPolyVec, KyberPoly> decompress_ciphertext(StrongSpan<const KyberC
    return {decompress_polynomial_vector(pv, mode), decompress_polynomial(p, mode)};
 }
 
-KyberPolyMat sample_matrix(StrongSpan<const KyberSeedRho> seed, bool transposed, const KyberConstants& mode) {
-   BOTAN_ASSERT(seed.size() == KyberConstants::SEED_BYTES, "unexpected seed size");
+MlKemPolyMat sample_matrix(StrongSpan<const MlKemSeedRho> seed, bool transposed, const MlKemConstants& mode) {
+   BOTAN_ASSERT(seed.size() == MlKemConstants::SEED_BYTES, "unexpected seed size");
 
-   KyberPolyMat mat(mode.k(), mode.k());
+   MlKemPolyMat mat(mode.k(), mode.k());
 
    const auto& sym = mode.symmetric_primitives();
 
@@ -490,17 +490,17 @@ KyberPolyMat sample_matrix(StrongSpan<const KyberSeedRho> seed, bool transposed,
  * The actual implementation is above. This just dispatches to the correct
  * specialization based on the eta of the chosen mode.
  */
-void sample_polynomial_from_cbd(KyberPoly& poly,
-                                KyberConstants::KyberEta eta,
-                                StrongSpan<const KyberSamplingRandomness> randomness) {
+void sample_polynomial_from_cbd(MlKemPoly& poly,
+                                MlKemConstants::MlKemEta eta,
+                                StrongSpan<const MlKemSamplingRandomness> randomness) {
    switch(eta) {
-      case KyberConstants::KyberEta::_2:
-         return sample_poly_cbd<KyberConstants::KyberEta::_2>(poly, randomness);
-      case KyberConstants::KyberEta::_3:
-         return sample_poly_cbd<KyberConstants::KyberEta::_3>(poly, randomness);
+      case MlKemConstants::MlKemEta::_2:
+         return sample_poly_cbd<MlKemConstants::MlKemEta::_2>(poly, randomness);
+      case MlKemConstants::MlKemEta::_3:
+         return sample_poly_cbd<MlKemConstants::MlKemEta::_3>(poly, randomness);
    }
 
    BOTAN_ASSERT_UNREACHABLE();
 }
 
-}  // namespace Botan::Kyber_Algos
+}  // namespace Botan::ML_KEM_Algos

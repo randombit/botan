@@ -19,12 +19,12 @@ namespace Botan {
 /**
  * Crystals Kyber (Version 3.01), Algorithm 8 (Kyber.CCAKEM.Enc())
  */
-void Kyber_KEM_Encryptor::encapsulate(StrongSpan<KyberCompressedCiphertext> out_encapsulated_key,
-                                      StrongSpan<KyberSharedSecret> out_shared_key,
+void Kyber_KEM_Encryptor::encapsulate(StrongSpan<MlKemCompressedCiphertext> out_encapsulated_key,
+                                      StrongSpan<MlKemSharedSecret> out_shared_key,
                                       RandomNumberGenerator& rng) {
    const auto& sym = mode().symmetric_primitives();
 
-   const auto seed_m = rng.random_vec<KyberMessage>(KyberConstants::SEED_BYTES);
+   const auto seed_m = rng.random_vec<MlKemMessage>(MlKemConstants::SEED_BYTES);
    CT::poison(seed_m);
 
    const auto m = sym.H(seed_m);
@@ -38,8 +38,8 @@ void Kyber_KEM_Encryptor::encapsulate(StrongSpan<KyberCompressedCiphertext> out_
 /**
  * Crystals Kyber (Version 3.01), Algorithm 9 (Kyber.CCAKEM.Dec())
  */
-void Kyber_KEM_Decryptor::decapsulate(StrongSpan<KyberSharedSecret> out_shared_key,
-                                      StrongSpan<const KyberCompressedCiphertext> encapsulated_key) {
+void Kyber_KEM_Decryptor::decapsulate(StrongSpan<MlKemSharedSecret> out_shared_key,
+                                      StrongSpan<const MlKemCompressedCiphertext> encapsulated_key) {
    const auto scope = CT::scoped_poison(*m_private_key);
 
    const auto& sym = mode().symmetric_primitives();
@@ -52,7 +52,7 @@ void Kyber_KEM_Decryptor::decapsulate(StrongSpan<KyberSharedSecret> out_shared_k
 
    const auto c_prime = m_public_key->indcpa_encrypt(m_prime, r_prime, precomputed_matrix_At(), mode());
 
-   KyberSharedSecret K(KyberConstants::SEED_BYTES);
+   MlKemSharedSecret K(MlKemConstants::SEED_BYTES);
    BOTAN_ASSERT_NOMSG(encapsulated_key.size() == c_prime.size());
    BOTAN_ASSERT_NOMSG(K_bar_prime.size() == K.size());
    const auto reencrypt_success = CT::is_equal<uint8_t>(encapsulated_key, c_prime);

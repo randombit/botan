@@ -20,10 +20,10 @@
 
 namespace Botan {
 
-class Kyber_90s_Symmetric_Primitives final : public Kyber_Symmetric_Primitives {
+class Kyber_90s_Symmetric_Primitives final : public ML_KEM_Symmetric_Primitives_Base {
    protected:
       std::optional<std::array<uint8_t, 1>> seed_expansion_domain_separator(
-         const KyberConstants& /*constants*/) const override {
+         const MlKemConstants& /*constants*/) const override {
          return {};
       }
 
