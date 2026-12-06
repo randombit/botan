@@ -13,6 +13,7 @@
 #include <botan/internal/buffer_slicer.h>
 #include <botan/internal/buffer_stuffer.h>
 #include <botan/internal/concat_util.h>
+#include <botan/internal/fmt.h>
 #include <botan/internal/int_utils.h>
 #include <botan/internal/pk_ops_impl.h>
 #include <botan/internal/pk_options_impl.h>
@@ -128,7 +129,7 @@ SLH_DSA_PublicKey::SLH_DSA_PublicKey(std::span<const uint8_t> pub_key,
 SLH_DSA_PublicKey::SLH_DSA_PublicKey(std::span<const uint8_t> pub_key, SLH_DSA_Parameters params) :
       m_public(std::make_shared<SLH_DSA_PublicKeyInternal>(params, pub_key)) {
    if(!params.is_available()) {
-      throw Not_Implemented("This SPHINCS+ parameter set is not available in this configuration");
+      throw Not_Implemented(fmt("{} is not available in this build", params.to_string()));
    }
 }
 
@@ -193,7 +194,7 @@ class SLH_DSA_Verification_Operation final : public PK_Ops::Verification {
          BOTAN_ARG_CHECK(m_context.size() <= 255, "Context must not exceed 255 bytes");
 
          if(!m_public->parameters().is_available()) {
-            throw Not_Implemented("This SPHINCS+ parameter set is not available in this configuration");
+            throw Not_Implemented(fmt("{} is not available in this build", m_public->parameters().to_string()));
          }
       }
 
@@ -310,7 +311,7 @@ SLH_DSA_PrivateKey::SLH_DSA_PrivateKey(const AlgorithmIdentifier& alg_id, std::s
 SLH_DSA_PrivateKey::SLH_DSA_PrivateKey(std::span<const uint8_t> private_key, SLH_DSA_Parameters params) :
       SLH_DSA_PublicKey(slice_off_public_key(params.object_identifier(), private_key), params) {
    if(!params.is_available()) {
-      throw Not_Implemented("This SPHINCS+ parameter set is not available in this configuration");
+      throw Not_Implemented(fmt("{} is not available in this build", params.to_string()));
    }
 
    const auto private_portion_bytes = params.private_key_bytes() - params.public_key_bytes();
@@ -325,7 +326,7 @@ SLH_DSA_PrivateKey::SLH_DSA_PrivateKey(RandomNumberGenerator& rng, SLH_DSA_Param
 // FIPS 205, Algorithm 21
 SLH_DSA_PrivateKey::SLH_DSA_PrivateKey(RandomNumberGenerator& rng, SLH_DSA_Parameters params) {
    if(!params.is_available()) {
-      throw Not_Implemented("This SPHINCS+ parameter set is not available in this configuration");
+      throw Not_Implemented(fmt("{} is not available in this build", params.to_string()));
    }
    auto sk_seed = rng.random_vec<SlhDsaSecretSeed>(params.n());
    auto sk_prf = rng.random_vec<SlhDsaSecretPRF>(params.n());
