@@ -19,18 +19,15 @@
 #include <botan/rng.h>
 #include <botan/secmem.h>
 #include <botan/internal/fmt.h>
-#include <botan/internal/kyber_algos.h>
-#include <botan/internal/kyber_constants.h>
-#include <botan/internal/kyber_keys.h>
-#include <botan/internal/kyber_types.h>
+#include <botan/internal/ml_kem_algos.h>
+#include <botan/internal/ml_kem_constants.h>
+#include <botan/internal/ml_kem_impl.h>
+#include <botan/internal/ml_kem_keys.h>
+#include <botan/internal/ml_kem_types.h>
 #include <botan/internal/pk_options_impl.h>
 
 #if defined(BOTAN_HAS_KYBER) || defined(BOTAN_HAS_KYBER_90S)
    #include <botan/internal/kyber_round3_impl.h>
-#endif
-
-#if defined(BOTAN_HAS_ML_KEM)
-   #include <botan/internal/ml_kem_impl.h>
 #endif
 
 #include <memory>
@@ -147,11 +144,9 @@ bool KyberMode::is_available() const {
    }
 #endif
 
-#if defined(BOTAN_HAS_ML_KEM)
    if(is_ml_kem()) {
       return true;
    }
-#endif
 
    return false;
 }
@@ -296,11 +291,9 @@ std::unique_ptr<PK_Ops::KEM_Encryption> Kyber_PublicKey::_create_kem_encryption_
    }
 #endif
 
-#if defined(BOTAN_HAS_ML_KEM)
    if(mode().is_ml_kem()) {
       return std::make_unique<ML_KEM_Encryptor>(m_public, options);
    }
-#endif
 
    BOTAN_ASSERT_UNREACHABLE();
 }
@@ -316,11 +309,9 @@ std::unique_ptr<PK_Ops::KEM_Decryption> Kyber_PrivateKey::_create_kem_decryption
    }
 #endif
 
-#if defined(BOTAN_HAS_ML_KEM)
    if(mode().is_ml_kem()) {
       return std::make_unique<ML_KEM_Decryptor>(m_private, m_public, options);
    }
-#endif
 
    BOTAN_ASSERT_UNREACHABLE();
 }

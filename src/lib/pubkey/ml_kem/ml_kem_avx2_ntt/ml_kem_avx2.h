@@ -8,7 +8,7 @@
 #ifndef BOTAN_KYBER_AVX2_H_
 #define BOTAN_KYBER_AVX2_H_
 
-#include <botan/internal/kyber_constants.h>
+#include <botan/internal/ml_kem_constants.h>
 #include <span>
 
 namespace Botan::Kyber_AVX2 {

@@ -9,8 +9,8 @@
 #ifndef BOTAN_KYBER_KEY_ENCAPSULATION_BASE_H_
 #define BOTAN_KYBER_KEY_ENCAPSULATION_BASE_H_
 
-#include <botan/internal/kyber_constants.h>
-#include <botan/internal/kyber_keys.h>
+#include <botan/internal/ml_kem_constants.h>
+#include <botan/internal/ml_kem_keys.h>
 #include <botan/internal/pk_ops_impl.h>
 #include <memory>
 

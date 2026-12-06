@@ -10,7 +10,7 @@ lifecycle -> "Deprecated"
 </module_info>
 
 <requires>
-kyber_common
+ml_kem
 </requires>
 
 <header:internal>

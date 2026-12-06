@@ -9,8 +9,9 @@
  * Botan is released under the Simplified BSD License (see license.txt)
  */
 
-#include <botan/internal/kyber_constants.h>
+#include <botan/internal/ml_kem_constants.h>
 
+#include <botan/internal/ml_kem_impl.h>
 #include <botan/internal/pqcrystals_helpers.h>
 
 #if defined(BOTAN_HAS_KYBER)
@@ -19,10 +20,6 @@
 
 #if defined(BOTAN_HAS_KYBER_90S)
    #include <botan/internal/kyber_90s.h>
-#endif
-
-#if defined(BOTAN_HAS_ML_KEM)
-   #include <botan/internal/ml_kem_impl.h>
 #endif
 
 namespace Botan {
@@ -75,11 +72,9 @@ KyberConstants::KyberConstants(KyberMode mode) : m_mode(mode) {
    }
 #endif
 
-#ifdef BOTAN_HAS_ML_KEM
    if(mode.is_ml_kem()) {
       m_symmetric_primitives = std::make_unique<ML_KEM_Symmetric_Primitives>();
    }
-#endif
 
    static_assert(N % 8 == 0);
    m_polynomial_vector_bytes = (bitlen(Q) * (N / 8)) * k();

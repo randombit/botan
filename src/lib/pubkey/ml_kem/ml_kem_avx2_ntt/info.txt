@@ -1,10 +1,10 @@
 <internal_defines>
-KYBER_AVX2 -> 20260921
+ML_KEM_NTT_AVX2 -> 20260921
 </internal_defines>
 
 <module_info>
-name -> "Kyber AVX2"
-brief -> "Kyber/ML-KEM polynomial arithmetic using AVX2"
+name -> "ML-KEM AVX2 NTT"
+brief -> "ML-KEM polynomial arithmetic using AVX2"
 type -> "Internal"
 </module_info>
 
@@ -23,5 +23,5 @@ cpuid
 </requires>
 
 <header:internal>
-kyber_avx2.h
+ml_kem_avx2.h
 </header:internal>

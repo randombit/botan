@@ -14,9 +14,9 @@
 
 #include <botan/module_lattice_keys.h>
 #include <botan/internal/ct_utils.h>
-#include <botan/internal/kyber_algos.h>
-#include <botan/internal/kyber_constants.h>
-#include <botan/internal/kyber_types.h>
+#include <botan/internal/ml_kem_algos.h>
+#include <botan/internal/ml_kem_constants.h>
+#include <botan/internal/ml_kem_types.h>
 #include <memory>
 
 namespace Botan {

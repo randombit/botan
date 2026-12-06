@@ -14,7 +14,7 @@
 
 #include <botan/secmem.h>
 #include <botan/strong_type.h>
-#include <botan/internal/kyber_polynomial.h>
+#include <botan/internal/ml_kem_polynomial.h>
 #include <botan/internal/pqcrystals.h>
 
 #include <variant>

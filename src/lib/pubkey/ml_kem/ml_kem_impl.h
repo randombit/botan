@@ -14,11 +14,11 @@
 #include <botan/rng.h>
 #include <botan/xof.h>
 
-#include <botan/internal/kyber_encaps_base.h>
-#include <botan/internal/kyber_keys.h>
-#include <botan/internal/kyber_symmetric_primitives.h>
-#include <botan/internal/kyber_types.h>
 #include <botan/internal/loadstor.h>
+#include <botan/internal/ml_kem_encaps_base.h>
+#include <botan/internal/ml_kem_keys.h>
+#include <botan/internal/ml_kem_symmetric_primitives.h>
+#include <botan/internal/ml_kem_types.h>
 
 namespace Botan {
 

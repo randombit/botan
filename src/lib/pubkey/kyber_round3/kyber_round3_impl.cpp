@@ -10,9 +10,9 @@
 #include <botan/internal/kyber_round3_impl.h>
 
 #include <botan/internal/ct_utils.h>
-#include <botan/internal/kyber_constants.h>
-#include <botan/internal/kyber_symmetric_primitives.h>
-#include <botan/internal/kyber_types.h>
+#include <botan/internal/ml_kem_constants.h>
+#include <botan/internal/ml_kem_symmetric_primitives.h>
+#include <botan/internal/ml_kem_types.h>
 
 namespace Botan {
 

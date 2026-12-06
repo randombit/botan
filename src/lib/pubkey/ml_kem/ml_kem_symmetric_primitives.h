@@ -15,8 +15,8 @@
 #include <botan/internal/buffer_slicer.h>
 #include <botan/internal/fmt.h>
 #include <botan/internal/hash_engine.h>
-#include <botan/internal/kyber_constants.h>
-#include <botan/internal/kyber_types.h>
+#include <botan/internal/ml_kem_constants.h>
+#include <botan/internal/ml_kem_types.h>
 
 #include <span>
 #include <tuple>

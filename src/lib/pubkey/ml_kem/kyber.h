@@ -18,12 +18,6 @@
 #include <botan/pk_keys.h>
 #include <span>
 
-#if !defined(BOTAN_HAS_KYBER_90S) && !defined(BOTAN_HAS_KYBER) && !defined(BOTAN_HAS_ML_KEM)
-static_assert(
-   false,
-   "botan module 'kyber_common' is useful only when enabling at least one of those modules: 'kyber', 'kyber_90s', 'ml_kem'");
-#endif
-
 namespace Botan {
 
 class BOTAN_PUBLIC_API(3, 0) KyberMode final {

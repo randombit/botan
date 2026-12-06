@@ -12,8 +12,8 @@
 
 #include <botan/rng.h>
 
-#include <botan/internal/kyber_encaps_base.h>
-#include <botan/internal/kyber_keys.h>
+#include <botan/internal/ml_kem_encaps_base.h>
+#include <botan/internal/ml_kem_keys.h>
 
 namespace Botan {
 

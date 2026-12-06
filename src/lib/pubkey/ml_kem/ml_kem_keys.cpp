@@ -9,7 +9,7 @@
  * Botan is released under the Simplified BSD License (see license.txt)
  */
 
-#include <botan/internal/kyber_keys.h>
+#include <botan/internal/ml_kem_keys.h>
 
 #include <botan/asn1_obj.h>
 #include <botan/ber_dec.h>
@@ -18,7 +18,7 @@
 #include <botan/mem_ops.h>
 #include <botan/internal/buffer_slicer.h>
 #include <botan/internal/concat_util.h>
-#include <botan/internal/kyber_symmetric_primitives.h>
+#include <botan/internal/ml_kem_symmetric_primitives.h>
 
 namespace Botan {
 

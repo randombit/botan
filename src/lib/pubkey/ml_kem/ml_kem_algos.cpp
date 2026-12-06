@@ -12,14 +12,14 @@
  * Botan is released under the Simplified BSD License (see license.txt)
  */
 
-#include <botan/internal/kyber_algos.h>
+#include <botan/internal/ml_kem_algos.h>
 
 #include <botan/mem_ops.h>
 #include <botan/internal/buffer_slicer.h>
 #include <botan/internal/buffer_stuffer.h>
-#include <botan/internal/kyber_helpers.h>
-#include <botan/internal/kyber_keys.h>
 #include <botan/internal/loadstor.h>
+#include <botan/internal/ml_kem_helpers.h>
+#include <botan/internal/ml_kem_keys.h>
 #include <botan/internal/pqcrystals_encoding.h>
 #include <botan/internal/pqcrystals_helpers.h>
 

@@ -16,8 +16,8 @@
 #define BOTAN_KYBER_ALGOS_H_
 
 #include <botan/internal/concat_util.h>
-#include <botan/internal/kyber_symmetric_primitives.h>
-#include <botan/internal/kyber_types.h>
+#include <botan/internal/ml_kem_symmetric_primitives.h>
+#include <botan/internal/ml_kem_types.h>
 
 #include <array>
 

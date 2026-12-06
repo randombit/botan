@@ -12,12 +12,12 @@
 #ifndef BOTAN_KYBER_POLYNOMIAL_H_
 #define BOTAN_KYBER_POLYNOMIAL_H_
 
-#include <botan/internal/kyber_constants.h>
+#include <botan/internal/ml_kem_constants.h>
 #include <botan/internal/pqcrystals.h>
 
-#if defined(BOTAN_HAS_KYBER_AVX2)
+#if defined(BOTAN_HAS_ML_KEM_NTT_AVX2)
    #include <botan/internal/cpuid.h>
-   #include <botan/internal/kyber_avx2.h>
+   #include <botan/internal/ml_kem_avx2.h>
 #endif
 
 #include <type_traits>
@@ -59,7 +59,7 @@ class KyberPolyTraits final : public CRYSTALS::Trait_Base<KyberConstants, KyberP
        * zetas array. The zeta values contain the montgomery factor 2^16 mod q.
        */
       constexpr static void ntt(std::span<T, N> p) {
-#if defined(BOTAN_HAS_KYBER_AVX2)
+#if defined(BOTAN_HAS_ML_KEM_NTT_AVX2)
          if(!std::is_constant_evaluated() && CPUID::has(CPUID::Feature::AVX2)) {
             return Kyber_AVX2::ntt(p);
          }
@@ -91,7 +91,7 @@ class KyberPolyTraits final : public CRYSTALS::Trait_Base<KyberConstants, KyberP
        * factor of (2^16 mod q) added (!). See above.
        */
       static constexpr void inverse_ntt(std::span<T, N> p) {
-#if defined(BOTAN_HAS_KYBER_AVX2)
+#if defined(BOTAN_HAS_ML_KEM_NTT_AVX2)
          if(!std::is_constant_evaluated() && CPUID::has(CPUID::Feature::AVX2)) {
             return Kyber_AVX2::inverse_ntt(p);
          }
@@ -122,7 +122,7 @@ class KyberPolyTraits final : public CRYSTALS::Trait_Base<KyberConstants, KyberP
       static constexpr void poly_pointwise_montgomery(std::span<T, N> result,
                                                       std::span<const T, N> lhs,
                                                       std::span<const T, N> rhs) {
-#if defined(BOTAN_HAS_KYBER_AVX2)
+#if defined(BOTAN_HAS_ML_KEM_NTT_AVX2)
          if(!std::is_constant_evaluated() && CPUID::has(CPUID::Feature::AVX2)) {
             return Kyber_AVX2::poly_pointwise_montgomery(result, lhs, rhs);
          }

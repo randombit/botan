@@ -4,10 +4,10 @@
  * Botan is released under the Simplified BSD License (see license.txt)
  */
 
-#include <botan/internal/kyber_avx2.h>
+#include <botan/internal/ml_kem_avx2.h>
 
 #include <botan/internal/isa_extn.h>
-#include <botan/internal/kyber_polynomial.h>
+#include <botan/internal/ml_kem_polynomial.h>
 #include <array>
 #include <immintrin.h>
 

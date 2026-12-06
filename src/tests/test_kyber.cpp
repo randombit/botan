@@ -20,7 +20,7 @@
 #include <map>
 #include <memory>
 
-#if defined(BOTAN_HAS_KYBER) || defined(BOTAN_HAS_KYBER_90S) || defined(BOTAN_HAS_ML_KEM)
+#if defined(BOTAN_HAS_ML_KEM)
    #include "test_pubkey.h"
    #include <botan/ber_dec.h>
    #include <botan/data_src.h>
@@ -33,9 +33,9 @@
    #include <botan/rng.h>
    #include <botan/internal/concat_util.h>
    #include <botan/internal/fmt.h>
-   #include <botan/internal/kyber_constants.h>
-   #include <botan/internal/kyber_helpers.h>
-   #include <botan/internal/kyber_polynomial.h>
+   #include <botan/internal/ml_kem_constants.h>
+   #include <botan/internal/ml_kem_helpers.h>
+   #include <botan/internal/ml_kem_polynomial.h>
    #include <algorithm>
 #endif
 
@@ -43,7 +43,7 @@ namespace Botan_Tests {
 
 namespace {
 
-#if defined(BOTAN_HAS_KYBER) || defined(BOTAN_HAS_KYBER_90S) || defined(BOTAN_HAS_ML_KEM)
+#if defined(BOTAN_HAS_ML_KEM)
 
 class KYBER_Tests final : public Test {
    public:
@@ -553,7 +553,7 @@ class Kyber_Privkey_Format_Tests final : public Test {
 
 BOTAN_REGISTER_TEST("pubkey", "kyber_private_key_formats", Kyber_Privkey_Format_Tests);
 
-   #if defined(BOTAN_HAS_ML_KEM) && defined(BOTAN_TARGET_OS_HAS_FILESYSTEM)
+   #if defined(BOTAN_TARGET_OS_HAS_FILESYSTEM)
 
 class MLKEM_Privkey_Tests final : public Test {
    public:
@@ -754,9 +754,7 @@ class Kyber_Keygen_Tests final : public PK_Key_Generation_Test {
    #if defined(BOTAN_HAS_KYBER)
                "Kyber-512-r3", "Kyber-768-r3", "Kyber-1024-r3",
    #endif
-   #if defined(BOTAN_HAS_ML_KEM)
                "ML-KEM-512", "ML-KEM-768", "ML-KEM-1024",
-   #endif
          };
       }
 

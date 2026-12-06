@@ -13,7 +13,7 @@
 #include <botan/hash.h>
 #include <botan/internal/aes_crystals_xof.h>
 
-#include <botan/internal/kyber_symmetric_primitives.h>
+#include <botan/internal/ml_kem_symmetric_primitives.h>
 
 #include <array>
 #include <memory>

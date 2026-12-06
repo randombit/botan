@@ -10,7 +10,7 @@
 #ifndef BOTAN_KYBER_MODERN_H_
 #define BOTAN_KYBER_MODERN_H_
 
-#include <botan/internal/kyber_symmetric_primitives.h>
+#include <botan/internal/ml_kem_symmetric_primitives.h>
 
 #include <botan/hash.h>
 #include <botan/xof.h>

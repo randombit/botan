@@ -12,8 +12,8 @@
 #define BOTAN_KYBER_HELPERS_H_
 
 #include <botan/internal/ct_utils.h>
-#include <botan/internal/kyber_constants.h>
 #include <botan/internal/loadstor.h>
+#include <botan/internal/ml_kem_constants.h>
 
 namespace Botan::Kyber_Algos {
 
