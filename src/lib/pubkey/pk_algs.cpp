@@ -691,16 +691,16 @@ std::unique_ptr<Private_Key> create_private_key(std::string_view alg_name,
          if(alg_name == "SM2" || alg_name == "SM2_Enc" || alg_name == "SM2_Sig") {
             return "sm2p256v1";
          }
-         if(alg_name == "GOST-34.10" || alg_name == "GOST-34.10-2012-256") {
+         if(alg_name == "GOST-34.10-2012-256") {
             return "gost_256A";
          }
-         if(alg_name == "GOST-34.10-2012-512") {
+         if(alg_name == "GOST-34.10" || alg_name == "GOST-34.10-2012-512") {
             return "gost_512A";
          }
          if(alg_name == "ECGDSA") {
-            return "brainpool256r1";
+            return "brainpool384r1";
          }
-         return "secp256r1";
+         return "secp384r1";
       }();
 
       if(EC_Group::supports_named_group(group_id)) {

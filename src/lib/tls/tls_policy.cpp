@@ -49,7 +49,7 @@ std::vector<Signature_Scheme> Policy::acceptable_signature_schemes() const {
 }
 
 std::optional<std::vector<Signature_Scheme>> Policy::acceptable_certificate_signature_schemes() const {
-   // the restrictions of ::acceptable_signature_schemes() shall apply
+   // advertise only acceptable_signature_schemes(), and don't check certificate signatures
    return std::nullopt;
 }
 
@@ -124,13 +124,77 @@ bool Policy::use_ecc_point_compression() const {
    return false;
 }
 
+namespace {
+
+std::optional<size_t> ecdh_group_bits(Group_Params group) {
+   switch(group.code()) {
+      case Group_Params_Code::X25519:
+         return 255;
+      case Group_Params_Code::SECP256R1:
+      case Group_Params_Code::BRAINPOOL256R1:
+      case Group_Params_Code::BRAINPOOL256R1TLS13:
+         return 256;
+      case Group_Params_Code::SECP384R1:
+      case Group_Params_Code::BRAINPOOL384R1:
+      case Group_Params_Code::BRAINPOOL384R1TLS13:
+         return 384;
+      case Group_Params_Code::X448:
+         return 448;
+      case Group_Params_Code::BRAINPOOL512R1:
+      case Group_Params_Code::BRAINPOOL512R1TLS13:
+         return 512;
+      case Group_Params_Code::SECP521R1:
+         return 521;
+      default:
+         // Hybrids, pure PQ, FFDHE, and groups the application implements
+         return std::nullopt;
+   }
+}
+
+std::optional<size_t> dh_group_bits(Group_Params group) {
+   switch(group.code()) {
+      case Group_Params_Code::FFDHE_2048:
+         return 2048;
+      case Group_Params_Code::FFDHE_3072:
+         return 3072;
+      case Group_Params_Code::FFDHE_4096:
+         return 4096;
+      case Group_Params_Code::FFDHE_6144:
+         return 6144;
+      case Group_Params_Code::FFDHE_8192:
+         return 8192;
+      default:
+         return std::nullopt;
+   }
+}
+
+}  // namespace
+
+std::vector<Group_Params> acceptable_key_exchange_groups(const Policy& policy) {
+   auto groups = policy.key_exchange_groups();
+   const size_t min_ecdh_bits = policy.minimum_ecdh_group_size();
+   const size_t min_dh_bits = policy.minimum_dh_group_size();
+
+   std::erase_if(groups, [&](Group_Params group) {
+      if(const auto bits = ecdh_group_bits(group)) {
+         return bits.value() < min_ecdh_bits;
+      }
+      if(const auto bits = dh_group_bits(group)) {
+         return bits.value() < min_dh_bits;
+      }
+      return false;
+   });
+
+   return groups;
+}
+
 Group_Params Policy::choose_key_exchange_group(const std::vector<Group_Params>& supported_by_peer,
                                                const std::vector<Group_Params>& offered_by_peer) const {
    if(supported_by_peer.empty()) {
       return Group_Params::NONE;
    }
 
-   const auto our_groups = key_exchange_groups();
+   const auto our_groups = acceptable_key_exchange_groups(*this);
 
    // First check if the peer sent a PQ share of a group we also support
    for(auto share : offered_by_peer) {
@@ -167,15 +231,25 @@ Group_Params Policy::choose_key_exchange_group(const std::vector<Group_Params>& 
 
 Group_Params Policy::default_dh_group() const {
    /*
-   * Return the first listed or just default to 2048
+   * Return the first listed or just default to the smallest large enough group
    */
-   for(auto g : key_exchange_groups()) {
+   for(auto g : acceptable_key_exchange_groups(*this)) {
       if(g.is_dh_named_group()) {
          return g;
       }
    }
 
-   return Group_Params::FFDHE_2048;
+   for(const Group_Params g : {Group_Params::FFDHE_2048,
+                               Group_Params::FFDHE_3072,
+                               Group_Params::FFDHE_4096,
+                               Group_Params::FFDHE_6144,
+                               Group_Params::FFDHE_8192}) {
+      if(dh_group_bits(g).value() >= minimum_dh_group_size()) {
+         return g;
+      }
+   }
+
+   return Group_Params::NONE;
 }
 
 std::vector<Group_Params> Policy::key_exchange_groups() const {
@@ -206,11 +280,11 @@ std::vector<Group_Params> Policy::key_exchange_groups() const {
 }
 
 std::vector<Group_Params> Policy::key_exchange_groups_to_offer() const {
-   const auto all_groups = key_exchange_groups();
-   BOTAN_ASSERT(!all_groups.empty(), "Policy allows at least one key exchange group");
+   BOTAN_ASSERT(!key_exchange_groups().empty(), "Policy allows at least one key exchange group");
 
    // Key shares are only sent in TLS 1.3
-   const auto supported_groups = groups_usable_in_version(all_groups, Protocol_Version::TLS_V13);
+   const auto supported_groups =
+      groups_usable_in_version(acceptable_key_exchange_groups(*this), Protocol_Version::TLS_V13);
 
    std::vector<Group_Params> groups_to_offer;
 

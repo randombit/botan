@@ -14,7 +14,7 @@
 
 int main() {
    Botan::AutoSeeded_RNG rng;
-   const auto group = Botan::EC_Group::from_name("secp256r1");
+   const auto group = Botan::EC_Group::from_name("secp384r1");
 
    // Issuing CA.
    const Botan::ECDSA_PrivateKey ca_key(rng, group);

@@ -9,9 +9,11 @@
 #include <string>
 
 int main() {
-   const std::string curve_name = "secp256r1";
-   const auto public_x_bytes = Botan::hex_decode("278309D4A88ADF89CA0E5328D3B655CF8949F2D9F9B2308AA22FE28202A315EC");
-   const auto public_y_bytes = Botan::hex_decode("AC457F18D1F3675D46E98ED2E509EE47AC2CB9A012F73263B30CD7248AEA6020");
+   const std::string curve_name = "secp384r1";
+   const auto public_x_bytes = Botan::hex_decode(
+      "458AE1C6847B8E9A6355ACA7F45A3906EF65943A17A038958B763B6A875EA0D25CC3EC47FF74C191DCD7B33E8B15A575");
+   const auto public_y_bytes = Botan::hex_decode(
+      "4A984EC5633D8FAB4E1F357159BE5BE68EB29CA1948B04AAB3FB0F5F2D17283498C02757C300A74A1544B75254E7F61B");
 
    const auto domain = Botan::EC_Group::from_name(curve_name);
 

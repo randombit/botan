@@ -90,7 +90,7 @@ class Name_Constraint_Validation_Tests final : public Test {
 
          const auto when = Botan::calendar_point(2027, 1, 1, 0, 0, 0).to_std_timepoint();
 
-         const Botan::Path_Validation_Restrictions restrictions(false, 128);
+         const auto restrictions = Botan::Path_Validation_Options().with_accepted_key_algorithm("ECDSA", 256);
 
          for(const auto& [name, expected_result] : expected) {
             Test::Result result("Name constraints test " + name);

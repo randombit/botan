@@ -35,7 +35,7 @@ class Callbacks : public Botan::TLS::Callbacks {
          if(std::holds_alternative<Botan::TLS::Group_Params>(group) &&
             std::get<Botan::TLS::Group_Params>(group) == Botan::TLS::Group_Params(0xFE00)) {
             // generate a private key of my custom curve
-            const auto ec_group = Botan::EC_Group::from_name("numsp256d1");
+            const auto ec_group = Botan::EC_Group::from_name("numsp384d1");
             return std::make_unique<Botan::ECDH_PrivateKey>(rng, ec_group);
          } else {
             // no custom curve used: up-call the default implementation
@@ -49,7 +49,7 @@ class Callbacks : public Botan::TLS::Callbacks {
          if(std::holds_alternative<Botan::TLS::Group_Params>(group) &&
             std::get<Botan::TLS::Group_Params>(group) == Botan::TLS::Group_Params(0xFE00)) {
             // load the peer's public key of my custom curve
-            const auto ec_group = Botan::EC_Group::from_name("numsp256d1");
+            const auto ec_group = Botan::EC_Group::from_name("numsp384d1");
             auto point = Botan::EC_AffinePoint::deserialize_uncompressed(ec_group, public_value);
 
             if(!point) {
@@ -105,30 +105,35 @@ int main() {
    // prepare rng
    auto rng = std::make_shared<Botan::AutoSeeded_RNG>();
 
-   // In this case we will use numsp256d1 from https://datatracker.ietf.org/doc/html/draft-black-numscurves-02
+   // In this case we will use numsp384d1 from https://datatracker.ietf.org/doc/html/draft-black-numscurves-02
 
-   const Botan::BigInt p("0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF43");
-   const Botan::BigInt a("0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF40");
-   const Botan::BigInt b("0x25581");
-   const Botan::BigInt n("0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFE43C8275EA265C6020AB20294751A825");
+   const Botan::BigInt p(
+      "0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEC3");
+   const Botan::BigInt a(
+      "0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEC0");
+   const Botan::BigInt b(
+      "0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF77BB");
+   const Botan::BigInt n(
+      "0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFD61EAF1EEB5D6881BEDA9D3D4C37E27A604D81F67B0E61B9");
 
-   const Botan::BigInt g_x("0x01");
-   const Botan::BigInt g_y("0x696F1853C1E466D7FC82C96CCEEEDD6BD02C2F9375894EC10BF46306C2B56C77");
+   const Botan::BigInt g_x("0x02");
+   const Botan::BigInt g_y(
+      "0x3C9F82CB4B87B4DC71E763E0663E5DBD8034ED422F04F82673330DC58D15FFA2B4A3D0BAD5D30F865BCBBF503EA66F43");
 
-   // This is an OID reserved in Botan's private arc for numsp256d1
+   // This is an OID reserved in Botan's private arc for numsp384d1
    // If you use some other curve you should create your own OID
-   const Botan::OID oid("1.3.6.1.4.1.25258.4.1");
+   const Botan::OID oid("1.3.6.1.4.1.25258.4.2");
 
    // create EC_Group object to register the curve
-   const auto numsp256d1 = Botan::EC_Group::register_custom_group(oid, p, a, b, g_x, g_y, n);
+   const auto numsp384d1 = Botan::EC_Group::register_custom_group(oid, p, a, b, g_x, g_y, n);
 
-   if(!numsp256d1.verify_group(*rng)) {
+   if(!numsp384d1.verify_group(*rng)) {
       return 1;
       // Warning: if verify_group returns false the curve parameters are insecure
    }
 
    // register name to specified oid
-   Botan::OID::register_oid(oid, "numsp256d1");
+   Botan::OID::register_oid(oid, "numsp384d1");
 
    // prepare all the parameters
    auto callbacks = std::make_shared<Callbacks>();
