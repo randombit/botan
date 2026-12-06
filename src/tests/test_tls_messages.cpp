@@ -122,6 +122,7 @@ Test::Result test_dtls_cookie_verification() {
       return Botan::TLS::verify_dtls_cookie(cookie, client_hello, identity, secret, issued + elapsed, for_lifetime);
    };
 
+   result.test_sz_eq("expected cookie size", cookie.size(), 32);
    result.test_is_true("good when issued", accepted_after(seconds(0), lifetime));
    result.test_is_true("good within its lifetime", accepted_after(seconds(30), lifetime));
    result.test_is_true("good at the end of its lifetime", accepted_after(seconds(60), lifetime));
@@ -269,7 +270,14 @@ Test::Result test_dtls_cookie_verification() {
    // Naming an association is not something a client can do to a cookie it
    // was issued without
    auto renamed = cookie;
+
+   // Work around a GCC warning
+   if(renamed.size() != 32) {
+      result.test_failure("unexpected cookie length");
+      return result;
+   }
    std::copy(restart_cookie.begin() + 8, restart_cookie.begin() + 16, renamed.begin() + 8);
+
    result.test_is_false("cookie given the name of an association is not good for it",
                         accepted_for(renamed, association, client_hello, identity, secret, issued));
    result.test_is_false("or for anything else", accepted(renamed, client_hello, identity, secret, issued));
