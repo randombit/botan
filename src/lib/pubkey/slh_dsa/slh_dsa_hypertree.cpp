@@ -6,16 +6,16 @@
  * Botan is released under the Simplified BSD License (see license.txt)
  */
 
-#include <botan/internal/sp_hypertree.h>
+#include <botan/internal/slh_dsa_hypertree.h>
 
 #include <botan/sp_parameters.h>
 #include <botan/internal/buffer_slicer.h>
 #include <botan/internal/buffer_stuffer.h>
-#include <botan/internal/sp_address.h>
-#include <botan/internal/sp_hash.h>
-#include <botan/internal/sp_treehash.h>
-#include <botan/internal/sp_wots.h>
-#include <botan/internal/sp_xmss.h>
+#include <botan/internal/slh_dsa_address.h>
+#include <botan/internal/slh_dsa_hash.h>
+#include <botan/internal/slh_dsa_treehash.h>
+#include <botan/internal/slh_dsa_wots.h>
+#include <botan/internal/slh_dsa_xmss.h>
 
 namespace Botan {
 

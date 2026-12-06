@@ -8,17 +8,17 @@
  * Botan is released under the Simplified BSD License (see license.txt)
  */
 
-#include <botan/internal/sp_fors.h>
+#include <botan/internal/slh_dsa_fors.h>
 
 #include <botan/assert.h>
 #include <botan/sp_parameters.h>
 
 #include <botan/internal/buffer_slicer.h>
 #include <botan/internal/buffer_stuffer.h>
-#include <botan/internal/sp_address.h>
-#include <botan/internal/sp_hash.h>
-#include <botan/internal/sp_treehash.h>
-#include <botan/internal/sp_types.h>
+#include <botan/internal/slh_dsa_address.h>
+#include <botan/internal/slh_dsa_hash.h>
+#include <botan/internal/slh_dsa_treehash.h>
+#include <botan/internal/slh_dsa_types.h>
 
 namespace Botan {
 
@@ -34,14 +34,12 @@ std::vector<TreeNodeIndex> fors_message_to_indices(std::span<const uint8_t> mess
 
    // This is one of the few places where the logic of SPHINCS+ round 3.1 and SLH-DSA differs
    const auto update_idx = [&]() -> std::function<void(TreeNodeIndex&, uint32_t)> {
-#if defined(BOTAN_HAS_SLH_DSA_WITH_SHA2) || defined(BOTAN_HAS_SLH_DSA_WITH_SHAKE)
       if(params.is_slh_dsa()) {
          return [&](TreeNodeIndex& idx, uint32_t i) {
             idx ^= (((message[offset >> 3] >> (~offset & 0x7)) & 0x1) << (params.a() - 1 - i));
          };
       }
-#endif
-#if defined(BOTAN_HAS_SPHINCS_PLUS_WITH_SHA2) || defined(BOTAN_HAS_SPHINCS_PLUS_WITH_SHAKE)
+#if defined(BOTAN_HAS_SPHINCS_PLUS)
       if(!params.is_slh_dsa()) {
          return [&](TreeNodeIndex& idx, uint32_t i) { idx ^= (((message[offset >> 3] >> (offset & 0x7)) & 0x1) << i); };
       }

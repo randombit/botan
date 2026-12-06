@@ -7,5 +7,5 @@ name -> "SPHINCS+ (SHA-256)"
 </module_info>
 
 <requires>
-sphincsplus_sha2_base
+slh_dsa_sha2
 </requires>

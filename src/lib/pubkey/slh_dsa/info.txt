@@ -1,0 +1,35 @@
+<defines>
+SLH_DSA -> 20261206
+
+# TODO(Botan4) remove this when SPHINCS+ is dropped
+SPHINCS_PLUS_COMMON -> 20230426
+</defines>
+
+<module_info>
+name -> "SLH-DSA"
+brief -> "Stateless Hash-Based Digital Signature Algorithm (FIPS 205)"
+type -> "Internal"
+</module_info>
+
+<header:public>
+slh_dsa.h
+sphincsplus.h
+sp_parameters.h
+</header:public>
+
+<header:internal>
+slh_dsa_address.h
+slh_dsa_fors.h
+slh_dsa_hash.h
+slh_dsa_hypertree.h
+slh_dsa_treehash.h
+slh_dsa_types.h
+slh_dsa_wots.h
+slh_dsa_xmss.h
+</header:internal>
+
+<requires>
+pubkey
+hash
+hash_engine
+</requires>

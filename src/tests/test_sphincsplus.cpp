@@ -7,7 +7,7 @@
 
 #include "tests.h"
 
-#if defined(BOTAN_HAS_SPHINCS_PLUS_COMMON) && defined(BOTAN_HAS_AES)
+#if defined(BOTAN_HAS_SLH_DSA) && defined(BOTAN_HAS_AES)
 
    #include <botan/assert.h>
    #include <botan/exceptn.h>
@@ -361,4 +361,4 @@ BOTAN_REGISTER_TEST("pubkey", "slh_dsa_x509", SLH_DSA_X509_Tests);
 
 }  // namespace Botan_Tests
 
-#endif  // BOTAN_HAS_SPHINCS_PLUS
+#endif  // BOTAN_HAS_SLH_DSA

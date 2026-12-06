@@ -6,7 +6,7 @@
  * Botan is released under the Simplified BSD License (see license.txt)
  **/
 
-#include <botan/internal/sp_hash.h>
+#include <botan/internal/slh_dsa_hash.h>
 
 #include <botan/assert.h>
 #include <botan/exceptn.h>
@@ -15,12 +15,12 @@
 #include <botan/internal/hash_engine.h>
 #include <memory>
 
-#if defined(BOTAN_HAS_SPHINCS_PLUS_SHAKE_BASE)
-   #include <botan/internal/sp_hash_shake.h>
+#if defined(BOTAN_HAS_SLH_DSA_WITH_SHAKE)
+   #include <botan/internal/slh_dsa_hash_shake.h>
 #endif
 
-#if defined(BOTAN_HAS_SPHINCS_PLUS_SHA2_BASE)
-   #include <botan/internal/sp_hash_sha2.h>
+#if defined(BOTAN_HAS_SLH_DSA_WITH_SHA2)
+   #include <botan/internal/slh_dsa_hash_sha2.h>
 #endif
 
 namespace Botan {
@@ -63,14 +63,14 @@ std::unique_ptr<Sphincs_Hash_Functions> Sphincs_Hash_Functions::create(const Sph
                                                                        const SphincsPublicSeed& pub_seed) {
    switch(sphincs_params.hash_type()) {
       case Sphincs_Hash_Type::Sha256:
-#if defined(BOTAN_HAS_SPHINCS_PLUS_SHA2_BASE)
+#if defined(BOTAN_HAS_SLH_DSA_WITH_SHA2)
          return std::make_unique<Sphincs_Hash_Functions_Sha2>(sphincs_params, pub_seed);
 #else
          throw Not_Implemented("SLH-DSA (or SPHINCS+) with SHA-256 is not available in this build");
 #endif
 
       case Sphincs_Hash_Type::Shake256:
-#if defined(BOTAN_HAS_SPHINCS_PLUS_SHAKE_BASE)
+#if defined(BOTAN_HAS_SLH_DSA_WITH_SHAKE)
          return std::make_unique<Sphincs_Hash_Functions_Shake>(sphincs_params, pub_seed);
 #else
          throw Not_Implemented("SLH-DSA (or SPHINCS+) with SHAKE is not available in this build");

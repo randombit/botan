@@ -8,10 +8,10 @@
  * Botan is released under the Simplified BSD License (see license.txt)
  */
 
-#ifndef BOTAN_SPHINCS_PLUS_FORS_H_
-#define BOTAN_SPHINCS_PLUS_FORS_H_
+#ifndef BOTAN_SLH_DSA_FORS_H_
+#define BOTAN_SLH_DSA_FORS_H_
 
-#include <botan/internal/sp_types.h>
+#include <botan/internal/slh_dsa_types.h>
 
 namespace Botan {
 

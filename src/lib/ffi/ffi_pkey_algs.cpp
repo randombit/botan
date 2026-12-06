@@ -83,7 +83,7 @@
    #include <botan/ml_dsa.h>
 #endif
 
-#if defined(BOTAN_HAS_SLH_DSA_WITH_SHA2) || defined(BOTAN_HAS_SLH_DSA_WITH_SHAKE)
+#if defined(BOTAN_HAS_SLH_DSA)
    #include <botan/slh_dsa.h>
 #endif
 
@@ -1401,7 +1401,7 @@ int botan_pubkey_load_ml_dsa(botan_pubkey_t* key, const uint8_t pubkey[], size_t
 */
 
 int botan_privkey_load_slh_dsa(botan_privkey_t* key, const uint8_t privkey[], size_t key_len, const char* slhdsa_mode) {
-#if defined(BOTAN_HAS_SLH_DSA_WITH_SHA2) || defined(BOTAN_HAS_SLH_DSA_WITH_SHAKE)
+#if defined(BOTAN_HAS_SLH_DSA)
    if(Botan::any_null_pointers(key, privkey, slhdsa_mode)) {
       return BOTAN_FFI_ERROR_NULL_POINTER;
    }
@@ -1424,7 +1424,7 @@ int botan_privkey_load_slh_dsa(botan_privkey_t* key, const uint8_t privkey[], si
 }
 
 int botan_pubkey_load_slh_dsa(botan_pubkey_t* key, const uint8_t pubkey[], size_t key_len, const char* slhdsa_mode) {
-#if defined(BOTAN_HAS_SLH_DSA_WITH_SHA2) || defined(BOTAN_HAS_SLH_DSA_WITH_SHAKE)
+#if defined(BOTAN_HAS_SLH_DSA)
    if(Botan::any_null_pointers(key, pubkey, slhdsa_mode)) {
       return BOTAN_FFI_ERROR_NULL_POINTER;
    }
