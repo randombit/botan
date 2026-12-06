@@ -26,18 +26,32 @@ constexpr size_t DTLS_HANDSHAKE_HEADER_SIZE = 12;
 // count unlimited. Matches the default value of Policy::dtls_maximum_retransmissions.
 constexpr size_t DEFAULT_PEER_REPLAY_BUDGET = 12;
 
-// How many ClientHellos a server will take before it commits to a handshake by
-// sending a flight. The exchange RFC 6347 4.2.1 describes needs two; the rest
-// absorb a cookie secret rotation. Each one advances the expected sequence, so
-// this is also what keeps that counter from being driven around by
-// unauthenticated input.
-constexpr uint16_t MAX_PRE_COMMIT_CLIENT_HELLOS = 8;
-
 // client_version(2) + random(32) + session_id length(1) + cookie length(1)
 // + cipher_suites length(2) + one suite(2) + compression_methods
 // length(1) + one method(1). RFC 6347 4.2.1 gives the DTLS ClientHello
 // layout. A shorter declared length cannot be a real ClientHello.
 constexpr size_t MIN_CLIENT_HELLO_SIZE = 42;
+
+// Whether a whole ClientHello has anything in its cookie field. One that does
+// is the answer to a HelloVerifyRequest, whoever sent that.
+bool client_hello_carries_cookie(std::span<const uint8_t> client_hello) {
+   constexpr size_t SESSION_ID_LENGTH_AT = 2 + 32;
+   constexpr size_t MAX_SESSION_ID_LENGTH = 32;
+
+   if(client_hello.size() < MIN_CLIENT_HELLO_SIZE) {
+      return false;
+   }
+
+   const size_t session_id_length = client_hello[SESSION_ID_LENGTH_AT];
+
+   if(session_id_length > MAX_SESSION_ID_LENGTH) {
+      return false;
+   }
+
+   const size_t cookie_length_at = SESSION_ID_LENGTH_AT + 1 + session_id_length;
+
+   return cookie_length_at < client_hello.size() && client_hello[cookie_length_at] > 0;
+}
 
 // HelloRequest and ServerHelloDone are the only DTLS handshake messages with a
 // zero-length encoding; every other type carries a mandatory body. A record
@@ -235,7 +249,8 @@ Datagram_Handshake_IO::Datagram_Handshake_IO(writer_fn writer,
                                              std::optional<size_t> max_retransmissions,
                                              size_t max_handshake_msg_size,
                                              bool is_server,
-                                             uint16_t initial_epoch) :
+                                             uint16_t initial_epoch,
+                                             cookie_check_fn cookie_check) :
       m_seqs(seq),
       m_flights(1),
       m_flight_ccs(1),
@@ -246,6 +261,7 @@ Datagram_Handshake_IO::Datagram_Handshake_IO(writer_fn writer,
       m_last_delivered_epoch(initial_epoch),
       m_send_hs(std::move(writer)),
       m_steady_clock_ms(std::move(steady_clock_ms)),
+      m_cookie_check(std::move(cookie_check)),
       m_mtu(mtu),
       m_max_handshake_msg_size(max_handshake_msg_size),
       m_max_pending_reassembly(max_pending_reassembly(m_max_handshake_msg_size)),
@@ -785,6 +801,54 @@ void Datagram_Handshake_IO::add_record(const uint8_t record[],
          advances the expected sequence and draws another HelloVerifyRequest, so
          without a limit that counter can be walked all the way around.
          */
+         /*
+         The exception is a whole ClientHello that carries a cookie and arrives
+         ahead of the one being waited for. It answers a HelloVerifyRequest
+         which this server has no count of: RFC 6347 4.2.8 has a client begin
+         again on the address of an association it has lost, and it is that
+         association which conducts the cookie exchange, over as many rounds as
+         that takes, before this server replaces it. The exchange is seated at
+         that ClientHello, the same as for one arriving from an earlier sequence
+         (see get_next_record), and it is delivered at once rather than parked,
+         so it cannot become trailing data.
+
+         A server that has not been handed a single message has no exchange of
+         its own to protect, and takes up any such ClientHello. The cookie is
+         checked once it is delivered, like any other, so all a forged one draws
+         is a HelloVerifyRequest.
+
+         A server that has answered a ClientHello does have one, and is moved on
+         from it only by a cookie that checks out. Without this a ClientHello
+         held up in the network could strand the client: reaching the new server
+         ahead of the retransmission of the one that ended the old association,
+         it is answered and leaves the server waiting on the sequence after its
+         own, which that retransmission may be well past.
+
+         Only an unfragmented ClientHello qualifies. Waiting on the rest of one
+         would mean holding a slot ahead of the expected sequence for
+         unauthenticated input, which is what the filter below exists to refuse.
+         One without a cookie answers no HelloVerifyRequest, so nothing accounts
+         for it being ahead of the expected sequence, and it is dropped by that
+         filter like any other future message.
+         */
+         if(server_awaiting_first_flight() && epoch == 0 && msg_type == Handshake_Type::ClientHello &&
+            message_seq > m_in_message_seq && message_seq < MAX_PRE_COMMIT_CLIENT_HELLOS && fragment_offset == 0 &&
+            fragment_length == msg_len) {
+            const std::span<const uint8_t> client_hello{&record[DTLS_HANDSHAKE_HEADER_SIZE], fragment_length};
+
+            const bool in_an_exchange_of_its_own = m_first_delivered_epoch.has_value();
+
+            if(client_hello_carries_cookie(client_hello) &&
+               (!in_an_exchange_of_its_own || (m_cookie_check && m_cookie_check(client_hello)))) {
+               discard_pending_messages();
+               m_in_message_seq = message_seq;
+
+               // The HelloVerifyRequests so far were not necessarily this
+               // server's, so its own records have to keep clear of them
+               m_seqs.follow_client_epoch0_sequence(record_sequence);
+            }
+         }
+
          if(server_awaiting_first_flight() &&
             (message_seq != m_in_message_seq || m_in_message_seq >= MAX_PRE_COMMIT_CLIENT_HELLOS)) {
             record += total_size;
@@ -1063,7 +1127,7 @@ std::vector<uint8_t> Datagram_Handshake_IO::format_fragment(const uint8_t fragme
                                                             uint32_t frag_offset,
                                                             uint32_t msg_len,
                                                             Handshake_Type type,
-                                                            uint16_t msg_sequence) const {
+                                                            uint16_t msg_sequence) {
    std::vector<uint8_t> send_buf(12 + frag_len);
 
    send_buf[0] = static_cast<uint8_t>(type);
@@ -1084,8 +1148,28 @@ std::vector<uint8_t> Datagram_Handshake_IO::format_fragment(const uint8_t fragme
 
 std::vector<uint8_t> Datagram_Handshake_IO::format_w_seq(const std::vector<uint8_t>& msg,
                                                          Handshake_Type type,
-                                                         uint16_t msg_sequence) const {
+                                                         uint16_t msg_sequence) {
    return format_fragment(msg.data(), msg.size(), 0, static_cast<uint32_t>(msg.size()), type, msg_sequence);
+}
+
+std::optional<Datagram_Handshake_IO::Unfragmented_Client_Hello> Datagram_Handshake_IO::parse_unfragmented_client_hello(
+   std::span<const uint8_t> record) {
+   if(record.size() < DTLS_HANDSHAKE_HEADER_SIZE ||
+      static_cast<Handshake_Type>(record[0]) != Handshake_Type::ClientHello) {
+      return std::nullopt;
+   }
+
+   const size_t msg_len = load_be24(&record[1]);
+   const uint16_t message_seq = load_be<uint16_t>(&record[4], 0);
+   const size_t fragment_offset = load_be24(&record[6]);
+   const size_t fragment_length = load_be24(&record[9]);
+
+   if(msg_len < MIN_CLIENT_HELLO_SIZE || fragment_offset != 0 || fragment_length != msg_len ||
+      record.size() != DTLS_HANDSHAKE_HEADER_SIZE + msg_len) {
+      return std::nullopt;
+   }
+
+   return Unfragmented_Client_Hello{.message_seq = message_seq, .body = record.subspan(DTLS_HANDSHAKE_HEADER_SIZE)};
 }
 
 std::vector<uint8_t> Datagram_Handshake_IO::format(const std::vector<uint8_t>& msg, Handshake_Type type) const {

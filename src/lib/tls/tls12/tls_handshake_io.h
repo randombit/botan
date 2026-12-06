@@ -16,6 +16,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -133,6 +134,39 @@ class BOTAN_TEST_API Datagram_Handshake_IO final : public Handshake_IO {
       // Lambda pointing to clock function (normally TLS::Callbacks::tls_current_monotonic_clock_ms)
       using steady_clock_fn = std::function<uint64_t()>;
 
+      // How many ClientHellos a server will take before it commits to a
+      // handshake by sending a flight. The exchange RFC 6347 4.2.1 describes
+      // needs two; the rest absorb a cookie secret rotation. Each one advances
+      // the expected sequence, so this is also what keeps that counter from
+      // being driven around by unauthenticated input.
+      static constexpr uint16_t MAX_PRE_COMMIT_CLIENT_HELLOS = 8;
+
+      struct Unfragmented_Client_Hello final {
+            uint16_t message_seq;           // NOLINT(*non-private-member-variable*)
+            std::span<const uint8_t> body;  // NOLINT(*non-private-member-variable*)
+      };
+
+      /**
+      * If the contents of a handshake record are exactly one whole ClientHello,
+      * neither a fragment of one nor with anything else alongside it, return
+      * that ClientHello. The body is a view into @p record.
+      */
+      static std::optional<Unfragmented_Client_Hello> parse_unfragmented_client_hello(std::span<const uint8_t> record);
+
+      /**
+      * Format a whole handshake message, with its DTLS handshake header, as it
+      * is sent when it needs no fragmentation
+      */
+      static std::vector<uint8_t> format_w_seq(const std::vector<uint8_t>& handshake_msg,
+                                               Handshake_Type handshake_type,
+                                               uint16_t msg_sequence);
+
+      // Whether the cookie in a whole ClientHello, given without its handshake
+      // header, is one this server issued and still accepts. A server in the
+      // middle of a cookie exchange asks before it lets a ClientHello from
+      // further on in the exchange take the place of the one it is waiting for.
+      using cookie_check_fn = std::function<bool(std::span<const uint8_t> client_hello)>;
+
       Datagram_Handshake_IO(writer_fn writer,
                             steady_clock_fn clock_ms,
                             class Connection_Sequence_Numbers& seq,
@@ -142,7 +176,8 @@ class BOTAN_TEST_API Datagram_Handshake_IO final : public Handshake_IO {
                             std::optional<size_t> max_retransmissions,
                             size_t max_handshake_msg_size,
                             bool is_server,
-                            uint16_t initial_epoch = 0);
+                            uint16_t initial_epoch = 0,
+                            cookie_check_fn cookie_check = nullptr);
 
       Protocol_Version initial_record_version() const override;
 
@@ -238,16 +273,12 @@ class BOTAN_TEST_API Datagram_Handshake_IO final : public Handshake_IO {
          return m_is_server && m_flights.size() == 1 && m_flights.front().empty();
       }
 
-      std::vector<uint8_t> format_fragment(const uint8_t fragment[],
-                                           size_t fragment_len,
-                                           uint32_t frag_offset,
-                                           uint32_t msg_len,
-                                           Handshake_Type type,
-                                           uint16_t msg_sequence) const;
-
-      std::vector<uint8_t> format_w_seq(const std::vector<uint8_t>& handshake_msg,
-                                        Handshake_Type handshake_type,
-                                        uint16_t msg_sequence) const;
+      static std::vector<uint8_t> format_fragment(const uint8_t fragment[],
+                                                  size_t fragment_len,
+                                                  uint32_t frag_offset,
+                                                  uint32_t msg_len,
+                                                  Handshake_Type type,
+                                                  uint16_t msg_sequence);
 
       std::vector<uint8_t> send_message(uint16_t msg_seq,
                                         uint16_t epoch,
@@ -390,6 +421,7 @@ class BOTAN_TEST_API Datagram_Handshake_IO final : public Handshake_IO {
 
       writer_fn m_send_hs;
       steady_clock_fn m_steady_clock_ms;
+      cookie_check_fn m_cookie_check;
       uint16_t m_mtu;
       size_t m_max_handshake_msg_size;
       size_t m_max_pending_reassembly;

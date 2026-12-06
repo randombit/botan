@@ -561,8 +561,14 @@ class BOTAN_PUBLIC_API(2, 0) Policy /* NOLINT(*-special-member-functions) */ {
       virtual std::vector<Certificate_Type> accepted_server_certificate_types() const;
 
       /**
-      * If true, then allow a DTLS client to restart a connection to the
-      * same server association as described in section 4.2.8 of the DTLS RFC
+      * If true, a DTLS server lets a client that has lost an association
+      * replace it by starting a new handshake from the same address and port,
+      * as described in RFC 6347 section 4.2.8.
+      *
+      * @warning This exists only for certain specialized deployment scenarios.
+      * Do not enable it on a DTLS server exposed to the open internet.
+      *
+      * Default: false
       */
       virtual bool allow_dtls_epoch0_restart() const;
 

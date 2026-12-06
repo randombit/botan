@@ -15,6 +15,8 @@
 #include <botan/internal/tls_connection_state_12.h>
 #include <map>
 #include <memory>
+#include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -155,11 +157,9 @@ class Channel_Impl_12 : public Channel_Impl {
 
       virtual void process_handshake_msg(Handshake_State& pending_state,
                                          Handshake_Type type,
-                                         const std::vector<uint8_t>& contents,
-                                         bool epoch0_restart) = 0;
+                                         const std::vector<uint8_t>& contents) = 0;
 
       Handshake_State& create_handshake_state(Protocol_Version version,
-                                              bool epoch0_restart = false,
                                               std::optional<uint64_t> read_sequence_number = std::nullopt,
                                               std::optional<uint64_t> write_sequence_number = std::nullopt);
       virtual std::unique_ptr<Handshake_State> new_handshake_state(std::unique_ptr<Handshake_IO> io) = 0;
@@ -185,10 +185,7 @@ class Channel_Impl_12 : public Channel_Impl {
 
       /* secure renegotiation handling */
 
-      // `fresh_handshake_mode` makes the check ignore m_active_state and treat
-      // the new ClientHello as starting a fresh handshake. Used for DTLS
-      // epoch-0 restart, where the peer has lost association state.
-      void secure_renegotiation_check(const Client_Hello_12* client_hello, bool fresh_handshake_mode = false);
+      void secure_renegotiation_check(const Client_Hello_12* client_hello);
       void secure_renegotiation_check(const Server_Hello_12* server_hello);
 
       std::vector<uint8_t> secure_renegotiation_data_for_client_hello() const;
@@ -204,7 +201,43 @@ class Channel_Impl_12 : public Channel_Impl {
 
       TLS_Flavor flavor() const { return m_flavor; }
 
-      void reset_active_association_state();
+      /**
+      * Called with the contents of each unprotected (epoch zero) handshake
+      * record that arrives while a DTLS association is established, before
+      * it is considered as a retransmission from that association's own
+      * handshake. Such a record is unauthenticated, so whatever is done here
+      * must not let it disturb the association unless it comes with proof
+      * that the peer sent it.
+      *
+      * @return true if the record needs no further processing
+      */
+      virtual bool process_dtls_epoch0_handshake_record(std::span<const uint8_t> record,
+                                                        uint64_t record_sequence,
+                                                        Protocol_Version record_version);
+
+      /**
+      * Whether a whole DTLS ClientHello, given without its handshake header,
+      * returns a cookie this endpoint issued and still accepts. Only a server
+      * issues any.
+      */
+      virtual bool dtls_client_hello_has_valid_cookie(std::span<const uint8_t> client_hello);
+
+      /**
+      * Write an unprotected DTLS handshake record under a sequence number of
+      * the caller's choosing. Nothing about it is retained, and the
+      * association's own sequence numbers are not involved.
+      */
+      void send_unprotected_dtls_handshake_record(uint64_t record_sequence, std::span<const uint8_t> contents);
+
+      /**
+      * RFC 6347 4.2.8: the peer has begun a new association, starting over at
+      * epoch zero from the address of this one, and has shown that it can be
+      * reached there. Abandon this association and hand the application the
+      * record holding the ClientHello, which a replacement takes up from.
+      */
+      void close_for_dtls_peer_restart(std::span<const uint8_t> record,
+                                       uint64_t record_sequence,
+                                       Protocol_Version record_version);
 
       /**
       * Record the resumption handle this connection was established or resumed
@@ -212,10 +245,6 @@ class Channel_Impl_12 : public Channel_Impl {
       * ID does not identify a ticket-backed session.
       */
       void note_resumption_handle(std::optional<Session_Handle> handle);
-
-      // Whether epoch-0 restart of an active DTLS association is permitted
-      // (only true for Server_Impl with a valid DTLS cookie secret)
-      virtual bool dtls_epoch0_restart_enabled() const { return false; }
 
       virtual void initiate_handshake(Handshake_State& state, bool force_full_renegotiation) = 0;
 
@@ -256,8 +285,7 @@ class Channel_Impl_12 : public Channel_Impl {
       void process_handshake_ccs(const secure_vector<uint8_t>& record,
                                  uint64_t record_sequence,
                                  Record_Type record_type,
-                                 Protocol_Version record_version,
-                                 bool epoch0_restart);
+                                 Protocol_Version record_version);
 
       void process_application_data(uint64_t req_no, const secure_vector<uint8_t>& record);
 
@@ -306,12 +334,6 @@ class Channel_Impl_12 : public Channel_Impl {
       /*
       A read cipher state together with the point at which it stopped being the
       current epoch, in Callbacks::tls_current_monotonic_clock_ms units, if it has.
-
-      The two are stored together deliberately. Epoch numbers are not unique for
-      the lifetime of the channel: reset_active_association_state() rewinds them,
-      so a DTLS epoch-0 restart produces a second epoch 1. A retirement time held
-      apart from the state it describes therefore outlives it and gets applied to
-      the reused epoch, expiring a brand new cipher state.
       */
       struct Retained_Read_Cipher_State final {
             std::shared_ptr<Connection_Cipher_State> state;
@@ -337,13 +359,10 @@ class Channel_Impl_12 : public Channel_Impl {
       // then is later data from the peer something to ignore rather than reject.
       bool m_peer_closed_connection = false;
 
-      // Set while the current pending handshake is a DTLS epoch-zero restart (a
-      // peer that lost its state beginning again at epoch zero, RFC 6347 4.2.8)
-      // that has not yet discarded the association it replaces. Its failure
-      // rolls back to that live association rather than tearing it down, so a
-      // stray epoch-zero record hitting a renegotiation must not be mistaken
-      // for one.
-      bool m_dtls_pending_is_epoch0_restart = false;
+      // Set when the association was abandoned because the peer began a new
+      // one (RFC 6347 4.2.8). Whatever arrives afterwards belongs to that new
+      // association, which another channel has to serve, so it is ignored.
+      bool m_dtls_peer_restarted = false;
 
       std::optional<Active_Connection_State_12> m_active_state;
       // TODO(Botan4) remember to remove this when renegotiation support is dropped

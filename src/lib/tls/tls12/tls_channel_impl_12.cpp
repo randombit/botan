@@ -27,17 +27,6 @@ namespace Botan::TLS {
 
 namespace {
 
-bool is_new_dtls_association_client_hello(std::span<const uint8_t> msg_and_header, Record_Type record_type) {
-   constexpr size_t DTLS_HANDSHAKE_HEADER_SIZE = 12;
-
-   // Every new DTLS handshake starts at message_seq 0. A cookie-bearing
-   // ClientHello uses message_seq 1, so one arriving late belongs to the
-   // previous handshake and must not replace the active association's state.
-   return record_type == Record_Type::Handshake && msg_and_header.size() >= DTLS_HANDSHAKE_HEADER_SIZE &&
-          static_cast<Handshake_Type>(msg_and_header[0]) == Handshake_Type::ClientHello &&
-          load_be(msg_and_header.subspan<4, 2>()) == 0;
-}
-
 // Cap on the number of non-zero-epoch cipher states retained per direction.
 // The current epoch is in active use; one earlier epoch covers any in-flight
 // DTLS records sent immediately before a rekey. Epoch 0 is the pre-handshake
@@ -120,7 +109,6 @@ void Channel_Impl_12::reset_state() {
    m_active_state.reset();
    m_pending_state.reset();
    m_epochs_before_latest_renegotiation.reset();
-   m_dtls_pending_is_epoch0_restart = false;
    m_resumption_handle.reset();
    m_readbuf.clear();
    m_write_cipher_states.clear();
@@ -169,22 +157,58 @@ void Channel_Impl_12::invalidate_sessions(const std::vector<Session_Handle>& han
    }
 }
 
-void Channel_Impl_12::reset_active_association_state() {
-   // This operation only makes sense for DTLS
+bool Channel_Impl_12::process_dtls_epoch0_handshake_record(std::span<const uint8_t> /*record*/,
+                                                           uint64_t /*record_sequence*/,
+                                                           Protocol_Version /*record_version*/) {
+   return false;
+}
+
+bool Channel_Impl_12::dtls_client_hello_has_valid_cookie(std::span<const uint8_t> /*client_hello*/) {
+   return false;
+}
+
+void Channel_Impl_12::send_unprotected_dtls_handshake_record(uint64_t record_sequence,
+                                                             std::span<const uint8_t> contents) {
    BOTAN_ASSERT_NOMSG(m_flavor.is_datagram());
-   m_active_state.reset();
-   // With the old association gone the restart is an ordinary handshake, whose
-   // failure must be reported rather than rolled back
-   m_dtls_pending_is_epoch0_restart = false;
-   m_read_cipher_states.clear();
-   m_write_cipher_states.clear();
+   BOTAN_ARG_CHECK((record_sequence >> 48) == 0, "Unprotected records belong to epoch zero");
 
-   m_write_cipher_states[0] = nullptr;
-   m_read_cipher_states[0] = {};
+   TLS::write_unencrypted_record(m_writebuf,
+                                 Record_Type::Handshake,
+                                 Protocol_Version::DTLS_V12,
+                                 record_sequence,
+                                 contents.data(),
+                                 contents.size());
 
-   if(m_sequence_numbers) {
-      m_sequence_numbers->reset();  // NOLINT(*-ambiguous-smartptr-reset-call)
-   }
+   callbacks().tls_emit_data(m_writebuf);
+}
+
+void Channel_Impl_12::close_for_dtls_peer_restart(std::span<const uint8_t> record,
+                                                  uint64_t record_sequence,
+                                                  Protocol_Version record_version) {
+   BOTAN_ASSERT_NOMSG(m_flavor.is_datagram());
+
+   // The record as it arrived, for the application to hand to whatever it
+   // replaces this channel with. Copied first since the input is our own buffer.
+   secure_vector<uint8_t> client_hello_record;
+   TLS::write_unencrypted_record(
+      client_hello_record, Record_Type::Handshake, record_version, record_sequence, record.data(), record.size());
+
+   // Nothing is sent. The peer no longer has the keys to read a close_notify,
+   // and if this is not the peer after all, telling the real one would only
+   // complete the damage.
+   //
+   // The session stays resumable: this is not a failed connection in the sense
+   // of RFC 5246 7.2.2, and a client that kept its session through whatever
+   // made it start over may well offer it in the new handshake.
+   //
+   // As when a fatal alert ends an association, the teardown is complete
+   // before the application hears of it, so that nothing it does in the
+   // callback can reach the old association or its secrets.
+   m_has_been_closed = true;
+   m_dtls_peer_restarted = true;
+   reset_state();
+
+   callbacks().tls_dtls_peer_restarted(client_hello_record);
 }
 
 Channel_Impl_12::~Channel_Impl_12() = default;
@@ -244,7 +268,6 @@ std::optional<std::string> Channel_Impl_12::external_psk_identity() const {
 }
 
 Handshake_State& Channel_Impl_12::create_handshake_state(Protocol_Version version,
-                                                         bool epoch0_restart,
                                                          std::optional<uint64_t> read_sequence_number,
                                                          std::optional<uint64_t> write_sequence_number) {
    if(pending_state() != nullptr) {
@@ -280,14 +303,9 @@ Handshake_State& Channel_Impl_12::create_handshake_state(Protocol_Version versio
                                                                              sequence_numbers().current_write_epoch()};
 
    // Floor for the pending handshake's reassembly: a delayed record from the
-   // handshake arrives under a lower epoch and must be rejected. It would
-   // otherwise take the sequence slot the real message needs.
-   //
-   // Zero on an epoch-zero restart, because there the peer legitimately
-   // begins again at epoch zero and the floor would reject it. This is keyed
-   // on the restart actually occurring, not on the policy allowing it: an
-   // ordinary renegotiation needs the floor either way.
-   const uint16_t initial_epoch = epoch0_restart ? 0 : m_epochs_before_latest_renegotiation->read_epoch;
+   // handshake before it arrives under a lower epoch and must be rejected. It
+   // would otherwise take the sequence slot the real message needs.
+   const uint16_t initial_epoch = m_epochs_before_latest_renegotiation->read_epoch;
 
    using namespace std::placeholders;
 
@@ -311,6 +329,9 @@ Handshake_State& Channel_Impl_12::create_handshake_state(Protocol_Version versio
          send_record_under_epoch(epoch, record_type, record);
       };
       const auto clock_f = [this]() { return callbacks().tls_current_monotonic_clock_ms(); };
+      const auto cookie_check_f = [this](std::span<const uint8_t> client_hello) {
+         return dtls_client_hello_has_valid_cookie(client_hello);
+      };
       io = std::make_unique<Datagram_Handshake_IO>(send_record_f,
                                                    clock_f,
                                                    sequence_numbers(),
@@ -320,7 +341,8 @@ Handshake_State& Channel_Impl_12::create_handshake_state(Protocol_Version versio
                                                    max_retransmissions,
                                                    policy().maximum_handshake_message_size(),
                                                    m_is_server,
-                                                   initial_epoch);
+                                                   initial_epoch,
+                                                   cookie_check_f);
    } else {
       const auto send_record_f = [this](Record_Type rec_type, const std::vector<uint8_t>& record) {
          send_record(rec_type, record);
@@ -353,7 +375,6 @@ bool Channel_Impl_12::pending_handshake_epochs_unmoved() const {
 void Channel_Impl_12::clear_pending_handshake_state() {
    m_pending_state.reset();
    m_epochs_before_latest_renegotiation.reset();
-   m_dtls_pending_is_epoch0_restart = false;
 }
 
 /*
@@ -612,18 +633,18 @@ void Channel_Impl_12::activate_session() {
 }
 
 size_t Channel_Impl_12::from_peer(std::span<const uint8_t> data) {
-   const bool allow_epoch0_restart = m_flavor.is_datagram() && dtls_epoch0_restart_enabled();
-
    const auto* input = data.data();
    auto input_size = data.size();
 
    try {
       while(input_size > 0) {
          // A fatal alert destroys the cipher states, so nothing further can even
-         // be decrypted. Closure by close_notify is different: the responding
-         // close_notify still has to be read, so those records keep flowing
-         // through the loop and are filtered per record type below.
-         if(m_had_fatal_alert) {
+         // be decrypted, and after a peer restart whatever arrives is meant for
+         // the association replacing this one. Closure by close_notify is
+         // different: the responding close_notify still has to be read, so
+         // those records keep flowing through the loop and are filtered per
+         // record type below.
+         if(m_had_fatal_alert || m_dtls_peer_restarted) {
             return 0;
          }
 
@@ -631,15 +652,8 @@ size_t Channel_Impl_12::from_peer(std::span<const uint8_t> data) {
 
          const auto get_epoch = [this](uint16_t epoch) { return read_cipher_state_epoch(epoch); };
 
-         const Record_Header record = read_record(m_flavor,
-                                                  m_readbuf,
-                                                  input,
-                                                  input_size,
-                                                  consumed,
-                                                  m_record_buf,
-                                                  m_sequence_numbers.get(),
-                                                  get_epoch,
-                                                  allow_epoch0_restart);
+         const Record_Header record = read_record(
+            m_flavor, m_readbuf, input, input_size, consumed, m_record_buf, m_sequence_numbers.get(), get_epoch);
 
          const size_t needed = record.needed();
 
@@ -665,8 +679,8 @@ size_t Channel_Impl_12::from_peer(std::span<const uint8_t> data) {
                                              m_active_state.has_value() && sequence_numbers().current_read_epoch() > 0;
 
          // Once encrypted traffic is expected, epoch-zero records are
-         // unauthenticated. Only handshake records can be useful as part of a
-         // retransmitted flight or an explicitly allowed association restart.
+         // unauthenticated. Only handshake records can be useful, as part of a
+         // retransmitted flight or as the ClientHello of a peer starting over.
          if(old_unprotected_record && record.type() != Record_Type::Handshake &&
             record.type() != Record_Type::ChangeCipherSpec) {
             continue;
@@ -680,10 +694,12 @@ size_t Channel_Impl_12::from_peer(std::span<const uint8_t> data) {
             throw TLS_Exception(Alert::RecordOverflow, "TLS plaintext record is larger than allowed maximum");
          }
 
-         const bool epoch0_restart = allow_epoch0_restart && record.epoch() == 0 && m_active_state.has_value();
-         BOTAN_ASSERT_IMPLICATION(epoch0_restart, allow_epoch0_restart, "Allowed state");
+         if(old_unprotected_record && record.type() == Record_Type::Handshake && !m_has_been_closed &&
+            process_dtls_epoch0_handshake_record(m_record_buf, record.sequence(), record.version())) {
+            continue;
+         }
 
-         const bool initial_record = epoch0_restart || (pending_state() == nullptr && !m_active_state.has_value());
+         const bool initial_record = (pending_state() == nullptr && !m_active_state.has_value());
          bool initial_handshake_message = false;
          if(record.type() == Record_Type::Handshake && !m_record_buf.empty()) {
             const Handshake_Type type = static_cast<Handshake_Type>(m_record_buf[0]);
@@ -730,7 +746,7 @@ size_t Channel_Impl_12::from_peer(std::span<const uint8_t> data) {
                   reset_useless_records();
                }
             }
-            process_handshake_ccs(m_record_buf, record.sequence(), record.type(), record.version(), epoch0_restart);
+            process_handshake_ccs(m_record_buf, record.sequence(), record.type(), record.version());
          } else if(record.type() == Record_Type::ApplicationData) {
             if(m_has_been_closed) {
                throw TLS_Exception(Alert::UnexpectedMessage, "Received application data after connection closure");
@@ -793,8 +809,7 @@ size_t Channel_Impl_12::from_peer(std::span<const uint8_t> data) {
 void Channel_Impl_12::process_handshake_ccs(const secure_vector<uint8_t>& record,
                                             uint64_t record_sequence,
                                             Record_Type record_type,
-                                            Protocol_Version record_version,
-                                            bool epoch0_restart) {
+                                            Protocol_Version record_version) {
    const auto process_retransmitted_record = [&] {
       BOTAN_ASSERT(m_active_state.has_value(), "Have active DTLS association for retransmission");
       BOTAN_ASSERT_NONNULL(m_active_state->dtls_handshake_io());
@@ -808,22 +823,11 @@ void Channel_Impl_12::process_handshake_ccs(const secure_vector<uint8_t>& record
       });
    };
 
-   const bool no_pending_at_entry = !m_pending_state;
-
    if(!m_pending_state) {
       // With no pending handshake this is either a new handshake attempt or a
       // DTLS retransmission from the previous handshake. The latter must not
       // create fresh pending state; it only asks us to replay our last flight.
-      if(epoch0_restart && m_sequence_numbers && m_active_state.has_value()) {
-         const bool starts_new_handshake = is_new_dtls_association_client_hello(record, record_type);
-
-         if(!starts_new_handshake) {
-            process_retransmitted_record();
-            return;
-         }
-      }
-
-      if(m_flavor.is_datagram() && !epoch0_restart) {
+      if(m_flavor.is_datagram()) {
          if(m_sequence_numbers) {
             const uint16_t epoch = record_sequence >> 48;
             const uint16_t current_epoch = sequence_numbers().current_read_epoch();
@@ -838,27 +842,19 @@ void Channel_Impl_12::process_handshake_ccs(const secure_vector<uint8_t>& record
                if(m_active_state.has_value() && !starts_new_handshake) {
                   process_retransmitted_record();
                } else {
-                  create_handshake_state(record_version, epoch0_restart);
+                  create_handshake_state(record_version);
                }
             } else if(current_epoch > 0 && epoch == current_epoch - 1) {
                process_retransmitted_record();
             }
          } else {
-            create_handshake_state(record_version, epoch0_restart);
+            // The first record a server is handed
+            create_handshake_state(record_version);
+            sequence_numbers().follow_client_epoch0_sequence(record_sequence);
          }
       } else {
-         create_handshake_state(record_version, epoch0_restart);
+         create_handshake_state(record_version);
       }
-   }
-
-   // A handshake created just now from an epoch-zero record while an association
-   // is live is a restart; remember that, so its failure rolls back to the live
-   // association instead of tearing it down, and so a stray epoch-zero record
-   // arriving later against an unrelated pending handshake (a renegotiation) is
-   // not mistaken for one. A pending state that already existed is untouched: a
-   // restart's own cookie-bearing ClientHello arrives while it is set.
-   if(no_pending_at_entry && m_pending_state) {
-      m_dtls_pending_is_epoch0_restart = epoch0_restart;
    }
 
    // May have been created in above conditional
@@ -876,7 +872,7 @@ void Channel_Impl_12::process_handshake_ccs(const secure_vector<uint8_t>& record
       const bool unauthenticated_against_active_association =
          m_flavor.is_datagram() && (record_sequence >> 48) == 0 && m_active_state.has_value();
 
-      const bool absorbed = absorb_malformed_input_errors(unauthenticated_against_active_association, [&] {
+      absorb_malformed_input_errors(unauthenticated_against_active_association, [&] {
          m_pending_state->handshake_io().add_record(record.data(), record.size(), record_type, record_sequence);
 
          while(auto* pending = m_pending_state.get()) {
@@ -886,23 +882,13 @@ void Channel_Impl_12::process_handshake_ccs(const secure_vector<uint8_t>& record
                break;
             }
 
-            process_handshake_msg(*pending, msg.first, msg.second, epoch0_restart);
+            process_handshake_msg(*pending, msg.first, msg.second);
 
             if(!m_pending_state) {
                break;
             }
          }
       });
-
-      // A restart's ClientHello authenticates through its cookie, but the checks
-      // after it (choosing a ciphersuite, for one) can still fail on input the
-      // peer controls. Until the restart commits by discarding the old
-      // association, a failure rolls the pending state back: the association
-      // stays live and untouched, and a handshake begun by a forged record
-      // cannot block a genuine restart for as long as the association exists.
-      if(absorbed && m_dtls_pending_is_epoch0_restart) {
-         clear_pending_handshake_state();
-      }
    }
 }
 
@@ -1087,20 +1073,18 @@ void Channel_Impl_12::send_alert(const Alert& alert) {
    }
 }
 
-void Channel_Impl_12::secure_renegotiation_check(const Client_Hello_12* client_hello, bool fresh_handshake_mode) {
+void Channel_Impl_12::secure_renegotiation_check(const Client_Hello_12* client_hello) {
    BOTAN_ASSERT_NONNULL(client_hello);
    const bool secure_renegotiation = client_hello->secure_renegotiation();
 
-   if(!fresh_handshake_mode && m_active_state &&
-      m_active_state->client_supports_secure_renegotiation() != secure_renegotiation) {
+   if(m_active_state && m_active_state->client_supports_secure_renegotiation() != secure_renegotiation) {
       throw TLS_Exception(Alert::HandshakeFailure, "Client changed its mind about secure renegotiation");
    }
 
    if(secure_renegotiation) {
       const std::vector<uint8_t>& data = client_hello->renegotiation_info();
 
-      const auto expected =
-         fresh_handshake_mode ? std::vector<uint8_t>() : secure_renegotiation_data_for_client_hello();
+      const auto expected = secure_renegotiation_data_for_client_hello();
       if(!CT::is_equal<uint8_t>(data, expected).as_bool()) {
          throw TLS_Exception(Alert::HandshakeFailure, "Client sent bad values for secure renegotiation");
       }
