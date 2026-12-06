@@ -6,8 +6,8 @@
  * Botan is released under the Simplified BSD License (see license.txt)
  **/
 
-#ifndef BOTAN_SP_TYPES_H_
-#define BOTAN_SP_TYPES_H_
+#ifndef BOTAN_SLH_DSA_TYPES_H_
+#define BOTAN_SLH_DSA_TYPES_H_
 
 #include <botan/secmem.h>
 #include <botan/strong_type.h>

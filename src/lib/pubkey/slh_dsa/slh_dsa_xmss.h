@@ -8,10 +8,10 @@
  * Botan is released under the Simplified BSD License (see license.txt)
  */
 
-#ifndef BOTAN_SP_XMSS_H_
-#define BOTAN_SP_XMSS_H_
+#ifndef BOTAN_SLH_DSA_XMSS_H_
+#define BOTAN_SLH_DSA_XMSS_H_
 
-#include <botan/internal/sp_types.h>
+#include <botan/internal/slh_dsa_types.h>
 
 #include <optional>
 

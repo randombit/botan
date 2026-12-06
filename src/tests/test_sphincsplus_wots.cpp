@@ -7,15 +7,15 @@
 
 #include "tests.h"
 
-#if defined(BOTAN_HAS_SPHINCS_PLUS_COMMON)
+#if defined(BOTAN_HAS_SLH_DSA)
 
    #include <botan/assert.h>
    #include <botan/hash.h>
    #include <botan/sp_parameters.h>
    #include <botan/internal/loadstor.h>
-   #include <botan/internal/sp_address.h>
-   #include <botan/internal/sp_hash.h>
-   #include <botan/internal/sp_wots.h>
+   #include <botan/internal/slh_dsa_address.h>
+   #include <botan/internal/slh_dsa_hash.h>
+   #include <botan/internal/slh_dsa_wots.h>
 
 namespace Botan_Tests {
 
@@ -127,4 +127,4 @@ BOTAN_REGISTER_TEST("pubkey", "sphincsplus_wots", SPHINCS_Plus_WOTS_Test);
 
 }  // namespace Botan_Tests
 
-#endif  // BOTAN_HAS_SPHINCS_PLUS_COMMON
+#endif  // BOTAN_HAS_SLH_DSA

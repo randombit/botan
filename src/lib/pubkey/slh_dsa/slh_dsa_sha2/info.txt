@@ -1,11 +1,12 @@
 <defines>
+SLH_DSA_WITH_SHA2 -> 20240806
+
+# TODO(Botan4) remove this when SPHINCS+ is dropped
 SPHINCS_PLUS_SHA2_BASE -> 20240807
 </defines>
 
 <module_info>
-name -> "SLH-DSA/SPHINCS+ (SHA-256) Base"
-brief -> "Base module for SLH-DSA and SPHINCS+ with SHA-2"
-type -> "Internal"
+name -> "SLH-DSA (SHA-256)"
 </module_info>
 
 <requires>
@@ -17,5 +18,5 @@ trunc_hash
 </requires>
 
 <header:internal>
-sp_hash_sha2.h
+slh_dsa_hash_sha2.h
 </header:internal>

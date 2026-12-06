@@ -6,12 +6,12 @@
 * Botan is released under the Simplified BSD License (see license.txt)
 **/
 
-#include <botan/internal/sp_wots.h>
+#include <botan/internal/slh_dsa_wots.h>
 
 #include <botan/mem_ops.h>
 #include <botan/internal/hash_chain_rounds.h>
 #include <botan/internal/loadstor.h>
-#include <botan/internal/sp_hash.h>
+#include <botan/internal/slh_dsa_hash.h>
 #include <algorithm>
 
 namespace Botan {

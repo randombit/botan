@@ -18,7 +18,7 @@
 
 namespace Botan {
 
-#if defined(BOTAN_HAS_SLH_DSA_WITH_SHA2) || defined(BOTAN_HAS_SLH_DSA_WITH_SHAKE)
+#if defined(BOTAN_HAS_SLH_DSA)
 
 using SLH_DSA_Parameter_Set = Sphincs_Parameter_Set;
 using SLH_DSA_Hash_Type = Sphincs_Hash_Type;

@@ -16,21 +16,18 @@
 #include <botan/internal/int_utils.h>
 #include <botan/internal/pk_ops_impl.h>
 #include <botan/internal/pk_options_impl.h>
-#include <botan/internal/sp_fors.h>
-#include <botan/internal/sp_hash.h>
-#include <botan/internal/sp_hypertree.h>
-#include <botan/internal/sp_treehash.h>
-#include <botan/internal/sp_types.h>
-#include <botan/internal/sp_wots.h>
-#include <botan/internal/sp_xmss.h>
+#include <botan/internal/slh_dsa_fors.h>
+#include <botan/internal/slh_dsa_hash.h>
+#include <botan/internal/slh_dsa_hypertree.h>
+#include <botan/internal/slh_dsa_treehash.h>
+#include <botan/internal/slh_dsa_types.h>
+#include <botan/internal/slh_dsa_wots.h>
+#include <botan/internal/slh_dsa_xmss.h>
 
 #include <utility>
 
-#if !defined(BOTAN_HAS_SPHINCS_PLUS_WITH_SHA2) and !defined(BOTAN_HAS_SPHINCS_PLUS_WITH_SHAKE) and \
-   !defined(BOTAN_HAS_SLH_DSA_WITH_SHA2) and !defined(BOTAN_HAS_SLH_DSA_WITH_SHAKE)
-static_assert(
-   false,
-   "botan module 'sphincsplus_common' is useful only when enabling at least 'sphincsplus_sha2', 'sphincsplus_shake', 'slh_dsa_sha2', or 'slh_dsa_shake'");
+#if !defined(BOTAN_HAS_SLH_DSA_WITH_SHA2) and !defined(BOTAN_HAS_SLH_DSA_WITH_SHAKE)
+static_assert(false, "botan module 'slh_dsa' is useful only when enabling at least 'slh_dsa_sha2' or 'slh_dsa_shake'");
 #endif
 
 namespace Botan {
@@ -41,7 +38,6 @@ SphincsMessageInternal prepare_message(SphincsInputMessage msg,
                                        const Sphincs_Parameters& params,
                                        StrongSpan<const SphincsContext> context) {
    BOTAN_ARG_CHECK(params.is_slh_dsa() || context.empty(), "Context is not supported for SPHINCS+");
-#if defined(BOTAN_HAS_SLH_DSA_WITH_SHA2) || defined(BOTAN_HAS_SLH_DSA_WITH_SHAKE)
    if(params.is_slh_dsa()) {
       // prefix (no pre-hash mode): input mode byte + |ctx| + ctx
       const uint8_t input_mode_byte = 0x00;  // Pure (TODO: pre-hash mode: 0x01)
@@ -51,8 +47,7 @@ SphincsMessageInternal prepare_message(SphincsInputMessage msg,
          .message = std::move(msg),
       };
    }
-#endif
-#if defined(BOTAN_HAS_SPHINCS_PLUS_WITH_SHA2) || defined(BOTAN_HAS_SPHINCS_PLUS_WITH_SHAKE)
+#if defined(BOTAN_HAS_SPHINCS_PLUS)
    if(!params.is_slh_dsa()) {
       // SPHINCS+ Round 3.1 uses the message without any prefix
       return {

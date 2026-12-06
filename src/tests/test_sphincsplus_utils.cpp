@@ -7,10 +7,10 @@
 
 #include "tests.h"
 
-#if defined(BOTAN_HAS_SPHINCS_PLUS_COMMON) && defined(BOTAN_HAS_SHA2_32)
+#if defined(BOTAN_HAS_SLH_DSA) && defined(BOTAN_HAS_SHA2_32)
 
    #include <botan/hash.h>
-   #include <botan/internal/sp_address.h>
+   #include <botan/internal/slh_dsa_address.h>
 
 namespace Botan_Tests {
 
@@ -106,4 +106,4 @@ BOTAN_REGISTER_TEST_FN("pubkey", "sphincsplus_address", test_sphincsplus_address
 
 }  // namespace Botan_Tests
 
-#endif  // BOTAN_HAS_SPHINCS_PLUS_COMMON
+#endif  // BOTAN_HAS_SLH_DSA

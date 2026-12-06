@@ -6,16 +6,16 @@
  * Botan is released under the Simplified BSD License (see license.txt)
  **/
 
-#ifndef BOTAN_SP_HASH_H_
-#define BOTAN_SP_HASH_H_
+#ifndef BOTAN_SLH_DSA_HASH_H_
+#define BOTAN_SLH_DSA_HASH_H_
 
 #include <botan/assert.h>
 #include <botan/hash.h>
 #include <botan/mem_ops.h>
 #include <botan/secmem.h>
 #include <botan/sp_parameters.h>
-#include <botan/internal/sp_address.h>
-#include <botan/internal/sp_types.h>
+#include <botan/internal/slh_dsa_address.h>
+#include <botan/internal/slh_dsa_types.h>
 
 namespace Botan {
 
