@@ -692,6 +692,7 @@ std::vector<Test::Result> PK_Key_Generation_Test::run() {
                                oid.value().to_string(),
                                key.object_identifier().to_string());
          } else {
+            // TODO(Botan4) remove "Kyber" when Kyber R3 is dropped
             const bool exception = name == "Kyber" || name == "ML-KEM" || name == "ML-DSA" || name == "SLH-DSA" ||
                                    name == "FrodoKEM" || name == "SPHINCS+" || name == "ClassicMcEliece";
             if(!exception) {
@@ -1055,6 +1056,7 @@ class PKCS8_Default_Cipher_Test final : public Test {
 
          // Algorithm OID is under our private arc
          results.push_back(test_default_cipher("FrodoKEM", "FrodoKEM-640-SHAKE", nonstandard_cipher()));
+         // TODO(Botan4) remove this when Kyber R3 is dropped
          results.push_back(test_default_cipher("Kyber", "Kyber-512-r3", nonstandard_cipher()));
 
          // Public key OID is standard but the PKCS #8 encoding is under our private arc

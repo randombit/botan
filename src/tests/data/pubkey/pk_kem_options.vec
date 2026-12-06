@@ -12,6 +12,7 @@
 KeyParams = ML-KEM-512
 RawSharedKeyByDefault = true
 
+# TODO(Botan4) remove this when Kyber R3 is dropped
 [Kyber]
 KeyParams = Kyber-512-r3
 RawSharedKeyByDefault = true

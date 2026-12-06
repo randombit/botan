@@ -7,7 +7,7 @@
 
 #include "tests.h"
 
-#if defined(BOTAN_HAS_TLS_13_PQC) && defined(BOTAN_HAS_KYBER) && defined(BOTAN_HAS_DIFFIE_HELLMAN) && \
+#if defined(BOTAN_HAS_TLS_13_PQC) && defined(BOTAN_HAS_ML_KEM) && defined(BOTAN_HAS_DIFFIE_HELLMAN) && \
    defined(BOTAN_HAS_ECDSA)
 
    #include <botan/pk_algs.h>
@@ -34,7 +34,7 @@ Botan::RandomNumberGenerator& global_test_rng() {
 // the tests assume that those methods always return the same key.
 
 std::unique_ptr<Botan::Private_Key> kem() {
-   static auto kem_key = Botan::create_private_key("Kyber", global_test_rng(), "Kyber-512-r3");
+   static auto kem_key = Botan::create_private_key("ML-KEM", global_test_rng(), "ML-KEM-512");
    return Botan::load_private_key(kem_key->algorithm_identifier(), kem_key->private_key_bits());
 }
 

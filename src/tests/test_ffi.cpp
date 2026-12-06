@@ -4881,6 +4881,7 @@ class FFI_Signature_Roundtrip_Test : public FFI_Test {
       }
 };
 
+// TODO(Botan4) remove FFI_Kyber{512,768,1024}_Test when Kyber R3 is dropped
 class FFI_Kyber512_Test final : public FFI_Test {
    public:
       std::string name() const override { return "FFI Kyber512"; }
@@ -6313,6 +6314,7 @@ BOTAN_REGISTER_TEST("ffi", "ffi_ed25519", FFI_Ed25519_Test);
 BOTAN_REGISTER_TEST("ffi", "ffi_ed448", FFI_Ed448_Test);
 BOTAN_REGISTER_TEST("ffi", "ffi_x25519", FFI_X25519_Test);
 BOTAN_REGISTER_TEST("ffi", "ffi_x448", FFI_X448_Test);
+// TODO(Botan4) remove these when Kyber R3 is dropped
 BOTAN_REGISTER_TEST("ffi", "ffi_kyber512", FFI_Kyber512_Test);
 BOTAN_REGISTER_TEST("ffi", "ffi_kyber768", FFI_Kyber768_Test);
 BOTAN_REGISTER_TEST("ffi", "ffi_kyber1024", FFI_Kyber1024_Test);
