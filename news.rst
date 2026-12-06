@@ -256,6 +256,9 @@ Command Line Utility
 Documentation
 ----------------------------------------
 
+* Clarify that ``botan_pk_op_encrypt`` output lengths must not be reused to
+  size subsequent encryption buffers. (GH #5154)
+
 * Document the expected behavior of several APIs whose intentional behavior
   has repeatedly been reported as a security issue. (GH #6151)
 

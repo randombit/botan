@@ -1534,6 +1534,10 @@ Public Key Encryption/Decryption
    `*out_len`. However this is computationally expensive (the encryption
    actually occurs, then the result is discarded), so it is better to use
    :cpp:func:`botan_pk_op_encrypt_output_length` to correctly size the buffer.
+   The required ciphertext length may differ between calls because encryption
+   is randomized and some encodings have variable-length integer fields.
+   Therefore a length returned by one call, including a query with ``out`` set
+   to ``NULL``, must not be used as the buffer size for a later call.
 
 .. cpp:type:: opaque* botan_pk_op_decrypt_t
 
