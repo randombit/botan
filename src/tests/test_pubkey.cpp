@@ -692,7 +692,7 @@ std::vector<Test::Result> PK_Key_Generation_Test::run() {
                                oid.value().to_string(),
                                key.object_identifier().to_string());
          } else {
-            // TODO(Botan4) remove "Kyber" when Kyber R3 is dropped
+            // TODO(Botan4) remove "Kyber" and SPHINCS+
             const bool exception = name == "Kyber" || name == "ML-KEM" || name == "ML-DSA" || name == "SLH-DSA" ||
                                    name == "FrodoKEM" || name == "SPHINCS+" || name == "ClassicMcEliece";
             if(!exception) {

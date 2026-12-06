@@ -21,7 +21,7 @@ namespace Botan_Tests {
 
 namespace {
 
-class SPHINCS_Plus_FORS_Test final : public Text_Based_Test {
+class SLH_DSA_FORS_Test_Base : public Text_Based_Test {
    private:
       static Botan::SLH_DSA_Address read_address(std::span<const uint8_t> address_buffer) {
          BOTAN_ASSERT_NOMSG(address_buffer.size() == 32);
@@ -35,9 +35,8 @@ class SPHINCS_Plus_FORS_Test final : public Text_Based_Test {
       }
 
    public:
-      SPHINCS_Plus_FORS_Test() :
-            Text_Based_Test("pubkey/sphincsplus_fors.vec",
-                            "SphincsParameterSet,Address,SecretSeed,PublicSeed,PublicKey,Msg,HashSig") {}
+      explicit SLH_DSA_FORS_Test_Base(const std::string& data_file) :
+            Text_Based_Test(data_file, "SphincsParameterSet,Address,SecretSeed,PublicSeed,PublicKey,Msg,HashSig") {}
 
       bool skip_this_test(const std::string& /*header*/, const VarMap& vars) override {
          const auto params = Botan::SLH_DSA_Parameters::create(vars.get_req_str("SphincsParameterSet"));
@@ -91,7 +90,22 @@ class SPHINCS_Plus_FORS_Test final : public Text_Based_Test {
       }
 };
 
+class SLH_DSA_FORS_Test final : public SLH_DSA_FORS_Test_Base {
+   public:
+      SLH_DSA_FORS_Test() : SLH_DSA_FORS_Test_Base("pubkey/slh_dsa_fors.vec") {}
+};
+
+BOTAN_REGISTER_TEST("pubkey", "slh_dsa_fors", SLH_DSA_FORS_Test);
+
+   // TODO(Botan4) remove this when SPHINCS+ is dropped
+   #if defined(BOTAN_HAS_SPHINCS_PLUS)
+class SPHINCS_Plus_FORS_Test final : public SLH_DSA_FORS_Test_Base {
+   public:
+      SPHINCS_Plus_FORS_Test() : SLH_DSA_FORS_Test_Base("pubkey/sphincsplus_fors.vec") {}
+};
+
 BOTAN_REGISTER_TEST("pubkey", "sphincsplus_fors", SPHINCS_Plus_FORS_Test);
+   #endif
 
 }  // namespace
 
