@@ -75,6 +75,7 @@ std::unique_ptr<SLH_DSA_Hash_Functions> SLH_DSA_Hash_Functions::create(const SLH
          throw Not_Implemented("SLH-DSA (or SPHINCS+) with SHAKE is not available in this build");
 #endif
 
+      // TODO(Botan4) remove this when SPHINCS+ is dropped
       case SLH_DSA_Hash_Type::Haraka:
          throw Not_Implemented("Haraka is not implemented");
    }

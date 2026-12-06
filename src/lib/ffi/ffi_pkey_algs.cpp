@@ -1410,6 +1410,7 @@ int botan_privkey_load_slh_dsa(botan_privkey_t* key, const uint8_t privkey[], si
 
    return ffi_guard_thunk(__func__, [=]() -> int {
       const auto mode = Botan::SLH_DSA_Parameters::create(slhdsa_mode);
+      // TODO(Botan4) remove this check when SPHINCS+ is dropped
       if(!mode.is_slh_dsa()) {
          return BOTAN_FFI_ERROR_BAD_PARAMETER;
       }
@@ -1433,6 +1434,7 @@ int botan_pubkey_load_slh_dsa(botan_pubkey_t* key, const uint8_t pubkey[], size_
 
    return ffi_guard_thunk(__func__, [=]() -> int {
       const auto mode = Botan::SLH_DSA_Parameters::create(slhdsa_mode);
+      // TODO(Botan4) remove this check when SPHINCS+ is dropped
       if(!mode.is_slh_dsa()) {
          return BOTAN_FFI_ERROR_BAD_PARAMETER;
       }

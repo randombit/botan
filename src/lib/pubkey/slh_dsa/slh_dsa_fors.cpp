@@ -30,26 +30,27 @@ std::vector<TreeNodeIndex> fors_message_to_indices(std::span<const uint8_t> mess
 
    std::vector<TreeNodeIndex> indices(params.k());
 
-   uint32_t offset = 0;
-
-   // This is one of the few places where the logic of SPHINCS+ round 3.1 and SLH-DSA differs
-   const auto update_idx = [&]() -> std::function<void(TreeNodeIndex&, uint32_t)> {
-      if(params.is_slh_dsa()) {
-         return [&](TreeNodeIndex& idx, uint32_t i) {
-            idx ^= (((message[offset >> 3] >> (~offset & 0x7)) & 0x1) << (params.a() - 1 - i));
-         };
-      }
+   // This is one of the few places where the logic of SPHINCS+ round 3.1 and
+   // SLH-DSA differs: SPHINCS+ reads the bits of each index in reverse order.
+   // TODO(Botan4) remove this when SPHINCS+ is dropped
 #if defined(BOTAN_HAS_SPHINCS_PLUS)
-      if(!params.is_slh_dsa()) {
-         return [&](TreeNodeIndex& idx, uint32_t i) { idx ^= (((message[offset >> 3] >> (offset & 0x7)) & 0x1) << i); };
+   if(!params.is_slh_dsa()) {
+      uint32_t offset = 0;
+      for(auto& idx : indices) {
+         for(uint32_t i = 0; i < params.a(); ++i, ++offset) {
+            idx ^= (((message[offset >> 3] >> (offset & 0x7)) & 0x1) << i);
+         }
       }
+      return indices;
+   }
 #endif
-      throw Internal_Error("Missing FORS index update logic for SPHINCS+ or SLH-DSA");
-   }();
 
+   BOTAN_ASSERT(params.is_slh_dsa(), "SPHINCS+ is not available in this build");
+
+   uint32_t offset = 0;
    for(auto& idx : indices) {
       for(uint32_t i = 0; i < params.a(); ++i, ++offset) {
-         update_idx(idx, i);
+         idx ^= (((message[offset >> 3] >> (~offset & 0x7)) & 0x1) << (params.a() - 1 - i));
       }
    }
 

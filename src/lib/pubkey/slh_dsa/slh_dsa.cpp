@@ -37,6 +37,7 @@ namespace {
 SlhDsaMessageInternal prepare_message(SlhDsaInputMessage msg,
                                       const SLH_DSA_Parameters& params,
                                       StrongSpan<const SlhDsaContext> context) {
+   // TODO(Botan4) remove this check and the SPHINCS+ case below when SPHINCS+ is dropped
    BOTAN_ARG_CHECK(params.is_slh_dsa() || context.empty(), "Context is not supported for SPHINCS+");
    if(params.is_slh_dsa()) {
       // prefix (no pre-hash mode): input mode byte + |ctx| + ctx
@@ -146,6 +147,7 @@ size_t SLH_DSA_PublicKey::key_length() const {
 }
 
 std::string SLH_DSA_PublicKey::algo_name() const {
+   // TODO(Botan4) always return "SLH-DSA" when SPHINCS+ is dropped
    return m_public->parameters().is_slh_dsa() ? "SLH-DSA" : "SPHINCS+";
 }
 
@@ -253,7 +255,7 @@ std::unique_ptr<PK_Ops::Verification> SLH_DSA_PublicKey::_create_verification_op
 
    auto op = std::make_unique<SLH_DSA_Verification_Operation>(m_public);
    // The message hash depends on the parameter set, so check against what the operation reports
-   validate_for_hash_based_signature(options, "SPHINCS+", op->hash_function());
+   validate_for_hash_based_signature(options, algo_name(), op->hash_function());
    return op;
 }
 
@@ -465,7 +467,7 @@ std::unique_ptr<PK_Ops::Signature> SLH_DSA_PrivateKey::_create_signature_op(
 
    auto op = std::make_unique<SLH_DSA_Signature_Operation>(m_private, m_public, randomized);
    // The message hash depends on the parameter set, so check against what the operation reports
-   validate_for_hash_based_signature(options, "SPHINCS+", op->hash_function());
+   validate_for_hash_based_signature(options, algo_name(), op->hash_function());
    return op;
 }
 
