@@ -21,7 +21,7 @@ namespace {
  * Interprets an array of bytes as integers in base w = 2^b.
  * This only works when lg_w is a divisor of 8.
  */
-void base_2_b(std::span<WotsHashIndex> output, std::span<const uint8_t> input, const Sphincs_Parameters& params) {
+void base_2_b(std::span<WotsHashIndex> output, std::span<const uint8_t> input, const SLH_DSA_Parameters& params) {
    BOTAN_ASSERT_NOMSG(output.size() <= 8 * input.size() / params.log_w());
 
    size_t input_offset = 0;
@@ -45,7 +45,7 @@ void base_2_b(std::span<WotsHashIndex> output, std::span<const uint8_t> input, c
  */
 void wots_checksum(std::span<WotsHashIndex> output,
                    std::span<const WotsHashIndex> msg_base_w,
-                   const Sphincs_Parameters& params) {
+                   const SLH_DSA_Parameters& params) {
    uint32_t csum = 0;
 
    // Compute checksum.
@@ -66,7 +66,7 @@ void wots_checksum(std::span<WotsHashIndex> output,
 
 }  // namespace
 
-std::vector<WotsHashIndex> chain_lengths(const SphincsTreeNode& msg, const Sphincs_Parameters& params) {
+std::vector<WotsHashIndex> chain_lengths(const SphincsTreeNode& msg, const SLH_DSA_Parameters& params) {
    std::vector<WotsHashIndex> result(params.wots_len_1() + params.wots_len_2());
 
    const auto msg_base_w = std::span(result).first(params.wots_len_1());
@@ -81,7 +81,7 @@ std::vector<WotsHashIndex> chain_lengths(const SphincsTreeNode& msg, const Sphin
 WotsPublicKey wots_public_key_from_signature(const SphincsTreeNode& hashed_message,
                                              StrongSpan<const WotsSignature> signature,
                                              const Sphincs_Address& address,
-                                             const Sphincs_Parameters& params,
+                                             const SLH_DSA_Parameters& params,
                                              Sphincs_Hash_Functions& hashes) {
    const std::vector<WotsHashIndex> lengths = chain_lengths(hashed_message, params);
    const size_t len = params.wots_len();
@@ -136,7 +136,7 @@ void wots_sign_and_pkgen(StrongSpan<WotsSignature> sig_out,
                          const std::vector<WotsHashIndex>& wots_steps,
                          Sphincs_Address& leaf_addr,
                          Sphincs_Address& pk_addr,
-                         const Sphincs_Parameters& params,
+                         const SLH_DSA_Parameters& params,
                          Sphincs_Hash_Functions& hashes) {
    // `wots_steps` are needed only if `sign_leaf_idx` is set
    BOTAN_ASSERT_NOMSG(!sign_leaf_idx.has_value() || wots_steps.size() == params.wots_len());

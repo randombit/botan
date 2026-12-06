@@ -256,6 +256,15 @@ release, or where a backwards incompatible change is expected.
   correctly extract the public key from a private key, use the function
   ``Private_Key::public_key()``
 
+- The headers ``sphincsplus.h`` and ``sp_parameters.h``, and the names
+  ``SphincsPlus_PublicKey``, ``SphincsPlus_PrivateKey``,
+  ``Sphincs_Parameters``, ``Sphincs_Parameter_Set`` and ``Sphincs_Hash_Type``
+  are deprecated. Use ``SLH_DSA_PublicKey``, ``SLH_DSA_PrivateKey``,
+  ``SLH_DSA_Parameters``, ``SLH_DSA_Parameter_Set`` and ``SLH_DSA_Hash_Type``
+  from ``slh_dsa.h``, which are the same types.
+  ``SLH_DSA_Parameters::sphincs_signature_bytes`` is deprecated in favor of
+  ``signature_bytes``.
+
 - Prior to 2.8.0, SM2 algorithms were implemented as two distinct key
   types, one used for encryption and the other for signatures. In 2.8,
   the two types were merged. However it is still possible to refer to

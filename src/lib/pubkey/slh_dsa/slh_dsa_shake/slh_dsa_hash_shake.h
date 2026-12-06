@@ -57,7 +57,7 @@ class Sphincs_Hash_Functions_Shake : public Sphincs_Hash_Functions {
       }
 
    public:
-      Sphincs_Hash_Functions_Shake(const Sphincs_Parameters& sphincs_params, const SphincsPublicSeed& pub_seed) :
+      Sphincs_Hash_Functions_Shake(const SLH_DSA_Parameters& sphincs_params, const SphincsPublicSeed& pub_seed) :
             Sphincs_Hash_Functions(sphincs_params, pub_seed),
             m_hash(sphincs_params.n() * 8),
             m_h_msg_hash(8 * sphincs_params.h_msg_digest_bytes()),

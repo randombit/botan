@@ -10,7 +10,7 @@
 #define BOTAN_SLH_DSA_HASH_H_
 
 #include <botan/hash.h>
-#include <botan/sp_parameters.h>
+#include <botan/slh_dsa.h>
 #include <botan/internal/slh_dsa_address.h>
 #include <botan/internal/slh_dsa_types.h>
 
@@ -33,7 +33,7 @@ class BOTAN_TEST_API Sphincs_Hash_Functions /* NOLINT(*-special-member-functions
        * and the respective state is copied on the further calls on H(seed) with
        * tweak_hash, i.e., T and PRF.
        */
-      static std::unique_ptr<Sphincs_Hash_Functions> create(const Sphincs_Parameters& sphincs_params,
+      static std::unique_ptr<Sphincs_Hash_Functions> create(const SLH_DSA_Parameters& sphincs_params,
                                                             const SphincsPublicSeed& pub_seed);
 
       std::tuple<SphincsHashedMessage, XmssTreeIndexInLayer, TreeNodeIndex> H_msg(
@@ -98,7 +98,7 @@ class BOTAN_TEST_API Sphincs_Hash_Functions /* NOLINT(*-special-member-functions
       virtual std::string msg_hash_function_name() const = 0;
 
    protected:
-      Sphincs_Hash_Functions(const Sphincs_Parameters& sphincs_params, const SphincsPublicSeed& pub_seed);
+      Sphincs_Hash_Functions(const SLH_DSA_Parameters& sphincs_params, const SphincsPublicSeed& pub_seed);
 
       /**
        * Prepare the underlying hash function for hashing any given input
@@ -135,7 +135,7 @@ class BOTAN_TEST_API Sphincs_Hash_Functions /* NOLINT(*-special-member-functions
                                                 const SphincsTreeNode& root,
                                                 const SphincsMessageInternal& message) = 0;
 
-      const Sphincs_Parameters& m_sphincs_params;  // NOLINT(*non-private-member-variable*)
+      const SLH_DSA_Parameters& m_sphincs_params;  // NOLINT(*non-private-member-variable*)
       const SphincsPublicSeed& m_pub_seed;         // NOLINT(*non-private-member-variable*)
 
    private:

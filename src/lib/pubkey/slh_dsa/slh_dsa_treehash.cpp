@@ -16,7 +16,7 @@ namespace Botan {
 
 void treehash(StrongSpan<SphincsTreeNode> out_root,
               StrongSpan<SphincsAuthenticationPath> out_auth_path,
-              const Sphincs_Parameters& params,
+              const SLH_DSA_Parameters& params,
               Sphincs_Hash_Functions& hashes,
               std::optional<TreeNodeIndex> leaf_idx,
               uint32_t idx_offset,
@@ -146,7 +146,7 @@ void treehash(StrongSpan<SphincsTreeNode> out_root,
 }
 
 void compute_root(StrongSpan<SphincsTreeNode> out,
-                  const Sphincs_Parameters& params,
+                  const SLH_DSA_Parameters& params,
                   Sphincs_Hash_Functions& hashes,
                   const SphincsTreeNode& leaf,
                   TreeNodeIndex leaf_idx,

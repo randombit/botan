@@ -10,7 +10,7 @@
 
 #include <botan/assert.h>
 #include <botan/exceptn.h>
-#include <botan/sp_parameters.h>
+#include <botan/slh_dsa.h>
 #include <botan/internal/buffer_slicer.h>
 #include <botan/internal/hash_engine.h>
 #include <memory>
@@ -25,7 +25,7 @@
 
 namespace Botan {
 
-Sphincs_Hash_Functions::Sphincs_Hash_Functions(const Sphincs_Parameters& sphincs_params,
+Sphincs_Hash_Functions::Sphincs_Hash_Functions(const SLH_DSA_Parameters& sphincs_params,
                                                const SphincsPublicSeed& pub_seed) :
       m_sphincs_params(sphincs_params), m_pub_seed(pub_seed) {}
 
@@ -59,24 +59,24 @@ void Sphincs_Hash_Functions::PRF_batch(std::span<std::span<uint8_t>> outputs,
    T_batch(outputs, addresses, m_prf_inputs);
 }
 
-std::unique_ptr<Sphincs_Hash_Functions> Sphincs_Hash_Functions::create(const Sphincs_Parameters& sphincs_params,
+std::unique_ptr<Sphincs_Hash_Functions> Sphincs_Hash_Functions::create(const SLH_DSA_Parameters& sphincs_params,
                                                                        const SphincsPublicSeed& pub_seed) {
    switch(sphincs_params.hash_type()) {
-      case Sphincs_Hash_Type::Sha256:
+      case SLH_DSA_Hash_Type::Sha256:
 #if defined(BOTAN_HAS_SLH_DSA_WITH_SHA2)
          return std::make_unique<Sphincs_Hash_Functions_Sha2>(sphincs_params, pub_seed);
 #else
          throw Not_Implemented("SLH-DSA (or SPHINCS+) with SHA-256 is not available in this build");
 #endif
 
-      case Sphincs_Hash_Type::Shake256:
+      case SLH_DSA_Hash_Type::Shake256:
 #if defined(BOTAN_HAS_SLH_DSA_WITH_SHAKE)
          return std::make_unique<Sphincs_Hash_Functions_Shake>(sphincs_params, pub_seed);
 #else
          throw Not_Implemented("SLH-DSA (or SPHINCS+) with SHAKE is not available in this build");
 #endif
 
-      case Sphincs_Hash_Type::Haraka:
+      case SLH_DSA_Hash_Type::Haraka:
          throw Not_Implemented("Haraka is not implemented");
    }
    BOTAN_ASSERT_UNREACHABLE();
