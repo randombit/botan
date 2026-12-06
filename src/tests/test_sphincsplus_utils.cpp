@@ -17,7 +17,7 @@ namespace Botan_Tests {
 namespace {
 
 std::vector<Test::Result> test_sphincsplus_address() {
-   auto sha256 = [](const Botan::Sphincs_Address& adrs) {
+   auto sha256 = [](const Botan::SLH_DSA_Address& adrs) {
       auto h = Botan::HashFunction::create_or_throw("SHA-256");
       h->update(adrs.to_bytes());
       return h->final_stdvec();
@@ -26,14 +26,14 @@ std::vector<Test::Result> test_sphincsplus_address() {
    return {
       CHECK("default address",
             [&](Test::Result& result) {
-               const Botan::Sphincs_Address a({0, 0, 0, 0, 0, 0, 0, 0});
+               const Botan::SLH_DSA_Address a({0, 0, 0, 0, 0, 0, 0, 0});
                result.test_bin_eq(
                   "SHA-256(32*0x00)", sha256(a), "66687aadf862bd776c8fc18b8e9f8e20089714856ee233b3902a591d0d5f2925");
             }),
 
       CHECK("set up an address",
             [&](Test::Result& result) {
-               Botan::Sphincs_Address a(Botan::Sphincs_Address::ForsTree);
+               Botan::SLH_DSA_Address a(Botan::SLH_DSA_Address::ForsTree);
                a.set_layer_address(Botan::HypertreeLayerIndex(1337))
                   .set_tree_address(Botan::XmssTreeIndexInLayer(4294967338) /* longer than 32bits */)
                   .set_keypair_address(Botan::TreeNodeIndex(131072))
@@ -46,7 +46,7 @@ std::vector<Test::Result> test_sphincsplus_address() {
 
       CHECK("set up another address",
             [&](Test::Result& result) {
-               Botan::Sphincs_Address a(Botan::Sphincs_Address::ForsTree);
+               Botan::SLH_DSA_Address a(Botan::SLH_DSA_Address::ForsTree);
                a.set_layer_address(Botan::HypertreeLayerIndex(1337))
                   .set_tree_address(Botan::XmssTreeIndexInLayer(4294967338) /* longer than 32bits */)
                   .set_keypair_address(Botan::TreeNodeIndex(131072))
@@ -58,15 +58,15 @@ std::vector<Test::Result> test_sphincsplus_address() {
 
       CHECK("copy subtree",
             [&](Test::Result& result) {
-               Botan::Sphincs_Address a(Botan::Sphincs_Address::ForsTree);
+               Botan::SLH_DSA_Address a(Botan::SLH_DSA_Address::ForsTree);
                a.set_layer_address(Botan::HypertreeLayerIndex(1337))
                   .set_tree_address(Botan::XmssTreeIndexInLayer(4294967338) /* longer than 32bits */)
                   .set_keypair_address(Botan::TreeNodeIndex(131072))
                   .set_tree_height(Botan::TreeLayerIndex(67108864))
                   .set_tree_index(Botan::TreeNodeIndex(1073741824));
 
-               const auto subtree1 = Botan::Sphincs_Address::as_subtree_from(a);
-               Botan::Sphincs_Address subtree2({0, 0, 0, 0, 0, 0, 0, 0});
+               const auto subtree1 = Botan::SLH_DSA_Address::as_subtree_from(a);
+               Botan::SLH_DSA_Address subtree2({0, 0, 0, 0, 0, 0, 0, 0});
                subtree2.copy_subtree_from(a);
 
                result.test_bin_eq("SHA-256(subtree1)",
@@ -79,15 +79,15 @@ std::vector<Test::Result> test_sphincsplus_address() {
 
       CHECK("copy keypair",
             [&](Test::Result& result) {
-               Botan::Sphincs_Address a(Botan::Sphincs_Address::ForsTree);
+               Botan::SLH_DSA_Address a(Botan::SLH_DSA_Address::ForsTree);
                a.set_layer_address(Botan::HypertreeLayerIndex(1337))
                   .set_tree_address(Botan::XmssTreeIndexInLayer(4294967338) /* longer than 32bits */)
                   .set_keypair_address(Botan::TreeNodeIndex(131072))
                   .set_chain_address(Botan::WotsChainIndex(67108864))
                   .set_hash_address(Botan::WotsHashIndex(42));
 
-               const auto keypair1 = Botan::Sphincs_Address::as_keypair_from(a);
-               Botan::Sphincs_Address keypair2({0, 0, 0, 0, 0, 0, 0, 0});
+               const auto keypair1 = Botan::SLH_DSA_Address::as_keypair_from(a);
+               Botan::SLH_DSA_Address keypair2({0, 0, 0, 0, 0, 0, 0, 0});
                keypair2.copy_keypair_from(a);
 
                result.test_bin_eq("SHA-256(keypair1)",

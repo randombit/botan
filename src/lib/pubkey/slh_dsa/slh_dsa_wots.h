@@ -16,8 +16,8 @@
 
 namespace Botan {
 
-class Sphincs_Address;
-class Sphincs_Hash_Functions;
+class SLH_DSA_Address;
+class SLH_DSA_Hash_Functions;
 class SLH_DSA_Parameters;
 
 /**
@@ -35,15 +35,15 @@ class SLH_DSA_Parameters;
  */
 BOTAN_TEST_API void wots_sign_and_pkgen(StrongSpan<WotsSignature> sig_out,
                                         std::span<uint8_t> leaves_out,
-                                        const SphincsSecretSeed& secret_seed,
+                                        const SlhDsaSecretSeed& secret_seed,
                                         TreeNodeIndex first_leaf_idx,
                                         size_t leaf_count,
                                         std::optional<TreeNodeIndex> sign_leaf_idx,
                                         const std::vector<WotsHashIndex>& wots_steps,
-                                        Sphincs_Address& leaf_addr,
-                                        Sphincs_Address& pk_addr,
+                                        SLH_DSA_Address& leaf_addr,
+                                        SLH_DSA_Address& pk_addr,
                                         const SLH_DSA_Parameters& params,
-                                        Sphincs_Hash_Functions& hashes);
+                                        SLH_DSA_Hash_Functions& hashes);
 
 /**
  * @brief FIPS 205, Algorithm 8: wots_pkFromSig
@@ -52,18 +52,18 @@ BOTAN_TEST_API void wots_sign_and_pkgen(StrongSpan<WotsSignature> sig_out,
  * @p message. This is tailored for the use case in the SLH-DSA implementation
  * and is not meant for general usability in non SLH-DSA algorithms.
  */
-BOTAN_TEST_API WotsPublicKey wots_public_key_from_signature(const SphincsTreeNode& hashed_message,
+BOTAN_TEST_API WotsPublicKey wots_public_key_from_signature(const SlhDsaTreeNode& hashed_message,
                                                             StrongSpan<const WotsSignature> signature,
-                                                            const Sphincs_Address& address,
+                                                            const SLH_DSA_Address& address,
                                                             const SLH_DSA_Parameters& params,
-                                                            Sphincs_Hash_Functions& hashes);
+                                                            SLH_DSA_Hash_Functions& hashes);
 
 /**
  * Given a @p msg construct the lengths (amount of hashes for signature) for each WOTS+ chain, including the checksum.
  *
  * Corresponds to FIPS 205, Algorithm 7 or 8, Step 1-7
  */
-BOTAN_TEST_API std::vector<WotsHashIndex> chain_lengths(const SphincsTreeNode& msg, const SLH_DSA_Parameters& params);
+BOTAN_TEST_API std::vector<WotsHashIndex> chain_lengths(const SlhDsaTreeNode& msg, const SLH_DSA_Parameters& params);
 
 }  // namespace Botan
 

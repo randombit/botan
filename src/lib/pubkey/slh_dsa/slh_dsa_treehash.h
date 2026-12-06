@@ -19,8 +19,8 @@
 
 namespace Botan {
 
-class Sphincs_Address;
-class Sphincs_Hash_Functions;
+class SLH_DSA_Address;
+class SLH_DSA_Hash_Functions;
 
 /**
  * Creates the nodes of @p count consecutive leaves, starting at the leaf with
@@ -39,15 +39,15 @@ using GenerateLeavesFunction =
  * only the root node must be computed (without a signature), the @p leaf_idx is
  * set to std::nullopt.
  */
-BOTAN_TEST_API void treehash(StrongSpan<SphincsTreeNode> out_root,
-                             StrongSpan<SphincsAuthenticationPath> out_auth_path,
+BOTAN_TEST_API void treehash(StrongSpan<SlhDsaTreeNode> out_root,
+                             StrongSpan<SlhDsaAuthenticationPath> out_auth_path,
                              const SLH_DSA_Parameters& params,
-                             Sphincs_Hash_Functions& hashes,
+                             SLH_DSA_Hash_Functions& hashes,
                              std::optional<TreeNodeIndex> leaf_idx,
                              uint32_t idx_offset,
                              uint32_t tree_height,
                              const GenerateLeavesFunction& gen_leaves,
-                             Sphincs_Address& tree_address);
+                             SLH_DSA_Address& tree_address);
 
 /**
  * Using a leaf node and the authentication path (neighbor nodes on the way from
@@ -55,15 +55,15 @@ BOTAN_TEST_API void treehash(StrongSpan<SphincsTreeNode> out_root,
  * function is generic and used by FORS and XMSS in the SLH-DSA verification
  * logic.
  */
-BOTAN_TEST_API void compute_root(StrongSpan<SphincsTreeNode> out,
+BOTAN_TEST_API void compute_root(StrongSpan<SlhDsaTreeNode> out,
                                  const SLH_DSA_Parameters& params,
-                                 Sphincs_Hash_Functions& hashes,
-                                 const SphincsTreeNode& leaf,
+                                 SLH_DSA_Hash_Functions& hashes,
+                                 const SlhDsaTreeNode& leaf,
                                  TreeNodeIndex leaf_idx,
                                  uint32_t idx_offset,
-                                 StrongSpan<const SphincsAuthenticationPath> authentication_path,
+                                 StrongSpan<const SlhDsaAuthenticationPath> authentication_path,
                                  uint32_t tree_height,
-                                 Sphincs_Address& tree_address);
+                                 SLH_DSA_Address& tree_address);
 
 }  // namespace Botan
 

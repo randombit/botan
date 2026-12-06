@@ -278,7 +278,7 @@ SLH_DSA_Parameters::SLH_DSA_Parameters(SLH_DSA_Parameter_Set set,
 
    m_xmss_sig_bytes = m_wots_bytes + m_xmss_tree_height * m_n;
    m_ht_sig_bytes = m_d * m_xmss_sig_bytes;
-   m_sp_sig_bytes = m_n /* random */ + m_fors_sig_bytes + m_ht_sig_bytes;
+   m_sig_bytes = m_n /* random */ + m_fors_sig_bytes + m_ht_sig_bytes;
 
    m_tree_digest_bytes = ceil_tobytes(m_h - m_xmss_tree_height);
    m_leaf_digest_bytes = ceil_tobytes(m_xmss_tree_height);

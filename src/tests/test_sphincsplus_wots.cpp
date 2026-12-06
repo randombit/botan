@@ -23,7 +23,7 @@ namespace {
 
 class SPHINCS_Plus_WOTS_Test final : public Text_Based_Test {
    private:
-      static std::pair<Botan::Sphincs_Address, Botan::TreeNodeIndex> read_address_and_leaf_idx(
+      static std::pair<Botan::SLH_DSA_Address, Botan::TreeNodeIndex> read_address_and_leaf_idx(
          std::span<const uint8_t> address_buffer) {
          BOTAN_ASSERT_NOMSG(address_buffer.size() == 32);
 
@@ -32,7 +32,7 @@ class SPHINCS_Plus_WOTS_Test final : public Text_Based_Test {
             adrs[i] = Botan::load_be<uint32_t>(address_buffer.data(), i);
          }
 
-         return std::make_pair(Botan::Sphincs_Address(adrs), Botan::TreeNodeIndex(adrs[5]));
+         return std::make_pair(Botan::SLH_DSA_Address(adrs), Botan::TreeNodeIndex(adrs[5]));
       }
 
    public:
@@ -52,13 +52,13 @@ class SPHINCS_Plus_WOTS_Test final : public Text_Based_Test {
          auto params = Botan::SLH_DSA_Parameters::create(vars.get_req_str("SphincsParameterSet"));
 
          auto [address, leaf_idx] = read_address_and_leaf_idx(vars.get_req_bin("Address"));
-         const auto secret_seed = Botan::SphincsSecretSeed(vars.get_req_bin("SecretSeed"));
-         const auto public_seed = Botan::SphincsPublicSeed(vars.get_req_bin("PublicSeed"));
-         auto hashed_pk_ref = Botan::SphincsTreeNode(vars.get_req_bin("HashedWotsPk"));
-         const auto root_to_sign = Botan::SphincsTreeNode(vars.get_req_bin("Msg"));
+         const auto secret_seed = Botan::SlhDsaSecretSeed(vars.get_req_bin("SecretSeed"));
+         const auto public_seed = Botan::SlhDsaPublicSeed(vars.get_req_bin("PublicSeed"));
+         auto hashed_pk_ref = Botan::SlhDsaTreeNode(vars.get_req_bin("HashedWotsPk"));
+         const auto root_to_sign = Botan::SlhDsaTreeNode(vars.get_req_bin("Msg"));
          const auto hashed_wots_sig_ref = Botan::WotsSignature(vars.get_req_bin("HashedWotsSig"));
 
-         auto hashes = Botan::Sphincs_Hash_Functions::create(params, public_seed);
+         auto hashes = Botan::SLH_DSA_Hash_Functions::create(params, public_seed);
 
          // Depending on the SLH-DSA's configuration the resulting WOTS+ signature is
          // hashed either with SHA-3 or SHA-256 to reduce the inner dependencies
@@ -78,13 +78,13 @@ class SPHINCS_Plus_WOTS_Test final : public Text_Based_Test {
          }
 
          // Addresses used for signing
-         auto leaf_addr = Botan::Sphincs_Address::as_subtree_from(address);
-         auto pk_addr_sign_and_pkgen = Botan::Sphincs_Address::as_subtree_from(address).set_type(
-            Botan::Sphincs_Address_Type::WotsPublicKeyCompression);
+         auto leaf_addr = Botan::SLH_DSA_Address::as_subtree_from(address);
+         auto pk_addr_sign_and_pkgen = Botan::SLH_DSA_Address::as_subtree_from(address).set_type(
+            Botan::SLH_DSA_Address_Type::WotsPublicKeyCompression);
 
          // Address used for hashing the WOTS+ public key
-         auto pk_addr_pk_from_sig = Botan::Sphincs_Address::as_subtree_from(address).set_type(
-            Botan::Sphincs_Address_Type::WotsPublicKeyCompression);
+         auto pk_addr_pk_from_sig = Botan::SLH_DSA_Address::as_subtree_from(address).set_type(
+            Botan::SLH_DSA_Address_Type::WotsPublicKeyCompression);
          pk_addr_pk_from_sig.set_keypair_address(leaf_idx);
 
          // Prepare the message
@@ -92,7 +92,7 @@ class SPHINCS_Plus_WOTS_Test final : public Text_Based_Test {
 
          // Test: WOTS+ Signature and Public Key Generation
          Botan::WotsSignature sig_out(params.n() * params.wots_len());
-         Botan::SphincsTreeNode hashed_pk_out(params.n());
+         Botan::SlhDsaTreeNode hashed_pk_out(params.n());
          wots_sign_and_pkgen(Botan::StrongSpan<Botan::WotsSignature>(sig_out),
                              std::span<uint8_t>(hashed_pk_out.get()),
                              secret_seed,
@@ -114,7 +114,7 @@ class SPHINCS_Plus_WOTS_Test final : public Text_Based_Test {
 
          // The WOTS+ PK is hashed like for creating a leaf.
          result.test_bin_eq("WOTS+ public key from signature",
-                            hashes->T<Botan::SphincsTreeNode>(pk_addr_pk_from_sig, wots_pk_from_sig),
+                            hashes->T<Botan::SlhDsaTreeNode>(pk_addr_pk_from_sig, wots_pk_from_sig),
                             hashed_pk_ref);
 
          return result;

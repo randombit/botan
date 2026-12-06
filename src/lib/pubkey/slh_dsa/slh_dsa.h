@@ -200,7 +200,7 @@ class BOTAN_PUBLIC_API(3, 1) SLH_DSA_Parameters final {
       /**
        * @returns the byte length of an SLH-DSA signature
        */
-      uint32_t signature_bytes() const { return m_sp_sig_bytes; }
+      uint32_t signature_bytes() const { return m_sig_bytes; }
 
       /**
        * @returns the byte length of an SLH-DSA signature
@@ -262,7 +262,7 @@ class BOTAN_PUBLIC_API(3, 1) SLH_DSA_Parameters final {
       uint32_t m_wots_checksum_bytes;
       uint32_t m_fors_message_bytes;
       uint32_t m_fors_sig_bytes;
-      uint32_t m_sp_sig_bytes;
+      uint32_t m_sig_bytes;
       uint32_t m_xmss_tree_height;
       uint32_t m_xmss_sig_bytes;
       uint32_t m_ht_sig_bytes;
@@ -272,8 +272,8 @@ class BOTAN_PUBLIC_API(3, 1) SLH_DSA_Parameters final {
       uint32_t m_h_msg_digest_bytes;
 };
 
-class SphincsPlus_PublicKeyInternal;
-class SphincsPlus_PrivateKeyInternal;
+class SLH_DSA_PublicKeyInternal;
+class SLH_DSA_PrivateKeyInternal;
 
 /**
  * @brief An SLH-DSA (or SPHINCS+ Round 3.1) public key.
@@ -317,7 +317,7 @@ class BOTAN_PUBLIC_API(3, 1) SLH_DSA_PublicKey : public virtual Public_Key {
    protected:
       SLH_DSA_PublicKey() = default;
 
-      std::shared_ptr<const SphincsPlus_PublicKeyInternal> m_public;  // NOLINT(*non-private-member-variable*)
+      std::shared_ptr<const SLH_DSA_PublicKeyInternal> m_public;  // NOLINT(*non-private-member-variable*)
 };
 
 BOTAN_DIAGNOSTIC_PUSH
@@ -370,7 +370,7 @@ class BOTAN_PUBLIC_API(3, 1) SLH_DSA_PrivateKey final : public virtual SLH_DSA_P
          RandomNumberGenerator& rng, const PK_Signature_Options_Reader& options) const override;
 
    private:
-      std::shared_ptr<const SphincsPlus_PrivateKeyInternal> m_private;
+      std::shared_ptr<const SLH_DSA_PrivateKeyInternal> m_private;
 };
 
 BOTAN_DIAGNOSTIC_POP

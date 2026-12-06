@@ -15,7 +15,7 @@
 
 namespace Botan {
 
-enum class Sphincs_Address_Type : uint32_t /* NOLINT(*-enum-size) */ {
+enum class SLH_DSA_Address_Type : uint32_t /* NOLINT(*-enum-size) */ {
    WotsHash = 0,
    WotsPublicKeyCompression = 1,
    HashTree = 2,
@@ -29,7 +29,7 @@ enum class Sphincs_Address_Type : uint32_t /* NOLINT(*-enum-size) */ {
  * Representation of a SLH-DSA hash function address as specified in
  * FIPS 205, Section 4.2
  */
-class BOTAN_TEST_API Sphincs_Address final {
+class BOTAN_TEST_API SLH_DSA_Address final {
    private:
       // Offsets of the address fields in the address array. Counted in 32-bit words.
       static constexpr size_t layer_offset = 0;
@@ -42,22 +42,22 @@ class BOTAN_TEST_API Sphincs_Address final {
       static constexpr size_t tree_index_offset = hash_offset;
 
    public:
-      using enum Sphincs_Address_Type;
+      using enum SLH_DSA_Address_Type;
 
-      explicit Sphincs_Address(Sphincs_Address_Type type) : m_address{} { set_type(type); }
+      explicit SLH_DSA_Address(SLH_DSA_Address_Type type) : m_address{} { set_type(type); }
 
-      explicit Sphincs_Address(std::array<uint32_t, 8> address) : m_address{} {
+      explicit SLH_DSA_Address(std::array<uint32_t, 8> address) : m_address{} {
          std::copy(address.begin(), address.end(), m_address.begin());
       }
 
       /* Setter member functions as specified in FIPS 205, Section 4.3 */
 
-      Sphincs_Address& set_layer_address(HypertreeLayerIndex layer) {
+      SLH_DSA_Address& set_layer_address(HypertreeLayerIndex layer) {
          m_address[layer_offset] = layer.get();
          return *this;
       }
 
-      Sphincs_Address& set_tree_address(XmssTreeIndexInLayer tree) {
+      SLH_DSA_Address& set_tree_address(XmssTreeIndexInLayer tree) {
          m_address[tree_offset + 0] = 0;  // not required by all current instances
          m_address[tree_offset + 1] = static_cast<uint32_t>(tree.get() >> 32);
          m_address[tree_offset + 2] = static_cast<uint32_t>(tree.get());
@@ -68,39 +68,39 @@ class BOTAN_TEST_API Sphincs_Address final {
        * Sets the type without clearing the other fields (contrary to the specs setTypeAndClear).
        * This adaption is used for optimization purposes.
        */
-      Sphincs_Address& set_type(Sphincs_Address_Type type) {
+      SLH_DSA_Address& set_type(SLH_DSA_Address_Type type) {
          m_address[type_offset] = static_cast<uint32_t>(type);
          return *this;
       }
 
-      Sphincs_Address& set_keypair_address(TreeNodeIndex keypair) {
+      SLH_DSA_Address& set_keypair_address(TreeNodeIndex keypair) {
          m_address[keypair_offset] = keypair.get();
          return *this;
       }
 
-      Sphincs_Address& set_chain_address(WotsChainIndex chain) {
+      SLH_DSA_Address& set_chain_address(WotsChainIndex chain) {
          m_address[chain_offset] = chain.get();
          return *this;
       }
 
-      Sphincs_Address& set_tree_height(TreeLayerIndex tree_height) {
+      SLH_DSA_Address& set_tree_height(TreeLayerIndex tree_height) {
          m_address[tree_height_offset] = tree_height.get();
          return *this;
       }
 
-      Sphincs_Address& set_hash_address(WotsHashIndex hash) {
+      SLH_DSA_Address& set_hash_address(WotsHashIndex hash) {
          m_address[hash_offset] = hash.get();
          return *this;
       }
 
-      Sphincs_Address& set_tree_index(TreeNodeIndex tree_index) {
+      SLH_DSA_Address& set_tree_index(TreeNodeIndex tree_index) {
          m_address[tree_index_offset] = tree_index.get();
          return *this;
       }
 
       /* Custom helper member functions */
 
-      Sphincs_Address& copy_subtree_from(const Sphincs_Address& other) {
+      SLH_DSA_Address& copy_subtree_from(const SLH_DSA_Address& other) {
          m_address[layer_offset] = other.m_address[layer_offset];
          m_address[tree_offset + 0] = other.m_address[tree_offset + 0];
          m_address[tree_offset + 1] = other.m_address[tree_offset + 1];
@@ -109,13 +109,13 @@ class BOTAN_TEST_API Sphincs_Address final {
          return *this;
       }
 
-      static Sphincs_Address as_subtree_from(const Sphincs_Address& other) {
-         auto result = Sphincs_Address({0, 0, 0, 0, 0, 0, 0, 0});
+      static SLH_DSA_Address as_subtree_from(const SLH_DSA_Address& other) {
+         auto result = SLH_DSA_Address({0, 0, 0, 0, 0, 0, 0, 0});
          result.copy_subtree_from(other);
          return result;
       }
 
-      Sphincs_Address& copy_keypair_from(const Sphincs_Address other) {
+      SLH_DSA_Address& copy_keypair_from(const SLH_DSA_Address other) {
          m_address[layer_offset] = other.m_address[layer_offset];
          m_address[tree_offset + 0] = other.m_address[tree_offset + 0];
          m_address[tree_offset + 1] = other.m_address[tree_offset + 1];
@@ -125,13 +125,13 @@ class BOTAN_TEST_API Sphincs_Address final {
          return *this;
       }
 
-      static Sphincs_Address as_keypair_from(const Sphincs_Address& other) {
-         Sphincs_Address result({0, 0, 0, 0, 0, 0, 0, 0});
+      static SLH_DSA_Address as_keypair_from(const SLH_DSA_Address& other) {
+         SLH_DSA_Address result({0, 0, 0, 0, 0, 0, 0, 0});
          result.copy_keypair_from(other);
          return result;
       }
 
-      Sphincs_Address_Type get_type() const { return Sphincs_Address_Type(m_address[type_offset]); }
+      SLH_DSA_Address_Type get_type() const { return SLH_DSA_Address_Type(m_address[type_offset]); }
 
       std::array<uint8_t, 32> to_bytes() const {
          std::array<uint8_t, sizeof(m_address)> result{};
