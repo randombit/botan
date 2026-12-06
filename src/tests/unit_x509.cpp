@@ -1801,6 +1801,7 @@ Test::Result test_valid_constraints(const Botan::Private_Key& key, const std::st
    } else if(pk_algo == "DSA" || pk_algo == "ECDSA" || pk_algo == "ECGDSA" || pk_algo == "ECKCDSA" ||
              pk_algo == "GOST-34.10" || pk_algo == "Dilithium" || pk_algo == "ML-DSA" || pk_algo == "SLH-DSA" ||
              pk_algo == "HSS-LMS") {
+      // TODO(Botan4) remove "Dilithium" when Dilithium R3 is dropped
       // these are signature algorithms only
       result.test_is_false("all constraints not permitted", all.compatible_with(key));
 
@@ -2576,6 +2577,7 @@ std::vector<std::string> get_sig_paddings(const std::string& sig_algo, const std
    } else if(sig_algo == "Ed25519" || sig_algo == "Ed448") {
       return {"Pure"};
    } else if(sig_algo == "Dilithium" || sig_algo == "ML-DSA") {
+      // TODO(Botan4) remove "Dilithium" when Dilithium R3 is dropped
       return {"Randomized"};
    } else if(sig_algo == "HSS-LMS") {
       return {""};
@@ -2643,6 +2645,7 @@ class X509_Cert_Unit_Tests final : public Test {
 
          auto& rng = this->rng();
 
+         // TODO(Botan4) remove "Dilithium" when Dilithium R3 is dropped
          const std::string sig_algos[]{"RSA",
                                        "DSA",
                                        "ECDSA",
@@ -2670,6 +2673,7 @@ class X509_Cert_Unit_Tests final : public Test {
             if(algo == "Ed448") {
                hash = "SHAKE-256(912)";
             }
+            // TODO(Botan4) remove "Dilithium" when Dilithium R3 is dropped
             if(algo == "Dilithium" || algo == "ML-DSA") {
                hash = "SHAKE-256(512)";
             }
