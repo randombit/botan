@@ -17,36 +17,36 @@
 namespace Botan {
 
 namespace {
-uint32_t public_key_hash_size(DilithiumMode mode) {
+uint32_t public_key_hash_size(ML_DSA_Mode mode) {
    switch(mode.mode()) {
-      case DilithiumMode::ML_DSA_4x4:
-      case DilithiumMode::ML_DSA_6x5:
-      case DilithiumMode::ML_DSA_8x7:
+      case ML_DSA_Mode::ML_DSA_4x4:
+      case ML_DSA_Mode::ML_DSA_6x5:
+      case ML_DSA_Mode::ML_DSA_8x7:
          return 64;
-      case DilithiumMode::Dilithium4x4:
-      case DilithiumMode::Dilithium4x4_AES:
-      case DilithiumMode::Dilithium6x5:
-      case DilithiumMode::Dilithium6x5_AES:
-      case DilithiumMode::Dilithium8x7:
-      case DilithiumMode::Dilithium8x7_AES:
+      case ML_DSA_Mode::Dilithium4x4:
+      case ML_DSA_Mode::Dilithium4x4_AES:
+      case ML_DSA_Mode::Dilithium6x5:
+      case ML_DSA_Mode::Dilithium6x5_AES:
+      case ML_DSA_Mode::Dilithium8x7:
+      case ML_DSA_Mode::Dilithium8x7_AES:
          return 32;
    }
    BOTAN_ASSERT_UNREACHABLE();
 }
 
-uint32_t commitment_hash_full_size(DilithiumMode mode) {
+uint32_t commitment_hash_full_size(ML_DSA_Mode mode) {
    switch(mode.mode()) {
-      case DilithiumMode::Dilithium4x4:
-      case DilithiumMode::Dilithium4x4_AES:
-      case DilithiumMode::Dilithium6x5:
-      case DilithiumMode::Dilithium6x5_AES:
-      case DilithiumMode::Dilithium8x7:
-      case DilithiumMode::Dilithium8x7_AES:
-      case DilithiumMode::ML_DSA_4x4:
+      case ML_DSA_Mode::Dilithium4x4:
+      case ML_DSA_Mode::Dilithium4x4_AES:
+      case ML_DSA_Mode::Dilithium6x5:
+      case ML_DSA_Mode::Dilithium6x5_AES:
+      case ML_DSA_Mode::Dilithium8x7:
+      case ML_DSA_Mode::Dilithium8x7_AES:
+      case ML_DSA_Mode::ML_DSA_4x4:
          return 32;
-      case DilithiumMode::ML_DSA_6x5:
+      case ML_DSA_Mode::ML_DSA_6x5:
          return 48;
-      case DilithiumMode::ML_DSA_8x7:
+      case ML_DSA_Mode::ML_DSA_8x7:
          return 64;
    }
    BOTAN_ASSERT_UNREACHABLE();
@@ -56,14 +56,14 @@ uint32_t commitment_hash_full_size(DilithiumMode mode) {
 
 DilithiumConstants::~DilithiumConstants() = default;
 
-DilithiumConstants::DilithiumConstants(DilithiumMode mode) :
+DilithiumConstants::DilithiumConstants(ML_DSA_Mode mode) :
       m_mode(mode),
       m_public_key_hash_bytes(public_key_hash_size(m_mode)),
       m_commitment_hash_full_bytes(commitment_hash_full_size(m_mode)) {
    switch(m_mode.mode()) {
-      case Botan::DilithiumMode::Dilithium4x4:
-      case Botan::DilithiumMode::Dilithium4x4_AES:
-      case Botan::DilithiumMode::ML_DSA_4x4:
+      case Botan::ML_DSA_Mode::Dilithium4x4:
+      case Botan::ML_DSA_Mode::Dilithium4x4_AES:
+      case Botan::ML_DSA_Mode::ML_DSA_4x4:
          m_tau = DilithiumTau::_39;
          m_lambda = DilithiumLambda::_128;
          m_gamma1 = DilithiumGamma1::ToThe17th;
@@ -74,9 +74,9 @@ DilithiumConstants::DilithiumConstants(DilithiumMode mode) :
          m_beta = DilithiumBeta::_78;
          m_omega = DilithiumOmega::_80;
          break;
-      case Botan::DilithiumMode::Dilithium6x5:
-      case Botan::DilithiumMode::Dilithium6x5_AES:
-      case Botan::DilithiumMode::ML_DSA_6x5:
+      case Botan::ML_DSA_Mode::Dilithium6x5:
+      case Botan::ML_DSA_Mode::Dilithium6x5_AES:
+      case Botan::ML_DSA_Mode::ML_DSA_6x5:
          m_tau = DilithiumTau::_49;
          m_lambda = DilithiumLambda::_192;
          m_gamma1 = DilithiumGamma1::ToThe19th;
@@ -87,9 +87,9 @@ DilithiumConstants::DilithiumConstants(DilithiumMode mode) :
          m_beta = DilithiumBeta::_196;
          m_omega = DilithiumOmega::_55;
          break;
-      case Botan::DilithiumMode::Dilithium8x7:
-      case Botan::DilithiumMode::Dilithium8x7_AES:
-      case Botan::DilithiumMode::ML_DSA_8x7:
+      case Botan::ML_DSA_Mode::Dilithium8x7:
+      case Botan::ML_DSA_Mode::Dilithium8x7_AES:
+      case Botan::ML_DSA_Mode::ML_DSA_8x7:
          m_tau = DilithiumTau::_60;
          m_lambda = DilithiumLambda::_256;
          m_gamma1 = DilithiumGamma1::ToThe19th;

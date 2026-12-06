@@ -13,7 +13,7 @@
 * Botan is released under the Simplified BSD License (see license.txt)
 */
 
-#include <botan/dilithium.h>
+#include <botan/ml_dsa.h>
 
 #include <botan/exceptn.h>
 #include <botan/pk_options_readers.h>
@@ -33,39 +33,39 @@
 namespace Botan {
 namespace {
 
-DilithiumMode::Mode dilithium_mode_from_string(std::string_view str) {
+ML_DSA_Mode::Mode dilithium_mode_from_string(std::string_view str) {
    if(str == "Dilithium-4x4-r3") {
-      return DilithiumMode::Dilithium4x4;
+      return ML_DSA_Mode::Dilithium4x4;
    }
    if(str == "Dilithium-4x4-AES-r3") {
-      return DilithiumMode::Dilithium4x4_AES;
+      return ML_DSA_Mode::Dilithium4x4_AES;
    }
    if(str == "Dilithium-6x5-r3") {
-      return DilithiumMode::Dilithium6x5;
+      return ML_DSA_Mode::Dilithium6x5;
    }
    if(str == "Dilithium-6x5-AES-r3") {
-      return DilithiumMode::Dilithium6x5_AES;
+      return ML_DSA_Mode::Dilithium6x5_AES;
    }
    if(str == "Dilithium-8x7-r3") {
-      return DilithiumMode::Dilithium8x7;
+      return ML_DSA_Mode::Dilithium8x7;
    }
    if(str == "Dilithium-8x7-AES-r3") {
-      return DilithiumMode::Dilithium8x7_AES;
+      return ML_DSA_Mode::Dilithium8x7_AES;
    }
    if(str == "ML-DSA-4x4") {
-      return DilithiumMode::ML_DSA_4x4;
+      return ML_DSA_Mode::ML_DSA_4x4;
    }
    if(str == "ML-DSA-6x5") {
-      return DilithiumMode::ML_DSA_6x5;
+      return ML_DSA_Mode::ML_DSA_6x5;
    }
    if(str == "ML-DSA-8x7") {
-      return DilithiumMode::ML_DSA_8x7;
+      return ML_DSA_Mode::ML_DSA_8x7;
    }
 
    throw Invalid_Argument(fmt("'{}' is not a valid Dilithium mode name", str));
 }
 
-DilithiumMode::Mode dilithium_mode_from_oid(const OID& oid) {
+ML_DSA_Mode::Mode dilithium_mode_from_oid(const OID& oid) {
    if(const auto name = oid.registered_name()) {
       return dilithium_mode_from_string(*name);
    }
@@ -75,52 +75,52 @@ DilithiumMode::Mode dilithium_mode_from_oid(const OID& oid) {
 
 }  // namespace
 
-DilithiumMode::DilithiumMode(const OID& oid) : m_mode(dilithium_mode_from_oid(oid)) {}
+ML_DSA_Mode::ML_DSA_Mode(const OID& oid) : m_mode(dilithium_mode_from_oid(oid)) {}
 
-DilithiumMode::DilithiumMode(std::string_view str) : m_mode(dilithium_mode_from_string(str)) {}
+ML_DSA_Mode::ML_DSA_Mode(std::string_view str) : m_mode(dilithium_mode_from_string(str)) {}
 
-OID DilithiumMode::object_identifier() const {
+OID ML_DSA_Mode::object_identifier() const {
    return OID::from_string(to_string());
 }
 
-std::string DilithiumMode::to_string() const {
+std::string ML_DSA_Mode::to_string() const {
    switch(m_mode) {
-      case DilithiumMode::Dilithium4x4:
+      case ML_DSA_Mode::Dilithium4x4:
          return "Dilithium-4x4-r3";
-      case DilithiumMode::Dilithium4x4_AES:
+      case ML_DSA_Mode::Dilithium4x4_AES:
          return "Dilithium-4x4-AES-r3";
-      case DilithiumMode::Dilithium6x5:
+      case ML_DSA_Mode::Dilithium6x5:
          return "Dilithium-6x5-r3";
-      case DilithiumMode::Dilithium6x5_AES:
+      case ML_DSA_Mode::Dilithium6x5_AES:
          return "Dilithium-6x5-AES-r3";
-      case DilithiumMode::Dilithium8x7:
+      case ML_DSA_Mode::Dilithium8x7:
          return "Dilithium-8x7-r3";
-      case DilithiumMode::Dilithium8x7_AES:
+      case ML_DSA_Mode::Dilithium8x7_AES:
          return "Dilithium-8x7-AES-r3";
-      case DilithiumMode::ML_DSA_4x4:
+      case ML_DSA_Mode::ML_DSA_4x4:
          return "ML-DSA-4x4";
-      case DilithiumMode::ML_DSA_6x5:
+      case ML_DSA_Mode::ML_DSA_6x5:
          return "ML-DSA-6x5";
-      case DilithiumMode::ML_DSA_8x7:
+      case ML_DSA_Mode::ML_DSA_8x7:
          return "ML-DSA-8x7";
    }
 
    BOTAN_ASSERT_UNREACHABLE();
 }
 
-bool DilithiumMode::is_aes() const {
+bool ML_DSA_Mode::is_aes() const {
    return m_mode == Dilithium4x4_AES || m_mode == Dilithium6x5_AES || m_mode == Dilithium8x7_AES;
 }
 
-bool DilithiumMode::is_modern() const {
+bool ML_DSA_Mode::is_modern() const {
    return !is_aes();
 }
 
-bool DilithiumMode::is_ml_dsa() const {
+bool ML_DSA_Mode::is_ml_dsa() const {
    return m_mode == ML_DSA_4x4 || m_mode == ML_DSA_6x5 || m_mode == ML_DSA_8x7;
 }
 
-bool DilithiumMode::is_available() const {
+bool ML_DSA_Mode::is_available() const {
 #if defined(BOTAN_HAS_DILITHIUM_AES)
    if(is_dilithium_round3() && is_aes()) {
       return true;
@@ -136,7 +136,7 @@ bool DilithiumMode::is_available() const {
 
 namespace {
 
-void validate_dilithium_options(const PK_Signature_Options_Reader& options, const DilithiumMode& mode) {
+void validate_dilithium_options(const PK_Signature_Options_Reader& options, const ML_DSA_Mode& mode) {
    /*
    * The "salt" is the randomness drawn during hedged signing. Its size is fixed
    * by the scheme, so the option is accepted only if it names that size:
@@ -372,22 +372,22 @@ class Dilithium_Verification_Operation final : public PK_Ops::Verification {
       std::unique_ptr<DilithiumMessageHash> m_h;
 };
 
-Dilithium_PublicKey::Dilithium_PublicKey(const AlgorithmIdentifier& alg_id, std::span<const uint8_t> pk) :
-      Dilithium_PublicKey(pk, DilithiumMode(alg_id.oid())) {
+ML_DSA_PublicKey::ML_DSA_PublicKey(const AlgorithmIdentifier& alg_id, std::span<const uint8_t> pk) :
+      ML_DSA_PublicKey(pk, ML_DSA_Mode(alg_id.oid())) {
    // The parameter set is identified by the OID; no parameters are defined.
    if(!alg_id.parameters_are_empty()) {
       throw Decoding_Error("Unexpected parameters for ML-DSA/Dilithium public key");
    }
 }
 
-Dilithium_PublicKey::Dilithium_PublicKey(std::span<const uint8_t> pk, DilithiumMode m) {
+ML_DSA_PublicKey::ML_DSA_PublicKey(std::span<const uint8_t> pk, ML_DSA_Mode m) {
    DilithiumConstants mode(m);
    BOTAN_ARG_CHECK(mode.mode().is_available(), "Dilithium/ML-DSA mode is not available in this build");
 
    m_public = Dilithium_PublicKeyInternal::decode(std::move(mode), StrongSpan<const DilithiumSerializedPublicKey>(pk));
 }
 
-std::string Dilithium_PublicKey::algo_name() const {
+std::string ML_DSA_PublicKey::algo_name() const {
    // Note: For Dilithium we made the blunder to return the OID's human readable
    //       name, e.g. "Dilithium-4x4-AES". This is inconsistent with the other
    //       public key algorithms which return the generic name only.
@@ -399,33 +399,33 @@ std::string Dilithium_PublicKey::algo_name() const {
    return (m_public->mode().is_ml_dsa()) ? std::string("ML-DSA") : m_public->mode().mode().to_string();
 }
 
-AlgorithmIdentifier Dilithium_PublicKey::algorithm_identifier() const {
+AlgorithmIdentifier ML_DSA_PublicKey::algorithm_identifier() const {
    return AlgorithmIdentifier(object_identifier(), AlgorithmIdentifier::USE_EMPTY_PARAM);
 }
 
-OID Dilithium_PublicKey::object_identifier() const {
+OID ML_DSA_PublicKey::object_identifier() const {
    return m_public->mode().mode().object_identifier();
 }
 
-size_t Dilithium_PublicKey::key_length() const {
+size_t ML_DSA_PublicKey::key_length() const {
    return m_public->mode().canonical_parameter_set_identifier();
 }
 
-size_t Dilithium_PublicKey::estimated_strength() const {
+size_t ML_DSA_PublicKey::estimated_strength() const {
    return m_public->mode().lambda();
 }
 
-std::vector<uint8_t> Dilithium_PublicKey::raw_public_key_bits() const {
+std::vector<uint8_t> ML_DSA_PublicKey::raw_public_key_bits() const {
    return m_public->raw_pk().get();
 }
 
-std::vector<uint8_t> Dilithium_PublicKey::public_key_bits() const {
+std::vector<uint8_t> ML_DSA_PublicKey::public_key_bits() const {
    // Currently, there isn't a finalized definition of an ASN.1 structure for
    // Dilithium aka ML-DSA public keys. Therefore, we return the raw public key bits.
    return raw_public_key_bits();
 }
 
-bool Dilithium_PublicKey::check_key(RandomNumberGenerator& /*rng*/, bool /*strong*/) const {
+bool ML_DSA_PublicKey::check_key(RandomNumberGenerator& /*rng*/, bool /*strong*/) const {
    // The public key consists of (rho, t1). Length validation is performed in
    // the constructor, and t1 coefficients are decoded via SimpleBitUnpack
    // (FIPS 204 Algorithm 18) into a power-of-2 range that exactly covers all
@@ -435,11 +435,11 @@ bool Dilithium_PublicKey::check_key(RandomNumberGenerator& /*rng*/, bool /*stron
    return true;
 }
 
-std::unique_ptr<Private_Key> Dilithium_PublicKey::generate_another(RandomNumberGenerator& rng) const {
-   return std::make_unique<Dilithium_PrivateKey>(rng, m_public->mode().mode());
+std::unique_ptr<Private_Key> ML_DSA_PublicKey::generate_another(RandomNumberGenerator& rng) const {
+   return std::make_unique<ML_DSA_PrivateKey>(rng, m_public->mode().mode());
 }
 
-std::unique_ptr<PK_Ops::Verification> Dilithium_PublicKey::_create_verification_op(
+std::unique_ptr<PK_Ops::Verification> ML_DSA_PublicKey::_create_verification_op(
    const PK_Signature_Options_Reader& options) const {
    validate_dilithium_options(options, m_public->mode().mode());
 
@@ -448,8 +448,8 @@ std::unique_ptr<PK_Ops::Verification> Dilithium_PublicKey::_create_verification_
    return std::make_unique<Dilithium_Verification_Operation>(m_public, options);
 }
 
-std::unique_ptr<PK_Ops::Verification> Dilithium_PublicKey::create_x509_verification_op(
-   const AlgorithmIdentifier& alg_id, std::string_view provider) const {
+std::unique_ptr<PK_Ops::Verification> ML_DSA_PublicKey::create_x509_verification_op(const AlgorithmIdentifier& alg_id,
+                                                                                    std::string_view provider) const {
    if(provider.empty() || provider == "base") {
       if(alg_id != this->algorithm_identifier()) {
          throw Decoding_Error("Unexpected AlgorithmIdentifier for Dilithium X.509 signature");
@@ -470,7 +470,7 @@ std::unique_ptr<PK_Ops::Verification> Dilithium_PublicKey::create_x509_verificat
  * The calculation of (t1, t0) is done in a separate function, as it is also
  * needed for the decoding of a private key.
  */
-Dilithium_PrivateKey::Dilithium_PrivateKey(RandomNumberGenerator& rng, DilithiumMode m) {
+ML_DSA_PrivateKey::ML_DSA_PrivateKey(RandomNumberGenerator& rng, ML_DSA_Mode m) {
    DilithiumConstants mode(m);
    BOTAN_ARG_CHECK(mode.mode().is_available(), "Dilithium/ML-DSA mode is not available in this build");
    m_private_key_format = mode.is_ml_dsa() ? MlPrivateKeyFormat::Seed : MlPrivateKeyFormat::Expanded;
@@ -478,15 +478,15 @@ Dilithium_PrivateKey::Dilithium_PrivateKey(RandomNumberGenerator& rng, Dilithium
       rng.random_vec<DilithiumSeedRandomness>(DilithiumConstants::SEED_RANDOMNESS_BYTES), std::move(mode));
 }
 
-Dilithium_PrivateKey::Dilithium_PrivateKey(const AlgorithmIdentifier& alg_id, std::span<const uint8_t> sk) :
-      Dilithium_PrivateKey(sk, DilithiumMode(alg_id.oid())) {
+ML_DSA_PrivateKey::ML_DSA_PrivateKey(const AlgorithmIdentifier& alg_id, std::span<const uint8_t> sk) :
+      ML_DSA_PrivateKey(sk, ML_DSA_Mode(alg_id.oid())) {
    // The parameter set is identified by the OID; no parameters are defined.
    if(!alg_id.parameters_are_empty()) {
       throw Decoding_Error("Unexpected parameters for ML-DSA/Dilithium private key");
    }
 }
 
-Dilithium_PrivateKey::Dilithium_PrivateKey(std::span<const uint8_t> sk, DilithiumMode m) {
+ML_DSA_PrivateKey::ML_DSA_PrivateKey(std::span<const uint8_t> sk, ML_DSA_Mode m) {
    DilithiumConstants mode(m);
    const auto& codec = mode.keypair_codec();
    auto decoded = codec.decode_keypair(sk, std::move(mode));
@@ -495,11 +495,11 @@ Dilithium_PrivateKey::Dilithium_PrivateKey(std::span<const uint8_t> sk, Dilithiu
    m_private_key_format = decoded.format;
 }
 
-MlPrivateKeyFormat Dilithium_PrivateKey::private_key_format() const {
+MlPrivateKeyFormat ML_DSA_PrivateKey::private_key_format() const {
    return m_private_key_format;
 }
 
-secure_vector<uint8_t> Dilithium_PrivateKey::formatted_raw_private_key_bits(MlPrivateKeyFormat format) const {
+secure_vector<uint8_t> ML_DSA_PrivateKey::formatted_raw_private_key_bits(MlPrivateKeyFormat format) const {
    switch(format) {
       case MlPrivateKeyFormat::Seed: {
          if(is_dilithium_round3()) {
@@ -520,19 +520,19 @@ secure_vector<uint8_t> Dilithium_PrivateKey::formatted_raw_private_key_bits(MlPr
    BOTAN_ASSERT_UNREACHABLE();
 }
 
-secure_vector<uint8_t> Dilithium_PrivateKey::formatted_private_key_bits(MlPrivateKeyFormat format) const {
+secure_vector<uint8_t> ML_DSA_PrivateKey::formatted_private_key_bits(MlPrivateKeyFormat format) const {
    return m_private->mode().keypair_codec().encode_keypair({m_public, m_private}, format);
 }
 
-bool Dilithium_PrivateKey::is_ml_dsa() const {
+bool ML_DSA_PrivateKey::is_ml_dsa() const {
    return m_private->mode().is_ml_dsa();
 }
 
-bool Dilithium_PrivateKey::is_dilithium_round3() const {
+bool ML_DSA_PrivateKey::is_dilithium_round3() const {
    return !m_private->mode().is_ml_dsa();
 }
 
-std::unique_ptr<PK_Ops::Signature> Dilithium_PrivateKey::_create_signature_op(
+std::unique_ptr<PK_Ops::Signature> ML_DSA_PrivateKey::_create_signature_op(
    RandomNumberGenerator& rng, const PK_Signature_Options_Reader& options) const {
    BOTAN_UNUSED(rng);
 
@@ -541,8 +541,8 @@ std::unique_ptr<PK_Ops::Signature> Dilithium_PrivateKey::_create_signature_op(
    return std::make_unique<Dilithium_Signature_Operation>(DilithiumInternalKeypair{m_public, m_private}, options);
 }
 
-bool Dilithium_PrivateKey::check_key(RandomNumberGenerator& rng, bool strong) const {
-   if(!Dilithium_PublicKey::check_key(rng, strong)) {
+bool ML_DSA_PrivateKey::check_key(RandomNumberGenerator& rng, bool strong) const {
+   if(!ML_DSA_PublicKey::check_key(rng, strong)) {
       return false;
    }
 
@@ -553,7 +553,7 @@ bool Dilithium_PrivateKey::check_key(RandomNumberGenerator& rng, bool strong) co
    return true;
 }
 
-std::unique_ptr<Public_Key> Dilithium_PrivateKey::public_key() const {
-   return std::make_unique<Dilithium_PublicKey>(*this);
+std::unique_ptr<Public_Key> ML_DSA_PrivateKey::public_key() const {
+   return std::make_unique<ML_DSA_PublicKey>(*this);
 }
 }  // namespace Botan

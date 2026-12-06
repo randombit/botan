@@ -29,7 +29,7 @@ struct DilithiumDecodedKeypair {
 
 class Dilithium_Keypair_Codec /* NOLINT(*-special-member-functions) */ {
    public:
-      static std::unique_ptr<Dilithium_Keypair_Codec> create(DilithiumMode mode);
+      static std::unique_ptr<Dilithium_Keypair_Codec> create(ML_DSA_Mode mode);
 
       virtual ~Dilithium_Keypair_Codec() = default;
 

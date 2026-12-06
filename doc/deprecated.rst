@@ -252,6 +252,12 @@ release, or where a backwards incompatible change is expected.
   ``Kyber_PrivateKey`` are deprecated. Use ``ML_KEM_Mode``, ``ML_KEM_PublicKey``
   and ``ML_KEM_PrivateKey`` from ``ml_kem.h``, which are the same types.
 
+- The header ``dilithium.h`` and the names ``DilithiumMode``,
+  ``Dilithium_PublicKey`` and ``Dilithium_PrivateKey`` are deprecated. Use
+  ``ML_DSA_Mode``, ``ML_DSA_PublicKey`` and ``ML_DSA_PrivateKey`` from
+  ``ml_dsa.h``, which are the same types. ``ML_DSA_Mode::is_dilithium_round3``
+  and ``ML_DSA_PrivateKey::is_dilithium_round3`` are deprecated as well.
+
 - Implicit conversion of a private key into a public key. Currently
   ``Private_Key`` derives from ``Public_Key`` (and likewise for each of the
   algorithm specific classes, eg ``RSA_PrivateKey`` derives from

@@ -11,7 +11,7 @@
 #ifndef BOTAN_ML_DSA_SYMMETRIC_PRIMITIVES_H_
 #define BOTAN_ML_DSA_SYMMETRIC_PRIMITIVES_H_
 
-#include <botan/dilithium.h>
+#include <botan/ml_dsa.h>
 #include <botan/xof.h>
 #include <botan/internal/ml_dsa_types.h>
 
@@ -255,7 +255,7 @@ class Dilithium_Symmetric_Primitives_Base {
    private:
       size_t m_commitment_hash_length_bytes;
       size_t m_public_key_hash_bytes;
-      DilithiumMode m_mode;
+      ML_DSA_Mode m_mode;
 
       std::unique_ptr<DilithiumXOF> m_xof_adapter;
 };

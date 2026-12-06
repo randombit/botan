@@ -12,7 +12,7 @@
 #ifndef BOTAN_ML_DSA_CONSTANTS_H_
 #define BOTAN_ML_DSA_CONSTANTS_H_
 
-#include <botan/dilithium.h>
+#include <botan/ml_dsa.h>
 
 namespace Botan {
 
@@ -88,7 +88,7 @@ class DilithiumConstants final {
 
       // NOLINTEND(*-use-enum-class)
 
-      explicit DilithiumConstants(DilithiumMode dimension);
+      explicit DilithiumConstants(ML_DSA_Mode dimension);
       ~DilithiumConstants();
 
       DilithiumConstants(const DilithiumConstants& other) : DilithiumConstants(other.m_mode) {}
@@ -159,7 +159,7 @@ class DilithiumConstants final {
 
       /// @}
 
-      DilithiumMode mode() const { return m_mode; }
+      ML_DSA_Mode mode() const { return m_mode; }
 
       /// @returns one of {44, 65, 87}
       size_t canonical_parameter_set_identifier() const { return k() * 10 + l(); }
@@ -169,7 +169,7 @@ class DilithiumConstants final {
       Dilithium_Keypair_Codec& keypair_codec() const { return *m_keypair_codec; }
 
    private:
-      DilithiumMode m_mode;
+      ML_DSA_Mode m_mode;
 
       DilithiumTau m_tau;
       DilithiumLambda m_lambda;

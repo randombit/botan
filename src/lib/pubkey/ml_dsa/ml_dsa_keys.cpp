@@ -17,7 +17,7 @@
 
 namespace Botan {
 
-std::unique_ptr<Dilithium_Keypair_Codec> Dilithium_Keypair_Codec::create(DilithiumMode mode) {
+std::unique_ptr<Dilithium_Keypair_Codec> Dilithium_Keypair_Codec::create(ML_DSA_Mode mode) {
    if(mode.is_ml_dsa()) {
       return std::make_unique<ML_DSA_Expanding_Keypair_Codec>();
    }
