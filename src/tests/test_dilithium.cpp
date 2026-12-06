@@ -20,9 +20,9 @@
    #include <botan/ber_dec.h>
    #include <botan/data_src.h>
    #include <botan/der_enc.h>
-   #include <botan/dilithium.h>
    #include <botan/hash.h>
    #include <botan/hex.h>
+   #include <botan/ml_dsa.h>
    #include <botan/module_lattice_keys.h>
    #include <botan/pem.h>
    #include <botan/pk_algs.h>
@@ -66,7 +66,7 @@ class Dilithium_KAT_Tests : public Text_Based_Test {
 
          auto dilithium_test_rng = std::make_unique<CTR_DRBG_AES256>(ref_seed);
 
-         const Botan::Dilithium_PrivateKey priv_key(*dilithium_test_rng, DerivedT::mode);
+         const Botan::ML_DSA_PrivateKey priv_key(*dilithium_test_rng, DerivedT::mode);
 
          const auto sk_bytes = priv_key.is_ml_dsa() ? priv_key.raw_private_key_bits() : priv_key.private_key_bits();
          result.test_bin_eq("generated expected private key hash", sha3_256->process(sk_bytes), ref_sk_hash);
@@ -82,7 +82,7 @@ class Dilithium_KAT_Tests : public Text_Based_Test {
             result.test_bin_eq("generated expected signature", signature, ref_sig);
          }
 
-         const Botan::Dilithium_PublicKey pub_key(priv_key.public_key_bits(), DerivedT::mode);
+         const Botan::ML_DSA_PublicKey pub_key(priv_key.public_key_bits(), DerivedT::mode);
          auto verifier = Botan::PK_Verifier(pub_key, Botan::PK_Signature_Options());
          verifier.update(ref_msg.data(), ref_msg.size());
          result.test_is_true("signature verifies", verifier.check_signature(signature.data(), signature.size()));
@@ -104,7 +104,7 @@ class Dilithium_KAT_Tests : public Text_Based_Test {
       class DILITHIUM##m##rand final : public Dilithium_KAT_Tests<DILITHIUM##m##rand> {  \
          public:                                                                         \
             constexpr static auto test_vector = "pubkey/dilithium_" #m "_" #rand ".vec"; \
-            constexpr static auto mode = Botan::DilithiumMode::Dilithium##m;             \
+            constexpr static auto mode = Botan::ML_DSA_Mode::Dilithium##m;               \
             constexpr static auto sign_param = #rand;                                    \
       };                                                                                 \
       BOTAN_REGISTER_TEST("pubkey", "dilithium_kat_" #m "_" #rand, DILITHIUM##m##rand)
@@ -114,7 +114,7 @@ class Dilithium_KAT_Tests : public Text_Based_Test {
       class ML_DSA##m##rand final : public Dilithium_KAT_Tests<ML_DSA##m##rand> {     \
          public:                                                                      \
             constexpr static auto test_vector = "pubkey/ml-dsa-" #m "_" #rand ".vec"; \
-            constexpr static auto mode = Botan::DilithiumMode::ML_DSA_##m;            \
+            constexpr static auto mode = Botan::ML_DSA_Mode::ML_DSA_##m;              \
             constexpr static auto sign_param = #rand;                                 \
       };                                                                              \
       BOTAN_REGISTER_TEST("pubkey", "ml-dsa_kat_" #m "_" #rand, ML_DSA##m##rand)
@@ -149,7 +149,7 @@ REGISTER_ML_DSA_KAT_TEST(8x7, Randomized);
 class DilithiumRoundtripTests final : public Test {
    public:
       static Test::Result run_roundtrip(
-         const char* test_name, Botan::DilithiumMode mode, bool randomized, size_t strength, size_t psid) {
+         const char* test_name, Botan::ML_DSA_Mode mode, bool randomized, size_t strength, size_t psid) {
          Test::Result result(test_name);
          if(!mode.is_available()) {
             result.note_missing(mode.to_string());
@@ -173,8 +173,8 @@ class DilithiumRoundtripTests final : public Test {
          const std::string msg = "The quick brown fox jumps over the lazy dog.";
          const std::vector<uint8_t> msgvec(msg.data(), msg.data() + msg.size());
 
-         const Botan::Dilithium_PrivateKey priv_key(*rng, mode);
-         const Botan::Dilithium_PublicKey& pub_key = priv_key;
+         const Botan::ML_DSA_PrivateKey priv_key(*rng, mode);
+         const Botan::ML_DSA_PublicKey& pub_key = priv_key;
 
          result.test_sz_eq("key strength", priv_key.estimated_strength(), strength);
          result.test_sz_eq("key length", priv_key.key_length(), psid);
@@ -186,8 +186,8 @@ class DilithiumRoundtripTests final : public Test {
          const auto priv_key_encoded = priv_key.private_key_bits();
          const auto pub_key_encoded = priv_key.public_key_bits();
 
-         const Botan::Dilithium_PrivateKey priv_key_decoded(priv_key_encoded, mode);
-         const Botan::Dilithium_PublicKey pub_key_decoded(pub_key_encoded, mode);
+         const Botan::ML_DSA_PrivateKey priv_key_decoded(priv_key_encoded, mode);
+         const Botan::ML_DSA_PublicKey pub_key_decoded(pub_key_encoded, mode);
 
          const auto sig_after_codec = sign(priv_key_decoded, msgvec);
 
@@ -234,24 +234,24 @@ class DilithiumRoundtripTests final : public Test {
 
       std::vector<Test::Result> run() override {
          return {
-            run_roundtrip("Dilithium_4x4_Common", Botan::DilithiumMode::Dilithium4x4, false, 128, 44),
-            run_roundtrip("Dilithium_6x5_Common", Botan::DilithiumMode::Dilithium6x5, false, 192, 65),
-            run_roundtrip("Dilithium_8x7_Common", Botan::DilithiumMode::Dilithium8x7, false, 256, 87),
-            run_roundtrip("Dilithium_4x4_Common_Randomized", Botan::DilithiumMode::Dilithium4x4, true, 128, 44),
-            run_roundtrip("Dilithium_6x5_Common_Randomized", Botan::DilithiumMode::Dilithium6x5, true, 192, 65),
-            run_roundtrip("Dilithium_8x7_Common_Randomized", Botan::DilithiumMode::Dilithium8x7, true, 256, 87),
-            run_roundtrip("Dilithium_4x4_AES", Botan::DilithiumMode::Dilithium4x4_AES, false, 128, 44),
-            run_roundtrip("Dilithium_6x5_AES", Botan::DilithiumMode::Dilithium6x5_AES, false, 192, 65),
-            run_roundtrip("Dilithium_8x7_AES", Botan::DilithiumMode::Dilithium8x7_AES, false, 256, 87),
-            run_roundtrip("Dilithium_4x4_AES_Randomized", Botan::DilithiumMode::Dilithium4x4_AES, true, 128, 44),
-            run_roundtrip("Dilithium_6x5_AES_Randomized", Botan::DilithiumMode::Dilithium6x5_AES, true, 192, 65),
-            run_roundtrip("Dilithium_8x7_AES_Randomized", Botan::DilithiumMode::Dilithium8x7_AES, true, 256, 87),
-            run_roundtrip("ML-DSA_4x4", Botan::DilithiumMode::ML_DSA_4x4, false, 128, 44),
-            run_roundtrip("ML-DSA_6x5", Botan::DilithiumMode::ML_DSA_6x5, false, 192, 65),
-            run_roundtrip("ML-DSA_8x7", Botan::DilithiumMode::ML_DSA_8x7, false, 256, 87),
-            run_roundtrip("ML-DSA_4x4_Randomized", Botan::DilithiumMode::ML_DSA_4x4, true, 128, 44),
-            run_roundtrip("ML-DSA_6x5_Randomized", Botan::DilithiumMode::ML_DSA_6x5, true, 192, 65),
-            run_roundtrip("ML-DSA_8x7_Randomized", Botan::DilithiumMode::ML_DSA_8x7, true, 256, 87),
+            run_roundtrip("Dilithium_4x4_Common", Botan::ML_DSA_Mode::Dilithium4x4, false, 128, 44),
+            run_roundtrip("Dilithium_6x5_Common", Botan::ML_DSA_Mode::Dilithium6x5, false, 192, 65),
+            run_roundtrip("Dilithium_8x7_Common", Botan::ML_DSA_Mode::Dilithium8x7, false, 256, 87),
+            run_roundtrip("Dilithium_4x4_Common_Randomized", Botan::ML_DSA_Mode::Dilithium4x4, true, 128, 44),
+            run_roundtrip("Dilithium_6x5_Common_Randomized", Botan::ML_DSA_Mode::Dilithium6x5, true, 192, 65),
+            run_roundtrip("Dilithium_8x7_Common_Randomized", Botan::ML_DSA_Mode::Dilithium8x7, true, 256, 87),
+            run_roundtrip("Dilithium_4x4_AES", Botan::ML_DSA_Mode::Dilithium4x4_AES, false, 128, 44),
+            run_roundtrip("Dilithium_6x5_AES", Botan::ML_DSA_Mode::Dilithium6x5_AES, false, 192, 65),
+            run_roundtrip("Dilithium_8x7_AES", Botan::ML_DSA_Mode::Dilithium8x7_AES, false, 256, 87),
+            run_roundtrip("Dilithium_4x4_AES_Randomized", Botan::ML_DSA_Mode::Dilithium4x4_AES, true, 128, 44),
+            run_roundtrip("Dilithium_6x5_AES_Randomized", Botan::ML_DSA_Mode::Dilithium6x5_AES, true, 192, 65),
+            run_roundtrip("Dilithium_8x7_AES_Randomized", Botan::ML_DSA_Mode::Dilithium8x7_AES, true, 256, 87),
+            run_roundtrip("ML-DSA_4x4", Botan::ML_DSA_Mode::ML_DSA_4x4, false, 128, 44),
+            run_roundtrip("ML-DSA_6x5", Botan::ML_DSA_Mode::ML_DSA_6x5, false, 192, 65),
+            run_roundtrip("ML-DSA_8x7", Botan::ML_DSA_Mode::ML_DSA_8x7, false, 256, 87),
+            run_roundtrip("ML-DSA_4x4_Randomized", Botan::ML_DSA_Mode::ML_DSA_4x4, true, 128, 44),
+            run_roundtrip("ML-DSA_6x5_Randomized", Botan::ML_DSA_Mode::ML_DSA_6x5, true, 192, 65),
+            run_roundtrip("ML-DSA_8x7_Randomized", Botan::ML_DSA_Mode::ML_DSA_8x7, true, 256, 87),
          };
       }
 };
@@ -335,7 +335,7 @@ class Dilithium_Keygen_Tests final : public PK_Key_Generation_Test {
          std::vector<std::string> available_instances;
 
          for(const auto& mode : all_instances) {
-            if(Botan::DilithiumMode(mode).is_available()) {
+            if(Botan::ML_DSA_Mode(mode).is_available()) {
                available_instances.push_back(mode);
             }
          }
@@ -355,7 +355,7 @@ class Dilithium_Keygen_Tests final : public PK_Key_Generation_Test {
       std::unique_ptr<Botan::Public_Key> public_key_from_raw(std::string_view keygen_params,
                                                              std::string_view /* provider */,
                                                              std::span<const uint8_t> raw_pk) const override {
-         return std::make_unique<Botan::Dilithium_PublicKey>(raw_pk, Botan::DilithiumMode(keygen_params));
+         return std::make_unique<Botan::ML_DSA_PublicKey>(raw_pk, Botan::ML_DSA_Mode(keygen_params));
       }
 };
 
@@ -408,7 +408,7 @@ class MLDSA_Context_Tests final : public Test {
    private:
       static Test::Result test_ml_dsa_context() {
          Test::Result result("ML-DSA signature context");
-         const auto mode = Botan::DilithiumMode(Botan::DilithiumMode::ML_DSA_4x4);
+         const auto mode = Botan::ML_DSA_Mode(Botan::ML_DSA_Mode::ML_DSA_4x4);
          if(!mode.is_available()) {
             result.note_missing(mode.to_string());
             return result;
@@ -418,7 +418,7 @@ class MLDSA_Context_Tests final : public Test {
          const std::string msg = "The quick brown fox jumps over the lazy dog.";
          const std::vector<uint8_t> msgvec(msg.data(), msg.data() + msg.size());
 
-         const Botan::Dilithium_PrivateKey priv_key(*rng, mode);
+         const Botan::ML_DSA_PrivateKey priv_key(*rng, mode);
          const auto pub_key = priv_key.public_key();
 
          auto sign = [&](const Botan::PK_Signature_Options& options) {
@@ -470,13 +470,13 @@ class MLDSA_Context_Tests final : public Test {
 
       static Test::Result test_round3_rejects_context() {
          Test::Result result("Dilithium round 3 signature context");
-         const auto mode = Botan::DilithiumMode(Botan::DilithiumMode::Dilithium4x4);
+         const auto mode = Botan::ML_DSA_Mode(Botan::ML_DSA_Mode::Dilithium4x4);
          if(!mode.is_available()) {
             result.note_missing(mode.to_string());
             return result;
          }
          auto rng = Test::new_rng("Dilithium round 3 signature context");
-         const Botan::Dilithium_PrivateKey priv_key(*rng, mode);
+         const Botan::ML_DSA_PrivateKey priv_key(*rng, mode);
          const auto pub_key = priv_key.public_key();
 
          result.test_throws<Botan::Invalid_Argument>("round 3 rejects a context when signing", [&] {
@@ -505,14 +505,14 @@ class Dilithium_Key_Validation_Tests final : public Test {
       static Test::Result round3_expanded_private_key() {
          Test::Result result("Dilithium round 3 expanded private key validation");
 
-         const Botan::DilithiumMode mode(Botan::DilithiumMode::Dilithium6x5);
+         const Botan::ML_DSA_Mode mode(Botan::ML_DSA_Mode::Dilithium6x5);
          if(!mode.is_available()) {
             result.note_missing(mode.to_string());
             return result;
          }
 
          auto rng = Test::new_rng(__func__);
-         const Botan::Dilithium_PrivateKey sk(*rng, mode);
+         const Botan::ML_DSA_PrivateKey sk(*rng, mode);
          const auto sk_bits = sk.private_key_bits();
          const auto pk_bits = sk.public_key_bits();
 
@@ -525,7 +525,7 @@ class Dilithium_Key_Validation_Tests final : public Test {
          result.test_sz_eq("private key length", sk_bits.size(), t0_offset + 6 * 416);
 
          {
-            const Botan::Dilithium_PrivateKey loaded(sk_bits, mode);
+            const Botan::ML_DSA_PrivateKey loaded(sk_bits, mode);
             result.test_is_true("valid key passes weak check", loaded.check_key(*rng, false));
             result.test_is_true("valid key passes strong check", loaded.check_key(*rng, true));
          }
@@ -535,41 +535,41 @@ class Dilithium_Key_Validation_Tests final : public Test {
          result.test_throws<Botan::Decoding_Error>("corrupted first byte of t0", [&] {
             auto corrupted = sk_bits;
             corrupted[t0_offset] ^= 0x01;
-            Botan::Dilithium_PrivateKey(corrupted, mode);
+            Botan::ML_DSA_PrivateKey(corrupted, mode);
          });
 
          result.test_throws<Botan::Decoding_Error>("corrupted last byte of t0", [&] {
             auto corrupted = sk_bits;
             corrupted.back() ^= 0x80;
-            Botan::Dilithium_PrivateKey(corrupted, mode);
+            Botan::ML_DSA_PrivateKey(corrupted, mode);
          });
 
          result.test_throws<Botan::Decoding_Error>("corrupted tr", [&] {
             auto corrupted = sk_bits;
             corrupted[tr_offset] ^= 0x01;
-            Botan::Dilithium_PrivateKey(corrupted, mode);
+            Botan::ML_DSA_PrivateKey(corrupted, mode);
          });
 
          result.test_throws<Botan::Decoding_Error>("out of range s1 coefficient", [&] {
             auto corrupted = sk_bits;
             corrupted[s1_offset] = 0xFF;  // eta = 4 uses 4 bits per coefficient; 0xF is out of range
-            Botan::Dilithium_PrivateKey(corrupted, mode);
+            Botan::ML_DSA_PrivateKey(corrupted, mode);
          });
 
          result.test_throws<Botan::Decoding_Error>("truncated private key", [&] {
             auto truncated = sk_bits;
             truncated.pop_back();
-            Botan::Dilithium_PrivateKey(truncated, mode);
+            Botan::ML_DSA_PrivateKey(truncated, mode);
          });
 
          result.test_throws<Botan::Decoding_Error>("truncated public key", [&] {
             auto truncated = pk_bits;
             truncated.pop_back();
-            Botan::Dilithium_PublicKey(truncated, mode);
+            Botan::ML_DSA_PublicKey(truncated, mode);
          });
 
          result.test_throws<Botan::Decoding_Error>("empty public key",
-                                                   [&] { Botan::Dilithium_PublicKey(std::vector<uint8_t>(), mode); });
+                                                   [&] { Botan::ML_DSA_PublicKey(std::vector<uint8_t>(), mode); });
 
          return result;
       }
@@ -577,7 +577,7 @@ class Dilithium_Key_Validation_Tests final : public Test {
       static Test::Result ml_dsa_seed() {
          Test::Result result("ML-DSA private key seed validation");
 
-         const Botan::DilithiumMode mode(Botan::DilithiumMode::ML_DSA_6x5);
+         const Botan::ML_DSA_Mode mode(Botan::ML_DSA_Mode::ML_DSA_6x5);
          if(!mode.is_available()) {
             result.note_missing(mode.to_string());
             return result;
@@ -585,7 +585,7 @@ class Dilithium_Key_Validation_Tests final : public Test {
 
          for(const size_t len : {size_t(0), size_t(31), size_t(33), size_t(64)}) {
             result.test_throws<Botan::Decoding_Error>("seed of " + std::to_string(len) + " bytes", [&] {
-               Botan::Dilithium_PrivateKey(std::vector<uint8_t>(len), mode);
+               Botan::ML_DSA_PrivateKey(std::vector<uint8_t>(len), mode);
             });
          }
 
@@ -607,7 +607,7 @@ BOTAN_REGISTER_TEST("pubkey", "dilithium_key_validation", Dilithium_Key_Validati
  */
 class Dilithium_Privkey_Format_Tests final : public Test {
    public:
-      static Test::Result run_ml_dsa(const char* test_name, Botan::DilithiumMode mode) {
+      static Test::Result run_ml_dsa(const char* test_name, Botan::ML_DSA_Mode mode) {
          Test::Result result(test_name);
          if(!mode.is_available()) {
             result.note_missing(mode.to_string());
@@ -616,7 +616,7 @@ class Dilithium_Privkey_Format_Tests final : public Test {
          using Botan::MlPrivateKeyFormat;
          auto rng = Test::new_rng(test_name);
 
-         const Botan::Dilithium_PrivateKey priv_key(*rng, mode);
+         const Botan::ML_DSA_PrivateKey priv_key(*rng, mode);
          const Botan::Private_Key* generic_key = &priv_key;
          result.test_not_null("ML-DSA key is an ML private key",
                               dynamic_cast<const Botan::Module_Lattice_PrivateKey*>(generic_key));
@@ -641,7 +641,7 @@ class Dilithium_Privkey_Format_Tests final : public Test {
 
          for(const auto format : {MlPrivateKeyFormat::Seed, MlPrivateKeyFormat::Expanded, MlPrivateKeyFormat::Both}) {
             const auto encoded = priv_key.formatted_private_key_bits(format);
-            const Botan::Dilithium_PrivateKey decoded(encoded, mode);
+            const Botan::ML_DSA_PrivateKey decoded(encoded, mode);
             result.test_enum_eq("format is retained on decoding", decoded.private_key_format(), format);
             result.test_bin_eq("decoded key re-encodes identically", decoded.private_key_bits(), encoded);
             result.test_bin_eq(
@@ -661,8 +661,8 @@ class Dilithium_Privkey_Format_Tests final : public Test {
             return encoded;
          };
          const auto reject_ber = [&](const char* description, const Botan::secure_vector<uint8_t>& encoded) {
-            result.test_throws<Botan::Decoding_Error>(
-               description, [&] { const Botan::Dilithium_PrivateKey decoded(encoded, mode); });
+            result.test_throws<Botan::Decoding_Error>(description,
+                                                      [&] { const Botan::ML_DSA_PrivateKey decoded(encoded, mode); });
          };
 
          reject_ber("seed with nonminimal length rejected",
@@ -709,7 +709,7 @@ class Dilithium_Privkey_Format_Tests final : public Test {
                     encode_both(encoded_seed, constructed_string(encoded_expanded)));
 
          const auto raw_expanded = priv_key.formatted_raw_private_key_bits(MlPrivateKeyFormat::Expanded);
-         const Botan::Dilithium_PrivateKey from_raw_expanded(raw_expanded, mode);
+         const Botan::ML_DSA_PrivateKey from_raw_expanded(raw_expanded, mode);
          result.test_enum_eq("raw expanded key is decoded as Expanded",
                              from_raw_expanded.private_key_format(),
                              MlPrivateKeyFormat::Expanded);
@@ -726,7 +726,7 @@ class Dilithium_Privkey_Format_Tests final : public Test {
                                                       [&] { from_raw_expanded.formatted_private_key_bits(format); });
          }
 
-         const Botan::Dilithium_PrivateKey from_raw_seed(seed, mode);
+         const Botan::ML_DSA_PrivateKey from_raw_seed(seed, mode);
          result.test_enum_eq(
             "raw seed is decoded as Seed", from_raw_seed.private_key_format(), MlPrivateKeyFormat::Seed);
          result.test_bin_eq("private_key_bits() of a Seed key",
@@ -743,7 +743,7 @@ class Dilithium_Privkey_Format_Tests final : public Test {
          return result;
       }
 
-      static Test::Result run_round3(const char* test_name, Botan::DilithiumMode mode) {
+      static Test::Result run_round3(const char* test_name, Botan::ML_DSA_Mode mode) {
          Test::Result result(test_name);
          if(!mode.is_available()) {
             result.note_missing(mode.to_string());
@@ -752,7 +752,7 @@ class Dilithium_Privkey_Format_Tests final : public Test {
          using Botan::MlPrivateKeyFormat;
          auto rng = Test::new_rng(test_name);
 
-         const Botan::Dilithium_PrivateKey priv_key(*rng, mode);
+         const Botan::ML_DSA_PrivateKey priv_key(*rng, mode);
          result.test_enum_eq(
             "Dilithium round 3 key has format Expanded", priv_key.private_key_format(), MlPrivateKeyFormat::Expanded);
          const auto expanded = priv_key.private_key_bits();
@@ -769,7 +769,7 @@ class Dilithium_Privkey_Format_Tests final : public Test {
             result.test_throws<Botan::Encoding_Error>("round 3 key supports only Expanded",
                                                       [&] { priv_key.formatted_private_key_bits(format); });
          }
-         const Botan::Dilithium_PrivateKey decoded(expanded, mode);
+         const Botan::ML_DSA_PrivateKey decoded(expanded, mode);
          result.test_enum_eq(
             "decoded round 3 key has format Expanded", decoded.private_key_format(), MlPrivateKeyFormat::Expanded);
          result.test_bin_eq("decoded round 3 key re-encodes identically", decoded.private_key_bits(), expanded);
@@ -779,15 +779,15 @@ class Dilithium_Privkey_Format_Tests final : public Test {
 
       std::vector<Test::Result> run() override {
          return {
-            run_ml_dsa("ML-DSA_4x4_formats", Botan::DilithiumMode::ML_DSA_4x4),
-            run_ml_dsa("ML-DSA_6x5_formats", Botan::DilithiumMode::ML_DSA_6x5),
-            run_ml_dsa("ML-DSA_8x7_formats", Botan::DilithiumMode::ML_DSA_8x7),
-            run_round3("Dilithium_4x4_formats", Botan::DilithiumMode::Dilithium4x4),
-            run_round3("Dilithium_6x5_formats", Botan::DilithiumMode::Dilithium6x5),
-            run_round3("Dilithium_8x7_formats", Botan::DilithiumMode::Dilithium8x7),
-            run_round3("Dilithium_4x4_AES_formats", Botan::DilithiumMode::Dilithium4x4_AES),
-            run_round3("Dilithium_6x5_AES_formats", Botan::DilithiumMode::Dilithium6x5_AES),
-            run_round3("Dilithium_8x7_AES_formats", Botan::DilithiumMode::Dilithium8x7_AES),
+            run_ml_dsa("ML-DSA_4x4_formats", Botan::ML_DSA_Mode::ML_DSA_4x4),
+            run_ml_dsa("ML-DSA_6x5_formats", Botan::ML_DSA_Mode::ML_DSA_6x5),
+            run_ml_dsa("ML-DSA_8x7_formats", Botan::ML_DSA_Mode::ML_DSA_8x7),
+            run_round3("Dilithium_4x4_formats", Botan::ML_DSA_Mode::Dilithium4x4),
+            run_round3("Dilithium_6x5_formats", Botan::ML_DSA_Mode::Dilithium6x5),
+            run_round3("Dilithium_8x7_formats", Botan::ML_DSA_Mode::Dilithium8x7),
+            run_round3("Dilithium_4x4_AES_formats", Botan::ML_DSA_Mode::Dilithium4x4_AES),
+            run_round3("Dilithium_6x5_AES_formats", Botan::ML_DSA_Mode::Dilithium6x5_AES),
+            run_round3("Dilithium_8x7_AES_formats", Botan::ML_DSA_Mode::Dilithium8x7_AES),
          };
       }
 };
@@ -956,12 +956,12 @@ class MLDSA_Privkey_Tests : public Test {
 
          // Legacy raw encodings (not RFC 9881 conforming) must still be accepted
          // and are re-encoded in the corresponding RFC 9881 format.
-         for(const auto& [algo_name, mode] : {std::pair{"ML-DSA-4x4", Botan::DilithiumMode::ML_DSA_4x4},
-                                              std::pair{"ML-DSA-6x5", Botan::DilithiumMode::ML_DSA_6x5},
-                                              std::pair{"ML-DSA-8x7", Botan::DilithiumMode::ML_DSA_8x7}}) {
+         for(const auto& [algo_name, mode] : {std::pair{"ML-DSA-4x4", Botan::ML_DSA_Mode::ML_DSA_4x4},
+                                              std::pair{"ML-DSA-6x5", Botan::ML_DSA_Mode::ML_DSA_6x5},
+                                              std::pair{"ML-DSA-8x7", Botan::ML_DSA_Mode::ML_DSA_8x7}}) {
             Test::Result result(std::string("ML-DSA legacy raw private key encodings ") + algo_name);
 
-            const Botan::Dilithium_PrivateKey from_raw_seed(rfc_seed, mode);
+            const Botan::ML_DSA_PrivateKey from_raw_seed(rfc_seed, mode);
             result.test_enum_eq(
                "raw seed is decoded as Seed", from_raw_seed.private_key_format(), MlPrivateKeyFormat::Seed);
             result.test_bin_eq("raw seed re-encodes as RFC 9881 seed format",
@@ -969,7 +969,7 @@ class MLDSA_Privkey_Tests : public Test {
                                rfc_private_key_bits(algo_name, MlPrivateKeyFormat::Seed));
 
             const auto raw_expanded = from_raw_seed.formatted_raw_private_key_bits(MlPrivateKeyFormat::Expanded);
-            const Botan::Dilithium_PrivateKey from_raw_expanded(raw_expanded, mode);
+            const Botan::ML_DSA_PrivateKey from_raw_expanded(raw_expanded, mode);
             result.test_enum_eq("raw expanded key is decoded as Expanded",
                                 from_raw_expanded.private_key_format(),
                                 MlPrivateKeyFormat::Expanded);
