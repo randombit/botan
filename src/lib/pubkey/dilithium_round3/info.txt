@@ -1,3 +1,5 @@
+# TODO(Botan4) remove this module when Dilithium R3 is dropped
+
 <defines>
 DILITHIUM_ROUND3 -> 20240916
 </defines>

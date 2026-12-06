@@ -34,6 +34,7 @@ namespace Botan {
 namespace {
 
 ML_DSA_Mode::Mode ml_dsa_mode_from_string(std::string_view str) {
+   // TODO(Botan4) remove the Dilithium names when Dilithium R3 is dropped
    if(str == "Dilithium-4x4-r3") {
       return ML_DSA_Mode::Dilithium4x4;
    }
@@ -85,6 +86,7 @@ OID ML_DSA_Mode::object_identifier() const {
 
 std::string ML_DSA_Mode::to_string() const {
    switch(m_mode) {
+      // TODO(Botan4) remove the Dilithium cases when Dilithium R3 is dropped
       case ML_DSA_Mode::Dilithium4x4:
          return "Dilithium-4x4-r3";
       case ML_DSA_Mode::Dilithium4x4_AES:
@@ -108,6 +110,7 @@ std::string ML_DSA_Mode::to_string() const {
    BOTAN_ASSERT_UNREACHABLE();
 }
 
+// TODO(Botan4) remove is_aes and is_modern when Dilithium R3 is dropped
 bool ML_DSA_Mode::is_aes() const {
    return m_mode == Dilithium4x4_AES || m_mode == Dilithium6x5_AES || m_mode == Dilithium8x7_AES;
 }
@@ -121,6 +124,7 @@ bool ML_DSA_Mode::is_ml_dsa() const {
 }
 
 bool ML_DSA_Mode::is_available() const {
+   // TODO(Botan4) remove the Dilithium checks when Dilithium R3 is dropped
 #if defined(BOTAN_HAS_DILITHIUM_AES)
    if(is_dilithium_round3() && is_aes()) {
       return true;
@@ -147,6 +151,7 @@ void validate_ml_dsa_options(const PK_Signature_Options_Reader& options, const M
       BOTAN_ARG_CHECK(!options.using_deterministic_signature(),
                       "Dilithium cannot support a salt while also being deterministic");
 
+      // TODO(Botan4) always use OPTIONAL_RANDOMNESS_BYTES when Dilithium R3 is dropped
       const size_t randomness_bytes =
          mode.is_ml_dsa() ? MlDsaConstants::OPTIONAL_RANDOMNESS_BYTES : MlDsaConstants::SEED_RHOPRIME_BYTES;
 
@@ -161,6 +166,7 @@ void validate_ml_dsa_options(const PK_Signature_Options_Reader& options, const M
    * Dilithium round 3 has no such feature.
    */
    if(const auto& ctx = options.context()) {
+      // TODO(Botan4) remove this check when Dilithium R3 is dropped
       BOTAN_ARG_CHECK(mode.is_ml_dsa(), "Dilithium round 3 does not support a signature context");
       BOTAN_ARG_CHECK(ctx->size() <= 255, "ML-DSA context must not exceed 255 bytes");
    }
@@ -341,6 +347,7 @@ class ML_DSA_Verification_Operation final : public PK_Ops::Verification {
          auto [ch, z, h] = std::move(signature.value());
 
          // This check was removed from the final version of ML-DSA
+         // TODO(Botan4) remove this when Dilithium R3 is dropped
          if(!mode.is_ml_dsa() && h.hamming_weight() > mode.omega()) {
             return false;
          }
@@ -392,10 +399,9 @@ std::string ML_DSA_PublicKey::algo_name() const {
    //       name, e.g. "Dilithium-4x4-AES". This is inconsistent with the other
    //       public key algorithms which return the generic name only.
    //
-   // TODO(Botan4): Fix the inconsistency described above, also considering that
-   //               there might be other code locations that identify Dilithium
-   //               by std::string::starts_with("Dilithium-").
-   //               (Above assumes that Dilithium won't be removed entirely!)
+   // TODO(Botan4) always return "ML-DSA" when Dilithium R3 is dropped, and
+   //              remove the code locations that identify Dilithium by
+   //              std::string::starts_with("Dilithium-")
    return (m_public->mode().is_ml_dsa()) ? std::string("ML-DSA") : m_public->mode().mode().to_string();
 }
 
@@ -473,6 +479,7 @@ std::unique_ptr<PK_Ops::Verification> ML_DSA_PublicKey::create_x509_verification
 ML_DSA_PrivateKey::ML_DSA_PrivateKey(RandomNumberGenerator& rng, ML_DSA_Mode m) {
    MlDsaConstants mode(m);
    BOTAN_ARG_CHECK(mode.mode().is_available(), "Dilithium/ML-DSA mode is not available in this build");
+   // TODO(Botan4) always default to MlPrivateKeyFormat::Seed when Dilithium R3 is dropped
    m_private_key_format = mode.is_ml_dsa() ? MlPrivateKeyFormat::Seed : MlPrivateKeyFormat::Expanded;
    std::tie(m_public, m_private) = ML_DSA_Algos::expand_keypair(
       rng.random_vec<MlDsaSeedRandomness>(MlDsaConstants::SEED_RANDOMNESS_BYTES), std::move(mode));
@@ -502,6 +509,7 @@ MlPrivateKeyFormat ML_DSA_PrivateKey::private_key_format() const {
 secure_vector<uint8_t> ML_DSA_PrivateKey::formatted_raw_private_key_bits(MlPrivateKeyFormat format) const {
    switch(format) {
       case MlPrivateKeyFormat::Seed: {
+         // TODO(Botan4) remove this check when Dilithium R3 is dropped
          if(is_dilithium_round3()) {
             throw Encoding_Error("Dilithium round 3 private keys only support the expanded format");
          }
@@ -528,6 +536,7 @@ bool ML_DSA_PrivateKey::is_ml_dsa() const {
    return m_private->mode().is_ml_dsa();
 }
 
+// TODO(Botan4) remove this when Dilithium R3 is dropped
 bool ML_DSA_PrivateKey::is_dilithium_round3() const {
    return !m_private->mode().is_ml_dsa();
 }

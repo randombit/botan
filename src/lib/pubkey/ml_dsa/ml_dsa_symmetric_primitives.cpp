@@ -14,6 +14,7 @@
 #include <botan/internal/fmt.h>
 #include <botan/internal/ml_dsa_impl.h>
 
+// TODO(Botan4) remove these when Dilithium R3 is dropped
 #if defined(BOTAN_HAS_DILITHIUM)
    #include <botan/internal/dilithium_round3.h>
 #endif
@@ -26,6 +27,7 @@ namespace Botan {
 
 namespace {
 
+// TODO(Botan4) remove this and MlDsaXOF::XOF256_batch_context when Dilithium R3 is dropped
 class Scalar_Batch_XOF final : public MlDsaBatchXOF {
    public:
       Scalar_Batch_XOF(const MlDsaXOF& xof, std::span<const uint8_t> seed) :
@@ -75,6 +77,7 @@ std::unique_ptr<ML_DSA_Symmetric_Primitives_Base> ML_DSA_Symmetric_Primitives_Ba
       return std::make_unique<ML_DSA_Symmetric_Primitives>(mode);
    }
 
+   // TODO(Botan4) remove the rest of this function when Dilithium R3 is dropped
 #if defined(BOTAN_HAS_DILITHIUM)
    if(mode.is_modern() && !mode.is_ml_dsa()) {
       return std::make_unique<Dilithium_Symmetric_Primitives>(mode);

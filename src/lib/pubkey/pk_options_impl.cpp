@@ -25,6 +25,7 @@ PK_Signature_Options parse_legacy_sig_options(const Public_Key& key, std::string
 
    const std::string algo = key.algo_name();
 
+   // TODO(Botan4) remove "Dilithium" when Dilithium R3 is dropped
    if(algo.starts_with("Dilithium") || algo.starts_with("ML-DSA") || algo == "SLH-DSA" || algo == "SPHINCS+") {
       if(!params.empty() && params != "Randomized" && params != "Deterministic" && params != "Pure") {
          throw Invalid_Argument(fmt("Unexpected parameters '{}' for signing with {}", params, algo));

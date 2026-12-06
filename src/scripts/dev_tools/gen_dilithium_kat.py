@@ -11,6 +11,8 @@
 #
 # Botan is released under the Simplified BSD License (see license.txt)
 #
+# TODO(Botan4) remove this script when Dilithium R3 is dropped
+#
 
 import binascii
 import hashlib

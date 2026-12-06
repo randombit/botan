@@ -22,6 +22,7 @@ namespace Botan {
 class BOTAN_PUBLIC_API(3, 0) ML_DSA_Mode final {
    public:
       enum Mode : uint8_t /* NOLINT(*-use-enum-class) */ {
+         // TODO(Botan4) remove all Dilithium* values when Dilithium R3 is dropped
          Dilithium4x4 BOTAN_DEPRECATED("Dilithium R3 is deprecated - use ML-DSA") = 1,
          Dilithium4x4_AES BOTAN_DEPRECATED("Dilithium AES mode is deprecated"),
          Dilithium6x5 BOTAN_DEPRECATED("Dilithium R3 is deprecated - use ML-DSA"),
@@ -43,9 +44,11 @@ class BOTAN_PUBLIC_API(3, 0) ML_DSA_Mode final {
       OID object_identifier() const;
       std::string to_string() const;
 
+      // TODO(Botan4) remove is_aes and is_modern when Dilithium R3 is dropped
       BOTAN_DEPRECATED("Dilithium AES mode is deprecated") bool is_aes() const;
       BOTAN_DEPRECATED("Dilithium AES mode is deprecated") bool is_modern() const;
 
+      // TODO(Botan4) deprecate this, as it is always true, when Dilithium R3 is dropped
       bool is_ml_dsa() const;
 
       // TODO(Botan4) remove this when Dilithium R3 is dropped
@@ -180,6 +183,7 @@ class BOTAN_PUBLIC_API(3, 0) ML_DSA_PrivateKey final : public virtual ML_DSA_Pub
       std::unique_ptr<PK_Ops::Signature> _create_signature_op(
          RandomNumberGenerator& rng, const PK_Signature_Options_Reader& options) const override;
 
+      // TODO(Botan4) deprecate this, as it is always true, when Dilithium R3 is dropped
       bool is_ml_dsa() const;
 
       // TODO(Botan4) remove this when Dilithium R3 is dropped

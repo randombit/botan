@@ -27,6 +27,7 @@ struct MlDsaDecodedKeypair {
       MlPrivateKeyFormat format;
 };
 
+// TODO(Botan4) merge this into ML_DSA_Expanding_Keypair_Codec when Dilithium R3 is dropped
 class ML_DSA_Keypair_Codec /* NOLINT(*-special-member-functions) */ {
    public:
       static std::unique_ptr<ML_DSA_Keypair_Codec> create(ML_DSA_Mode mode);

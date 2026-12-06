@@ -17,6 +17,7 @@
 namespace Botan {
 
 namespace {
+// TODO(Botan4) remove this when Dilithium R3 is dropped
 uint32_t public_key_hash_size(ML_DSA_Mode mode) {
    switch(mode.mode()) {
       case ML_DSA_Mode::ML_DSA_4x4:
@@ -35,6 +36,7 @@ uint32_t public_key_hash_size(ML_DSA_Mode mode) {
 }
 
 uint32_t commitment_hash_full_size(ML_DSA_Mode mode) {
+   // TODO(Botan4) remove the Dilithium cases when Dilithium R3 is dropped
    switch(mode.mode()) {
       case ML_DSA_Mode::Dilithium4x4:
       case ML_DSA_Mode::Dilithium4x4_AES:
@@ -60,6 +62,7 @@ MlDsaConstants::MlDsaConstants(ML_DSA_Mode mode) :
       m_mode(mode),
       m_public_key_hash_bytes(public_key_hash_size(m_mode)),
       m_commitment_hash_full_bytes(commitment_hash_full_size(m_mode)) {
+   // TODO(Botan4) remove the Dilithium cases when Dilithium R3 is dropped
    switch(m_mode.mode()) {
       case Botan::ML_DSA_Mode::Dilithium4x4:
       case Botan::ML_DSA_Mode::Dilithium4x4_AES:

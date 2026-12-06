@@ -25,6 +25,7 @@ class RandomNumberGenerator;
  *
  * Namely: mu = H(tr || M)
  */
+// TODO(Botan4) merge this into ML_DSA_MessageHash when Dilithium R3 is dropped
 class ML_DSA_MessageHash_Base /* NOLINT(*-special-member-functions) */ {
    public:
       explicit ML_DSA_MessageHash_Base(MlDsaHashedPublicKey tr, std::span<const uint8_t> user_context = {});
@@ -95,6 +96,7 @@ class MlDsaBatchXOF /* NOLINT(*-special-member-functions) */ {
 * was not standardized in the FIPS 204; ML-DSA always uses SHAKE. Once we decide
 * to remove the AES variant, this can be removed.
 */
+// TODO(Botan4) remove this and use SHAKE directly when Dilithium R3 is dropped
 class MlDsaXOF /* NOLINT(*-special-member-functions) */ {
    public:
       virtual ~MlDsaXOF() = default;
@@ -139,9 +141,10 @@ class MlDsaXOF /* NOLINT(*-special-member-functions) */ {
 };
 
 /**
-* Adapter class that uses polymorphy to distinguish
-* Dilithium "common" from Dilithium "AES" modes.
+* Adapter class that uses polymorphy to distinguish ML-DSA from the
+* Dilithium round 3 "common" and "AES" modes.
 */
+// TODO(Botan4) merge this into ML_DSA_Symmetric_Primitives when Dilithium R3 is dropped
 class ML_DSA_Symmetric_Primitives_Base {
    protected:
       ML_DSA_Symmetric_Primitives_Base(const MlDsaConstants& mode, std::unique_ptr<MlDsaXOF> xof_adapter);
@@ -235,6 +238,7 @@ class ML_DSA_Symmetric_Primitives_Base {
        * to the correct length. This is a customization point to enable support
        * for the final ML-DSA standard.
        */
+      // TODO(Botan4) remove this when Dilithium R3 is dropped
       virtual StrongSpan<const MlDsaCommitmentHash> truncate_commitment_hash(
          StrongSpan<const MlDsaCommitmentHash> seed) const = 0;
 
@@ -243,6 +247,7 @@ class ML_DSA_Symmetric_Primitives_Base {
        * The return value may be std::nullopt meaning that no domain separation
        * is required (for Dilithium).
        */
+      // TODO(Botan4) ML-DSA always has a domain separator, simplify this when Dilithium R3 is dropped
       virtual std::optional<std::array<uint8_t, 2>> seed_expansion_domain_separator() const = 0;
 
       template <concepts::resizable_byte_buffer OutT, ranges::spanable_range... InTs>

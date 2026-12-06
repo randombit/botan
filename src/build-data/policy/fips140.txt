@@ -152,6 +152,7 @@ elgamal
 gost_3410
 mce
 rfc6979
+# TODO(Botan4) remove these when Dilithium R3 is dropped
 dilithium_round3
 dilithium_aes
 # TODO(Botan4) remove these when Kyber R3 is dropped

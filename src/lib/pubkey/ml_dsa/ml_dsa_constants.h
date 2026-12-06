@@ -97,6 +97,7 @@ class MlDsaConstants final {
       MlDsaConstants& operator=(const MlDsaConstants& other) = delete;
       MlDsaConstants& operator=(MlDsaConstants&& other) = default;
 
+      // TODO(Botan4) remove is_modern and is_aes when Dilithium R3 is dropped
       bool is_modern() const { return m_mode.is_modern(); }
 
       bool is_aes() const { return m_mode.is_aes(); }
@@ -135,9 +136,11 @@ class MlDsaConstants final {
       MlDsaOmega omega() const { return m_omega; }
 
       /// length of the public key hash 'tr' in bytes (differs between R3 and ML-DSA)
+      // TODO(Botan4) this is always 64 when Dilithium R3 is dropped
       size_t public_key_hash_bytes() const { return m_public_key_hash_bytes; }
 
       /// length of the entire commitment hash 'c~' in bytes (differs between R3 and ML-DSA)
+      // TODO(Botan4) this is always lambda/4 when Dilithium R3 is dropped
       size_t commitment_hash_full_bytes() const { return m_commitment_hash_full_bytes; }
 
       /// @}
@@ -189,6 +192,7 @@ class MlDsaConstants final {
       uint32_t m_serialized_commitment_bytes;
 
       // Mode dependent primitives
+      // TODO(Botan4) these need not be polymorphic when Dilithium R3 is dropped
       std::unique_ptr<ML_DSA_Symmetric_Primitives_Base> m_symmetric_primitives;
       std::unique_ptr<ML_DSA_Keypair_Codec> m_keypair_codec;
 };

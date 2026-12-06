@@ -259,6 +259,7 @@ std::unique_ptr<Public_Key> load_public_key(const AlgorithmIdentifier& alg_id,
    }
 #endif
 
+// TODO(Botan4) remove this when Dilithium R3 is dropped
 #if defined(BOTAN_HAS_DILITHIUM) || defined(BOTAN_HAS_DILITHIUM_AES)
    if(alg_name == "Dilithium" || alg_name.starts_with("Dilithium-")) {
       return std::make_unique<ML_DSA_PublicKey>(alg_id, key_bits);
@@ -418,6 +419,7 @@ std::unique_ptr<Private_Key> load_private_key(const AlgorithmIdentifier& alg_id,
    }
 #endif
 
+// TODO(Botan4) remove this when Dilithium R3 is dropped
 #if defined(BOTAN_HAS_DILITHIUM) || defined(BOTAN_HAS_DILITHIUM_AES)
    if(alg_name == "Dilithium" || alg_name.starts_with("Dilithium-")) {
       return std::make_unique<ML_DSA_PrivateKey>(alg_id, key_bits);
@@ -593,6 +595,7 @@ std::unique_ptr<Private_Key> create_private_key(std::string_view alg_name,
    }
 #endif
 
+// TODO(Botan4) remove this when Dilithium R3 is dropped
 #if defined(BOTAN_HAS_DILITHIUM) || defined(BOTAN_HAS_DILITHIUM_AES)
    if(alg_name == "Dilithium" || alg_name.starts_with("Dilithium-")) {
       const auto mode = [&]() -> ML_DSA_Mode {

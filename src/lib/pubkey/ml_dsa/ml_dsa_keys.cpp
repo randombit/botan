@@ -11,6 +11,7 @@
 
 #include <botan/internal/ml_dsa_impl.h>
 
+// TODO(Botan4) remove this when Dilithium R3 is dropped
 #if defined(BOTAN_HAS_DILITHIUM) || defined(BOTAN_HAS_DILITHIUM_AES)
    #include <botan/internal/dilithium_round3_symmetric_primitives.h>
 #endif
@@ -22,6 +23,7 @@ std::unique_ptr<ML_DSA_Keypair_Codec> ML_DSA_Keypair_Codec::create(ML_DSA_Mode m
       return std::make_unique<ML_DSA_Expanding_Keypair_Codec>();
    }
 
+   // TODO(Botan4) remove the rest of this function when Dilithium R3 is dropped
 #if defined(BOTAN_HAS_DILITHIUM) || defined(BOTAN_HAS_DILITHIUM_AES)
    if(mode.is_dilithium_round3()) {
       return std::make_unique<Dilithium_Expanded_Keypair_Codec>();
