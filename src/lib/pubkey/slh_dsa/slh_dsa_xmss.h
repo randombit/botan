@@ -17,8 +17,8 @@
 
 namespace Botan {
 
-class Sphincs_Address;
-class Sphincs_Hash_Functions;
+class SLH_DSA_Address;
+class SLH_DSA_Hash_Functions;
 class SLH_DSA_Parameters;
 
 /**
@@ -33,22 +33,22 @@ class SLH_DSA_Parameters;
  *
  * @returns the XMSS public key (i.e. the root of the XMSS merkle tree)
  */
-SphincsTreeNode xmss_sign_and_pkgen(StrongSpan<SphincsXmssSignature> out_sig,
-                                    const SphincsTreeNode& message,
-                                    const SphincsSecretSeed& secret_seed,
-                                    const Sphincs_Address& wots_addr,
-                                    Sphincs_Address& tree_addr,
-                                    std::optional<TreeNodeIndex> idx_leaf,
-                                    const SLH_DSA_Parameters& params,
-                                    Sphincs_Hash_Functions& hashes);
+SlhDsaTreeNode xmss_sign_and_pkgen(StrongSpan<SlhDsaXmssSignature> out_sig,
+                                   const SlhDsaTreeNode& message,
+                                   const SlhDsaSecretSeed& secret_seed,
+                                   const SLH_DSA_Address& wots_addr,
+                                   SLH_DSA_Address& tree_addr,
+                                   std::optional<TreeNodeIndex> idx_leaf,
+                                   const SLH_DSA_Parameters& params,
+                                   SLH_DSA_Hash_Functions& hashes);
 
 /**
  * Compute the XMSS public key (root node) of the top-most subtree.
  * Contains logic of FIPS 205, Algorithm 18: slh_keygen_internal
  */
-SphincsTreeNode xmss_gen_root(const SLH_DSA_Parameters& params,
-                              const SphincsSecretSeed& secret_seed,
-                              Sphincs_Hash_Functions& hashes);
+SlhDsaTreeNode xmss_gen_root(const SLH_DSA_Parameters& params,
+                             const SlhDsaSecretSeed& secret_seed,
+                             SLH_DSA_Hash_Functions& hashes);
 
 }  // namespace Botan
 #endif

@@ -58,27 +58,27 @@ std::vector<TreeNodeIndex> fors_message_to_indices(std::span<const uint8_t> mess
 
 }  // namespace
 
-SphincsTreeNode fors_sign_and_pkgen(StrongSpan<ForsSignature> sig_out,
-                                    const SphincsHashedMessage& hashed_message,
-                                    const SphincsSecretSeed& secret_seed,
-                                    const Sphincs_Address& address,
-                                    const SLH_DSA_Parameters& params,
-                                    Sphincs_Hash_Functions& hashes) {
+SlhDsaTreeNode fors_sign_and_pkgen(StrongSpan<ForsSignature> sig_out,
+                                   const SlhDsaHashedMessage& hashed_message,
+                                   const SlhDsaSecretSeed& secret_seed,
+                                   const SLH_DSA_Address& address,
+                                   const SLH_DSA_Parameters& params,
+                                   SLH_DSA_Hash_Functions& hashes) {
    BOTAN_ASSERT_NOMSG(sig_out.size() == params.fors_signature_bytes());
 
    const auto indices = fors_message_to_indices(hashed_message, params);
 
-   auto fors_tree_addr = Sphincs_Address::as_keypair_from(address);
+   auto fors_tree_addr = SLH_DSA_Address::as_keypair_from(address);
 
    const auto fors_pk_addr =
-      Sphincs_Address::as_keypair_from(address).set_type(Sphincs_Address::ForsTreeRootsCompression);
+      SLH_DSA_Address::as_keypair_from(address).set_type(SLH_DSA_Address::ForsTreeRootsCompression);
 
    std::vector<uint8_t> roots_buffer(params.k() * params.n());
    BufferStuffer roots(roots_buffer);
    BufferStuffer sig(sig_out);
 
    // Scratch space for batched leaf generation, reused across subtrees
-   std::vector<Sphincs_Address> leaf_addrs;
+   std::vector<SLH_DSA_Address> leaf_addrs;
    secure_vector<uint8_t> leaf_secrets;
    std::vector<std::span<uint8_t>> secret_spans;
    std::vector<std::span<const uint8_t>> csecret_spans;
@@ -94,7 +94,7 @@ SphincsTreeNode fors_sign_and_pkgen(StrongSpan<ForsSignature> sig_out,
 
       for(uint32_t j = 0; j != count; ++j) {
          leaf_addrs[j]
-            .set_type(Sphincs_Address_Type::ForsKeyGeneration)
+            .set_type(SLH_DSA_Address_Type::ForsKeyGeneration)
             .set_tree_height(TreeLayerIndex(0))
             .set_tree_index(first_idx + j);
          secret_spans[j] = std::span(leaf_secrets).subspan(j * params.n(), params.n());
@@ -105,7 +105,7 @@ SphincsTreeNode fors_sign_and_pkgen(StrongSpan<ForsSignature> sig_out,
       hashes.PRF_batch(secret_spans, secret_seed, leaf_addrs);
 
       for(uint32_t j = 0; j != count; ++j) {
-         leaf_addrs[j].set_type(Sphincs_Address_Type::ForsTree);
+         leaf_addrs[j].set_type(SLH_DSA_Address_Type::ForsTree);
       }
 
       hashes.T_batch(leaf_spans, leaf_addrs, csecret_spans);
@@ -118,17 +118,17 @@ SphincsTreeNode fors_sign_and_pkgen(StrongSpan<ForsSignature> sig_out,
       const uint32_t idx_offset = i * (1 << params.a());
 
       // Compute the secret leaf given by the chunk of the message and append it to the signature
-      fors_tree_addr.set_type(Sphincs_Address_Type::ForsKeyGeneration)
+      fors_tree_addr.set_type(SLH_DSA_Address_Type::ForsKeyGeneration)
          .set_tree_height(TreeLayerIndex(0))
          .set_tree_index(indices[i] + idx_offset);
 
       hashes.PRF(sig.next<ForsLeafSecret>(params.n()), secret_seed, fors_tree_addr);
 
       // Compute the authentication path and root for this leaf node
-      fors_tree_addr.set_type(Sphincs_Address_Type::ForsTree);
+      fors_tree_addr.set_type(SLH_DSA_Address_Type::ForsTree);
 
-      treehash(roots.next<SphincsTreeNode>(params.n()),
-               sig.next<SphincsAuthenticationPath>(params.a() * params.n()),
+      treehash(roots.next<SlhDsaTreeNode>(params.n()),
+               sig.next<SlhDsaAuthenticationPath>(params.a() * params.n()),
                params,
                hashes,
                indices[i],
@@ -142,20 +142,20 @@ SphincsTreeNode fors_sign_and_pkgen(StrongSpan<ForsSignature> sig_out,
    BOTAN_ASSERT_NOMSG(roots.full());
 
    // Compute the public key by the hash of the concatenation of all roots
-   return hashes.T<SphincsTreeNode>(fors_pk_addr, roots_buffer);
+   return hashes.T<SlhDsaTreeNode>(fors_pk_addr, roots_buffer);
 }
 
-SphincsTreeNode fors_public_key_from_signature(const SphincsHashedMessage& hashed_message,
-                                               StrongSpan<const ForsSignature> signature,
-                                               const Sphincs_Address& address,
-                                               const SLH_DSA_Parameters& params,
-                                               Sphincs_Hash_Functions& hashes) {
+SlhDsaTreeNode fors_public_key_from_signature(const SlhDsaHashedMessage& hashed_message,
+                                              StrongSpan<const ForsSignature> signature,
+                                              const SLH_DSA_Address& address,
+                                              const SLH_DSA_Parameters& params,
+                                              SLH_DSA_Hash_Functions& hashes) {
    const auto indices = fors_message_to_indices(hashed_message, params);
 
-   auto fors_tree_addr = Sphincs_Address::as_keypair_from(address).set_type(Sphincs_Address::ForsTree);
+   auto fors_tree_addr = SLH_DSA_Address::as_keypair_from(address).set_type(SLH_DSA_Address::ForsTree);
 
    const auto fors_pk_addr =
-      Sphincs_Address::as_keypair_from(address).set_type(Sphincs_Address::ForsTreeRootsCompression);
+      SLH_DSA_Address::as_keypair_from(address).set_type(SLH_DSA_Address::ForsTreeRootsCompression);
 
    BufferSlicer s(signature);
    std::vector<uint8_t> roots_buffer(params.k() * params.n());
@@ -170,11 +170,11 @@ SphincsTreeNode fors_public_key_from_signature(const SphincsHashedMessage& hashe
       // Compute the FORS leaf by using the secret leaf contained in the signature
       fors_tree_addr.set_tree_height(TreeLayerIndex(0)).set_tree_index(indices[i] + idx_offset);
       const auto fors_leaf_secret = s.take<ForsLeafSecret>(params.n());
-      const auto auth_path = s.take<SphincsAuthenticationPath>(params.n() * params.a());
-      const auto leaf = hashes.T<SphincsTreeNode>(fors_tree_addr, fors_leaf_secret);
+      const auto auth_path = s.take<SlhDsaAuthenticationPath>(params.n() * params.a());
+      const auto leaf = hashes.T<SlhDsaTreeNode>(fors_tree_addr, fors_leaf_secret);
 
       // Reconstruct the subtree's root using the authentication path
-      compute_root(roots.next<SphincsTreeNode>(params.n()),
+      compute_root(roots.next<SlhDsaTreeNode>(params.n()),
                    params,
                    hashes,
                    leaf,
@@ -189,7 +189,7 @@ SphincsTreeNode fors_public_key_from_signature(const SphincsHashedMessage& hashe
 
    // Reconstruct the public key the signature creates with the hash of the concatenation of all roots
    // Only if the signature is valid, the pk is the correct FORS pk.
-   return hashes.T<SphincsTreeNode>(fors_pk_addr, roots_buffer);
+   return hashes.T<SlhDsaTreeNode>(fors_pk_addr, roots_buffer);
 }
 
 }  // namespace Botan

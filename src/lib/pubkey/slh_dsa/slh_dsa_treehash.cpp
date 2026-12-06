@@ -14,15 +14,15 @@
 
 namespace Botan {
 
-void treehash(StrongSpan<SphincsTreeNode> out_root,
-              StrongSpan<SphincsAuthenticationPath> out_auth_path,
+void treehash(StrongSpan<SlhDsaTreeNode> out_root,
+              StrongSpan<SlhDsaAuthenticationPath> out_auth_path,
               const SLH_DSA_Parameters& params,
-              Sphincs_Hash_Functions& hashes,
+              SLH_DSA_Hash_Functions& hashes,
               std::optional<TreeNodeIndex> leaf_idx,
               uint32_t idx_offset,
               uint32_t total_tree_height,
               const GenerateLeavesFunction& gen_leaves,
-              Sphincs_Address& tree_address) {
+              SLH_DSA_Address& tree_address) {
    BOTAN_ASSERT_NOMSG(out_root.size() == params.n());
    BOTAN_ASSERT_NOMSG(out_auth_path.size() == params.n() * total_tree_height);
    BOTAN_ASSERT_NOMSG(total_tree_height < 32);
@@ -97,7 +97,7 @@ void treehash(StrongSpan<SphincsTreeNode> out_root,
    const auto layer_buf_a = std::span(layer_bufs).first(leaves_per_chunk * n);
    const auto layer_buf_b = std::span(layer_bufs).subspan(leaves_per_chunk * n);
 
-   std::vector<Sphincs_Address> addrs;
+   std::vector<SLH_DSA_Address> addrs;
    std::vector<std::span<uint8_t>> parents;
    std::vector<std::span<const uint8_t>> children;
 
@@ -145,15 +145,15 @@ void treehash(StrongSpan<SphincsTreeNode> out_root,
    }
 }
 
-void compute_root(StrongSpan<SphincsTreeNode> out,
+void compute_root(StrongSpan<SlhDsaTreeNode> out,
                   const SLH_DSA_Parameters& params,
-                  Sphincs_Hash_Functions& hashes,
-                  const SphincsTreeNode& leaf,
+                  SLH_DSA_Hash_Functions& hashes,
+                  const SlhDsaTreeNode& leaf,
                   TreeNodeIndex leaf_idx,
                   uint32_t idx_offset,
-                  StrongSpan<const SphincsAuthenticationPath> authentication_path,
+                  StrongSpan<const SlhDsaAuthenticationPath> authentication_path,
                   uint32_t total_tree_height,
-                  Sphincs_Address& tree_address) {
+                  SLH_DSA_Address& tree_address) {
    BOTAN_ASSERT_NOMSG(out.size() == params.n());
    BOTAN_ASSERT_NOMSG(authentication_path.size() == params.n() * total_tree_height);
    BOTAN_ASSERT_NOMSG(leaf.size() == params.n());
@@ -163,8 +163,8 @@ void compute_root(StrongSpan<SphincsTreeNode> out,
    copy_mem(out, leaf);
 
    // Views into either `auth_path` or `out` depending on the tree location.
-   StrongSpan<const SphincsTreeNode> left;
-   StrongSpan<const SphincsTreeNode> right;
+   StrongSpan<const SlhDsaTreeNode> left;
+   StrongSpan<const SlhDsaTreeNode> right;
 
    BufferSlicer auth_path(authentication_path);
 
@@ -177,7 +177,7 @@ void compute_root(StrongSpan<SphincsTreeNode> out,
       // in the tree (i.e. its leaf index is uneven) the hash function inputs
       // must be swapped.
       left = out;
-      right = auth_path.take<SphincsTreeNode>(params.n());
+      right = auth_path.take<SlhDsaTreeNode>(params.n());
 
       if((leaf_idx & 1) == 1U) {
          std::swap(left, right);

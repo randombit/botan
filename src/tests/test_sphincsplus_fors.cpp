@@ -23,7 +23,7 @@ namespace {
 
 class SPHINCS_Plus_FORS_Test final : public Text_Based_Test {
    private:
-      static Botan::Sphincs_Address read_address(std::span<const uint8_t> address_buffer) {
+      static Botan::SLH_DSA_Address read_address(std::span<const uint8_t> address_buffer) {
          BOTAN_ASSERT_NOMSG(address_buffer.size() == 32);
 
          std::array<uint32_t, 8> adrs{};
@@ -31,7 +31,7 @@ class SPHINCS_Plus_FORS_Test final : public Text_Based_Test {
             adrs[i] = Botan::load_be<uint32_t>(address_buffer.data(), i);
          }
 
-         return Botan::Sphincs_Address(adrs);
+         return Botan::SLH_DSA_Address(adrs);
       }
 
    public:
@@ -49,10 +49,10 @@ class SPHINCS_Plus_FORS_Test final : public Text_Based_Test {
 
          auto params = Botan::SLH_DSA_Parameters::create(vars.get_req_str("SphincsParameterSet"));
 
-         const auto secret_seed = Botan::SphincsSecretSeed(vars.get_req_bin("SecretSeed"));
-         const auto public_seed = Botan::SphincsPublicSeed(vars.get_req_bin("PublicSeed"));
+         const auto secret_seed = Botan::SlhDsaSecretSeed(vars.get_req_bin("SecretSeed"));
+         const auto public_seed = Botan::SlhDsaPublicSeed(vars.get_req_bin("PublicSeed"));
 
-         const auto hashed_message = Botan::SphincsHashedMessage(vars.get_req_bin("Msg"));
+         const auto hashed_message = Botan::SlhDsaHashedMessage(vars.get_req_bin("Msg"));
 
          // Depending on the SLH-DSA's configuration the resulting signature is
          // hashed either with SHA-3 or SHA-256 to reduce the inner dependencies
@@ -71,14 +71,14 @@ class SPHINCS_Plus_FORS_Test final : public Text_Based_Test {
             return result;
          }
 
-         auto hashes = Botan::Sphincs_Hash_Functions::create(params, public_seed);
-         const Botan::Sphincs_Address address = read_address(vars.get_req_bin("Address"));
+         auto hashes = Botan::SLH_DSA_Hash_Functions::create(params, public_seed);
+         const Botan::SLH_DSA_Address address = read_address(vars.get_req_bin("Address"));
 
          Botan::ForsSignature sig(params.fors_signature_bytes());
 
          auto pk = Botan::fors_sign_and_pkgen(sig, hashed_message, secret_seed, address, params, *hashes);
 
-         const auto pk_ref = Botan::SphincsTreeNode(vars.get_req_bin("PublicKey"));
+         const auto pk_ref = Botan::SlhDsaTreeNode(vars.get_req_bin("PublicKey"));
          result.test_bin_eq("Derived public key", pk, pk_ref);
 
          const auto hashed_sig_ref = Botan::ForsSignature(vars.get_req_bin("HashSig"));

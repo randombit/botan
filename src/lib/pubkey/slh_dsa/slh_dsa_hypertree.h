@@ -15,7 +15,7 @@
 
 namespace Botan {
 
-class Sphincs_Hash_Functions;
+class SLH_DSA_Hash_Functions;
 class SLH_DSA_Parameters;
 
 /**
@@ -25,13 +25,13 @@ class SLH_DSA_Parameters;
  * into the buffer defined by @p out_sig. @p tree_index_in_layer and @p idx_leaf define which
  * XMSS tree of the hypertree and which leaf of this XMSS tree is used for signing.
  */
-void ht_sign(StrongSpan<SphincsHypertreeSignature> out_sig,
-             const SphincsTreeNode& message_to_sign,
-             const SphincsSecretSeed& secret_seed,
+void ht_sign(StrongSpan<SlhDsaHypertreeSignature> out_sig,
+             const SlhDsaTreeNode& message_to_sign,
+             const SlhDsaSecretSeed& secret_seed,
              XmssTreeIndexInLayer tree_index_in_layer,
              TreeNodeIndex idx_leaf,
              const SLH_DSA_Parameters& params,
-             Sphincs_Hash_Functions& hashes);
+             SLH_DSA_Hash_Functions& hashes);
 
 /**
  * @brief FIPS 205, Algorithm 13: ht_verify
@@ -43,13 +43,13 @@ void ht_sign(StrongSpan<SphincsHypertreeSignature> out_sig,
  *
  * @returns true iff the top-most reconstructed root equals @p pk_root
  */
-bool ht_verify(const SphincsTreeNode& signed_msg,
-               StrongSpan<const SphincsHypertreeSignature> ht_sig,
-               const SphincsTreeNode& pk_root,
+bool ht_verify(const SlhDsaTreeNode& signed_msg,
+               StrongSpan<const SlhDsaHypertreeSignature> ht_sig,
+               const SlhDsaTreeNode& pk_root,
                XmssTreeIndexInLayer tree_index_in_layer,
                TreeNodeIndex idx_leaf,
                const SLH_DSA_Parameters& params,
-               Sphincs_Hash_Functions& hashes);
+               SLH_DSA_Hash_Functions& hashes);
 
 }  // namespace Botan
 #endif

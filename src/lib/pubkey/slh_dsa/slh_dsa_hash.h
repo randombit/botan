@@ -22,24 +22,22 @@ class Hash_Engine;
  * A collection of pseudorandom hash functions required for SLH-DSA
  * computations. See FIPS 205, Section 11.2.1 and 11.2.2.
  **/
-class BOTAN_TEST_API Sphincs_Hash_Functions /* NOLINT(*-special-member-functions) */ {
+class BOTAN_TEST_API SLH_DSA_Hash_Functions /* NOLINT(*-special-member-functions) */ {
    public:
-      virtual ~Sphincs_Hash_Functions() = default;
+      virtual ~SLH_DSA_Hash_Functions() = default;
 
       /**
-       * Creates a Sphincs_Hash_Functions object instantiating the hash
-       * functions used for the specified @p sphincs_params. The @p pub_seed is
+       * Creates a SLH_DSA_Hash_Functions object instantiating the hash
+       * functions used for the specified @p params. The @p pub_seed is
        * used to seed the hash functions (possibly padded). This is pre-computed
        * and the respective state is copied on the further calls on H(seed) with
        * tweak_hash, i.e., T and PRF.
        */
-      static std::unique_ptr<Sphincs_Hash_Functions> create(const SLH_DSA_Parameters& sphincs_params,
-                                                            const SphincsPublicSeed& pub_seed);
+      static std::unique_ptr<SLH_DSA_Hash_Functions> create(const SLH_DSA_Parameters& params,
+                                                            const SlhDsaPublicSeed& pub_seed);
 
-      std::tuple<SphincsHashedMessage, XmssTreeIndexInLayer, TreeNodeIndex> H_msg(
-         StrongSpan<const SphincsMessageRandomness> r,
-         const SphincsTreeNode& root,
-         const SphincsMessageInternal& message);
+      std::tuple<SlhDsaHashedMessage, XmssTreeIndexInLayer, TreeNodeIndex> H_msg(
+         StrongSpan<const SlhDsaMessageRandomness> r, const SlhDsaTreeNode& root, const SlhDsaMessageInternal& message);
 
       /**
        * Using SK.PRF, the optional randomness, and a message, computes the message random R,
@@ -50,30 +48,30 @@ class BOTAN_TEST_API Sphincs_Hash_Functions /* NOLINT(*-special-member-functions
        * @param opt_rand optional randomness
        * @param msg message
        */
-      virtual void PRF_msg(StrongSpan<SphincsMessageRandomness> out,
-                           StrongSpan<const SphincsSecretPRF> sk_prf,
-                           StrongSpan<const SphincsOptionalRandomness> opt_rand,
-                           const SphincsMessageInternal& msg) = 0;
+      virtual void PRF_msg(StrongSpan<SlhDsaMessageRandomness> out,
+                           StrongSpan<const SlhDsaSecretPRF> sk_prf,
+                           StrongSpan<const SlhDsaOptionalRandomness> opt_rand,
+                           const SlhDsaMessageInternal& msg) = 0;
 
       template <typename... BufferTs>
-      void T(std::span<uint8_t> out, const Sphincs_Address& address, const BufferTs&... in) {
+      void T(std::span<uint8_t> out, const SLH_DSA_Address& address, const BufferTs&... in) {
          auto& hash = tweak_hash(address, (in.size() + ...));
          (hash.update(in), ...);
          hash.final(out);
       }
 
       template <typename OutT = std::vector<uint8_t>, typename... BufferTs>
-      OutT T(const Sphincs_Address& address, const BufferTs&... in) {
-         OutT t(m_sphincs_params.n());
+      OutT T(const SLH_DSA_Address& address, const BufferTs&... in) {
+         OutT t(m_params.n());
          T(t, address, in...);
          return t;
       }
 
-      void PRF(StrongSpan<ForsLeafSecret> out, const SphincsSecretSeed& sk_seed, const Sphincs_Address& address) {
+      void PRF(StrongSpan<ForsLeafSecret> out, const SlhDsaSecretSeed& sk_seed, const SLH_DSA_Address& address) {
          T(out, address, sk_seed);
       }
 
-      void PRF(StrongSpan<WotsNode> out, const SphincsSecretSeed& sk_seed, const Sphincs_Address& address) {
+      void PRF(StrongSpan<WotsNode> out, const SlhDsaSecretSeed& sk_seed, const SLH_DSA_Address& address) {
          T(out, address, sk_seed);
       }
 
@@ -85,20 +83,20 @@ class BOTAN_TEST_API Sphincs_Hash_Functions /* NOLINT(*-special-member-functions
       * stepping WOTS+ chains in place.
       */
       void T_batch(std::span<std::span<uint8_t>> outputs,
-                   std::span<const Sphincs_Address> addresses,
+                   std::span<const SLH_DSA_Address> addresses,
                    std::span<std::span<const uint8_t>> inputs);
 
       /**
       * Batched variant of PRF: outputs[i] = PRF(sk_seed, addresses[i])
       */
       void PRF_batch(std::span<std::span<uint8_t>> outputs,
-                     const SphincsSecretSeed& sk_seed,
-                     std::span<const Sphincs_Address> addresses);
+                     const SlhDsaSecretSeed& sk_seed,
+                     std::span<const SLH_DSA_Address> addresses);
 
       virtual std::string msg_hash_function_name() const = 0;
 
    protected:
-      Sphincs_Hash_Functions(const SLH_DSA_Parameters& sphincs_params, const SphincsPublicSeed& pub_seed);
+      SLH_DSA_Hash_Functions(const SLH_DSA_Parameters& params, const SlhDsaPublicSeed& pub_seed);
 
       /**
        * Prepare the underlying hash function for hashing any given input
@@ -113,7 +111,7 @@ class BOTAN_TEST_API Sphincs_Hash_Functions /* NOLINT(*-special-member-functions
        * @note Callers are expected to finalize (i.e. reset) the returned
        *       HashFunction after use.
        */
-      virtual HashFunction& tweak_hash(const Sphincs_Address& address, size_t input_length) = 0;
+      virtual HashFunction& tweak_hash(const SLH_DSA_Address& address, size_t input_length) = 0;
 
       /**
       * @return engine for batched tweaked hashing of inputs of the given length
@@ -129,14 +127,14 @@ class BOTAN_TEST_API Sphincs_Hash_Functions /* NOLINT(*-special-member-functions
       * Write the encodings of @p addresses used for tweaked hashing to @p out,
       * one after another, each address_encoding_len() bytes long
       */
-      virtual void encode_addresses(std::span<uint8_t> out, std::span<const Sphincs_Address> addresses) const = 0;
+      virtual void encode_addresses(std::span<uint8_t> out, std::span<const SLH_DSA_Address> addresses) const = 0;
 
-      virtual std::vector<uint8_t> H_msg_digest(StrongSpan<const SphincsMessageRandomness> r,
-                                                const SphincsTreeNode& root,
-                                                const SphincsMessageInternal& message) = 0;
+      virtual std::vector<uint8_t> H_msg_digest(StrongSpan<const SlhDsaMessageRandomness> r,
+                                                const SlhDsaTreeNode& root,
+                                                const SlhDsaMessageInternal& message) = 0;
 
-      const SLH_DSA_Parameters& m_sphincs_params;  // NOLINT(*non-private-member-variable*)
-      const SphincsPublicSeed& m_pub_seed;         // NOLINT(*non-private-member-variable*)
+      const SLH_DSA_Parameters& m_params;  // NOLINT(*non-private-member-variable*)
+      const SlhDsaPublicSeed& m_pub_seed;  // NOLINT(*non-private-member-variable*)
 
    private:
       // Scratch space for batched hashing

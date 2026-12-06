@@ -34,15 +34,15 @@ namespace Botan {
 
 namespace {
 // FIPS 205, Algorithm 22, line 8
-SphincsMessageInternal prepare_message(SphincsInputMessage msg,
-                                       const SLH_DSA_Parameters& params,
-                                       StrongSpan<const SphincsContext> context) {
+SlhDsaMessageInternal prepare_message(SlhDsaInputMessage msg,
+                                      const SLH_DSA_Parameters& params,
+                                      StrongSpan<const SlhDsaContext> context) {
    BOTAN_ARG_CHECK(params.is_slh_dsa() || context.empty(), "Context is not supported for SPHINCS+");
    if(params.is_slh_dsa()) {
       // prefix (no pre-hash mode): input mode byte + |ctx| + ctx
       const uint8_t input_mode_byte = 0x00;  // Pure (TODO: pre-hash mode: 0x01)
       return {
-         .prefix = concat<SphincsMessagePrefix>(
+         .prefix = concat<SlhDsaMessagePrefix>(
             store_be(input_mode_byte), store_be(checked_cast_to<uint8_t>(context.size())), context),
          .message = std::move(msg),
       };
@@ -60,65 +60,63 @@ SphincsMessageInternal prepare_message(SphincsInputMessage msg,
 }
 }  // namespace
 
-class SphincsPlus_PublicKeyInternal final {
+class SLH_DSA_PublicKeyInternal final {
    public:
-      SphincsPlus_PublicKeyInternal(SLH_DSA_Parameters params,
-                                    SphincsPublicSeed public_seed,
-                                    SphincsTreeNode sphincs_root) :
-            m_params(params), m_public_seed(std::move(public_seed)), m_sphincs_root(std::move(sphincs_root)) {}
+      SLH_DSA_PublicKeyInternal(SLH_DSA_Parameters params, SlhDsaPublicSeed public_seed, SlhDsaTreeNode root_node) :
+            m_params(params), m_public_seed(std::move(public_seed)), m_root(std::move(root_node)) {}
 
-      SphincsPlus_PublicKeyInternal(SLH_DSA_Parameters params, std::span<const uint8_t> key_bits) : m_params(params) {
+      SLH_DSA_PublicKeyInternal(SLH_DSA_Parameters params, std::span<const uint8_t> key_bits) : m_params(params) {
          if(key_bits.size() != m_params.public_key_bytes()) {
             throw Decoding_Error("SLH-DSA (or SPHINCS+) Public Key doesn't have the expected length");
          }
 
          BufferSlicer s(key_bits);
-         m_public_seed = s.copy<SphincsPublicSeed>(params.n());
-         m_sphincs_root = s.copy<SphincsTreeNode>(params.n());
+         m_public_seed = s.copy<SlhDsaPublicSeed>(params.n());
+         m_root = s.copy<SlhDsaTreeNode>(params.n());
 
          BOTAN_ASSERT_NOMSG(s.empty());
       }
 
-      std::vector<uint8_t> key_bits() const { return concat<std::vector<uint8_t>>(m_public_seed, m_sphincs_root); }
+      std::vector<uint8_t> key_bits() const { return concat<std::vector<uint8_t>>(m_public_seed, m_root); }
 
-      const SphincsPublicSeed& seed() const { return m_public_seed; }
+      const SlhDsaPublicSeed& seed() const { return m_public_seed; }
 
-      const SphincsTreeNode& root() const { return m_sphincs_root; }
+      const SlhDsaTreeNode& root() const { return m_root; }
 
       const SLH_DSA_Parameters& parameters() const { return m_params; }
 
    private:
       SLH_DSA_Parameters m_params;
-      SphincsPublicSeed m_public_seed;
-      SphincsTreeNode m_sphincs_root;
+      SlhDsaPublicSeed m_public_seed;
+      SlhDsaTreeNode m_root;
 };
 
-class SphincsPlus_PrivateKeyInternal final {
+class SLH_DSA_PrivateKeyInternal final {
    public:
-      SphincsPlus_PrivateKeyInternal(SphincsSecretSeed secret_seed, SphincsSecretPRF prf) :
+      SLH_DSA_PrivateKeyInternal(SlhDsaSecretSeed secret_seed, SlhDsaSecretPRF prf) :
             m_secret_seed(std::move(secret_seed)), m_prf(std::move(prf)) {}
 
-      SphincsPlus_PrivateKeyInternal(const SLH_DSA_Parameters& params, std::span<const uint8_t> key_bits) {
+      SLH_DSA_PrivateKeyInternal(const SLH_DSA_Parameters& params, std::span<const uint8_t> key_bits) {
          if(key_bits.size() != params.private_key_bytes() - params.public_key_bytes()) {
             throw Decoding_Error("SLH-DSA (or SPHINCS+) Private Key doesn't have the expected length");
          }
 
          BufferSlicer s(key_bits);
-         m_secret_seed = s.copy<SphincsSecretSeed>(params.n());
-         m_prf = s.copy<SphincsSecretPRF>(params.n());
+         m_secret_seed = s.copy<SlhDsaSecretSeed>(params.n());
+         m_prf = s.copy<SlhDsaSecretPRF>(params.n());
 
          BOTAN_ASSERT_NOMSG(s.empty());
       }
 
-      const SphincsSecretSeed& seed() const { return m_secret_seed; }
+      const SlhDsaSecretSeed& seed() const { return m_secret_seed; }
 
-      const SphincsSecretPRF& prf() const { return m_prf; }
+      const SlhDsaSecretPRF& prf() const { return m_prf; }
 
       secure_vector<uint8_t> key_bits() const { return concat<secure_vector<uint8_t>>(m_secret_seed, m_prf); }
 
    private:
-      SphincsSecretSeed m_secret_seed;
-      SphincsSecretPRF m_prf;
+      SlhDsaSecretSeed m_secret_seed;
+      SlhDsaSecretPRF m_prf;
 };
 
 SLH_DSA_PublicKey::SLH_DSA_PublicKey(std::span<const uint8_t> pub_key,
@@ -127,7 +125,7 @@ SLH_DSA_PublicKey::SLH_DSA_PublicKey(std::span<const uint8_t> pub_key,
       SLH_DSA_PublicKey(pub_key, SLH_DSA_Parameters::create(type, hash)) {}
 
 SLH_DSA_PublicKey::SLH_DSA_PublicKey(std::span<const uint8_t> pub_key, SLH_DSA_Parameters params) :
-      m_public(std::make_shared<SphincsPlus_PublicKeyInternal>(params, pub_key)) {
+      m_public(std::make_shared<SLH_DSA_PublicKeyInternal>(params, pub_key)) {
    if(!params.is_available()) {
       throw Not_Implemented("This SPHINCS+ parameter set is not available in this configuration");
    }
@@ -184,11 +182,11 @@ std::unique_ptr<Private_Key> SLH_DSA_PublicKey::generate_another(RandomNumberGen
 
 namespace {
 
-class SphincsPlus_Verification_Operation final : public PK_Ops::Verification {
+class SLH_DSA_Verification_Operation final : public PK_Ops::Verification {
    public:
-      explicit SphincsPlus_Verification_Operation(std::shared_ptr<const SphincsPlus_PublicKeyInternal> pub_key) :
+      explicit SLH_DSA_Verification_Operation(std::shared_ptr<const SLH_DSA_PublicKeyInternal> pub_key) :
             m_public(std::move(pub_key)),
-            m_hashes(Botan::Sphincs_Hash_Functions::create(m_public->parameters(), m_public->seed())),
+            m_hashes(Botan::SLH_DSA_Hash_Functions::create(m_public->parameters(), m_public->seed())),
             m_context(/* TODO: Add API */ {}) {
          BOTAN_ARG_CHECK(m_context.size() <= 255, "Context must not exceed 255 bytes");
 
@@ -218,7 +216,7 @@ class SphincsPlus_Verification_Operation final : public PK_Ops::Verification {
 
    private:
       /// FIPS 205, Algorithm 20
-      bool slh_verify_internal(const SphincsMessageInternal& msg, std::span<const uint8_t> sig) {
+      bool slh_verify_internal(const SlhDsaMessageInternal& msg, std::span<const uint8_t> sig) {
          const auto& p = m_public->parameters();
          if(sig.size() != p.signature_bytes()) {
             return false;
@@ -226,25 +224,25 @@ class SphincsPlus_Verification_Operation final : public PK_Ops::Verification {
 
          BufferSlicer s(sig);
          // Compute leaf and tree index from R
-         const auto msg_random_s = s.take<SphincsMessageRandomness>(p.n());
+         const auto msg_random_s = s.take<SlhDsaMessageRandomness>(p.n());
          auto [mhash, tree_idx, leaf_idx] = m_hashes->H_msg(msg_random_s, m_public->root(), msg);
 
          // Reconstruct the FORS tree
-         Sphincs_Address fors_addr(Sphincs_Address_Type::ForsTree);
+         SLH_DSA_Address fors_addr(SLH_DSA_Address_Type::ForsTree);
          fors_addr.set_tree_address(tree_idx).set_keypair_address(leaf_idx);
          const auto fors_sig_s = s.take<ForsSignature>(p.fors_signature_bytes());
          const auto fors_root = fors_public_key_from_signature(mhash, fors_sig_s, fors_addr, p, *m_hashes);
 
          // Verify the hypertree signature
-         const auto ht_sig_s = s.take<SphincsHypertreeSignature>(p.ht_signature_bytes());
+         const auto ht_sig_s = s.take<SlhDsaHypertreeSignature>(p.ht_signature_bytes());
          BOTAN_ASSERT_NOMSG(s.empty());
          return ht_verify(fors_root, ht_sig_s, m_public->root(), tree_idx, leaf_idx, p, *m_hashes);
       }
 
-      std::shared_ptr<const SphincsPlus_PublicKeyInternal> m_public;
-      std::unique_ptr<Sphincs_Hash_Functions> m_hashes;
-      SphincsInputMessage m_msg_buffer;
-      SphincsContext m_context;
+      std::shared_ptr<const SLH_DSA_PublicKeyInternal> m_public;
+      std::unique_ptr<SLH_DSA_Hash_Functions> m_hashes;
+      SlhDsaInputMessage m_msg_buffer;
+      SlhDsaContext m_context;
 };
 
 }  // namespace
@@ -253,7 +251,7 @@ std::unique_ptr<PK_Ops::Verification> SLH_DSA_PublicKey::_create_verification_op
    const PK_Signature_Options_Reader& options) const {
    require_software_provider(options, algo_name());
 
-   auto op = std::make_unique<SphincsPlus_Verification_Operation>(m_public);
+   auto op = std::make_unique<SLH_DSA_Verification_Operation>(m_public);
    // The message hash depends on the parameter set, so check against what the operation reports
    validate_for_hash_based_signature(options, "SPHINCS+", op->hash_function());
    return op;
@@ -267,7 +265,7 @@ std::unique_ptr<PK_Ops::Verification> SLH_DSA_PublicKey::create_x509_verificatio
       if(signature_algorithm.oid() != this->object_identifier() || !signature_algorithm.parameters_are_empty()) {
          throw Decoding_Error("Unexpected AlgorithmIdentifier for SLH-DSA (or SPHINCS+) signature");
       }
-      return std::make_unique<SphincsPlus_Verification_Operation>(m_public);
+      return std::make_unique<SLH_DSA_Verification_Operation>(m_public);
    }
    throw Provider_Not_Found(algo_name(), provider);
 }
@@ -286,7 +284,7 @@ std::span<const uint8_t> slice_off_public_key(const OID& oid, std::span<const ui
    //       PublicKey-PrivateKey inheritance, we might want to reconsider this
    //       control flow.
    if(key_bits.size() != params.private_key_bytes()) {
-      throw Decoding_Error("Sphincs Private Key doesn't have the expected length");
+      throw Decoding_Error("SLH-DSA (or SPHINCS+) Private Key doesn't have the expected length");
    }
 
    return key_bits.subspan(params.private_key_bytes() - params.public_key_bytes());
@@ -316,7 +314,7 @@ SLH_DSA_PrivateKey::SLH_DSA_PrivateKey(std::span<const uint8_t> private_key, SLH
    const auto private_portion_bytes = params.private_key_bytes() - params.public_key_bytes();
    BOTAN_ASSERT_NOMSG(private_key.size() >= private_portion_bytes);
 
-   m_private = std::make_shared<SphincsPlus_PrivateKeyInternal>(params, private_key.first(private_portion_bytes));
+   m_private = std::make_shared<SLH_DSA_PrivateKeyInternal>(params, private_key.first(private_portion_bytes));
 }
 
 SLH_DSA_PrivateKey::SLH_DSA_PrivateKey(RandomNumberGenerator& rng, SLH_DSA_Parameter_Set type, SLH_DSA_Hash_Type hash) :
@@ -327,16 +325,16 @@ SLH_DSA_PrivateKey::SLH_DSA_PrivateKey(RandomNumberGenerator& rng, SLH_DSA_Param
    if(!params.is_available()) {
       throw Not_Implemented("This SPHINCS+ parameter set is not available in this configuration");
    }
-   auto sk_seed = rng.random_vec<SphincsSecretSeed>(params.n());
-   auto sk_prf = rng.random_vec<SphincsSecretPRF>(params.n());
+   auto sk_seed = rng.random_vec<SlhDsaSecretSeed>(params.n());
+   auto sk_prf = rng.random_vec<SlhDsaSecretPRF>(params.n());
 
-   m_private = std::make_shared<SphincsPlus_PrivateKeyInternal>(std::move(sk_seed), std::move(sk_prf));
+   m_private = std::make_shared<SLH_DSA_PrivateKeyInternal>(std::move(sk_seed), std::move(sk_prf));
 
-   auto pub_seed = rng.random_vec<SphincsPublicSeed>(params.n());
-   auto hashes = Sphincs_Hash_Functions::create(params, pub_seed);
+   auto pub_seed = rng.random_vec<SlhDsaPublicSeed>(params.n());
+   auto hashes = SLH_DSA_Hash_Functions::create(params, pub_seed);
    auto root = xmss_gen_root(params, m_private->seed(), *hashes);
 
-   m_public = std::make_shared<SphincsPlus_PublicKeyInternal>(params, std::move(pub_seed), std::move(root));
+   m_public = std::make_shared<SLH_DSA_PublicKeyInternal>(params, std::move(pub_seed), std::move(root));
 }
 
 SLH_DSA_PrivateKey::~SLH_DSA_PrivateKey() = default;
@@ -359,7 +357,7 @@ bool SLH_DSA_PrivateKey::check_key(RandomNumberGenerator& /*rng*/, bool strong) 
       // seed by recomputing it. This costs about as much as a key generation,
       // but much less than a sign/verify roundtrip.
       const auto& params = m_public->parameters();
-      auto hashes = Sphincs_Hash_Functions::create(params, m_public->seed());
+      auto hashes = SLH_DSA_Hash_Functions::create(params, m_public->seed());
       const auto root = xmss_gen_root(params, m_private->seed(), *hashes);
       return root == m_public->root();
    }
@@ -368,14 +366,14 @@ bool SLH_DSA_PrivateKey::check_key(RandomNumberGenerator& /*rng*/, bool strong) 
 
 namespace {
 
-class SphincsPlus_Signature_Operation final : public PK_Ops::Signature {
+class SLH_DSA_Signature_Operation final : public PK_Ops::Signature {
    public:
-      SphincsPlus_Signature_Operation(std::shared_ptr<const SphincsPlus_PrivateKeyInternal> private_key,
-                                      std::shared_ptr<const SphincsPlus_PublicKeyInternal> public_key,
-                                      bool randomized) :
+      SLH_DSA_Signature_Operation(std::shared_ptr<const SLH_DSA_PrivateKeyInternal> private_key,
+                                  std::shared_ptr<const SLH_DSA_PublicKeyInternal> public_key,
+                                  bool randomized) :
             m_private(std::move(private_key)),
             m_public(std::move(public_key)),
-            m_hashes(Botan::Sphincs_Hash_Functions::create(m_public->parameters(), m_public->seed())),
+            m_hashes(Botan::SLH_DSA_Hash_Functions::create(m_public->parameters(), m_public->seed())),
             m_randomized(randomized),
             m_context(/* TODO: add API for context */ {}) {
          BOTAN_ARG_CHECK(m_context.size() <= 255, "Context must not exceed 255 bytes");
@@ -389,9 +387,9 @@ class SphincsPlus_Signature_Operation final : public PK_Ops::Signature {
       }
 
       std::vector<uint8_t> sign(RandomNumberGenerator& rng) override {
-         std::optional<SphincsOptionalRandomness> addrnd = std::nullopt;
+         std::optional<SlhDsaOptionalRandomness> addrnd = std::nullopt;
          if(m_randomized) {
-            addrnd = rng.random_vec<SphincsOptionalRandomness>(m_public->parameters().n());
+            addrnd = rng.random_vec<SlhDsaOptionalRandomness>(m_public->parameters().n());
          }
          const auto internal_msg = prepare_message(std::exchange(m_msg_buffer, {}), m_public->parameters(), m_context);
 
@@ -408,36 +406,32 @@ class SphincsPlus_Signature_Operation final : public PK_Ops::Signature {
 
    private:
       // FIPS 205, Algorithm 19
-      std::vector<uint8_t> slh_sign_internal(const SphincsMessageInternal& message,
-                                             std::optional<StrongSpan<const SphincsOptionalRandomness>> addrnd) {
+      std::vector<uint8_t> slh_sign_internal(const SlhDsaMessageInternal& message,
+                                             std::optional<StrongSpan<const SlhDsaOptionalRandomness>> addrnd) {
          const auto& p = m_public->parameters();
 
-         std::vector<uint8_t> sphincs_sig_buffer(p.signature_bytes());
-         BufferStuffer sphincs_sig(sphincs_sig_buffer);
+         std::vector<uint8_t> sig_buffer(p.signature_bytes());
+         BufferStuffer sig(sig_buffer);
 
          // Compute and append the digest randomization value (R of spec).
          // Use addrng for the randomized variant. Use the public seed for the deterministic one.
          const auto opt_rand =
-            (addrnd.has_value()) ? addrnd.value() : StrongSpan<const SphincsOptionalRandomness>(m_public->seed());
+            (addrnd.has_value()) ? addrnd.value() : StrongSpan<const SlhDsaOptionalRandomness>(m_public->seed());
 
-         const auto msg_random_s = sphincs_sig.next<SphincsMessageRandomness>(p.n());
+         const auto msg_random_s = sig.next<SlhDsaMessageRandomness>(p.n());
          m_hashes->PRF_msg(msg_random_s, m_private->prf(), opt_rand, message);
 
          // Derive the message digest and leaf index from R, PK and M.
          auto [mhash, tree_idx, leaf_idx] = m_hashes->H_msg(msg_random_s, m_public->root(), message);
 
          // Compute and append the FORS signature
-         Sphincs_Address fors_addr(Sphincs_Address_Type::ForsTree);
+         SLH_DSA_Address fors_addr(SLH_DSA_Address_Type::ForsTree);
          fors_addr.set_tree_address(tree_idx).set_keypair_address(leaf_idx);
-         const auto fors_root = fors_sign_and_pkgen(sphincs_sig.next<ForsSignature>(p.fors_signature_bytes()),
-                                                    mhash,
-                                                    m_private->seed(),
-                                                    fors_addr,
-                                                    p,
-                                                    *m_hashes);
+         const auto fors_root = fors_sign_and_pkgen(
+            sig.next<ForsSignature>(p.fors_signature_bytes()), mhash, m_private->seed(), fors_addr, p, *m_hashes);
 
          // Compute and append the XMSS hypertree signature
-         ht_sign(sphincs_sig.next<SphincsHypertreeSignature>(p.ht_signature_bytes()),
+         ht_sign(sig.next<SlhDsaHypertreeSignature>(p.ht_signature_bytes()),
                  fors_root,
                  m_private->seed(),
                  tree_idx,
@@ -445,16 +439,16 @@ class SphincsPlus_Signature_Operation final : public PK_Ops::Signature {
                  p,
                  *m_hashes);
 
-         BOTAN_ASSERT_NOMSG(sphincs_sig.full());
-         return sphincs_sig_buffer;
+         BOTAN_ASSERT_NOMSG(sig.full());
+         return sig_buffer;
       }
 
-      std::shared_ptr<const SphincsPlus_PrivateKeyInternal> m_private;
-      std::shared_ptr<const SphincsPlus_PublicKeyInternal> m_public;
-      std::unique_ptr<Sphincs_Hash_Functions> m_hashes;
-      SphincsInputMessage m_msg_buffer;
+      std::shared_ptr<const SLH_DSA_PrivateKeyInternal> m_private;
+      std::shared_ptr<const SLH_DSA_PublicKeyInternal> m_public;
+      std::unique_ptr<SLH_DSA_Hash_Functions> m_hashes;
+      SlhDsaInputMessage m_msg_buffer;
       bool m_randomized;
-      SphincsContext m_context;
+      SlhDsaContext m_context;
 };
 
 }  // namespace
@@ -469,7 +463,7 @@ std::unique_ptr<PK_Ops::Signature> SLH_DSA_PrivateKey::_create_signature_op(
    const bool randomized = !options.using_deterministic_signature();
    require_software_provider(options, algo_name());
 
-   auto op = std::make_unique<SphincsPlus_Signature_Operation>(m_private, m_public, randomized);
+   auto op = std::make_unique<SLH_DSA_Signature_Operation>(m_private, m_public, randomized);
    // The message hash depends on the parameter set, so check against what the operation reports
    validate_for_hash_based_signature(options, "SPHINCS+", op->hash_function());
    return op;

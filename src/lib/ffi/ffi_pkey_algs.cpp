@@ -1437,8 +1437,8 @@ int botan_pubkey_load_slh_dsa(botan_pubkey_t* key, const uint8_t pubkey[], size_
          return BOTAN_FFI_ERROR_BAD_PARAMETER;
       }
 
-      auto mldsa_key = std::make_unique<Botan::SLH_DSA_PublicKey>(std::span{pubkey, key_len}, mode);
-      return ffi_new_object(key, std::move(mldsa_key));
+      auto slhdsa_key = std::make_unique<Botan::SLH_DSA_PublicKey>(std::span{pubkey, key_len}, mode);
+      return ffi_new_object(key, std::move(slhdsa_key));
    });
 #else
    BOTAN_UNUSED(key, key_len, pubkey, slhdsa_mode);

@@ -15,8 +15,8 @@
 
 namespace Botan {
 
-class Sphincs_Address;
-class Sphincs_Hash_Functions;
+class SLH_DSA_Address;
+class SLH_DSA_Hash_Functions;
 class SLH_DSA_Parameters;
 
 /**
@@ -26,12 +26,12 @@ class SLH_DSA_Parameters;
  * FORS (Forest of Random Subsets). It is meant to be used inside SLH-DSA
  * and does not aim to be applicable for other use cases.
  */
-BOTAN_TEST_API SphincsTreeNode fors_sign_and_pkgen(StrongSpan<ForsSignature> sig_out,
-                                                   const SphincsHashedMessage& hashed_message,
-                                                   const SphincsSecretSeed& secret_seed,
-                                                   const Sphincs_Address& address,
-                                                   const SLH_DSA_Parameters& params,
-                                                   Sphincs_Hash_Functions& hashes);
+BOTAN_TEST_API SlhDsaTreeNode fors_sign_and_pkgen(StrongSpan<ForsSignature> sig_out,
+                                                  const SlhDsaHashedMessage& hashed_message,
+                                                  const SlhDsaSecretSeed& secret_seed,
+                                                  const SLH_DSA_Address& address,
+                                                  const SLH_DSA_Parameters& params,
+                                                  SLH_DSA_Hash_Functions& hashes);
 
 /**
  * @brief FIPS 205, Algorithm 17: fors_pkFromSig
@@ -40,11 +40,11 @@ BOTAN_TEST_API SphincsTreeNode fors_sign_and_pkgen(StrongSpan<ForsSignature> sig
  * @p message. This is tailored for the use case in the SLH-DSA implementation
  * and is not meant for general usability.
  */
-BOTAN_TEST_API SphincsTreeNode fors_public_key_from_signature(const SphincsHashedMessage& hashed_message,
-                                                              StrongSpan<const ForsSignature> signature,
-                                                              const Sphincs_Address& address,
-                                                              const SLH_DSA_Parameters& params,
-                                                              Sphincs_Hash_Functions& hash);
+BOTAN_TEST_API SlhDsaTreeNode fors_public_key_from_signature(const SlhDsaHashedMessage& hashed_message,
+                                                             StrongSpan<const ForsSignature> signature,
+                                                             const SLH_DSA_Address& address,
+                                                             const SLH_DSA_Parameters& params,
+                                                             SLH_DSA_Hash_Functions& hash);
 
 }  // namespace Botan
 

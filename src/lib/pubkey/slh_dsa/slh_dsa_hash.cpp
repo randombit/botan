@@ -25,12 +25,11 @@
 
 namespace Botan {
 
-Sphincs_Hash_Functions::Sphincs_Hash_Functions(const SLH_DSA_Parameters& sphincs_params,
-                                               const SphincsPublicSeed& pub_seed) :
-      m_sphincs_params(sphincs_params), m_pub_seed(pub_seed) {}
+SLH_DSA_Hash_Functions::SLH_DSA_Hash_Functions(const SLH_DSA_Parameters& params, const SlhDsaPublicSeed& pub_seed) :
+      m_params(params), m_pub_seed(pub_seed) {}
 
-void Sphincs_Hash_Functions::T_batch(std::span<std::span<uint8_t>> outputs,
-                                     std::span<const Sphincs_Address> addresses,
+void SLH_DSA_Hash_Functions::T_batch(std::span<std::span<uint8_t>> outputs,
+                                     std::span<const SLH_DSA_Address> addresses,
                                      std::span<std::span<const uint8_t>> inputs) {
    BOTAN_ASSERT_NOMSG(outputs.size() == addresses.size() && addresses.size() == inputs.size());
 
@@ -52,26 +51,26 @@ void Sphincs_Hash_Functions::T_batch(std::span<std::span<uint8_t>> outputs,
    engine.batch_hash(outputs, m_adrs_spans, inputs);
 }
 
-void Sphincs_Hash_Functions::PRF_batch(std::span<std::span<uint8_t>> outputs,
-                                       const SphincsSecretSeed& sk_seed,
-                                       std::span<const Sphincs_Address> addresses) {
+void SLH_DSA_Hash_Functions::PRF_batch(std::span<std::span<uint8_t>> outputs,
+                                       const SlhDsaSecretSeed& sk_seed,
+                                       std::span<const SLH_DSA_Address> addresses) {
    m_prf_inputs.assign(addresses.size(), std::span<const uint8_t>(sk_seed.get()));
    T_batch(outputs, addresses, m_prf_inputs);
 }
 
-std::unique_ptr<Sphincs_Hash_Functions> Sphincs_Hash_Functions::create(const SLH_DSA_Parameters& sphincs_params,
-                                                                       const SphincsPublicSeed& pub_seed) {
-   switch(sphincs_params.hash_type()) {
+std::unique_ptr<SLH_DSA_Hash_Functions> SLH_DSA_Hash_Functions::create(const SLH_DSA_Parameters& params,
+                                                                       const SlhDsaPublicSeed& pub_seed) {
+   switch(params.hash_type()) {
       case SLH_DSA_Hash_Type::Sha256:
 #if defined(BOTAN_HAS_SLH_DSA_WITH_SHA2)
-         return std::make_unique<Sphincs_Hash_Functions_Sha2>(sphincs_params, pub_seed);
+         return std::make_unique<SLH_DSA_Hash_Functions_Sha2>(params, pub_seed);
 #else
          throw Not_Implemented("SLH-DSA (or SPHINCS+) with SHA-256 is not available in this build");
 #endif
 
       case SLH_DSA_Hash_Type::Shake256:
 #if defined(BOTAN_HAS_SLH_DSA_WITH_SHAKE)
-         return std::make_unique<Sphincs_Hash_Functions_Shake>(sphincs_params, pub_seed);
+         return std::make_unique<SLH_DSA_Hash_Functions_Shake>(params, pub_seed);
 #else
          throw Not_Implemented("SLH-DSA (or SPHINCS+) with SHAKE is not available in this build");
 #endif
@@ -103,15 +102,15 @@ T from_first_n_bits(const uint32_t nbits, std::span<const uint8_t> bytes) {
 
 }  // namespace
 
-std::tuple<SphincsHashedMessage, XmssTreeIndexInLayer, TreeNodeIndex> Sphincs_Hash_Functions::H_msg(
-   StrongSpan<const SphincsMessageRandomness> r, const SphincsTreeNode& root, const SphincsMessageInternal& message) {
+std::tuple<SlhDsaHashedMessage, XmssTreeIndexInLayer, TreeNodeIndex> SLH_DSA_Hash_Functions::H_msg(
+   StrongSpan<const SlhDsaMessageRandomness> r, const SlhDsaTreeNode& root, const SlhDsaMessageInternal& message) {
    const auto digest = H_msg_digest(r, root, message);
 
    // The following calculates the message digest and indices from the
    // raw message digest. See FIPS 205, Algorithm 19, Line 5-10.
-   const auto& p = m_sphincs_params;
+   const auto& p = m_params;
    BufferSlicer s(digest);
-   auto msg_hash = s.copy<SphincsHashedMessage>(p.fors_message_bytes());
+   auto msg_hash = s.copy<SlhDsaHashedMessage>(p.fors_message_bytes());
    const auto tree_index_bytes = s.take(p.tree_digest_bytes());
    const auto leaf_index_bytes = s.take(p.leaf_digest_bytes());
    BOTAN_ASSERT_NOMSG(s.empty());

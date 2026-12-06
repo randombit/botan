@@ -22,21 +22,21 @@ namespace Botan {
  * Only FORS indices are not seen as byte sequences.
  *
  * SLH-DSA secret key is built up like the following:
- * [SphincsSecretSeed || SphincsSecretPRF || SphincsPublicSeed || SphincsTreeNode] (the last chunk is the root node of SLH-DSA' topmost XMSS tree)
+ * [SlhDsaSecretSeed || SlhDsaSecretPRF || SlhDsaPublicSeed || SlhDsaTreeNode] (the last chunk is the root node of SLH-DSA' topmost XMSS tree)
  *
  * SLH-DSA public key is built up like the following:
- * [SphincsPublicSeed || SphincsTreeNode] (the last chunk is the root node of SLH-DSA's topmost XMSS tree)]
+ * [SlhDsaPublicSeed || SlhDsaTreeNode] (the last chunk is the root node of SLH-DSA's topmost XMSS tree)]
  *
  * SLH-DSA signature is built up like the following:
- * [SphincsMessageRandomness (n bytes) || ForsSignature (k(a+1)*n = fors_signature_bytes bytes) || SphincsHypertreeSignature]. SphincsHypertreeSignature contains a total of
- * d SphincsXMSSSignatures, with (h+d*len)*n = xmss_signature_bytes bytes each.
+ * [SlhDsaMessageRandomness (n bytes) || ForsSignature (k(a+1)*n = fors_signature_bytes bytes) || SlhDsaHypertreeSignature]. SlhDsaHypertreeSignature contains a total of
+ * d SlhDsaXmssSignatures, with (h+d*len)*n = xmss_signature_bytes bytes each.
  *
  * ForsSignature is built up like the following:
- * [<Leaf Secret of FORS Subtree 1>(n bytes) || SphincsAuthenticationPath (Subtree 1, a*n bytes) || ... || <Leaf Secret of FORS Subtree k>(n bytes) || SphincsAuthenticationPath (Subtree k, a*n bytes)]
+ * [<Leaf Secret of FORS Subtree 1>(n bytes) || SlhDsaAuthenticationPath (Subtree 1, a*n bytes) || ... || <Leaf Secret of FORS Subtree k>(n bytes) || SlhDsaAuthenticationPath (Subtree k, a*n bytes)]
  * We define no special type for the leaf secret. The leaf secret is the secret PRF output that is hashed to create a FORS subtree's leaf.
  *
- * SphincsXmssSignature is built up like the following:
- * [WotsSignature || SphincsAuthenticationPath]
+ * SlhDsaXmssSignature is built up like the following:
+ * [WotsSignature || SlhDsaAuthenticationPath]
  *
  * WotsSignature is built up like the following:
  * [WotsNode || ... || WotsNode] contains len WotsNodes, each of length n bytes.
@@ -44,30 +44,30 @@ namespace Botan {
 
 /// The prefix appended to the message in [hash_]slh_sign and slh_verify.
 /// E.g. for SLH-DSA (pure): 0x00 || |ctx| || ctx. Empty for SPHINCS+.
-using SphincsMessagePrefix = Strong<std::vector<uint8_t>, struct SphincsMessagePrefix_>;
+using SlhDsaMessagePrefix = Strong<std::vector<uint8_t>, struct SlhDsaMessagePrefix_>;
 // The input to [hash_]slh_sign and [hash_]slh_verify
-using SphincsInputMessage = Strong<std::vector<uint8_t>, struct SphincsInputMessage_>;
+using SlhDsaInputMessage = Strong<std::vector<uint8_t>, struct SlhDsaInputMessage_>;
 
 /// M' representation of FIPS 205 (the input to slh_sign_internal and slh_verify_internal)
-struct SphincsMessageInternal {
-      SphincsMessagePrefix prefix;
-      SphincsInputMessage message;
+struct SlhDsaMessageInternal {
+      SlhDsaMessagePrefix prefix;
+      SlhDsaInputMessage message;
 };
 
-using SphincsContext = Strong<std::vector<uint8_t>, struct SphincsContext_>;
+using SlhDsaContext = Strong<std::vector<uint8_t>, struct SlhDsaContext_>;
 
-using SphincsHashedMessage = Strong<std::vector<uint8_t>, struct SphincsHashedMessage_>;
-using SphincsPublicSeed = Strong<std::vector<uint8_t>, struct SphincsPublicSeed_>;
-using SphincsSecretSeed = Strong<secure_vector<uint8_t>, struct SphincsSecretSeed_>;
-using SphincsSecretPRF = Strong<secure_vector<uint8_t>, struct SphincsSecretPRF_>;
-using SphincsOptionalRandomness = Strong<secure_vector<uint8_t>, struct SphincsOptionalRandomness_>;
-using SphincsMessageRandomness = Strong<secure_vector<uint8_t>, struct SphincsMessageRandomness_>;
-using SphincsXmssSignature = Strong<std::vector<uint8_t>, struct SphincsXmssSignature_>;
-using SphincsHypertreeSignature = Strong<std::vector<uint8_t>, struct SphincsXmssSignature_>;
-using SphincsAuthenticationPath = Strong<std::vector<uint8_t>, struct SphincsAuthenticationPath_>;
+using SlhDsaHashedMessage = Strong<std::vector<uint8_t>, struct SlhDsaHashedMessage_>;
+using SlhDsaPublicSeed = Strong<std::vector<uint8_t>, struct SlhDsaPublicSeed_>;
+using SlhDsaSecretSeed = Strong<secure_vector<uint8_t>, struct SlhDsaSecretSeed_>;
+using SlhDsaSecretPRF = Strong<secure_vector<uint8_t>, struct SlhDsaSecretPRF_>;
+using SlhDsaOptionalRandomness = Strong<secure_vector<uint8_t>, struct SlhDsaOptionalRandomness_>;
+using SlhDsaMessageRandomness = Strong<secure_vector<uint8_t>, struct SlhDsaMessageRandomness_>;
+using SlhDsaXmssSignature = Strong<std::vector<uint8_t>, struct SlhDsaXmssSignature_>;
+using SlhDsaHypertreeSignature = Strong<std::vector<uint8_t>, struct SlhDsaHypertreeSignature_>;
+using SlhDsaAuthenticationPath = Strong<std::vector<uint8_t>, struct SlhDsaAuthenticationPath_>;
 
 /// Either an XMSS or FORS tree node or leaf
-using SphincsTreeNode = Strong<std::vector<uint8_t>, struct SphincsTreeNode_>;
+using SlhDsaTreeNode = Strong<std::vector<uint8_t>, struct SlhDsaTreeNode_>;
 using ForsLeafSecret = Strong<secure_vector<uint8_t>, struct ForsLeafSecret_>;
 using ForsSignature = Strong<std::vector<uint8_t>, struct ForsSignature_>;
 using WotsPublicKey = Strong<std::vector<uint8_t>, struct WotsPublicKey_>;

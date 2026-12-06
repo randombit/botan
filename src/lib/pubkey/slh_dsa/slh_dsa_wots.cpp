@@ -66,7 +66,7 @@ void wots_checksum(std::span<WotsHashIndex> output,
 
 }  // namespace
 
-std::vector<WotsHashIndex> chain_lengths(const SphincsTreeNode& msg, const SLH_DSA_Parameters& params) {
+std::vector<WotsHashIndex> chain_lengths(const SlhDsaTreeNode& msg, const SLH_DSA_Parameters& params) {
    std::vector<WotsHashIndex> result(params.wots_len_1() + params.wots_len_2());
 
    const auto msg_base_w = std::span(result).first(params.wots_len_1());
@@ -78,11 +78,11 @@ std::vector<WotsHashIndex> chain_lengths(const SphincsTreeNode& msg, const SLH_D
    return result;
 }
 
-WotsPublicKey wots_public_key_from_signature(const SphincsTreeNode& hashed_message,
+WotsPublicKey wots_public_key_from_signature(const SlhDsaTreeNode& hashed_message,
                                              StrongSpan<const WotsSignature> signature,
-                                             const Sphincs_Address& address,
+                                             const SLH_DSA_Address& address,
                                              const SLH_DSA_Parameters& params,
-                                             Sphincs_Hash_Functions& hashes) {
+                                             SLH_DSA_Hash_Functions& hashes) {
    const std::vector<WotsHashIndex> lengths = chain_lengths(hashed_message, params);
    const size_t len = params.wots_len();
    const size_t n = params.n();
@@ -92,12 +92,12 @@ WotsPublicKey wots_public_key_from_signature(const SphincsTreeNode& hashed_messa
    std::copy(signature.begin(), signature.end(), pk_buffer.begin());
    const std::span<uint8_t> pk_bytes(pk_buffer.get());
 
-   std::vector<Sphincs_Address> chain_addrs(len, address);
+   std::vector<SLH_DSA_Address> chain_addrs(len, address);
    for(size_t i = 0; i != len; ++i) {
       chain_addrs[i].set_chain_address(WotsChainIndex(static_cast<uint32_t>(i)));
    }
 
-   std::vector<Sphincs_Address> addrs;
+   std::vector<SLH_DSA_Address> addrs;
    std::vector<std::span<uint8_t>> outs;
    std::vector<std::span<const uint8_t>> ins;
    addrs.reserve(len);
@@ -129,18 +129,18 @@ WotsPublicKey wots_public_key_from_signature(const SphincsTreeNode& hashed_messa
 
 void wots_sign_and_pkgen(StrongSpan<WotsSignature> sig_out,
                          std::span<uint8_t> leaves_out,
-                         const SphincsSecretSeed& secret_seed,
+                         const SlhDsaSecretSeed& secret_seed,
                          TreeNodeIndex first_leaf_idx,
                          size_t leaf_count,
                          std::optional<TreeNodeIndex> sign_leaf_idx,
                          const std::vector<WotsHashIndex>& wots_steps,
-                         Sphincs_Address& leaf_addr,
-                         Sphincs_Address& pk_addr,
+                         SLH_DSA_Address& leaf_addr,
+                         SLH_DSA_Address& pk_addr,
                          const SLH_DSA_Parameters& params,
-                         Sphincs_Hash_Functions& hashes) {
+                         SLH_DSA_Hash_Functions& hashes) {
    // `wots_steps` are needed only if `sign_leaf_idx` is set
    BOTAN_ASSERT_NOMSG(!sign_leaf_idx.has_value() || wots_steps.size() == params.wots_len());
-   BOTAN_ASSERT_NOMSG(pk_addr.get_type() == Sphincs_Address_Type::WotsPublicKeyCompression);
+   BOTAN_ASSERT_NOMSG(pk_addr.get_type() == SLH_DSA_Address_Type::WotsPublicKeyCompression);
    BOTAN_ASSERT_NOMSG(leaves_out.size() == leaf_count * params.n());
 
    const size_t len = params.wots_len();
@@ -151,10 +151,10 @@ void wots_sign_and_pkgen(StrongSpan<WotsSignature> sig_out,
    secure_vector<uint8_t> pk_buffers(leaf_count * params.wots_bytes());
 
    // The chains share their leaf's address except for their chain field
-   leaf_addr.set_type(Sphincs_Address_Type::WotsKeyGeneration);
+   leaf_addr.set_type(SLH_DSA_Address_Type::WotsKeyGeneration);
    leaf_addr.set_hash_address(WotsHashIndex(0));
 
-   std::vector<Sphincs_Address> addrs;
+   std::vector<SLH_DSA_Address> addrs;
    addrs.reserve(lanes);
    std::vector<std::span<uint8_t>> nodes(lanes);
    std::vector<std::span<const uint8_t>> cnodes(lanes);
@@ -173,7 +173,7 @@ void wots_sign_and_pkgen(StrongSpan<WotsSignature> sig_out,
    hashes.PRF_batch(nodes, secret_seed, addrs);
 
    for(auto& addr : addrs) {
-      addr.set_type(Sphincs_Address_Type::WotsHash);
+      addr.set_type(SLH_DSA_Address_Type::WotsHash);
    }
 
    const bool signing_in_batch = sign_leaf_idx.has_value() && sign_leaf_idx.value() >= first_leaf_idx &&
@@ -204,7 +204,7 @@ void wots_sign_and_pkgen(StrongSpan<WotsSignature> sig_out,
    }
 
    // Do the final thashes compressing each leaf's WOTS public key
-   std::vector<Sphincs_Address> pk_addrs;
+   std::vector<SLH_DSA_Address> pk_addrs;
    pk_addrs.reserve(leaf_count);
    std::vector<std::span<uint8_t>> leaf_outs(leaf_count);
    std::vector<std::span<const uint8_t>> pk_spans(leaf_count);
