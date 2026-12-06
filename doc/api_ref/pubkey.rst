@@ -201,20 +201,25 @@ cannot be exported as seed. Note that Botan versions prior to 3.14 wrote the raw
 seed or the raw expanded key into the PKCS #8 container and accept only those;
 see :ref:`ml_private_key_formats` for the consequences.
 
-Support for ML-KEM is implemented in the module ``ml_kem``.
+Support for ML-KEM is implemented in the module ``ml_kem``. The key classes
+``ML_KEM_PublicKey`` and ``ML_KEM_PrivateKey`` and the parameter set type
+``ML_KEM_Mode`` are declared in ``ml_kem.h``. The older names
+``Kyber_PublicKey``, ``Kyber_PrivateKey`` and ``KyberMode`` of the deprecated
+header ``kyber.h`` refer to the same types.
 
 Additionally, support for the pre-standardized version "Kyber" is retained for
-the time being. The implemented specification is commonly referred to as version
-3.01 of the CRYSTALS-Kyber submission to NIST's third round of the PQC
-competition. This is not compatible to the "Initial Public Draft" version of
-FIPS 203 for which Botan does not offer an implementation.
+the time being, but is deprecated and will be removed in a future major
+release. The implemented specification is commonly referred to as version 3.01
+of the CRYSTALS-Kyber submission to NIST's third round of the PQC competition.
+This is not compatible to the "Initial Public Draft" version of FIPS 203 for
+which Botan does not offer an implementation. Kyber keys use the same classes
+as ML-KEM, with one of the ``Kyber`` values of ``ML_KEM_Mode``.
 
 Currently two flavors of Kyber are implemented in separate Botan modules:
 
  * ``kyber``, that uses Keccak (SHAKE and SHA-3), and that saw some public
    usage by early adopters.
  * ``kyber_90s``, that uses AES/SHA-2 instead of Keccak-based primitives.
-   This mode is deprecated and will be removed in a future release.
 
 .. _ml_private_key_formats:
 
