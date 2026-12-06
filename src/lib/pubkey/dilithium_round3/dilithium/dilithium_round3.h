@@ -11,7 +11,7 @@
 
 #include <botan/internal/dilithium_round3_symmetric_primitives.h>
 
-#include <botan/internal/dilithium_shake_xof.h>
+#include <botan/internal/ml_dsa_shake_xof.h>
 
 namespace Botan {
 

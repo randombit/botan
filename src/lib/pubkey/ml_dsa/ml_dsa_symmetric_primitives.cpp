@@ -1,5 +1,5 @@
 /**
- * Symmetric primitives for dilithium
+ * Symmetric primitives for ML-DSA
  *
  * (C) 2022-2023 Jack Lloyd
  * (C) 2022-2023 Michael Boric, René Meusel - Rohde & Schwarz Cybersecurity
@@ -9,9 +9,10 @@
  * Botan is released under the Simplified BSD License (see license.txt)
  */
 
-#include <botan/internal/dilithium_symmetric_primitives.h>
+#include <botan/internal/ml_dsa_symmetric_primitives.h>
 
 #include <botan/internal/fmt.h>
+#include <botan/internal/ml_dsa_impl.h>
 
 #if defined(BOTAN_HAS_DILITHIUM)
    #include <botan/internal/dilithium_round3.h>
@@ -19,10 +20,6 @@
 
 #if defined(BOTAN_HAS_DILITHIUM_AES)
    #include <botan/internal/dilithium_aes.h>
-#endif
-
-#if defined(BOTAN_HAS_ML_DSA)
-   #include <botan/internal/ml_dsa_impl.h>
 #endif
 
 namespace Botan {
@@ -75,6 +72,10 @@ Dilithium_Symmetric_Primitives_Base::Dilithium_Symmetric_Primitives_Base(const D
 
 std::unique_ptr<Dilithium_Symmetric_Primitives_Base> Dilithium_Symmetric_Primitives_Base::create(
    const DilithiumConstants& mode) {
+   if(mode.is_ml_dsa()) {
+      return std::make_unique<ML_DSA_Symmetric_Primitives>(mode);
+   }
+
 #if defined(BOTAN_HAS_DILITHIUM)
    if(mode.is_modern() && !mode.is_ml_dsa()) {
       return std::make_unique<Dilithium_Symmetric_Primitives>(mode);
@@ -84,12 +85,6 @@ std::unique_ptr<Dilithium_Symmetric_Primitives_Base> Dilithium_Symmetric_Primiti
 #if defined(BOTAN_HAS_DILITHIUM_AES)
    if(mode.is_aes()) {
       return std::make_unique<Dilithium_AES_Symmetric_Primitives>(mode);
-   }
-#endif
-
-#if defined(BOTAN_HAS_ML_DSA)
-   if(mode.is_ml_dsa()) {
-      return std::make_unique<ML_DSA_Symmetric_Primitives>(mode);
    }
 #endif
 

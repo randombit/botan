@@ -13,8 +13,8 @@
 #include <botan/der_enc.h>
 #include <botan/exceptn.h>
 #include <botan/mem_ops.h>
-#include <botan/internal/dilithium_algos.h>
-#include <botan/internal/dilithium_types.h>
+#include <botan/internal/ml_dsa_algos.h>
+#include <botan/internal/ml_dsa_types.h>
 #include <utility>
 
 namespace Botan {

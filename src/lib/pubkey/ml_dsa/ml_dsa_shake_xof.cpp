@@ -4,7 +4,7 @@
 * Botan is released under the Simplified BSD License (see license.txt)
 */
 
-#include <botan/internal/dilithium_shake_xof.h>
+#include <botan/internal/ml_dsa_shake_xof.h>
 
 #include <botan/internal/fmt.h>
 #include <botan/internal/hash_engine.h>

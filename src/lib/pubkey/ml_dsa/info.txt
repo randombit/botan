@@ -1,0 +1,39 @@
+<defines>
+ML_DSA -> 20240729
+
+# TODO(Botan4) remove these when Dilithium R3 is dropped
+DILITHIUM_COMMON -> 20221018
+DILITHIUM_SHAKE_XOF -> 20240728
+</defines>
+
+<module_info>
+name -> "ML-DSA"
+brief -> "Module Lattice Digital Signature Algorithm (FIPS 204)"
+</module_info>
+
+<requires>
+asn1
+hash_engine
+keypair
+module_lattice
+pubkey
+rng
+shake
+shake_xof
+</requires>
+
+<header:internal>
+ml_dsa_algos.h
+ml_dsa_constants.h
+ml_dsa_impl.h
+ml_dsa_keys.h
+ml_dsa_polynomial.h
+ml_dsa_shake_xof.h
+ml_dsa_symmetric_primitives.h
+ml_dsa_types.h
+</header:internal>
+
+<header:public>
+dilithium.h
+ml_dsa.h
+</header:public>

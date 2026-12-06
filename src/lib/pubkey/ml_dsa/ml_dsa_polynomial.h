@@ -1,5 +1,5 @@
 /*
- * Crystals Dilithium Polynomial Adapter
+ * ML-DSA Polynomial Adapter
  *
  * (C) 2022-2023 Jack Lloyd
  * (C) 2022      Manuel Glaser - Rohde & Schwarz Cybersecurity
@@ -9,10 +9,10 @@
  * Botan is released under the Simplified BSD License (see license.txt)
  */
 
-#ifndef BOTAN_DILITHIUM_POLYNOMIAL_H_
-#define BOTAN_DILITHIUM_POLYNOMIAL_H_
+#ifndef BOTAN_ML_DSA_POLYNOMIAL_H_
+#define BOTAN_ML_DSA_POLYNOMIAL_H_
 
-#include <botan/internal/dilithium_constants.h>
+#include <botan/internal/ml_dsa_constants.h>
 #include <botan/internal/pqcrystals.h>
 
 namespace Botan {

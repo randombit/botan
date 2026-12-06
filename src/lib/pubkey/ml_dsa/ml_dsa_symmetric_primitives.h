@@ -1,5 +1,5 @@
 /*
-* Symmetric primitives for dilithium
+* Symmetric primitives for ML-DSA
 *
 * (C) 2022-2023 Jack Lloyd
 * (C) 2022-2023 Michael Boric, René Meusel - Rohde & Schwarz Cybersecurity
@@ -8,12 +8,12 @@
 * Botan is released under the Simplified BSD License (see license.txt)
 */
 
-#ifndef BOTAN_DILITHIUM_ASYM_PRIMITIVES_H_
-#define BOTAN_DILITHIUM_ASYM_PRIMITIVES_H_
+#ifndef BOTAN_ML_DSA_SYMMETRIC_PRIMITIVES_H_
+#define BOTAN_ML_DSA_SYMMETRIC_PRIMITIVES_H_
 
 #include <botan/dilithium.h>
 #include <botan/xof.h>
-#include <botan/internal/dilithium_types.h>
+#include <botan/internal/ml_dsa_types.h>
 
 namespace Botan {
 

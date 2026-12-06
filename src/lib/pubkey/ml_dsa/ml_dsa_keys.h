@@ -1,5 +1,5 @@
 /*
- * Crystals Dilithium Internal Key Types
+ * ML-DSA Internal Key Types
  *
  * (C) 2021-2024 Jack Lloyd
  *     2021-2023 Jack Lloyd
@@ -10,14 +10,14 @@
  * Botan is released under the Simplified BSD License (see license.txt)
  */
 
-#ifndef BOTAN_DILITHIUM_INTERNAL_KEYS_H_
-#define BOTAN_DILITHIUM_INTERNAL_KEYS_H_
+#ifndef BOTAN_ML_DSA_INTERNAL_KEYS_H_
+#define BOTAN_ML_DSA_INTERNAL_KEYS_H_
 
-#include <botan/internal/dilithium_types.h>
+#include <botan/internal/ml_dsa_types.h>
 
 #include <botan/module_lattice_keys.h>
-#include <botan/internal/dilithium_algos.h>
-#include <botan/internal/dilithium_symmetric_primitives.h>
+#include <botan/internal/ml_dsa_algos.h>
+#include <botan/internal/ml_dsa_symmetric_primitives.h>
 
 namespace Botan {
 

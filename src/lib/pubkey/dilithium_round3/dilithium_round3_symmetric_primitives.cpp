@@ -11,7 +11,7 @@
 #include <botan/internal/dilithium_round3_symmetric_primitives.h>
 
 #include <botan/exceptn.h>
-#include <botan/internal/dilithium_algos.h>
+#include <botan/internal/ml_dsa_algos.h>
 
 namespace Botan {
 

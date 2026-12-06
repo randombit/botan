@@ -1,5 +1,5 @@
 /*
- * Crystals Dilithium Constants
+ * ML-DSA Constants
  *
  * (C) 2022-2023 Jack Lloyd
  * (C) 2022      Manuel Glaser - Rohde & Schwarz Cybersecurity
@@ -9,10 +9,10 @@
  * Botan is released under the Simplified BSD License (see license.txt)
  */
 
-#include <botan/internal/dilithium_constants.h>
+#include <botan/internal/ml_dsa_constants.h>
 
-#include <botan/internal/dilithium_keys.h>
-#include <botan/internal/dilithium_symmetric_primitives.h>
+#include <botan/internal/ml_dsa_keys.h>
+#include <botan/internal/ml_dsa_symmetric_primitives.h>
 
 namespace Botan {
 

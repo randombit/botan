@@ -1,5 +1,5 @@
 /*
- * Strong Type definitions used throughout the Dilithium implementation
+ * Strong Type definitions used throughout the ML-DSA implementation
  *
  * (C) 2024 Jack Lloyd
  * (C) 2024 René Meusel, Rohde & Schwarz Cybersecurity
@@ -7,12 +7,12 @@
  * Botan is released under the Simplified BSD License (see license.txt)
  */
 
-#ifndef BOTAN_DILITHIUM_TYPES_H_
-#define BOTAN_DILITHIUM_TYPES_H_
+#ifndef BOTAN_ML_DSA_TYPES_H_
+#define BOTAN_ML_DSA_TYPES_H_
 
 #include <botan/secmem.h>
 #include <botan/strong_type.h>
-#include <botan/internal/dilithium_polynomial.h>
+#include <botan/internal/ml_dsa_polynomial.h>
 
 namespace Botan {
 

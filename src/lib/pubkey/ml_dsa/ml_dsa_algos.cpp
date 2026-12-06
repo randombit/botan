@@ -1,7 +1,7 @@
 /*
- * Crystals Dilithium Internal Algorithms (aka. "Auxiliary Functions")
+ * ML-DSA Internal Algorithms (aka. "Auxiliary Functions")
  *
- * This implements the auxiliary functions of the Crystals Dilithium signature
+ * This implements the auxiliary functions of the ML-DSA signature
  * scheme as specified in NIST FIPS 204, Chapter 7.
  *
  * Some implementations are based on the public domain reference implementation
@@ -15,15 +15,15 @@
  * Botan is released under the Simplified BSD License (see license.txt)
  */
 
-#include <botan/internal/dilithium_algos.h>
+#include <botan/internal/ml_dsa_algos.h>
 
 #include <botan/internal/bit_ops.h>
 #include <botan/internal/buffer_slicer.h>
 #include <botan/internal/buffer_stuffer.h>
 #include <botan/internal/ct_utils.h>
-#include <botan/internal/dilithium_keys.h>
-#include <botan/internal/dilithium_symmetric_primitives.h>
 #include <botan/internal/loadstor.h>
+#include <botan/internal/ml_dsa_keys.h>
+#include <botan/internal/ml_dsa_symmetric_primitives.h>
 #include <botan/internal/pqcrystals_encoding.h>
 #include <botan/internal/pqcrystals_helpers.h>
 #include <algorithm>

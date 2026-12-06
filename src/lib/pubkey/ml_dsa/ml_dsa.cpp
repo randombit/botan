@@ -1,5 +1,5 @@
 /*
-* Crystals Dilithium Digital Signature Algorithms
+* Module-Lattice-Based Digital Signature Standard (ML-DSA)
 * Based on the public domain reference implementation by the
 * designers (https://github.com/pq-crystals/dilithium)
 *
@@ -18,12 +18,12 @@
 #include <botan/exceptn.h>
 #include <botan/pk_options_readers.h>
 #include <botan/rng.h>
-#include <botan/internal/dilithium_algos.h>
-#include <botan/internal/dilithium_keys.h>
-#include <botan/internal/dilithium_symmetric_primitives.h>
-#include <botan/internal/dilithium_types.h>
 #include <botan/internal/fmt.h>
 #include <botan/internal/keypair.h>
+#include <botan/internal/ml_dsa_algos.h>
+#include <botan/internal/ml_dsa_keys.h>
+#include <botan/internal/ml_dsa_symmetric_primitives.h>
+#include <botan/internal/ml_dsa_types.h>
 #include <botan/internal/pk_ops_impl.h>
 #include <botan/internal/pk_options_impl.h>
 #include <botan/internal/stl_util.h>
@@ -131,12 +131,7 @@ bool DilithiumMode::is_available() const {
       return true;
    }
 #endif
-#if defined(BOTAN_HAS_ML_DSA)
-   if(is_ml_dsa()) {
-      return true;
-   }
-#endif
-   return false;
+   return is_ml_dsa();
 }
 
 namespace {

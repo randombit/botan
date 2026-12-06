@@ -1,5 +1,5 @@
 /*
- * Crystals Dilithium Internal Algorithms
+ * ML-DSA Internal Algorithms
  *
  * (C) 2021-2024 Jack Lloyd
  * (C) 2021-2022 Manuel Glaser and Michael Boric, Rohde & Schwarz Cybersecurity
@@ -9,10 +9,10 @@
  * Botan is released under the Simplified BSD License (see license.txt)
  */
 
-#ifndef BOTAN_DILITHIUM_ALGOS_H_
-#define BOTAN_DILITHIUM_ALGOS_H_
+#ifndef BOTAN_ML_DSA_ALGOS_H_
+#define BOTAN_ML_DSA_ALGOS_H_
 
-#include <botan/internal/dilithium_types.h>
+#include <botan/internal/ml_dsa_types.h>
 
 #include <memory>
 

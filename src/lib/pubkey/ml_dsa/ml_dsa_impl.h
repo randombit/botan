@@ -6,15 +6,15 @@
 * Botan is released under the Simplified BSD License (see license.txt)
 */
 
-#ifndef BOTAN_ML_DSA_SYM_PRIMITIVES_H_
-#define BOTAN_ML_DSA_SYM_PRIMITIVES_H_
+#ifndef BOTAN_ML_DSA_IMPL_H_
+#define BOTAN_ML_DSA_IMPL_H_
 
-#include <botan/internal/dilithium_symmetric_primitives.h>
+#include <botan/internal/ml_dsa_symmetric_primitives.h>
 
 #include <botan/rng.h>
-#include <botan/internal/dilithium_keys.h>
-#include <botan/internal/dilithium_shake_xof.h>
 #include <botan/internal/int_utils.h>
+#include <botan/internal/ml_dsa_keys.h>
+#include <botan/internal/ml_dsa_shake_xof.h>
 
 namespace Botan {
 

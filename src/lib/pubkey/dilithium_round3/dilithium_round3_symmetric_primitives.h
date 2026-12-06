@@ -10,8 +10,8 @@
 #ifndef BOTAN_DILITHIUM_ROUND3_SYM_PRIMITIVES_H_
 #define BOTAN_DILITHIUM_ROUND3_SYM_PRIMITIVES_H_
 
-#include <botan/internal/dilithium_keys.h>
-#include <botan/internal/dilithium_symmetric_primitives.h>
+#include <botan/internal/ml_dsa_keys.h>
+#include <botan/internal/ml_dsa_symmetric_primitives.h>
 
 #include <botan/rng.h>
 

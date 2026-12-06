@@ -1,15 +1,15 @@
 /*
-* Asymmetric primitives for dilithium and ML-KEM using SHAKE as XOF
+* SHAKE-based XOF adapter for ML-DSA
 * (C) 2022 Jack Lloyd
 * (C) 2022 Manuel Glaser, Michael Boric, René Meusel - Rohde & Schwarz Cybersecurity
 *
 * Botan is released under the Simplified BSD License (see license.txt)
 */
 
-#ifndef BOTAN_DILITHIUM_SHAKE_XOF_ADAPTER_H_
-#define BOTAN_DILITHIUM_SHAKE_XOF_ADAPTER_H_
+#ifndef BOTAN_ML_DSA_SHAKE_XOF_ADAPTER_H_
+#define BOTAN_ML_DSA_SHAKE_XOF_ADAPTER_H_
 
-#include <botan/internal/dilithium_symmetric_primitives.h>
+#include <botan/internal/ml_dsa_symmetric_primitives.h>
 
 namespace Botan {
 
