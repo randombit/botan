@@ -12,7 +12,7 @@
 
 #include <botan/assert.h>
 #include <botan/mem_ops.h>
-#include <botan/sp_parameters.h>
+#include <botan/slh_dsa.h>
 
 #include <botan/internal/buffer_slicer.h>
 #include <botan/internal/buffer_stuffer.h>
@@ -26,7 +26,7 @@ namespace Botan {
 namespace {
 
 /// FIPS 205, Algorithm 4: base_2^b(X,b,out_len) with b = a and out_len = k (for usage in FORS)
-std::vector<TreeNodeIndex> fors_message_to_indices(std::span<const uint8_t> message, const Sphincs_Parameters& params) {
+std::vector<TreeNodeIndex> fors_message_to_indices(std::span<const uint8_t> message, const SLH_DSA_Parameters& params) {
    BOTAN_ASSERT_NOMSG((message.size() * 8) >= (params.k() * params.a()));
 
    std::vector<TreeNodeIndex> indices(params.k());
@@ -63,7 +63,7 @@ SphincsTreeNode fors_sign_and_pkgen(StrongSpan<ForsSignature> sig_out,
                                     const SphincsHashedMessage& hashed_message,
                                     const SphincsSecretSeed& secret_seed,
                                     const Sphincs_Address& address,
-                                    const Sphincs_Parameters& params,
+                                    const SLH_DSA_Parameters& params,
                                     Sphincs_Hash_Functions& hashes) {
    BOTAN_ASSERT_NOMSG(sig_out.size() == params.fors_signature_bytes());
 
@@ -149,7 +149,7 @@ SphincsTreeNode fors_sign_and_pkgen(StrongSpan<ForsSignature> sig_out,
 SphincsTreeNode fors_public_key_from_signature(const SphincsHashedMessage& hashed_message,
                                                StrongSpan<const ForsSignature> signature,
                                                const Sphincs_Address& address,
-                                               const Sphincs_Parameters& params,
+                                               const SLH_DSA_Parameters& params,
                                                Sphincs_Hash_Functions& hashes) {
    const auto indices = fors_message_to_indices(hashed_message, params);
 

@@ -77,7 +77,7 @@ class Sphincs_Hash_Functions_Sha2 : public Sphincs_Hash_Functions {
       }
 
    public:
-      Sphincs_Hash_Functions_Sha2(const Sphincs_Parameters& sphincs_params, const SphincsPublicSeed& pub_seed) :
+      Sphincs_Hash_Functions_Sha2(const SLH_DSA_Parameters& sphincs_params, const SphincsPublicSeed& pub_seed) :
             Sphincs_Hash_Functions(sphincs_params, pub_seed), m_sphincs_params(sphincs_params) {
          m_padded_pub_seed_256 = std::vector<uint8_t>(64, '\0');
          BOTAN_ASSERT_NOMSG(pub_seed.size() <= m_padded_pub_seed_256.size());
@@ -129,7 +129,7 @@ class Sphincs_Hash_Functions_Sha2 : public Sphincs_Hash_Functions {
       std::string msg_hash_function_name() const override { return m_sha_x_full->name(); }
 
    private:
-      const Sphincs_Parameters& m_sphincs_params;
+      const SLH_DSA_Parameters& m_sphincs_params;
       // The hashes for F, and for T_l and H where that is SHA-512, along
       // with their state after hashing the padded public seed
       SHA_256 m_sha_256;

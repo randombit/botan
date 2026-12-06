@@ -11,7 +11,7 @@
 #ifndef BOTAN_SLH_DSA_TREEHASH_H_
 #define BOTAN_SLH_DSA_TREEHASH_H_
 
-#include <botan/sp_parameters.h>
+#include <botan/slh_dsa.h>
 #include <botan/internal/slh_dsa_types.h>
 
 #include <functional>
@@ -41,7 +41,7 @@ using GenerateLeavesFunction =
  */
 BOTAN_TEST_API void treehash(StrongSpan<SphincsTreeNode> out_root,
                              StrongSpan<SphincsAuthenticationPath> out_auth_path,
-                             const Sphincs_Parameters& params,
+                             const SLH_DSA_Parameters& params,
                              Sphincs_Hash_Functions& hashes,
                              std::optional<TreeNodeIndex> leaf_idx,
                              uint32_t idx_offset,
@@ -56,7 +56,7 @@ BOTAN_TEST_API void treehash(StrongSpan<SphincsTreeNode> out_root,
  * logic.
  */
 BOTAN_TEST_API void compute_root(StrongSpan<SphincsTreeNode> out,
-                                 const Sphincs_Parameters& params,
+                                 const SLH_DSA_Parameters& params,
                                  Sphincs_Hash_Functions& hashes,
                                  const SphincsTreeNode& leaf,
                                  TreeNodeIndex leaf_idx,

@@ -8,7 +8,7 @@
 
 #include <botan/internal/slh_dsa_hypertree.h>
 
-#include <botan/sp_parameters.h>
+#include <botan/slh_dsa.h>
 #include <botan/internal/buffer_slicer.h>
 #include <botan/internal/buffer_stuffer.h>
 #include <botan/internal/slh_dsa_address.h>
@@ -24,7 +24,7 @@ void ht_sign(StrongSpan<SphincsHypertreeSignature> out_sig,
              const SphincsSecretSeed& secret_seed,
              XmssTreeIndexInLayer tree_index_in_layer,
              TreeNodeIndex idx_leaf,
-             const Sphincs_Parameters& params,
+             const SLH_DSA_Parameters& params,
              Sphincs_Hash_Functions& hashes) {
    BOTAN_ASSERT_NOMSG(out_sig.size() == params.ht_signature_bytes());
    BufferStuffer ht_signature(out_sig);
@@ -64,7 +64,7 @@ bool ht_verify(const SphincsTreeNode& signed_msg,
                const SphincsTreeNode& pk_root,
                XmssTreeIndexInLayer tree_index_in_layer,
                TreeNodeIndex idx_leaf,
-               const Sphincs_Parameters& params,
+               const SLH_DSA_Parameters& params,
                Sphincs_Hash_Functions& hashes) {
    BOTAN_ASSERT_NOMSG(ht_sig.size() == params.ht_signature_bytes());
    BufferSlicer sig_s(ht_sig);

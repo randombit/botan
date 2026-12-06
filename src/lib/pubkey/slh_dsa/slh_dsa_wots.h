@@ -18,7 +18,7 @@ namespace Botan {
 
 class Sphincs_Address;
 class Sphincs_Hash_Functions;
-class Sphincs_Parameters;
+class SLH_DSA_Parameters;
 
 /**
  * @brief FIPS 205, Algorithm 6 and 7: wots_pkGen and wots_sign
@@ -42,7 +42,7 @@ BOTAN_TEST_API void wots_sign_and_pkgen(StrongSpan<WotsSignature> sig_out,
                                         const std::vector<WotsHashIndex>& wots_steps,
                                         Sphincs_Address& leaf_addr,
                                         Sphincs_Address& pk_addr,
-                                        const Sphincs_Parameters& params,
+                                        const SLH_DSA_Parameters& params,
                                         Sphincs_Hash_Functions& hashes);
 
 /**
@@ -55,7 +55,7 @@ BOTAN_TEST_API void wots_sign_and_pkgen(StrongSpan<WotsSignature> sig_out,
 BOTAN_TEST_API WotsPublicKey wots_public_key_from_signature(const SphincsTreeNode& hashed_message,
                                                             StrongSpan<const WotsSignature> signature,
                                                             const Sphincs_Address& address,
-                                                            const Sphincs_Parameters& params,
+                                                            const SLH_DSA_Parameters& params,
                                                             Sphincs_Hash_Functions& hashes);
 
 /**
@@ -63,7 +63,7 @@ BOTAN_TEST_API WotsPublicKey wots_public_key_from_signature(const SphincsTreeNod
  *
  * Corresponds to FIPS 205, Algorithm 7 or 8, Step 1-7
  */
-BOTAN_TEST_API std::vector<WotsHashIndex> chain_lengths(const SphincsTreeNode& msg, const Sphincs_Parameters& params);
+BOTAN_TEST_API std::vector<WotsHashIndex> chain_lengths(const SphincsTreeNode& msg, const SLH_DSA_Parameters& params);
 
 }  // namespace Botan
 

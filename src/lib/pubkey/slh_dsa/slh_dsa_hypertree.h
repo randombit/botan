@@ -16,7 +16,7 @@
 namespace Botan {
 
 class Sphincs_Hash_Functions;
-class Sphincs_Parameters;
+class SLH_DSA_Parameters;
 
 /**
  * @brief FIPS 205, Algorithm 12: ht_sign
@@ -30,7 +30,7 @@ void ht_sign(StrongSpan<SphincsHypertreeSignature> out_sig,
              const SphincsSecretSeed& secret_seed,
              XmssTreeIndexInLayer tree_index_in_layer,
              TreeNodeIndex idx_leaf,
-             const Sphincs_Parameters& params,
+             const SLH_DSA_Parameters& params,
              Sphincs_Hash_Functions& hashes);
 
 /**
@@ -48,7 +48,7 @@ bool ht_verify(const SphincsTreeNode& signed_msg,
                const SphincsTreeNode& pk_root,
                XmssTreeIndexInLayer tree_index_in_layer,
                TreeNodeIndex idx_leaf,
-               const Sphincs_Parameters& params,
+               const SLH_DSA_Parameters& params,
                Sphincs_Hash_Functions& hashes);
 
 }  // namespace Botan

@@ -17,7 +17,7 @@ namespace Botan {
 
 class Sphincs_Address;
 class Sphincs_Hash_Functions;
-class Sphincs_Parameters;
+class SLH_DSA_Parameters;
 
 /**
  * @brief FIPS 205, Algorithm 16: fors_sign (with simultaneous FORS pk generation)
@@ -30,7 +30,7 @@ BOTAN_TEST_API SphincsTreeNode fors_sign_and_pkgen(StrongSpan<ForsSignature> sig
                                                    const SphincsHashedMessage& hashed_message,
                                                    const SphincsSecretSeed& secret_seed,
                                                    const Sphincs_Address& address,
-                                                   const Sphincs_Parameters& params,
+                                                   const SLH_DSA_Parameters& params,
                                                    Sphincs_Hash_Functions& hashes);
 
 /**
@@ -43,7 +43,7 @@ BOTAN_TEST_API SphincsTreeNode fors_sign_and_pkgen(StrongSpan<ForsSignature> sig
 BOTAN_TEST_API SphincsTreeNode fors_public_key_from_signature(const SphincsHashedMessage& hashed_message,
                                                               StrongSpan<const ForsSignature> signature,
                                                               const Sphincs_Address& address,
-                                                              const Sphincs_Parameters& params,
+                                                              const SLH_DSA_Parameters& params,
                                                               Sphincs_Hash_Functions& hash);
 
 }  // namespace Botan

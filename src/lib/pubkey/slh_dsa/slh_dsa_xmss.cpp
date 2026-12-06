@@ -22,7 +22,7 @@ SphincsTreeNode xmss_sign_and_pkgen(StrongSpan<SphincsXmssSignature> out_sig,
                                     const Sphincs_Address& wots_addr,
                                     Sphincs_Address& tree_addr,
                                     std::optional<TreeNodeIndex> idx_leaf,
-                                    const Sphincs_Parameters& params,
+                                    const SLH_DSA_Parameters& params,
                                     Sphincs_Hash_Functions& hashes) {
    BufferStuffer sig(out_sig);
    auto wots_bytes_s = sig.next<WotsSignature>(params.wots_bytes());
@@ -72,7 +72,7 @@ SphincsTreeNode xmss_sign_and_pkgen(StrongSpan<SphincsXmssSignature> out_sig,
    return next_root;
 }
 
-SphincsTreeNode xmss_gen_root(const Sphincs_Parameters& params,
+SphincsTreeNode xmss_gen_root(const SLH_DSA_Parameters& params,
                               const SphincsSecretSeed& secret_seed,
                               Sphincs_Hash_Functions& hashes) {
    // We do not need the a sig/auth path in key generation, but it simplifies the

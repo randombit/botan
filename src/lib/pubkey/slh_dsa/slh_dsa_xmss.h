@@ -19,7 +19,7 @@ namespace Botan {
 
 class Sphincs_Address;
 class Sphincs_Hash_Functions;
-class Sphincs_Parameters;
+class SLH_DSA_Parameters;
 
 /**
  * @brief FIPS 205, Algorithm 10: xmss_sign
@@ -39,14 +39,14 @@ SphincsTreeNode xmss_sign_and_pkgen(StrongSpan<SphincsXmssSignature> out_sig,
                                     const Sphincs_Address& wots_addr,
                                     Sphincs_Address& tree_addr,
                                     std::optional<TreeNodeIndex> idx_leaf,
-                                    const Sphincs_Parameters& params,
+                                    const SLH_DSA_Parameters& params,
                                     Sphincs_Hash_Functions& hashes);
 
 /**
  * Compute the XMSS public key (root node) of the top-most subtree.
  * Contains logic of FIPS 205, Algorithm 18: slh_keygen_internal
  */
-SphincsTreeNode xmss_gen_root(const Sphincs_Parameters& params,
+SphincsTreeNode xmss_gen_root(const SLH_DSA_Parameters& params,
                               const SphincsSecretSeed& secret_seed,
                               Sphincs_Hash_Functions& hashes);
 
