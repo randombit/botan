@@ -164,20 +164,26 @@ from the expanded key only cannot be exported as seed. Note that Botan versions
 prior to 3.14 only accepted the raw seed as private key encoding; see
 :ref:`ml_private_key_formats` for the consequences.
 
-Support for ML-DSA is implemented in the module ``ml_dsa``
+Support for ML-DSA is implemented in the module ``ml_dsa``. The key classes
+``ML_DSA_PublicKey`` and ``ML_DSA_PrivateKey`` and the parameter set type
+``ML_DSA_Mode`` are declared in ``ml_dsa.h``. The older names
+``Dilithium_PublicKey``, ``Dilithium_PrivateKey`` and ``DilithiumMode`` refer
+to the same types; they are deprecated, as is the header ``dilithium.h``.
 
 Additionally, support for the pre-standardized version "Dilithium" is retained
-for the time being. The implemented specification is commonly referred to as
-version 3.1 of the CRYSTALS-Dilithium submission to NIST's third round of the
-PQC competition. This is not compatible to the "Initial Public Draft" version of
-FIPS 204 for which Botan does not offer an implementation.
+for the time being, but is deprecated and will be removed in a future major
+release. The implemented specification is commonly referred to as version 3.1
+of the CRYSTALS-Dilithium submission to NIST's third round of the PQC
+competition. This is not compatible to the "Initial Public Draft" version of
+FIPS 204 for which Botan does not offer an implementation. Dilithium keys use
+the same classes as ML-DSA, with one of the ``Dilithium`` values of
+``ML_DSA_Mode``.
 
 Currently two flavors of Dilithium are implemented in separate Botan modules:
 
  * ``dilithium``, that uses Keccak (SHAKE), and that saw some public usage
    by early adopters.
  * ``dilithium_aes``, that uses AES instead of Keccak-based primitives.
-   This mode is deprecated and will be removed in a future release.
 
 ML-KEM (FIPS 203)
 ~~~~~~~~~~~~~~~~~
