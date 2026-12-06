@@ -11,7 +11,7 @@
 
    #include <botan/assert.h>
    #include <botan/hash.h>
-   #include <botan/sp_parameters.h>
+   #include <botan/slh_dsa.h>
    #include <botan/internal/loadstor.h>
    #include <botan/internal/slh_dsa_address.h>
    #include <botan/internal/slh_dsa_fors.h>
@@ -40,14 +40,14 @@ class SPHINCS_Plus_FORS_Test final : public Text_Based_Test {
                             "SphincsParameterSet,Address,SecretSeed,PublicSeed,PublicKey,Msg,HashSig") {}
 
       bool skip_this_test(const std::string& /*header*/, const VarMap& vars) override {
-         const auto params = Botan::Sphincs_Parameters::create(vars.get_req_str("SphincsParameterSet"));
+         const auto params = Botan::SLH_DSA_Parameters::create(vars.get_req_str("SphincsParameterSet"));
          return !params.is_available();
       }
 
       Test::Result run_one_test(const std::string& /*header*/, const VarMap& vars) final {
          Test::Result result("SLH-DSA's FORS");
 
-         auto params = Botan::Sphincs_Parameters::create(vars.get_req_str("SphincsParameterSet"));
+         auto params = Botan::SLH_DSA_Parameters::create(vars.get_req_str("SphincsParameterSet"));
 
          const auto secret_seed = Botan::SphincsSecretSeed(vars.get_req_bin("SecretSeed"));
          const auto public_seed = Botan::SphincsPublicSeed(vars.get_req_bin("PublicSeed"));
@@ -58,7 +58,7 @@ class SPHINCS_Plus_FORS_Test final : public Text_Based_Test {
          // hashed either with SHA-3 or SHA-256 to reduce the inner dependencies
          // on other hash function modules.
          const auto hash_algo_spec = [&]() -> std::string {
-            if(params.hash_type() == Botan::Sphincs_Hash_Type::Shake256) {
+            if(params.hash_type() == Botan::SLH_DSA_Hash_Type::Shake256) {
                return "SHA-3(256)";
             } else {
                return "SHA-256";

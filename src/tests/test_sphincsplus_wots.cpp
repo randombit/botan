@@ -11,7 +11,7 @@
 
    #include <botan/assert.h>
    #include <botan/hash.h>
-   #include <botan/sp_parameters.h>
+   #include <botan/slh_dsa.h>
    #include <botan/internal/loadstor.h>
    #include <botan/internal/slh_dsa_address.h>
    #include <botan/internal/slh_dsa_hash.h>
@@ -42,14 +42,14 @@ class SPHINCS_Plus_WOTS_Test final : public Text_Based_Test {
 
       bool skip_this_test(const std::string& /*header*/, const VarMap& vars) override {
          [[maybe_unused]] const auto params =
-            Botan::Sphincs_Parameters::create(vars.get_req_str("SphincsParameterSet"));
+            Botan::SLH_DSA_Parameters::create(vars.get_req_str("SphincsParameterSet"));
          return !params.is_available();
       }
 
       Test::Result run_one_test(const std::string& /*header*/, const VarMap& vars) final {
          Test::Result result("SLH-DSA's WOTS+");
 
-         auto params = Botan::Sphincs_Parameters::create(vars.get_req_str("SphincsParameterSet"));
+         auto params = Botan::SLH_DSA_Parameters::create(vars.get_req_str("SphincsParameterSet"));
 
          auto [address, leaf_idx] = read_address_and_leaf_idx(vars.get_req_bin("Address"));
          const auto secret_seed = Botan::SphincsSecretSeed(vars.get_req_bin("SecretSeed"));
@@ -64,7 +64,7 @@ class SPHINCS_Plus_WOTS_Test final : public Text_Based_Test {
          // hashed either with SHA-3 or SHA-256 to reduce the inner dependencies
          // on other hash function modules.
          const auto hash_algo_spec = [&]() -> std::string {
-            if(params.hash_type() == Botan::Sphincs_Hash_Type::Shake256) {
+            if(params.hash_type() == Botan::SLH_DSA_Hash_Type::Shake256) {
                return "SHA-3(256)";
             } else {
                return "SHA-256";

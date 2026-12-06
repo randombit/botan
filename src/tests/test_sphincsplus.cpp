@@ -14,8 +14,7 @@
    #include <botan/hash.h>
    #include <botan/pubkey.h>
    #include <botan/secmem.h>
-   #include <botan/sp_parameters.h>
-   #include <botan/sphincsplus.h>
+   #include <botan/slh_dsa.h>
 
    #if defined(BOTAN_HAS_X509_CERTIFICATES) && defined(BOTAN_TARGET_OS_HAS_FILESYSTEM)
       #include <botan/certstor.h>
@@ -39,7 +38,7 @@ class SPHINCS_Plus_Test_Base : public Text_Based_Test {
             Text_Based_Test(std::string(kat_path), "SphincsParameterSet,seed,pk,sk,msg,HashSigRand", "HashSigDet") {}
 
       bool skip_this_test(const std::string& /*header*/, const VarMap& vars) override {
-         const auto params = Botan::Sphincs_Parameters::create(vars.get_req_str("SphincsParameterSet"));
+         const auto params = Botan::SLH_DSA_Parameters::create(vars.get_req_str("SphincsParameterSet"));
 
          if(!params.is_available()) {
             return true;
@@ -47,33 +46,33 @@ class SPHINCS_Plus_Test_Base : public Text_Based_Test {
 
    #if not defined(BOTAN_HAS_SHA3)
          // The SLH-DSA shake-based signatures are hashed with SHA-3 in the test file.
-         if(params.hash_type() == Botan::Sphincs_Hash_Type::Shake256) {
+         if(params.hash_type() == Botan::SLH_DSA_Hash_Type::Shake256) {
             return true;
          }
    #endif
 
          // Execute the small (slow) instances only with --run-long-tests
          switch(params.parameter_set()) {
-            case Botan::Sphincs_Parameter_Set::Sphincs128Fast:
-            case Botan::Sphincs_Parameter_Set::Sphincs192Fast:
-            case Botan::Sphincs_Parameter_Set::Sphincs256Fast:
-            case Botan::Sphincs_Parameter_Set::SLHDSA128Fast:
-            case Botan::Sphincs_Parameter_Set::SLHDSA192Fast:
-            case Botan::Sphincs_Parameter_Set::SLHDSA256Fast:
+            case Botan::SLH_DSA_Parameter_Set::Sphincs128Fast:
+            case Botan::SLH_DSA_Parameter_Set::Sphincs192Fast:
+            case Botan::SLH_DSA_Parameter_Set::Sphincs256Fast:
+            case Botan::SLH_DSA_Parameter_Set::SLHDSA128Fast:
+            case Botan::SLH_DSA_Parameter_Set::SLHDSA192Fast:
+            case Botan::SLH_DSA_Parameter_Set::SLHDSA256Fast:
                return false;
-            case Botan::Sphincs_Parameter_Set::Sphincs128Small:
-            case Botan::Sphincs_Parameter_Set::Sphincs192Small:
-            case Botan::Sphincs_Parameter_Set::Sphincs256Small:
-            case Botan::Sphincs_Parameter_Set::SLHDSA128Small:
-            case Botan::Sphincs_Parameter_Set::SLHDSA192Small:
-            case Botan::Sphincs_Parameter_Set::SLHDSA256Small:
+            case Botan::SLH_DSA_Parameter_Set::Sphincs128Small:
+            case Botan::SLH_DSA_Parameter_Set::Sphincs192Small:
+            case Botan::SLH_DSA_Parameter_Set::Sphincs256Small:
+            case Botan::SLH_DSA_Parameter_Set::SLHDSA128Small:
+            case Botan::SLH_DSA_Parameter_Set::SLHDSA192Small:
+            case Botan::SLH_DSA_Parameter_Set::SLHDSA256Small:
                return !Test::run_long_tests();
          }
          BOTAN_ASSERT_UNREACHABLE();
       }
 
       Test::Result run_one_test(const std::string& /*header*/, const VarMap& vars) final {
-         auto params = Botan::Sphincs_Parameters::create(vars.get_req_str("SphincsParameterSet"));
+         auto params = Botan::SLH_DSA_Parameters::create(vars.get_req_str("SphincsParameterSet"));
          Test::Result result(params.is_slh_dsa() ? "SLH-DSA" : "SPHINCS+");
 
          const std::vector<uint8_t> seed_ref = vars.get_req_bin("seed");
@@ -93,7 +92,7 @@ class SPHINCS_Plus_Test_Base : public Text_Based_Test {
          // hashed either with SHA-3 or SHA-256 to reduce the inner dependencies
          // on other hash function modules.
          const auto hash_algo_spec = [&]() -> std::string {
-            if(params.hash_type() == Botan::Sphincs_Hash_Type::Shake256) {
+            if(params.hash_type() == Botan::SLH_DSA_Hash_Type::Shake256) {
                return "SHA-3(256)";
             } else {
                return "SHA-256";
@@ -121,7 +120,7 @@ class SPHINCS_Plus_Test_Base : public Text_Based_Test {
          fixed_rng.add_entropy(entropy_for_signing);
 
          // Generate Keypair
-         const Botan::SphincsPlus_PrivateKey priv_key(fixed_rng, params);
+         const Botan::SLH_DSA_PrivateKey priv_key(fixed_rng, params);
 
          result.test_bin_eq("public key bits", priv_key.public_key_bits(), pk_ref);
          result.test_bin_eq("private key bits", priv_key.private_key_bits(), sk_ref);
@@ -140,7 +139,7 @@ class SPHINCS_Plus_Test_Base : public Text_Based_Test {
          // Signature roundtrip (Deterministic mode) - not available for all parameter sets
          // For testing time reasons we only test this for some tests if not --run-long-tests
          if(sig_det_hash.has_value() &&
-            (run_long_tests() || params.parameter_set() == Botan::Sphincs_Parameter_Set::SLHDSA128Fast)) {
+            (run_long_tests() || params.parameter_set() == Botan::SLH_DSA_Parameter_Set::SLHDSA128Fast)) {
             auto signer_det = Botan::PK_Signer(priv_key, fixed_rng, "Deterministic");
             auto signature_det = signer_det.sign_message(msg_ref.data(), msg_ref.size(), fixed_rng);
 
@@ -156,11 +155,11 @@ class SPHINCS_Plus_Test_Base : public Text_Based_Test {
          // Run additional parsing and re-verification tests on one parameter
          // set only to save test runtime. Given the current test vector we will
          // run this exactly once per hash function.
-         if(params.parameter_set() == Botan::Sphincs_Parameter_Set::Sphincs128Fast ||
-            params.parameter_set() == Botan::Sphincs_Parameter_Set::SLHDSA128Fast) {
+         if(params.parameter_set() == Botan::SLH_DSA_Parameter_Set::Sphincs128Fast ||
+            params.parameter_set() == Botan::SLH_DSA_Parameter_Set::SLHDSA128Fast) {
             // Deserialization of Keypair from test vector
-            const Botan::SphincsPlus_PrivateKey deserialized_priv_key(sk_ref, params);
-            const Botan::SphincsPlus_PublicKey deserialized_pub_key(pk_ref, params);
+            const Botan::SLH_DSA_PrivateKey deserialized_priv_key(sk_ref, params);
+            const Botan::SLH_DSA_PublicKey deserialized_pub_key(pk_ref, params);
 
             // Signature with deserialized Keypair
             auto deserialized_signer = Botan::PK_Signer(deserialized_priv_key, fixed_rng, "Randomized");
@@ -226,7 +225,7 @@ class SPHINCS_Plus_Keygen_Tests final : public PK_Key_Generation_Test {
          const auto& tested_params = Test::run_long_tests() ? all_params : short_test_params;
          std::vector<std::string> available_params;
          for(const auto& param : tested_params) {
-            if(Botan::Sphincs_Parameters::create(param).is_available()) {
+            if(Botan::SLH_DSA_Parameters::create(param).is_available()) {
                available_params.push_back(param);
             }
          }
@@ -238,8 +237,7 @@ class SPHINCS_Plus_Keygen_Tests final : public PK_Key_Generation_Test {
       std::unique_ptr<Botan::Public_Key> public_key_from_raw(std::string_view keygen_params,
                                                              std::string_view /* provider */,
                                                              std::span<const uint8_t> raw_pk) const override {
-         return std::make_unique<Botan::SphincsPlus_PublicKey>(raw_pk,
-                                                               Botan::Sphincs_Parameters::create(keygen_params));
+         return std::make_unique<Botan::SLH_DSA_PublicKey>(raw_pk, Botan::SLH_DSA_Parameters::create(keygen_params));
       }
 };
 
@@ -255,8 +253,7 @@ class Generic_SlhDsa_Signature_Tests final : public PK_Signature_Generation_Test
          const std::string instance = vars.get_req_str("Instance");
          const std::vector<uint8_t> privkey = vars.get_req_bin("PrivateKey");
          const std::vector<uint8_t> pubkey = vars.get_req_bin("PublicKey");
-         auto sk =
-            std::make_unique<Botan::SphincsPlus_PrivateKey>(privkey, Botan::Sphincs_Parameters::create(instance));
+         auto sk = std::make_unique<Botan::SLH_DSA_PrivateKey>(privkey, Botan::SLH_DSA_Parameters::create(instance));
 
          if(sk->public_key_bits() != pubkey) {
             throw Test_Error("Invalid SLH-DSA key in test data");
@@ -270,7 +267,7 @@ class Generic_SlhDsa_Signature_Tests final : public PK_Signature_Generation_Test
       }
 
       bool skip_this_test(const std::string& /*header*/, const VarMap& vars) override {
-         return !Botan::Sphincs_Parameters::create(vars.get_req_str("Instance")).is_available();
+         return !Botan::SLH_DSA_Parameters::create(vars.get_req_str("Instance")).is_available();
       }
 };
 
@@ -286,13 +283,13 @@ class Generic_SlhDsa_Verification_Tests final : public PK_Signature_Verification
          const std::string instance = vars.get_req_str("Instance");
          const std::vector<uint8_t> pubkey = vars.get_req_bin("PublicKey");
 
-         return std::make_unique<Botan::SphincsPlus_PublicKey>(pubkey, Botan::Sphincs_Parameters::create(instance));
+         return std::make_unique<Botan::SLH_DSA_PublicKey>(pubkey, Botan::SLH_DSA_Parameters::create(instance));
       }
 
       std::string default_padding(const VarMap& /*vars*/) const override { return ""; }
 
       bool skip_this_test(const std::string& /*header*/, const VarMap& vars) override {
-         return !Botan::Sphincs_Parameters::create(vars.get_req_str("Instance")).is_available();
+         return !Botan::SLH_DSA_Parameters::create(vars.get_req_str("Instance")).is_available();
       }
 };
 
@@ -328,7 +325,7 @@ class SLH_DSA_X509_Tests : public Test {
       static Test::Result test_shake_path_validation() {
          Test::Result result("SLH-DSA-X.509 SHAKE path validation");
 
-         if(!Botan::Sphincs_Parameters::create("SLH-DSA-SHAKE-128f").is_available()) {
+         if(!Botan::SLH_DSA_Parameters::create("SLH-DSA-SHAKE-128f").is_available()) {
             result.test_note("Skipping due to missing SLH-DSA-SHAKE module");
             return result;
          }
