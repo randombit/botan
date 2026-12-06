@@ -12,7 +12,7 @@
 #ifndef BOTAN_KYBER_CONSTANTS_H_
 #define BOTAN_KYBER_CONSTANTS_H_
 
-#include <botan/kyber.h>
+#include <botan/ml_kem.h>
 
 namespace Botan {
 
@@ -60,7 +60,7 @@ class KyberConstants final {
       // NOLINTEND(*-use-enum-class)
 
    public:
-      /* NOLINT(*-explicit-conversions,*-explicit-constructor) */ KyberConstants(KyberMode mode);
+      /* NOLINT(*-explicit-conversions,*-explicit-constructor) */ KyberConstants(ML_KEM_Mode mode);
 
       ~KyberConstants();
 
@@ -70,7 +70,7 @@ class KyberConstants final {
       KyberConstants& operator=(const KyberConstants& other) = delete;
       KyberConstants& operator=(KyberConstants&& other) = default;
 
-      KyberMode mode() const { return m_mode; }
+      ML_KEM_Mode mode() const { return m_mode; }
 
       /// @returns one of {512, 768, 1024}
       size_t canonical_parameter_set_identifier() const { return k() * N; }
@@ -125,7 +125,7 @@ class KyberConstants final {
       Kyber_Symmetric_Primitives& symmetric_primitives() const { return *m_symmetric_primitives; }
 
    private:
-      KyberMode m_mode;
+      ML_KEM_Mode m_mode;
 
       KyberStrength m_nist_strength;
       KyberEta m_eta1;

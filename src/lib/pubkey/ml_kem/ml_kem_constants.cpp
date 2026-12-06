@@ -24,11 +24,11 @@
 
 namespace Botan {
 
-KyberConstants::KyberConstants(KyberMode mode) : m_mode(mode) {
+KyberConstants::KyberConstants(ML_KEM_Mode mode) : m_mode(mode) {
    switch(mode.mode()) {
-      case KyberMode::Kyber512_R3:
-      case KyberMode::Kyber512_90s:
-      case KyberMode::ML_KEM_512:
+      case ML_KEM_Mode::Kyber512_R3:
+      case ML_KEM_Mode::Kyber512_90s:
+      case ML_KEM_Mode::ML_KEM_512:
          m_nist_strength = KyberStrength::_128;
          m_k = 2;
          m_eta1 = KyberEta::_3;
@@ -36,9 +36,9 @@ KyberConstants::KyberConstants(KyberMode mode) : m_mode(mode) {
          m_dv = KyberDv::_4;
          break;
 
-      case KyberMode::Kyber768_R3:
-      case KyberMode::Kyber768_90s:
-      case KyberMode::ML_KEM_768:
+      case ML_KEM_Mode::Kyber768_R3:
+      case ML_KEM_Mode::Kyber768_90s:
+      case ML_KEM_Mode::ML_KEM_768:
          m_nist_strength = KyberStrength::_192;
          m_k = 3;
          m_eta1 = KyberEta::_2;
@@ -46,9 +46,9 @@ KyberConstants::KyberConstants(KyberMode mode) : m_mode(mode) {
          m_dv = KyberDv::_4;
          break;
 
-      case KyberMode::Kyber1024_R3:
-      case KyberMode::Kyber1024_90s:
-      case KyberMode::ML_KEM_1024:
+      case ML_KEM_Mode::Kyber1024_R3:
+      case ML_KEM_Mode::Kyber1024_90s:
+      case ML_KEM_Mode::ML_KEM_1024:
          m_nist_strength = KyberStrength::_256;
          m_k = 4;
          m_eta1 = KyberEta::_2;

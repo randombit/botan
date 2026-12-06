@@ -12,7 +12,7 @@
  * Botan is released under the Simplified BSD License (see license.txt)
  */
 
-#include <botan/kyber.h>
+#include <botan/ml_kem.h>
 
 #include <botan/assert.h>
 #include <botan/pubkey.h>
@@ -37,39 +37,39 @@ namespace Botan {
 
 namespace {
 
-KyberMode::Mode kyber_mode_from_string(std::string_view str) {
+ML_KEM_Mode::Mode kyber_mode_from_string(std::string_view str) {
    if(str == "Kyber-512-90s-r3") {
-      return KyberMode::Kyber512_90s;
+      return ML_KEM_Mode::Kyber512_90s;
    }
    if(str == "Kyber-768-90s-r3") {
-      return KyberMode::Kyber768_90s;
+      return ML_KEM_Mode::Kyber768_90s;
    }
    if(str == "Kyber-1024-90s-r3") {
-      return KyberMode::Kyber1024_90s;
+      return ML_KEM_Mode::Kyber1024_90s;
    }
    if(str == "Kyber-512-r3") {
-      return KyberMode::Kyber512_R3;
+      return ML_KEM_Mode::Kyber512_R3;
    }
    if(str == "Kyber-768-r3") {
-      return KyberMode::Kyber768_R3;
+      return ML_KEM_Mode::Kyber768_R3;
    }
    if(str == "Kyber-1024-r3") {
-      return KyberMode::Kyber1024_R3;
+      return ML_KEM_Mode::Kyber1024_R3;
    }
    if(str == "ML-KEM-512") {
-      return KyberMode::ML_KEM_512;
+      return ML_KEM_Mode::ML_KEM_512;
    }
    if(str == "ML-KEM-768") {
-      return KyberMode::ML_KEM_768;
+      return ML_KEM_Mode::ML_KEM_768;
    }
    if(str == "ML-KEM-1024") {
-      return KyberMode::ML_KEM_1024;
+      return ML_KEM_Mode::ML_KEM_1024;
    }
 
    throw Invalid_Argument(fmt("'{}' is not a valid Kyber mode name", str));
 }
 
-KyberMode::Mode kyber_mode_from_oid(const OID& oid) {
+ML_KEM_Mode::Mode kyber_mode_from_oid(const OID& oid) {
    if(const auto name = oid.registered_name()) {
       return kyber_mode_from_string(*name);
    }
@@ -79,17 +79,17 @@ KyberMode::Mode kyber_mode_from_oid(const OID& oid) {
 
 }  // namespace
 
-KyberMode::KyberMode(Mode mode) : m_mode(mode) {}
+ML_KEM_Mode::ML_KEM_Mode(Mode mode) : m_mode(mode) {}
 
-KyberMode::KyberMode(const OID& oid) : m_mode(kyber_mode_from_oid(oid)) {}
+ML_KEM_Mode::ML_KEM_Mode(const OID& oid) : m_mode(kyber_mode_from_oid(oid)) {}
 
-KyberMode::KyberMode(std::string_view str) : m_mode(kyber_mode_from_string(str)) {}
+ML_KEM_Mode::ML_KEM_Mode(std::string_view str) : m_mode(kyber_mode_from_string(str)) {}
 
-OID KyberMode::object_identifier() const {
+OID ML_KEM_Mode::object_identifier() const {
    return OID::from_string(to_string());
 }
 
-std::string KyberMode::to_string() const {
+std::string ML_KEM_Mode::to_string() const {
    switch(m_mode) {
       case Kyber512_90s:
          return "Kyber-512-90s-r3";
@@ -114,24 +114,25 @@ std::string KyberMode::to_string() const {
    BOTAN_ASSERT_UNREACHABLE();
 }
 
-bool KyberMode::is_90s() const {
+bool ML_KEM_Mode::is_90s() const {
    return m_mode == Kyber512_90s || m_mode == Kyber768_90s || m_mode == Kyber1024_90s;
 }
 
-bool KyberMode::is_modern() const {
+bool ML_KEM_Mode::is_modern() const {
    return !is_90s();
 }
 
-bool KyberMode::is_ml_kem() const {
-   return m_mode == KyberMode::ML_KEM_512 || m_mode == KyberMode::ML_KEM_768 || m_mode == KyberMode::ML_KEM_1024;
+bool ML_KEM_Mode::is_ml_kem() const {
+   return m_mode == ML_KEM_Mode::ML_KEM_512 || m_mode == ML_KEM_Mode::ML_KEM_768 || m_mode == ML_KEM_Mode::ML_KEM_1024;
 }
 
-bool KyberMode::is_kyber_round3() const {
-   return m_mode == KyberMode::Kyber512_R3 || m_mode == KyberMode::Kyber768_R3 || m_mode == KyberMode::Kyber1024_R3 ||
-          m_mode == KyberMode::Kyber512_90s || m_mode == KyberMode::Kyber768_90s || m_mode == KyberMode::Kyber1024_90s;
+bool ML_KEM_Mode::is_kyber_round3() const {
+   return m_mode == ML_KEM_Mode::Kyber512_R3 || m_mode == ML_KEM_Mode::Kyber768_R3 ||
+          m_mode == ML_KEM_Mode::Kyber1024_R3 || m_mode == ML_KEM_Mode::Kyber512_90s ||
+          m_mode == ML_KEM_Mode::Kyber768_90s || m_mode == ML_KEM_Mode::Kyber1024_90s;
 }
 
-bool KyberMode::is_available() const {
+bool ML_KEM_Mode::is_available() const {
 #if defined(BOTAN_HAS_KYBER)
    if(is_kyber_round3() && is_modern()) {
       return true;
@@ -151,15 +152,15 @@ bool KyberMode::is_available() const {
    return false;
 }
 
-KyberMode Kyber_PublicKey::mode() const {
+ML_KEM_Mode ML_KEM_PublicKey::mode() const {
    return m_public->mode().mode();
 }
 
-std::string Kyber_PublicKey::algo_name() const {
+std::string ML_KEM_PublicKey::algo_name() const {
    return mode().is_ml_kem() ? "ML-KEM" : "Kyber";
 }
 
-AlgorithmIdentifier Kyber_PublicKey::algorithm_identifier() const {
+AlgorithmIdentifier ML_KEM_PublicKey::algorithm_identifier() const {
    // draft-ietf-lamps-kyber-certificates-latest (22 July 2024) The
    //    AlgorithmIdentifier for a ML-KEM public key MUST use one of the
    //    id-alg-ml-kem object identifiers [...]. The parameters field of the
@@ -167,60 +168,60 @@ AlgorithmIdentifier Kyber_PublicKey::algorithm_identifier() const {
    return AlgorithmIdentifier(mode().object_identifier(), AlgorithmIdentifier::USE_EMPTY_PARAM);
 }
 
-OID Kyber_PublicKey::object_identifier() const {
+OID ML_KEM_PublicKey::object_identifier() const {
    return mode().object_identifier();
 }
 
-size_t Kyber_PublicKey::estimated_strength() const {
+size_t ML_KEM_PublicKey::estimated_strength() const {
    return m_public->mode().estimated_strength();
 }
 
-Kyber_PublicKey::Kyber_PublicKey(const AlgorithmIdentifier& alg_id, std::span<const uint8_t> key_bits) :
-      Kyber_PublicKey(key_bits, KyberMode(alg_id.oid())) {
+ML_KEM_PublicKey::ML_KEM_PublicKey(const AlgorithmIdentifier& alg_id, std::span<const uint8_t> key_bits) :
+      ML_KEM_PublicKey(key_bits, ML_KEM_Mode(alg_id.oid())) {
    // The parameter set is identified by the OID; no parameters are defined.
    if(!alg_id.parameters_are_empty()) {
       throw Decoding_Error("Unexpected parameters for ML-KEM/Kyber public key");
    }
 }
 
-Kyber_PublicKey::Kyber_PublicKey(std::span<const uint8_t> pub_key, KyberMode mode) {
+ML_KEM_PublicKey::ML_KEM_PublicKey(std::span<const uint8_t> pub_key, ML_KEM_Mode mode) {
    m_public = std::make_shared<Kyber_PublicKeyInternal>(mode, KyberSerializedPublicKey(pub_key));
 }
 
-Kyber_PublicKey::Kyber_PublicKey(const Kyber_PublicKey& other) :
+ML_KEM_PublicKey::ML_KEM_PublicKey(const ML_KEM_PublicKey& other) :
       m_public(std::make_shared<Kyber_PublicKeyInternal>(other.m_public->mode(),
                                                          other.m_public->t().clone(),
                                                          other.m_public->rho(),
                                                          other.m_public->precomputed_matrix_At())) {}
 
-std::vector<uint8_t> Kyber_PublicKey::raw_public_key_bits() const {
+std::vector<uint8_t> ML_KEM_PublicKey::raw_public_key_bits() const {
    return m_public->public_key_bits_raw().get();
 }
 
-std::vector<uint8_t> Kyber_PublicKey::public_key_bits() const {
+std::vector<uint8_t> ML_KEM_PublicKey::public_key_bits() const {
    // Currently, there isn't a finalized definition of an ASN.1 structure for
    // Kyber aka ML-KEM public keys. Therefore, we return the raw public key bits.
    return raw_public_key_bits();
 }
 
-size_t Kyber_PublicKey::key_length() const {
+size_t ML_KEM_PublicKey::key_length() const {
    return m_public->mode().canonical_parameter_set_identifier();
 }
 
-bool Kyber_PublicKey::check_key(RandomNumberGenerator& /*rng*/, bool /*strong*/) const {
+bool ML_KEM_PublicKey::check_key(RandomNumberGenerator& /*rng*/, bool /*strong*/) const {
    // Every possible check (length, coefficient range of t) is already performed
    // when the key is decoded; see Kyber_PublicKeyInternal.
    return true;
 }
 
-std::unique_ptr<Private_Key> Kyber_PublicKey::generate_another(RandomNumberGenerator& rng) const {
-   return std::make_unique<Kyber_PrivateKey>(rng, mode());
+std::unique_ptr<Private_Key> ML_KEM_PublicKey::generate_another(RandomNumberGenerator& rng) const {
+   return std::make_unique<ML_KEM_PrivateKey>(rng, mode());
 }
 
 /**
  * NIST FIPS 203, Algorithms 19 (ML-KEM.KeyGen)
  */
-Kyber_PrivateKey::Kyber_PrivateKey(RandomNumberGenerator& rng, KyberMode mode) :
+ML_KEM_PrivateKey::ML_KEM_PrivateKey(RandomNumberGenerator& rng, ML_KEM_Mode mode) :
       m_private_key_format(mode.is_ml_kem() ? MlPrivateKeyFormat::Seed : MlPrivateKeyFormat::Expanded) {
    std::tie(m_public, m_private) =
       Kyber_Algos::expand_keypair({rng.random_vec<KyberSeedRandomness>(KyberConstants::SEED_BYTES),
@@ -228,15 +229,15 @@ Kyber_PrivateKey::Kyber_PrivateKey(RandomNumberGenerator& rng, KyberMode mode) :
                                   mode);
 }
 
-Kyber_PrivateKey::Kyber_PrivateKey(const AlgorithmIdentifier& alg_id, std::span<const uint8_t> key_bits) :
-      Kyber_PrivateKey(key_bits, KyberMode(alg_id.oid())) {
+ML_KEM_PrivateKey::ML_KEM_PrivateKey(const AlgorithmIdentifier& alg_id, std::span<const uint8_t> key_bits) :
+      ML_KEM_PrivateKey(key_bits, ML_KEM_Mode(alg_id.oid())) {
    // The parameter set is identified by the OID; no parameters are defined.
    if(!alg_id.parameters_are_empty()) {
       throw Decoding_Error("Unexpected parameters for ML-KEM/Kyber private key");
    }
 }
 
-Kyber_PrivateKey::Kyber_PrivateKey(std::span<const uint8_t> sk, KyberMode m) :
+ML_KEM_PrivateKey::ML_KEM_PrivateKey(std::span<const uint8_t> sk, ML_KEM_Mode m) :
       m_private_key_format(MlPrivateKeyFormat::Expanded) {
    KyberConstants mode(m);
 
@@ -254,17 +255,17 @@ Kyber_PrivateKey::Kyber_PrivateKey(std::span<const uint8_t> sk, KyberMode m) :
    }
 }
 
-std::unique_ptr<Public_Key> Kyber_PrivateKey::public_key() const {
-   return std::make_unique<Kyber_PublicKey>(*this);
+std::unique_ptr<Public_Key> ML_KEM_PrivateKey::public_key() const {
+   return std::make_unique<ML_KEM_PublicKey>(*this);
 }
 
-bool Kyber_PrivateKey::check_key(RandomNumberGenerator& rng, bool strong) const {
+bool ML_KEM_PrivateKey::check_key(RandomNumberGenerator& rng, bool strong) const {
    // The expanded encoding embeds ek and H(ek); their lengths, the coefficient
    // ranges and the hash are all verified when the key is decoded. Both ML-KEM
    // and Kyber round 3 also perform a pairwise consistency check during decoding.
    // The strong check below performs an additional encaps/decaps round trip.
 
-   if(!Kyber_PublicKey::check_key(rng, strong)) {
+   if(!ML_KEM_PublicKey::check_key(rng, strong)) {
       return false;
    }
 
@@ -281,7 +282,7 @@ bool Kyber_PrivateKey::check_key(RandomNumberGenerator& rng, bool strong) const 
    return K == K_prime;
 }
 
-std::unique_ptr<PK_Ops::KEM_Encryption> Kyber_PublicKey::_create_kem_encryption_op(
+std::unique_ptr<PK_Ops::KEM_Encryption> ML_KEM_PublicKey::_create_kem_encryption_op(
    const PK_KEM_Options_Reader& options) const {
    require_software_provider(options, algo_name());
 
@@ -298,7 +299,7 @@ std::unique_ptr<PK_Ops::KEM_Encryption> Kyber_PublicKey::_create_kem_encryption_
    BOTAN_ASSERT_UNREACHABLE();
 }
 
-std::unique_ptr<PK_Ops::KEM_Decryption> Kyber_PrivateKey::_create_kem_decryption_op(
+std::unique_ptr<PK_Ops::KEM_Decryption> ML_KEM_PrivateKey::_create_kem_decryption_op(
    RandomNumberGenerator& rng, const PK_KEM_Options_Reader& options) const {
    BOTAN_UNUSED(rng);
    require_software_provider(options, algo_name());
@@ -316,11 +317,11 @@ std::unique_ptr<PK_Ops::KEM_Decryption> Kyber_PrivateKey::_create_kem_decryption
    BOTAN_ASSERT_UNREACHABLE();
 }
 
-MlPrivateKeyFormat Kyber_PrivateKey::private_key_format() const {
+MlPrivateKeyFormat ML_KEM_PrivateKey::private_key_format() const {
    return m_private_key_format;
 }
 
-secure_vector<uint8_t> Kyber_PrivateKey::formatted_raw_private_key_bits(MlPrivateKeyFormat format) const {
+secure_vector<uint8_t> ML_KEM_PrivateKey::formatted_raw_private_key_bits(MlPrivateKeyFormat format) const {
    switch(format) {
       case MlPrivateKeyFormat::Seed:
          if(mode().is_kyber_round3()) {
@@ -339,7 +340,7 @@ secure_vector<uint8_t> Kyber_PrivateKey::formatted_raw_private_key_bits(MlPrivat
    BOTAN_ASSERT_UNREACHABLE();
 }
 
-secure_vector<uint8_t> Kyber_PrivateKey::formatted_private_key_bits(MlPrivateKeyFormat format) const {
+secure_vector<uint8_t> ML_KEM_PrivateKey::formatted_private_key_bits(MlPrivateKeyFormat format) const {
    if(mode().is_ml_kem()) {
       return encode_ml_kem_private_key({m_public, m_private}, format);
    }
