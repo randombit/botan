@@ -359,19 +359,30 @@ based on the security of a hash function. Unlike XMSS, it is a stateless
 signature scheme, meaning that the private key does not change with each
 signature. It has high security but very long signatures and high runtime.
 
-Support for SLH-DSA is implemented in the modules ``slh_dsa_sha2`` and ``slh_dsa_shake``.
+Support for SLH-DSA is implemented in the modules ``slh_dsa_sha2`` and
+``slh_dsa_shake``. The key classes ``SLH_DSA_PublicKey`` and
+``SLH_DSA_PrivateKey`` and the parameter set types ``SLH_DSA_Parameters`` and
+``SLH_DSA_Parameter_Set`` are declared in ``slh_dsa.h``. The older names
+``SphincsPlus_PublicKey``, ``SphincsPlus_PrivateKey``, ``Sphincs_Parameters``
+and ``Sphincs_Parameter_Set`` of the deprecated headers ``sphincsplus.h`` and
+``sp_parameters.h`` refer to the same types.
 
 Additionally, support for the pre-standardized version "SPHINCS+" is retained
-for the time being. The implemented specification is commonly referred to as
-version 3.1 of the SPHINCS+ submission to NIST's third round of the
-PQC competition. This is not compatible with the "Initial Public Draft" version of
-FIPS 205 for which Botan does not offer an implementation. Also, Botan does not
-support the Haraka hash function.
+for the time being, but is deprecated and will be removed in a future major
+release. The implemented specification is commonly referred to as version 3.1
+of the SPHINCS+ submission to NIST's third round of the PQC competition. This is
+not compatible with the "Initial Public Draft" version of FIPS 205 for which
+Botan does not offer an implementation. Also, Botan does not support the Haraka
+hash function. SPHINCS+ keys use the same classes as SLH-DSA, with one of the
+``Sphincs`` values of ``SLH_DSA_Parameter_Set``.
 
-Currently, two flavors of SPHINCS+ are implemented in separate Botan modules:
+Currently, two flavors of SPHINCS+ are implemented in separate Botan modules,
+each building on the corresponding SLH-DSA module:
 
- * ``sphincsplus_shake``, that uses Keccak (SHAKE) hash functions
- * ``sphincsplus_sha2``, that uses SHA-256
+ * ``sphincsplus_shake``, that uses Keccak (SHAKE) hash functions and requires
+   ``slh_dsa_shake``
+ * ``sphincsplus_sha2``, that uses SHA-2 hash functions and requires
+   ``slh_dsa_sha2``
 
 FrodoKEM
 ~~~~~~~~
