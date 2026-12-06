@@ -162,6 +162,7 @@ class BOTAN_PUBLIC_API(2, 0) BER_Decoder final {
       /**
       * Set up to BER decode the data in src
       */
+      BOTAN_DEPRECATED("Use BER_Decoder(span) constructor")
       explicit BER_Decoder(DataSource& src, Limits limits = Limits::BER());
 
       /**

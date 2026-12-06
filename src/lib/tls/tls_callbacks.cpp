@@ -16,6 +16,7 @@
 #include <botan/ecdh.h>
 #include <botan/ocsp.h>
 #include <botan/pk_algs.h>
+#include <botan/pk_keys.h>
 #include <botan/tls_algos.h>
 #include <botan/tls_exceptn.h>
 #include <botan/tls_policy.h>
@@ -23,7 +24,6 @@
 #include <botan/x509path.h>
 #include <botan/internal/fmt.h>
 #include <botan/internal/stl_util.h>
-#include <botan/internal/tls_messages_internal.h>
 
 #if defined(BOTAN_HAS_X25519)
    #include <botan/x25519.h>
@@ -167,7 +167,7 @@ void TLS::Callbacks::tls_verify_raw_public_key(std::span<const uint8_t> raw_publ
                                                Usage_Type usage,
                                                std::string_view hostname,
                                                const TLS::Policy& policy) {
-   const auto raw_public_key = decode_raw_public_key(raw_public_key_info);
+   const auto raw_public_key = Public_Key::parse_der(raw_public_key_info);
    tls_verify_raw_public_key(*raw_public_key, usage, hostname, policy);
 }
 

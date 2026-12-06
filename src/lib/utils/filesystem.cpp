@@ -14,6 +14,12 @@
 #include <memory>
 #include <sstream>
 
+#if defined(BOTAN_TARGET_OS_HAS_FILESYSTEM)
+   #include <botan/internal/fmt.h>
+   #include <fstream>
+   #include <iterator>
+#endif
+
 #if defined(BOTAN_TARGET_OS_HAS_POSIX1)
    #include <dirent.h>
    #include <functional>
@@ -135,5 +141,23 @@ std::vector<std::string> get_files_recursive(std::string_view dir) {
 
    return files;
 }
+
+#if defined(BOTAN_TARGET_OS_HAS_FILESYSTEM)
+
+secure_vector<uint8_t> read_file_contents(std::string_view path) {
+   std::ifstream in(std::string(path), std::ios::binary);
+   if(!in) {
+      throw Stream_IO_Error(fmt("Failed to open '{}'", path));
+   }
+
+   try {
+      return secure_vector<uint8_t>(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+   } catch(const std::ios_base::failure&) {
+      // libstdc++ throws this from the file buffer if a read fails, such as on a directory
+      throw Stream_IO_Error(fmt("Failed to read '{}'", path));
+   }
+}
+
+#endif
 
 }  // namespace Botan

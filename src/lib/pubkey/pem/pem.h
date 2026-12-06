@@ -9,8 +9,11 @@
 #define BOTAN_PEM_H_
 
 #include <botan/secmem.h>
+#include <span>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 BOTAN_FUTURE_INTERNAL_HEADER(pem.h)
 
@@ -46,6 +49,7 @@ std::string encode(const std::vector<uint8_t, Alloc>& data, std::string_view lab
 * @param pem a datasource containing PEM encoded data
 * @param label is set to the PEM label found for later inspection
 */
+BOTAN_DEPRECATED("Use the overload taking std::string_view")
 BOTAN_PUBLIC_API(2, 0) secure_vector<uint8_t> decode(DataSource& pem, std::string& label);
 
 /**
@@ -60,8 +64,8 @@ BOTAN_PUBLIC_API(2, 0) secure_vector<uint8_t> decode(std::string_view pem, std::
 * @param pem a datasource containing PEM encoded data
 * @param label is what we expect the label to be
 */
-BOTAN_PUBLIC_API(2, 0)
-secure_vector<uint8_t> decode_check_label(DataSource& pem, std::string_view label);
+BOTAN_DEPRECATED("Use the overload taking std::string_view")
+BOTAN_PUBLIC_API(2, 0) secure_vector<uint8_t> decode_check_label(DataSource& pem, std::string_view label);
 
 /**
 * Decode PEM data
@@ -74,7 +78,39 @@ secure_vector<uint8_t> decode_check_label(std::string_view pem, std::string_view
 /**
 * Heuristic test for PEM data.
 */
+BOTAN_DEPRECATED("Deprecated no replacement")
 BOTAN_PUBLIC_API(2, 0) bool matches(DataSource& source, std::string_view extra = "", size_t search_range = 4096);
+
+/**
+* Decode the contents of a file holding a single object in either DER or PEM
+*
+* The contents are DER if they start with a SEQUENCE tag, and otherwise PEM.
+* Text around the PEM objects, and objects with other labels, are ignored,
+* but every object must be complete, and exactly one must have one of the
+* given labels.
+*
+* @param contents the contents of the file
+* @param labels the accepted PEM labels; the first is used in errors
+* @param source names the input in errors
+* @return the PEM label (empty for DER) and the DER encoding of the object
+*/
+BOTAN_TEST_API std::pair<std::string, secure_vector<uint8_t>> decode_der_or_pem(std::span<const uint8_t> contents,
+                                                                                const std::vector<std::string>& labels,
+                                                                                std::string_view source);
+
+#if defined(BOTAN_TARGET_OS_HAS_FILESYSTEM)
+
+/**
+* Read a file holding a single object in either DER or PEM, as decode_der_or_pem
+*
+* @param path the file to read
+* @param labels the accepted PEM labels; the first is used in errors
+* @return the PEM label (empty for DER) and the DER encoding of the object
+*/
+BOTAN_TEST_API std::pair<std::string, secure_vector<uint8_t>> decode_der_or_pem_file(
+   std::string_view path, const std::vector<std::string>& labels);
+
+#endif
 
 }  // namespace PEM_Code
 

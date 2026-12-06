@@ -202,6 +202,49 @@ class BOTAN_PUBLIC_API(2, 0) Public_Key : public virtual Asymmetric_Key {
       std::vector<uint8_t> subject_public_key() const;
 
       /**
+      * Parse a DER encoded SubjectPublicKeyInfo
+      *
+      * @param der exactly one SubjectPublicKeyInfo, with no trailing data
+      * @throws Decoding_Error if the input is malformed or the algorithm is not supported
+      */
+      static std::unique_ptr<Public_Key> parse_der(std::span<const uint8_t> der);
+
+      /**
+      * Parse a PEM encoded SubjectPublicKeyInfo
+      *
+      * The first PEM object in the input must have the label "PUBLIC KEY".
+      * Text before the object, whitespace within it, and anything after it
+      * are ignored.
+      *
+      * @param pem the PEM encoded key
+      * @throws Decoding_Error if the input is malformed or the algorithm is not supported
+      */
+      static std::unique_ptr<Public_Key> parse_pem(std::string_view pem);
+
+#if defined(BOTAN_TARGET_OS_HAS_FILESYSTEM)
+      /**
+      * Read a SubjectPublicKeyInfo from a file in either DER or PEM
+      *
+      * The file is DER if it starts with a SEQUENCE tag (0x30), and PEM
+      * otherwise. A PEM file may contain text and other kinds of PEM object,
+      * which are ignored, but must contain exactly one "PUBLIC KEY" object.
+      *
+      * @param path the file to read
+      * @throws Stream_IO_Error if the file cannot be read
+      * @throws Decoding_Error if the contents are malformed or the algorithm is not supported
+      */
+      static std::unique_ptr<Public_Key> parse_file(std::string_view path);
+#endif
+
+      /**
+      * Return the SubjectPublicKeyInfo encoding of this public key, PEM
+      * encoded with the label "PUBLIC KEY"
+      *
+      * For a private key this is its public key.
+      */
+      std::string to_pem() const;
+
+      /**
        * @return Hash of the subject public key
        */
       std::string fingerprint_public(std::string_view alg = "SHA-256") const;

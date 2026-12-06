@@ -8,9 +8,12 @@
 #include <botan/pk_keys.h>
 
 #include <botan/assert.h>
+#include <botan/ber_dec.h>
 #include <botan/der_enc.h>
 #include <botan/hash.h>
 #include <botan/hex.h>
+#include <botan/pem.h>
+#include <botan/pk_algs.h>
 #include <botan/pk_ops.h>
 #include <botan/internal/fmt.h>
 #include <botan/internal/pk_options_impl.h>
@@ -72,6 +75,38 @@ std::vector<uint8_t> Public_Key::subject_public_key() const {
       .end_cons();
 
    return output;
+}
+
+std::unique_ptr<Public_Key> Public_Key::parse_der(std::span<const uint8_t> der) {
+   AlgorithmIdentifier alg_id;
+   std::vector<uint8_t> key_bits;
+
+   BER_Decoder(der, BER_Decoder::Limits::DER())
+      .start_sequence()
+      .decode(alg_id)
+      .decode_octet_aligned_bitstring(key_bits)
+      .end_cons()
+      .verify_end();
+
+   if(key_bits.empty()) {
+      throw Decoding_Error("Empty public key");
+   }
+
+   return load_public_key(alg_id, key_bits);
+}
+
+std::unique_ptr<Public_Key> Public_Key::parse_pem(std::string_view pem) {
+   return Public_Key::parse_der(PEM_Code::decode_check_label(pem, "PUBLIC KEY"));
+}
+
+#if defined(BOTAN_TARGET_OS_HAS_FILESYSTEM)
+std::unique_ptr<Public_Key> Public_Key::parse_file(std::string_view path) {
+   return Public_Key::parse_der(PEM_Code::decode_der_or_pem_file(path, {"PUBLIC KEY"}).second);
+}
+#endif
+
+std::string Public_Key::to_pem() const {
+   return PEM_Code::encode(subject_public_key(), "PUBLIC KEY");
 }
 
 secure_vector<uint8_t> Private_Key::private_key_info() const {

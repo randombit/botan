@@ -20,7 +20,6 @@
 #include <botan/tls_policy.h>
 #include <botan/x509cert.h>
 #include <botan/internal/stl_util.h>
-#include <botan/internal/tls_messages_internal.h>
 #include <botan/internal/tls_reader.h>
 #include <algorithm>
 #include <iterator>
@@ -326,9 +325,13 @@ Certificate_13::Certificate_Entry::Certificate_Entry(TLS_Data_Reader& reader,
       //    This specification uses raw public keys whereby the already
       //    available encoding used in a PKIX certificate in the form of a
       //    SubjectPublicKeyInfo structure is reused.
+      //
+      // RFC 7250 3.
+      //    The SubjectPublicKeyInfo value in the Certificate payload MUST
+      //    contain the DER encoding [X.690] of the SubjectPublicKeyInfo.
       try {
          m_raw_public_key_info = reader.get_tls_length_value(3);
-         m_raw_public_key = decode_raw_public_key(m_raw_public_key_info);
+         m_raw_public_key = Public_Key::parse_der(m_raw_public_key_info);
       } catch(Exception& e) {
          throw TLS_Exception(Alert::DecodeError, e.what());
       }

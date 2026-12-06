@@ -10,7 +10,6 @@
    #include <botan/pkcs10.h>
    #include <botan/pkix_types.h>
    #include <botan/x509_ext.h>
-   #include <botan/x509_key.h>
 
    #include <botan/tpm2_context.h>
    #include <botan/tpm2_rng.h>
