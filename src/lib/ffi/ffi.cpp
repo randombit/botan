@@ -13,9 +13,10 @@
 #include <botan/version.h>
 #include <botan/internal/ct_utils.h>
 #include <botan/internal/ffi_util.h>
+#include <botan/internal/thread_local.h>
+#include <array>
 #include <cstdio>
 #include <cstring>
-#include <type_traits>
 
 #if defined(BOTAN_HAS_OS_UTILS)
    #include <botan/internal/os_utils.h>
@@ -26,11 +27,21 @@ namespace Botan_FFI {
 namespace {
 
 constexpr size_t FFI_ERROR_BUFFER_SIZE = 512;
-// NOLINTNEXTLINE(*-avoid-non-const-global-variables)
-thread_local char g_last_exception_what[FFI_ERROR_BUFFER_SIZE] = {};
 
-// This object must remain writable even after destruction of global objects
-static_assert(std::is_trivially_destructible_v<decltype(g_last_exception_what)>);
+/*
+* Returns the per-thread error buffer, or nullptr if it could not be provided
+* (ie out of memory). Callers must cope with a null return value.
+*/
+char* last_exception_what_buffer() {
+   using ErrorBuffer = std::array<char, FFI_ERROR_BUFFER_SIZE>;
+   static Botan::Thread_Local<ErrorBuffer, struct FFI_Error_Buffer_> g_last_exception_what;
+
+   try {
+      return g_last_exception_what.get().data();
+   } catch(...) {
+      return nullptr;
+   }
+}
 
 int ffi_map_error_type(Botan::ErrorType err) {
    switch(err) {
@@ -90,18 +101,22 @@ int ffi_map_error_type(Botan::ErrorType err) {
 }  // namespace
 
 void ffi_clear_last_exception() {
-   g_last_exception_what[0] = 0;
+   if(char* buf = last_exception_what_buffer()) {
+      buf[0] = 0;
+   }
 }
 
 int ffi_error_exception_thrown(const char* func_name, const char* exn, int rc) {
    constexpr char truncated[] = "...[truncated]";
    const size_t exn_len = std::strlen(exn);
-   if(exn_len < FFI_ERROR_BUFFER_SIZE) {
-      std::memcpy(g_last_exception_what, exn, exn_len + 1);
-   } else {
-      constexpr size_t prefix_len = FFI_ERROR_BUFFER_SIZE - sizeof(truncated);
-      std::memcpy(g_last_exception_what, exn, prefix_len);
-      std::memcpy(g_last_exception_what + prefix_len, truncated, sizeof(truncated));
+   if(char* buf = last_exception_what_buffer()) {
+      if(exn_len < FFI_ERROR_BUFFER_SIZE) {
+         std::memcpy(buf, exn, exn_len + 1);
+      } else {
+         constexpr size_t prefix_len = FFI_ERROR_BUFFER_SIZE - sizeof(truncated);
+         std::memcpy(buf, exn, prefix_len);
+         std::memcpy(buf + prefix_len, truncated, sizeof(truncated));
+      }
    }
 
 #if defined(BOTAN_HAS_OS_UTILS)
@@ -155,7 +170,8 @@ extern "C" {
 using namespace Botan_FFI;
 
 const char* botan_error_last_exception_message() {
-   return g_last_exception_what;
+   const char* buf = last_exception_what_buffer();
+   return buf != nullptr ? buf : "";
 }
 
 const char* botan_error_description(int err) {

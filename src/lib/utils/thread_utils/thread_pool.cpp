@@ -11,6 +11,7 @@
 #include <botan/internal/os_utils.h>
 #include <botan/internal/parsing.h>
 #include <botan/internal/target_info.h>
+#include <botan/internal/thread_local.h>
 #include <algorithm>
 #include <condition_variable>
 #include <deque>
@@ -137,21 +138,36 @@ std::function<void()> Internal_Thread_Pool::next_task() {
 class Running_Pool_Work;
 
 /// The innermost pool work this thread is running, if any
-thread_local const Running_Pool_Work* g_innermost_pool_work = nullptr;  // NOLINT(*-avoid-non-const-global-variables)
+// NOLINTNEXTLINE(*-avoid-non-const-global-variables)
+Thread_Local<const Running_Pool_Work*, struct Innermost_Pool_Work_> g_innermost_pool_work;
 
 /**
 * Marks the current thread as running work on behalf of a pool
 *
 * Work of one pool can run inline within work of another (a disabled pool, an
-* inline executor), so the markers form a chain and a pool is found at any depth
+* inline executor), so the markers form a chain and a pool is found at any depth.
+*
+* If the marker cannot be installed (ie out of memory), the work runs unmarked.
 */
 class Running_Pool_Work final {
    public:
-      explicit Running_Pool_Work(const Thread_Pool* pool) : m_pool(pool), m_outer(g_innermost_pool_work) {
-         g_innermost_pool_work = this;
+      explicit Running_Pool_Work(const Thread_Pool* pool) : m_pool(pool) {
+         try {
+            m_outer = g_innermost_pool_work.get();
+            g_innermost_pool_work.set(this);
+            m_installed = true;
+         } catch(...) {
+            // Out of memory: run unmarked. Nested work is then not recognized
+            // and queued instead of run inline, which risks deadlock until the
+            // memory pressure subsides.
+         }
       }
 
-      ~Running_Pool_Work() { g_innermost_pool_work = m_outer; }
+      ~Running_Pool_Work() {
+         if(m_installed) {
+            g_innermost_pool_work.set(m_outer);
+         }
+      }
 
       Running_Pool_Work(const Running_Pool_Work&) = delete;
       Running_Pool_Work& operator=(const Running_Pool_Work&) = delete;
@@ -160,7 +176,7 @@ class Running_Pool_Work final {
 
       /// True if the current thread is running work of this pool, at any nesting depth
       static bool active_for(const Thread_Pool* pool) {
-         for(const auto* work = g_innermost_pool_work; work != nullptr; work = work->m_outer) {
+         for(const auto* work = g_innermost_pool_work.get(); work != nullptr; work = work->m_outer) {
             if(work->m_pool == pool) {
                return true;
             }
@@ -170,7 +186,8 @@ class Running_Pool_Work final {
 
    private:
       const Thread_Pool* m_pool;
-      const Running_Pool_Work* m_outer;
+      const Running_Pool_Work* m_outer = nullptr;
+      bool m_installed = false;
 };
 
 std::optional<size_t> global_thread_pool_size() {
