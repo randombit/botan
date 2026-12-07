@@ -168,14 +168,17 @@ pub struct HqcParameters {
     pub g: usize,
     /// Coefficients of the RS generator polynomial, `g` entries.
     pub rs_poly: &'static [u16],
-    /// Exponent for the additive FFT: the ELP is evaluated on 2^fft_exp points.
-    pub fft_exp: usize,
     /// Flattened table of a^((i+1)*(j+1)) in GF(2^8), row-major.
     ///
     /// `2*delta` rows of `alpha_stride` entries; see [`Self::alpha_ij_pow`].
     pub alpha_ij_pow: &'static [u16],
     /// Row stride of [`Self::alpha_ij_pow`], equal to `n1 - 1`.
     pub alpha_stride: usize,
+    /// Flattened table of the powers of the inverse locators of the message
+    /// positions, row-major.
+    ///
+    /// `k` rows of `delta` entries; see [`Self::eval_alpha_pow`].
+    pub eval_alpha_pow: &'static [u16],
 
     // --- Reed-Muller (spec section 3.4.3, Table 4) ---
     /// Number of 128-bit RM(1,7) codeword repetitions, ceil(n2 / 128).
@@ -242,9 +245,9 @@ impl HqcParameters {
         omega_r: usize,
         omega_e: usize,
         delta: usize,
-        fft_exp: usize,
         rs_poly: &'static [u16],
         alpha_ij_pow: &'static [u16],
+        eval_alpha_pow: &'static [u16],
     ) -> Self {
         let n1n2 = n1 * n2;
         let k = n1 - 2 * delta;
@@ -262,6 +265,7 @@ impl HqcParameters {
         assert!(n % 64 != 0);
         assert!(rs_poly.len() == g);
         assert!(alpha_ij_pow.len() == 2 * delta * (n1 - 1));
+        assert!(eval_alpha_pow.len() == k * delta);
 
         Self {
             set,
@@ -277,9 +281,9 @@ impl HqcParameters {
             k,
             g,
             rs_poly,
-            fft_exp,
             alpha_ij_pow,
             alpha_stride: n1 - 1,
+            eval_alpha_pow,
 
             multiplicity: n2.div_ceil(128),
 
@@ -373,6 +377,20 @@ impl HqcParameters {
         let start = i * self.alpha_stride;
         &self.alpha_ij_pow[start..start + self.alpha_stride]
     }
+
+    /// Returns row `i` of the evaluation table, `delta` entries wide.
+    ///
+    /// Rows are indexed `0 .. k`, one per message symbol. Message symbol `i`
+    /// is the codeword symbol at position `pos = n1 - k + i`, whose locator
+    /// is `a^pos`. Entry `(i, j)` is `(a^(-pos))^(j+1)` in GF(2^8), i.e. the
+    /// powers 1 to `delta` of the inverse locator. The decoder evaluates the
+    /// error locator polynomial, `z(x)` and the odd part of the locator at
+    /// the inverse locators (spec section 3.5.2, `(alpha^pos)^-1`).
+    #[inline]
+    pub fn eval_alpha_pow(&self, i: usize) -> &[u16] {
+        let start = i * self.delta;
+        &self.eval_alpha_pow[start..start + self.delta]
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -399,15 +417,10 @@ const fn const_gf_mul(mut a: u16, mut b: u16) -> u16 {
     r
 }
 
-/// Generates the flattened `a^((i+1)*(j+1))` table for `rows` x `cols`.
+/// Returns `a^0 .. a^254` for the primitive element `a = 3`.
 ///
-/// `LEN` must equal `rows * cols`. Generating this rather than transcribing it
-/// removes roughly 5,200 lines of constants across the three parameter sets,
-/// and with them any possibility of a transcription error.
-const fn alpha_ij_pow_table<const LEN: usize>(rows: usize, cols: usize) -> [u16; LEN] {
-    assert!(LEN == rows * cols);
-
-    // a^0 .. a^254; a has order PARAM_GF_MUL_ORDER, so exponents reduce mod 255.
+/// `a` has order [`PARAM_GF_MUL_ORDER`], so exponents reduce modulo 255.
+const fn const_alpha_powers() -> [u16; PARAM_GF_MUL_ORDER] {
     let mut alpha = [0u16; PARAM_GF_MUL_ORDER];
     let mut acc: u16 = 1;
     let mut e = 0;
@@ -416,6 +429,18 @@ const fn alpha_ij_pow_table<const LEN: usize>(rows: usize, cols: usize) -> [u16;
         acc = const_gf_mul(acc, 3);
         e += 1;
     }
+    alpha
+}
+
+/// Generates the flattened `a^((i+1)*(j+1))` table for `rows` x `cols`.
+///
+/// `LEN` must equal `rows * cols`. Generating this rather than transcribing it
+/// removes roughly 5,200 lines of constants across the three parameter sets,
+/// and with them any possibility of a transcription error.
+const fn alpha_ij_pow_table<const LEN: usize>(rows: usize, cols: usize) -> [u16; LEN] {
+    assert!(LEN == rows * cols);
+
+    let alpha = const_alpha_powers();
 
     let mut out = [0u16; LEN];
     let mut i = 0;
@@ -423,6 +448,35 @@ const fn alpha_ij_pow_table<const LEN: usize>(rows: usize, cols: usize) -> [u16;
         let mut j = 0;
         while j < cols {
             out[i * cols + j] = alpha[((i + 1) * (j + 1)) % PARAM_GF_MUL_ORDER];
+            j += 1;
+        }
+        i += 1;
+    }
+    out
+}
+
+/// Generates the flattened evaluation table for the `k` message positions
+/// of a code of length `n1` with correction capacity `delta`.
+///
+/// Entry `(i, j)` is `a^(-(n1 - k + i) * (j + 1))`; see
+/// [`HqcParameters::eval_alpha_pow`]. `LEN` must equal `k * delta`. The C
+/// reference (v5.1.0, `eval_alpha_pow` in `reed_solomon.h`) transcribes these
+/// values; the first row of each set is pinned against it in the tests.
+const fn eval_alpha_pow_table<const LEN: usize>(n1: usize, delta: usize) -> [u16; LEN] {
+    let k = n1 - 2 * delta;
+    assert!(LEN == k * delta);
+    assert!(n1 <= PARAM_GF_MUL_ORDER);
+
+    let alpha = const_alpha_powers();
+
+    let mut out = [0u16; LEN];
+    let mut i = 0;
+    while i < k {
+        // Exponent of the inverse locator: -pos mod 255, with 0 < pos < 255.
+        let e_beta = PARAM_GF_MUL_ORDER - (n1 - k + i);
+        let mut j = 0;
+        while j < delta {
+            out[i * delta + j] = alpha[(e_beta * (j + 1)) % PARAM_GF_MUL_ORDER];
             j += 1;
         }
         i += 1;
@@ -460,6 +514,13 @@ const ALPHA_IJ_POW_HQC_3: [u16; 32 * 55] = alpha_ij_pow_table::<{ 32 * 55 }>(32,
 /// Alpha power table for HQC-5: 2*29 rows of 89.
 const ALPHA_IJ_POW_HQC_5: [u16; 58 * 89] = alpha_ij_pow_table::<{ 58 * 89 }>(58, 89);
 
+/// Evaluation table for HQC-1: 16 rows of 15.
+const EVAL_ALPHA_POW_HQC_1: [u16; 16 * 15] = eval_alpha_pow_table::<{ 16 * 15 }>(46, 15);
+/// Evaluation table for HQC-3: 24 rows of 16.
+const EVAL_ALPHA_POW_HQC_3: [u16; 24 * 16] = eval_alpha_pow_table::<{ 24 * 16 }>(56, 16);
+/// Evaluation table for HQC-5: 32 rows of 29.
+const EVAL_ALPHA_POW_HQC_5: [u16; 32 * 29] = eval_alpha_pow_table::<{ 32 * 29 }>(90, 29);
+
 // ---------------------------------------------------------------------------
 // The three parameter sets (spec Table 5)
 // ---------------------------------------------------------------------------
@@ -474,9 +535,9 @@ pub const HQC_1: HqcParameters = HqcParameters::new(
     76,    // omega_r
     76,    // omega_e
     15,    // delta
-    4,     // fft_exp
     &RS_POLY_HQC_1,
     &ALPHA_IJ_POW_HQC_1,
+    &EVAL_ALPHA_POW_HQC_1,
 );
 
 /// HQC-3, NIST security category 3.
@@ -489,9 +550,9 @@ pub const HQC_3: HqcParameters = HqcParameters::new(
     114,   // omega_r
     114,   // omega_e
     16,    // delta
-    5,     // fft_exp
     &RS_POLY_HQC_3,
     &ALPHA_IJ_POW_HQC_3,
+    &EVAL_ALPHA_POW_HQC_3,
 );
 
 /// HQC-5, NIST security category 5.
@@ -504,9 +565,9 @@ pub const HQC_5: HqcParameters = HqcParameters::new(
     150,   // omega_r
     150,   // omega_e
     29,    // delta
-    5,     // fft_exp
     &RS_POLY_HQC_5,
     &ALPHA_IJ_POW_HQC_5,
+    &EVAL_ALPHA_POW_HQC_5,
 );
 
 // ---------------------------------------------------------------------------
@@ -521,7 +582,6 @@ const fn check(
     dk: usize,
     ct: usize,
     security_bits: usize,
-    fft_exp: usize,
 ) -> bool {
     // Spec Table 6.
     assert!(p.ek_bytes == ek);
@@ -535,8 +595,9 @@ const fn check(
     assert!(p.k == p.security_bytes);
     assert!(p.n > p.n1n2);
     assert!(p.n - p.n1n2 < 64);
-    assert!(p.fft_exp == fft_exp);
-    assert!(1usize << p.fft_exp >= p.delta + 1);
+    // All locators a^0 .. a^(n1-1) are distinct and the inverse locators of
+    // the message positions are well defined.
+    assert!(p.n1 <= PARAM_GF_MUL_ORDER);
 
     // Bounds relied on by max-sized stack buffers.
     assert!(p.vec_n_size_64 <= MAX_VEC_N_SIZE_64);
@@ -552,9 +613,9 @@ const fn check(
     true
 }
 
-const _: () = assert!(check(&HQC_1, 2241, 32, 4433, 128, 4));
-const _: () = assert!(check(&HQC_3, 4514, 32, 8978, 192, 5));
-const _: () = assert!(check(&HQC_5, 7237, 32, 14421, 256, 5));
+const _: () = assert!(check(&HQC_1, 2241, 32, 4433, 128));
+const _: () = assert!(check(&HQC_3, 4514, 32, 8978, 192));
+const _: () = assert!(check(&HQC_5, 7237, 32, 14421, 256));
 
 // The Barrett and rejection constants are derived here but hardcoded in the C
 // reference; pin them so a divergence is a compile error rather than a
@@ -609,6 +670,59 @@ mod tests {
             let expected = alpha_reference(2 * p.delta, p.alpha_stride);
             assert_eq!(p.alpha_ij_pow, expected.as_slice(), "{}", p.set.name());
         }
+    }
+
+    /// Recomputes the evaluation table by repeated multiplication with the
+    /// inverse locator, i.e. without the exponent arithmetic of the const
+    /// generator.
+    #[test]
+    fn eval_alpha_tables_match_reference() {
+        for set in HqcParameterSet::ALL {
+            let p = set.params();
+            // a^1 .. a^254 via the independent alpha table (row 0).
+            let alpha = alpha_reference(1, PARAM_GF_MUL_ORDER - 1);
+            assert_eq!(p.eval_alpha_pow.len(), p.k * p.delta);
+            for i in 0..p.k {
+                let pos = p.n1 - p.k + i;
+                // The inverse of a^pos is a^(255 - pos).
+                let beta_inv = alpha[PARAM_GF_MUL_ORDER - pos - 1];
+                assert_eq!(
+                    crate::gf::gf_mul(beta_inv, alpha[pos - 1]),
+                    1,
+                    "{} row {i}",
+                    p.set.name()
+                );
+                let row = p.eval_alpha_pow(i);
+                assert_eq!(row.len(), p.delta);
+                let mut pow = 1u16;
+                for (j, &entry) in row.iter().enumerate() {
+                    pow = crate::gf::gf_mul(pow, beta_inv);
+                    assert_eq!(entry, pow, "{} entry ({i}, {j})", p.set.name());
+                }
+            }
+        }
+    }
+
+    /// First row of `eval_alpha_pow` of each parameter set as transcribed in
+    /// the C reference v5.1.0 (`src/ref/hqc-{1,3,5}/reed_solomon.h`).
+    #[test]
+    fn eval_alpha_tables_match_c_reference_first_row() {
+        const ROW0_HQC_1: [u16; 15] = [
+            0x36, 0x63, 0xEF, 0xC2, 0x1D, 0x08, 0xAB, 0x35, 0x39, 0x4A, 0xE8, 0x40, 0x2F, 0xB3,
+            0xD3,
+        ];
+        const ROW0_HQC_3: [u16; 16] = [
+            0x0E, 0x54, 0x75, 0xA0, 0x9A, 0xCD, 0xAA, 0xF6, 0xF3, 0xC5, 0xDA, 0x60, 0x76, 0xB2,
+            0x66, 0x52,
+        ];
+        const ROW0_HQC_5: [u16; 29] = [
+            0xF4, 0x56, 0x9E, 0xA4, 0xC6, 0xD5, 0x0B, 0xE6, 0x7C, 0x25, 0xA0, 0x3B, 0x96, 0x45,
+            0x40, 0x49, 0x5C, 0x8C, 0x8E, 0x7D, 0xD1, 0xF6, 0xA5, 0x32, 0x83, 0x95, 0x42, 0xBA,
+            0xF0,
+        ];
+        assert_eq!(HQC_1.eval_alpha_pow(0), ROW0_HQC_1.as_slice());
+        assert_eq!(HQC_3.eval_alpha_pow(0), ROW0_HQC_3.as_slice());
+        assert_eq!(HQC_5.eval_alpha_pow(0), ROW0_HQC_5.as_slice());
     }
 
     #[test]

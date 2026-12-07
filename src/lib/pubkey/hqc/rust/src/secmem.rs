@@ -53,7 +53,7 @@
 //! * copies the compiler makes on its own, such as a moved array or a
 //!   temporary of an inlined call;
 //! * secret scalars passed and returned by value, for example single field
-//!   elements in the Reed-Solomon and FFT arithmetic (`gf_mul` and its
+//!   elements in the Reed-Solomon arithmetic (`gf_mul` and its
 //!   callers) or the words assembled while packing bytes;
 //! * the four-entry lookup table and the two-byte result inside
 //!   `gf_carryless_mul`, which hold multiples of one secret field element

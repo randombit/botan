@@ -23,6 +23,13 @@ The Rust port tracks HQC `next-release` reference commit
 encoding in the **2025-08-22** specification (v5.0.0). It uses the salted
 Fujisaki–Okamoto transform with implicit rejection.
 
+The Reed–Solomon decoder is the exception: it follows the reference release
+**v5.1.0** (commit `938bfe14`, "Improve RS decoding performance") and the
+pseudocode of Section 3.5.2 of the specification v5.1, including the bound on
+the degree of the error locator polynomial, which the reference code omits.
+The decoded message is the same for every received word; see
+`HQC_RS_DECODER_UPDATE.md` in the root of the Botan repository.
+
 This revision changes sampling weights, GF(256) representation, Reed–Muller
 bit ordering, XOF domain separation, and secret-key serialization. It is
 **incompatible with previous keys and ciphertexts**, even though public-key
@@ -61,7 +68,6 @@ Sizes in bytes, matching the tracked reference revision. They are derived in
 | `pke`         | HQC-PKE underneath the KEM: keygen, encrypt, decrypt.                                                                                                        |
 | `code`        | The concatenated code: `reed_solomon` (external, over GF(256)) and `reed_muller` (internal, duplicated RM(1,7)).                                             |
 | `gf`          | GF(2⁸) arithmetic. Parameter-independent — identical for all three sets.                                                                                     |
-| `fft`         | Additive FFT used to find the roots of the error-locator polynomial.                                                                                         |
 | `gf2x`        | Polynomial multiplication mod X<sup>n</sup>−1: Karatsuba plus reduction.                                                                                     |
 | `vector`      | Fixed-weight and uniform vector sampling, constant-time vector operations.                                                                                   |
 | `parsing`     | Serialisation of keys and ciphertexts to and from byte strings.                                                                                              |
@@ -86,7 +92,8 @@ What they cover:
 |------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | `kem::tests_kat`             | The full 100-vector NIST KAT suite **for all three parameter sets**, against Botan's shared `src/tests/data/pubkey/hqc_kat.vec` using a Rust NIST AES-256 CTR_DRBG. |
 | `testvectors::intermediates` | Sizes, Hamming weights and consistency of reference traces in `src/tests/data/pubkey/hqc_intermediates/`, for all three sets.                               |
-| `parameters::tests`          | Regenerates the alpha-power tables from GF(2^8) arithmetic; checks ordering and RS generator polynomials.                                                                                       |
+| `parameters::tests`          | Regenerates the alpha-power and evaluation tables from GF(2^8) arithmetic; pins the evaluation tables against the C reference; checks ordering and RS generator polynomials.                    |
+| `code::tests`                | Reed–Solomon decoder against a transcription of the pseudocode of the specification: correction of up to `delta` errors, identical best-effort result beyond that, effect of the degree bound.  |
 | `api::tests`                 | Round-trip per parameter set, `dk` equals the seed, `public_key` reproduces `ek`; randomness, buffer and key length errors; cross-parameter-set rejection.                                       |
 | `capi::tests`                | The C ABI round-trip and its error codes; pins the enumerators in `include/hqc_c_api.h` against the Rust constants.                                                                              |
 | `nist::tests`                | Static `CRYPTO_*` constants against the runtime accessors.                                                                                                                                      |
