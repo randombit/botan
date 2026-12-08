@@ -1016,16 +1016,25 @@ class TLS_Unit_Tests final : public Test {
       static std::vector<Botan::TLS::Protocol_Version> versions_for_policy(
          std::vector<Test::Result>& results,
          std::vector<Botan::TLS::Protocol_Version> versions,
+         const Botan::TLS::Policy& policy,
          const std::string& cipher_policy,
          const std::string& mac_policy) {
-         const bool dtls_has_no_suite =
-            (mac_policy != "AEAD") || (cipher_policy != "NULL") || cipher_policy.find("CCM(8)") != std::string::npos;
+         const bool cbc_hmac = (mac_policy != "AEAD") && (cipher_policy != "NULL");
+         const bool short_tag = cipher_policy.find("CCM(8)") != std::string::npos;
 
-         if(dtls_has_no_suite) {
+         if(cbc_hmac || short_tag) {
             std::erase_if(versions, [](const auto& version) { return version.is_datagram_protocol(); });
             Test::Result result("DTLS ciphersuite filtering");
    #if defined(BOTAN_HAS_TLS_12)
             result.test_sz_gte("At least one testable version remains", versions.size(), 1);
+
+            // Leaving DTLS out is only right if the policy has nothing to offer
+            // there. Otherwise this would quietly skip a handshake that works.
+            result.test_throws<Botan::Invalid_State>("Policy offers no DTLS ciphersuite", [&] {
+               policy.ciphersuite_list(Botan::TLS::Protocol_Version::DTLS_V12);
+            });
+   #else
+            BOTAN_UNUSED(policy);
    #endif
             results.push_back(result);
          }
@@ -1139,7 +1148,7 @@ class TLS_Unit_Tests final : public Test {
             policy->set("signature_methods", "IMPLICIT");
          }
 
-         const auto versions = versions_for_policy(results, legacy_versions(), cipher_policy, mac_policy);
+         const auto versions = versions_for_policy(results, legacy_versions(), *policy, cipher_policy, mac_policy);
 
          return test_with_policy(test_descr, results, creds, versions, policy, rng, client_auth);
       }
@@ -1186,7 +1195,7 @@ class TLS_Unit_Tests final : public Test {
             policy->set(kv.first, kv.second);
          }
 
-         const auto versions = versions_for_policy(results, available_versions(), cipher_policy, mac_policy);
+         const auto versions = versions_for_policy(results, available_versions(), *policy, cipher_policy, mac_policy);
 
          return test_with_policy(test_descr, results, creds, versions, policy, rng, client_auth);
       }
