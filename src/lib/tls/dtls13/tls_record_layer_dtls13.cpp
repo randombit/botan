@@ -291,13 +291,20 @@ Record_Layer::ReadResult DTLS_Record_Layer::next_record(Cipher_State* cipher_sta
                //    the lifetime of the association. This check SHOULD happen after
                //    deprotecting the record; otherwise, the record discard might
                //    itself serve as a timing channel for the record number.
-               auto& window = replay_window_for_epoch(record.epoch.value());
-               if(!window.accept(record.sequence_number.value())) {
-                  maybe_next_record.reset();
-               } else if(record.epoch->is_protected()) {
-                  // A protected record that was successfully deprotected and
-                  // passed the replay window proves that the peer holds keys.
-                  m_authenticated_protected_record_received = true;
+               //
+               // Unauthenticated (epoch-0) records deliberately do not advance
+               // the replay window: one spoofed record with a high sequence
+               // number would otherwise silently drop every later record from
+               // the real peer. Duplicates are filtered by handshake reassembly.
+               if(record.epoch->is_protected()) {
+                  auto& window = replay_window_for_epoch(record.epoch.value());
+                  if(!window.accept(record.sequence_number.value())) {
+                     maybe_next_record.reset();
+                  } else {
+                     // A protected record that was successfully deprotected and
+                     // passed the replay window proves that the peer holds keys.
+                     m_authenticated_protected_record_received = true;
+                  }
                }
             },
             *maybe_next_record);
