@@ -11,6 +11,7 @@
    #include <botan/hash.h>
    #include <botan/rng.h>
    #include <botan/internal/fmt.h>
+   #include <botan/internal/hash_chain_rounds.h>
    #include <botan/internal/hash_engine.h>
    #include <algorithm>
    #include <utility>
@@ -365,6 +366,124 @@ class Hash_Engine_Tests final : public Test {
 };
 
 BOTAN_REGISTER_TEST("hash", "hash_engine", Hash_Engine_Tests);
+
+class Hash_Chain_Rounds_Tests final : public Test {
+   public:
+      std::vector<Test::Result> run() override {
+         Test::Result result("Hash_Chain_Rounds");
+
+         for(const size_t lanes : {1, 2, 4, 8, 16}) {
+            check(result, {}, lanes);
+            check(result, std::vector<uint32_t>(5, 0), lanes);
+            check(result, {255}, lanes);
+            check(result, {255, 0, 1, 0, 3}, lanes);
+            check(result, {1, 1, 1}, lanes);
+            check(result, {0, 7, 7, 0, 0, 7, 7, 7, 0, 7}, lanes);
+
+            // With 4 lanes, stepping these together fills as many groups as
+            // any schedule can, in the fewest rounds
+            std::vector<uint32_t> short_chains;
+            short_chains.insert(short_chains.end(), 37, 0);
+            short_chains.insert(short_chains.end(), 32, 1);
+            short_chains.insert(short_chains.end(), 29, 2);
+            short_chains.insert(short_chains.end(), 35, 3);
+            check(result, short_chains, lanes);
+
+            // Chains of equal length, as when deriving a public key
+            for(const size_t chains : {16, 32, 34, 35, 67, 128}) {
+               const std::vector<uint32_t> steps(chains, 15);
+               const Botan::Hash_Chain_Rounds schedule(steps, lanes);
+               check(result, steps, lanes);
+               if(chains % lanes == 0) {
+                  result.test_sz_eq("equal chains need no extra rounds", schedule.rounds(), 15);
+                  result.test_sz_eq("equal chains all step together", schedule.round(7).size(), chains);
+               }
+            }
+
+            // Chains of the lengths that the digits of a message give, for
+            // the chain counts and Winternitz parameters of the OTS schemes
+            uint32_t state = 0x2545F491;
+            for(const uint32_t top : {1, 3, 15, 255}) {
+               for(const size_t chains : {7, 34, 35, 51, 67, 131, 133, 265}) {
+                  for(size_t trial = 0; trial != 4; ++trial) {
+                     std::vector<uint32_t> steps(chains);
+                     for(auto& s : steps) {
+                        state = state * 1664525 + 1013904223;
+                        s = (state >> 16) % (top + 1);
+                     }
+                     check(result, steps, lanes);
+                  }
+               }
+            }
+         }
+
+         return {result};
+      }
+
+   private:
+      static void check(Test::Result& result, const std::vector<uint32_t>& steps, size_t lanes) {
+         const Botan::Hash_Chain_Rounds schedule(steps, lanes);
+
+         size_t total = 0;
+         size_t longest = 0;
+         for(const uint32_t s : steps) {
+            total += s;
+            longest = std::max<size_t>(longest, s);
+         }
+
+         if(total == 0) {
+            result.test_sz_eq("nothing to do", schedule.rounds(), 0);
+            return;
+         }
+
+         result.test_sz_gte("a round per step of the longest chain", schedule.rounds(), longest);
+
+         std::vector<uint32_t> taken(steps.size(), 0);
+         size_t groups = 0;
+         bool ordered = true;
+
+         for(size_t r = 0; r != schedule.rounds(); ++r) {
+            const auto chains = schedule.round(r);
+            result.test_sz_gte("round is not empty", chains.size(), 1);
+            result.test_sz_lte("round is within the width", chains.size(), schedule.width());
+
+            size_t iterated = 0;
+            for(const uint32_t chain : chains) {
+               ordered &= (iterated < chains.size()) && (chains[iterated] == chain);
+               ++iterated;
+            }
+            result.test_sz_eq("iteration visits the whole round", iterated, chains.size());
+
+            for(size_t c = 0; c != chains.size(); ++c) {
+               // Strictly ascending, so no chain is stepped twice in a round
+               ordered &= (chains[c] < steps.size()) && (c == 0 || chains[c - 1] < chains[c]);
+               if(chains[c] < steps.size()) {
+                  taken[chains[c]] += 1;
+               }
+            }
+
+            groups += (chains.size() + lanes - 1) / lanes;
+         }
+
+         result.test_is_true("chains of a round are distinct and ascending", ordered);
+         result.test_is_true("every chain takes all of its steps", taken == steps);
+
+         // Each round can leave at most one group of lanes partly used
+         result.test_sz_lt("lanes are filled", groups, total / lanes + schedule.rounds() + 1);
+
+         // Stepping every unfinished chain together
+         size_t lock_step_groups = 0;
+         for(size_t k = 0; k != longest; ++k) {
+            const size_t active = std::count_if(steps.begin(), steps.end(), [&](uint32_t s) { return s > k; });
+            lock_step_groups += (active + lanes - 1) / lanes;
+         }
+         result.test_sz_lte("no more groups than stepping in lock-step", groups, lock_step_groups);
+         result.test_is_true("rounds beyond the fewest save groups",
+                             schedule.rounds() == longest || groups < lock_step_groups);
+      }
+};
+
+BOTAN_REGISTER_TEST("hash", "hash_chain_rounds", Hash_Chain_Rounds_Tests);
 
 }  // namespace
 

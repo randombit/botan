@@ -11,6 +11,7 @@ hash
 </requires>
 
 <header:internal>
+hash_chain_rounds.h
 hash_engine.h
 hash_engine_impl.h
 hash_engine_mdx.h
