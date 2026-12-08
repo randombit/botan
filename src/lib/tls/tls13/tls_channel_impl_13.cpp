@@ -55,9 +55,7 @@ Channel_Impl_13::Channel_Impl_13(const std::shared_ptr<Callbacks>& callbacks,
       m_session_manager(session_manager),
       m_credentials_manager(credentials_manager),
       m_rng(rng),
-      m_policy(policy),
-      m_can_read(true),
-      m_can_write(true) {
+      m_policy(policy) {
    BOTAN_ASSERT_NONNULL(m_callbacks);
    BOTAN_ASSERT_NONNULL(m_session_manager);
    BOTAN_ASSERT_NONNULL(m_credentials_manager);
@@ -83,7 +81,7 @@ size_t Channel_Impl_13::from_peer(std::span<const uint8_t> data) {
 
    // RFC 8446 6.1
    //    Any data received after a closure alert has been received MUST be ignored.
-   if(!m_can_read) {
+   if(is_closed_for_reading()) {
       return 0;
    }
 
@@ -105,7 +103,7 @@ size_t Channel_Impl_13::from_peer(std::span<const uint8_t> data) {
          //    Any data received after a closure alert has been received MUST be ignored.
          //
          // ... this data might already be in the record layer's read buffer.
-         if(!m_can_read) {
+         if(is_closed_for_reading()) {
             return 0;
          }
 
@@ -172,7 +170,7 @@ void Channel_Impl_13::send_alert(const Alert& alert) {
       return;
    }
 
-   if(m_can_write) {
+   if(!is_closed_for_writing()) {
       // RFC 8446 6.
       //    All the alerts listed in Section 6.2 MUST be sent with
       //    AlertLevel=fatal [...]
@@ -188,8 +186,7 @@ void Channel_Impl_13::send_alert(const Alert& alert) {
    //    Each party MUST send a "close_notify" alert before closing its write
    //    side of the connection, unless it has already sent some error alert.
    //    This does not have any effect on its read side of the connection.
-   if(is_close_notify_alert(alert) && m_can_write) {
-      m_can_write = false;
+   if(is_close_notify_alert(alert) && !is_closed_for_writing()) {
       if(m_cipher_state) {
          m_cipher_state->clear_write_keys();
       }
@@ -201,9 +198,17 @@ void Channel_Impl_13::send_alert(const Alert& alert) {
    }
 }
 
+bool Channel_Impl_13::is_closed_for_reading() const {
+   return m_channel_io->is_closed_for_reading();
+}
+
+bool Channel_Impl_13::is_closed_for_writing() const {
+   return m_channel_io->is_closed_for_writing();
+}
+
 bool Channel_Impl_13::is_active() const {
    return m_cipher_state != nullptr && m_cipher_state->can_encrypt_application_traffic()  // handshake done
-          && m_can_write;                                                                 // close() hasn't been called
+          && !is_closed_for_writing();                                                    // close() hasn't been called
 }
 
 SymmetricKey Channel_Impl_13::key_material_export(std::string_view label,
@@ -274,7 +279,7 @@ SecretLoggerFn Channel_Impl_13::secret_logger() const {
 void Channel_Impl_13::send_flight(std::vector<Flight::Message> flight, Expected_Response expected) {
    BOTAN_STATE_CHECK(!flight.empty());
    BOTAN_STATE_CHECK(!is_downgrading());
-   BOTAN_STATE_CHECK(m_can_write);
+   BOTAN_STATE_CHECK(!is_closed_for_writing());
 
    m_channel_io->send(std::move(flight), expected);
 }
@@ -313,7 +318,6 @@ void Channel_Impl_13::process(const Alert_Record& alert_record) {
    const Alert alert(alert_record.payload);
 
    if(is_close_notify_alert(alert)) {
-      m_can_read = false;
       if(m_cipher_state) {
          m_cipher_state->clear_read_keys();
       }
@@ -413,8 +417,6 @@ void Channel_Impl_13::shutdown() {
    // RFC 8446 6.2
    //    Upon transmission or receipt of a fatal alert message, both
    //    parties MUST immediately close the connection.
-   m_can_read = false;
-   m_can_write = false;
    m_cipher_state.reset();
    m_active_state.reset();
    // Drop any records of the peer that are still buffered

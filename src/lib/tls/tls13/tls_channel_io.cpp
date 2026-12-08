@@ -123,10 +123,12 @@ Channel_IO::ReceiveEvent Channel_IO::next_pending_event(std::optional<Transcript
 }
 
 void Channel_IO::send(std::vector<Flight::Message> flight, Expected_Response expected) {
+   BOTAN_STATE_CHECK(!m_closed_for_writing);
    send_flight(std::move(flight), expected);
 }
 
 void Channel_IO::send(std::span<const uint8_t> payload) {
+   BOTAN_STATE_CHECK(!m_closed_for_writing);
    const auto cs = cipher_state();
    BOTAN_ASSERT_NONNULL(cs);
    maybe_send_opportunistic_key_update();
@@ -281,10 +283,12 @@ bool Channel_IO::can_send_post_handshake_messages() const {
    //    These messages use a handshake content type and are encrypted under the
    //    appropriate application traffic key.
    auto cs = cipher_state();
-   return cs != nullptr && cs->is_handshake_complete() && cs->can_encrypt_application_traffic();
+   return !m_closed_for_writing && cs != nullptr && cs->is_handshake_complete() &&
+          cs->can_encrypt_application_traffic();
 }
 
 void Channel_IO::send(const Alert& alert, bool handle_compat_mode) {
+   BOTAN_STATE_CHECK(!m_closed_for_writing);
    const auto cs = cipher_state();
 
    // RFC 9846 E.4
@@ -324,7 +328,9 @@ void Channel_IO::notify_closed_for_reading() {
    m_closed_for_reading = true;
 }
 
-void Channel_IO::notify_closed_for_writing() {}
+void Channel_IO::notify_closed_for_writing() {
+   m_closed_for_writing = true;
+}
 
 void Channel_IO::set_record_size_limits(uint16_t out, uint16_t in) {
    record_layer().set_record_size_limits(out, in);

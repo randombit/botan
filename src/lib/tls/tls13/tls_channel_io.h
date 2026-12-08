@@ -216,6 +216,10 @@ class BOTAN_TEST_API Channel_IO {
          notify_closed_for_writing();
       }
 
+      bool is_closed_for_reading() const { return m_closed_for_reading; }
+
+      bool is_closed_for_writing() const { return m_closed_for_writing; }
+
       virtual void init(const std::shared_ptr<Channel_Impl_13>& channel) { BOTAN_UNUSED(channel); }
 
       void set_cipher_state(std::weak_ptr<Cipher_State> cipher_state) { m_cipher_state = std::move(cipher_state); }
@@ -278,6 +282,12 @@ class BOTAN_TEST_API Channel_IO {
        * See RFC 9846 6.1.
        */
       bool m_closed_for_reading = false;
+
+      /**
+       * True once we sent close_notify (or shut down) and
+       * notify_closed_for_writing() was called.
+       */
+      bool m_closed_for_writing = false;
 
       /**
        * True if a dummy CCS record has been sent to the peer already.
