@@ -405,10 +405,18 @@ RecordNumber DTLS_Record_Layer::prepare_record(Record_Type type,
       // record fully, because then we can't add any padding anyway.
       // If the user requests more padding than we can actually add, we will
       // truncate the padding to fill up the record entirely.
-      const size_t padding_length =
+      auto padding_length =
          (pt_size_with_type_tag < max_record_size)
             ? std::min(policy.record_padding_bytes(pt_size_with_type_tag), max_record_size - pt_size_with_type_tag)
             : 0;
+
+      // Padding must also not grow the record beyond the space that is left in
+      // the datagram it will be sent in. Otherwise, a padded record could
+      // exceed the configured MTU.
+      const size_t payload_limit = record_payload_size_limit(policy, cipher_state, epoch);
+      const size_t used = out.size() + payload.size();
+      padding_length = std::min(padding_length, used < payload_limit ? payload_limit - used : size_t{0});
+
       BOTAN_ASSERT_NOMSG(pt_size_with_type_tag + padding_length <= max_record_size);
 
       return cs->protect_record(type, payload, padding_length, out, epoch);
