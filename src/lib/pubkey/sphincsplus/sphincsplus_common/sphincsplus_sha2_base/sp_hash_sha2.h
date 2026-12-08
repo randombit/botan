@@ -19,7 +19,6 @@
 #include <botan/internal/mgf1.h>
 #include <botan/internal/sha2_32.h>
 #include <botan/internal/sha2_64.h>
-#include <botan/internal/trunc_hash.h>
 
 namespace Botan {
 
@@ -32,17 +31,17 @@ class Sphincs_Hash_Functions_Sha2 : public Sphincs_Hash_Functions {
          // Depending on the input length we decide to use SHA-256 (Function F
          // in the spec) or SHA-X (Function T_l and H in the spec).
          //
-         // All hashed values share a common prefix. Hence we could reuse the
-         // hash state after this prefix was consumed as an optimization.
-         //
-         // TODO: Currently, the `copy_state()` method would force us to perform
-         //       a re-allocation whenever we want to do that.
-         auto& hash = (input_length > m_sphincs_params.n()) ? *m_sha_x : *m_sha_256;
-         const auto& padded_pub_seed =
-            (input_length > m_sphincs_params.n()) ? m_padded_pub_seed_x : m_padded_pub_seed_256;
-         hash.update(padded_pub_seed);
-         hash.update(address.to_bytes_compressed());
-         return hash;
+         // All hashed values share a common prefix, so each hash starts from
+         // the state after this prefix was consumed.
+         if(input_length > m_sphincs_params.n() && m_sphincs_params.n() > 16) {
+            m_sha_512 = m_sha_512_seeded;
+            m_sha_512.update(address.to_bytes_compressed());
+            return m_sha_512;
+         } else {
+            m_sha_256 = m_sha_256_seeded;
+            m_sha_256.update(address.to_bytes_compressed());
+            return m_sha_256;
+         }
       }
 
       Hash_Engine& tweak_hash_engine(size_t input_length) override {
@@ -84,24 +83,20 @@ class Sphincs_Hash_Functions_Sha2 : public Sphincs_Hash_Functions {
          BOTAN_ASSERT_NOMSG(pub_seed.size() <= m_padded_pub_seed_256.size());
          std::copy(pub_seed.begin(), pub_seed.end(), m_padded_pub_seed_256.begin());
 
+         m_sha_256_seeded.update(m_padded_pub_seed_256);
+
          if(sphincs_params.n() == 16) {
-            m_sha_x = std::make_unique<Truncated_Hash>(std::make_unique<SHA_256>(), sphincs_params.n() * 8);
             m_sha_x_full = std::make_unique<SHA_256>();
             m_padded_pub_seed_x = m_padded_pub_seed_256;
          } else {
             BOTAN_ASSERT_NOMSG(sphincs_params.n() <= 128);
-            m_sha_x = std::make_unique<Truncated_Hash>(std::make_unique<SHA_512>(), sphincs_params.n() * 8);
             m_sha_x_full = std::make_unique<SHA_512>();
 
             m_padded_pub_seed_x = std::vector<uint8_t>(128, '\0');
             BOTAN_ASSERT_NOMSG(pub_seed.size() <= m_padded_pub_seed_x.size());
             std::copy(pub_seed.begin(), pub_seed.end(), m_padded_pub_seed_x.begin());
-         }
 
-         if(m_sphincs_params.n() < 32) {
-            m_sha_256 = std::make_unique<Truncated_Hash>(std::make_unique<SHA_256>(), m_sphincs_params.n() * 8);
-         } else {
-            m_sha_256 = std::make_unique<SHA_256>();
+            m_sha_512_seeded.update(m_padded_pub_seed_x);
          }
 
          // Batch engines for the same tweaked hashes. The padded pub seed
@@ -135,8 +130,12 @@ class Sphincs_Hash_Functions_Sha2 : public Sphincs_Hash_Functions {
 
    private:
       const Sphincs_Parameters& m_sphincs_params;
-      std::unique_ptr<HashFunction> m_sha_256;
-      std::unique_ptr<HashFunction> m_sha_x;
+      // The hashes for F, and for T_l and H where that is SHA-512, along
+      // with their state after hashing the padded public seed
+      SHA_256 m_sha_256;
+      SHA_256 m_sha_256_seeded;
+      SHA_512 m_sha_512;
+      SHA_512 m_sha_512_seeded;
       /// Non truncated SHA-X hash
       std::unique_ptr<HashFunction> m_sha_x_full;
 
