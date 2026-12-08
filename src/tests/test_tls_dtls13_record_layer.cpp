@@ -214,7 +214,7 @@ std::vector<Test::Result> read_clienthello_record() {
                                     [&] { rl2.copy_data(dtls10_record, false); });
             }),
 
-      CHECK("epoch 0 round-trip with duplicate rejection",
+      CHECK("epoch 0 round-trip",
             [&](Test::Result& result) {
                TLS::DTLS_Record_Layer rl_out{*policy};
                TLS::DTLS_Record_Layer rl_in{*policy};
@@ -235,12 +235,46 @@ std::vector<Test::Result> read_clienthello_record() {
                   result.test_u64_eq("sequence_number is right", record.sequence_number.value(), i);
                   result.test_is_true("epoch is 0", record.epoch->is_unprotected());
                   result.test_bin_eq("payload matches", record.payload, payloads[i]);
-
-                  // Receiving the very same record again must not deliver it twice
-                  result.test_is_true("ingest duplicate record", rl_in.copy_data(wire, false));
-                  result.test_is_true("duplicate record is discarded",
-                                      std::holds_alternative<TLS::BytesNeeded>(rl_in.next_record()));
                }
+            }),
+
+      CHECK("plaintext records do not advance the replay window",
+            [&](Test::Result& result) {
+               const auto make_plaintext_record =
+                  [](TLS::Record_Type type, std::span<const uint8_t> payload, uint64_t sequence_number) {
+                     const auto header =
+                        TLS::PlaintextHeader_DTLS{
+                           .type = type,
+                           .legacy_version = TLS::Protocol_Version::DTLS_V12,
+                           .sequence_number = sequence_number,
+                           .length = static_cast<uint16_t>(payload.size()),
+                        }
+                           .serialize();
+
+                     return Botan::concat<Botan::secure_vector<uint8_t>>(header, payload);
+                  };
+
+               TLS::DTLS_Record_Layer rl_in{*policy};
+
+               // A forged plaintext record claiming the highest possible
+               // sequence number. Epoch-0 records are unauthenticated, so
+               // anyone can send this — it must not move the replay window.
+               const auto forged =
+                  make_plaintext_record(TLS::Record_Type::Handshake, Botan::hex_decode("deadbeef"), 0xFFFF'FFFF'FFFF);
+               result.require("ingest forged record", rl_in.copy_data(forged, false));
+               result.test_is_true("forged record is delivered",
+                                   !std::holds_alternative<TLS::BytesNeeded>(rl_in.next_record()));
+
+               // A subsequent genuine record with a low sequence number must
+               // not be rejected as too old. Without the exemption, the forged
+               // record above would silently drop every later epoch-0 record
+               // from the real peer (cf. the DTLS 1.2 handling in
+               // tls_record.cpp which deliberately exempts epoch 0).
+               const auto genuine =
+                  make_plaintext_record(TLS::Record_Type::Handshake, Botan::hex_decode("beefdead"), 0);
+               result.require("ingest genuine record", rl_in.copy_data(genuine, false));
+               result.test_is_true("genuine record is not rejected as too old",
+                                   !std::holds_alternative<TLS::BytesNeeded>(rl_in.next_record()));
             }),
 
       CHECK(
