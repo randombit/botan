@@ -617,10 +617,12 @@ class Exchange {
          const TLS::ACKs acks({records.begin(), records.end()});
          const auto max_payload_size = m_client_record_layer.record_payload_size_limit(policy, cipher_state, epoch);
 
-         Botan::secure_vector<uint8_t> ack_record;
-         m_client_record_layer.prepare_record(
-            TLS::Record_Type::ACK, acks.serialize(max_payload_size), policy, cipher_state, ack_record, epoch);
-         m_result.test_is_true("ACK does not surface as an event", deliver_to_server(ack_record).events.empty());
+         for(const auto& prepared_record : acks.serialize(max_payload_size)) {
+            Botan::secure_vector<uint8_t> ack_record;
+            m_client_record_layer.prepare_record(
+               TLS::Record_Type::ACK, prepared_record, policy, cipher_state, ack_record, epoch);
+            m_result.test_is_true("ACK does not surface as an event", deliver_to_server(ack_record).events.empty());
+         }
       }
 
       /// @name Post-handshake traffic (requires Keys::ApplicationTraffic)
@@ -1245,6 +1247,61 @@ std::vector<Test::Result> retransmissions_and_acknowledgements() {
             result.test_is_true("ACK covers the retransmitted record",
                                 contains(acknowledged_by(output), retransmitted_numbers.front()));
          }),
+
+      CHECK("a large final flight is acknowledged within the retransmission limit under record_size_limit=64",
+            [](Test::Result& result) {
+               Exchange exchange(result);
+               exchange.commit();
+               exchange.client().io->notify_protocol_version_committed();
+               exchange.send_server_flight();
+
+               // Both peers negotiated the minimum legal record_size_limit (RFC 8449 Section 4).
+               // Protected records carry at most 63 payload bytes, so each ACK record holds at most 3 record numbers.
+               exchange.client().io->set_record_size_limits(64, 64);
+               exchange.server().io->set_record_size_limits(64, 64);
+
+               auto client_transcript_hash = make_transcript_hash();
+               const auto deliver_to_client = [&](const std::vector<std::vector<uint8_t>>& datagrams) {
+                  for(const auto& datagram : datagrams) {
+                     exchange.client().io->copy_data(datagram);
+                     result.test_is_true(
+                        "ACKs do not surface as events",
+                        drain_events(*exchange.client().io, client_transcript_hash, false).events.empty());
+                  }
+               };
+
+               // Client sends a large final flight that fragments into 40 records at record_size_limit=64
+               // (e.g. mirroring a client-authentication flight). Finished accepts arbitrary bytes when
+               // parsed by Channel_IO, keeping the test self-contained.
+               const auto initial_flight = exchange.client_sends(Finished, 2040);
+               result.require("final flight spans at least 40 records",
+                              record_numbers(exchange.decode_client_datagrams(initial_flight)).size() >= 40);
+
+               size_t received_messages = 0;
+               for(const auto& datagram : initial_flight) {
+                  received_messages += exchange.deliver_to_server(datagram).events.size();
+               }
+               result.test_sz_eq("server receives the completed handshake message", received_messages, 1);
+
+               exchange.server().io->notify_received_complete_flight(TLS::Expected_Response::None);
+               deliver_to_client(exchange.server().callbacks->take_datagrams());
+
+               // Without packet loss, the client's final flight must be fully acknowledged before hitting
+               // the default retransmission limit (Policy::dtls_maximum_retransmissions() == 12).
+               while(const auto timeout = exchange.client().io->next_retransmission_timeout()) {
+                  exchange.client().callbacks->advance_clock(timeout->count());
+                  for(const auto& datagram : exchange.client().callbacks->take_datagrams()) {
+                     exchange.deliver_to_server(datagram);
+                  }
+                  if(const auto ack_timeout = exchange.server().io->next_retransmission_timeout()) {
+                     exchange.advance_server_clock(ack_timeout->count());
+                  }
+                  deliver_to_client(exchange.server().callbacks->take_datagrams());
+               }
+
+               result.test_opt_is_null("client final flight is fully acknowledged",
+                                       exchange.client().io->next_retransmission_timeout());
+            }),
 
       CHECK("closing for writing or shutting down cancels the retransmission and ACK timers",
             [](Test::Result& result) {

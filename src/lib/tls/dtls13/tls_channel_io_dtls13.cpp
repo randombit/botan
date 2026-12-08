@@ -253,8 +253,30 @@ void DTLS_Channel_IO::send_acknowledgements() {
       return;
    }
 
+   BOTAN_STATE_CHECK(m_outgoing_datagram.empty());
    const auto max_plaintext_length = record_layer().record_payload_size_limit(policy(), cipher_state().get());
-   send_data(Record_Type::ACK, m_record_layer.acknowledgements().serialize(max_plaintext_length), cipher_state().get());
+   const auto ack_records = m_record_layer.acknowledgements().serialize(max_plaintext_length);
+   const size_t mtu = policy().dtls_default_mtu();
+
+   // The first ACK gives us the max wire size of any record within ack_records.
+   std::ignore = m_record_layer.prepare_record(
+      Record_Type::ACK, ack_records.front(), policy(), cipher_state().get(), m_outgoing_datagram);
+   const size_t max_wire_record_size = m_outgoing_datagram.size() + (max_plaintext_length - ack_records.front().size());
+
+   // Coalesce as many ACK records into a single datagram as the MTU allows. The
+   // rest is omitted to avoid extra ACK records that would be sent in a
+   // separate datagram (this matches BoringSSL's behavior).
+   for(const auto& ack_record : std::span{ack_records}.subspan(1)) {
+      if(m_outgoing_datagram.size() + max_wire_record_size > mtu) {
+         // We cannot fit another ACK record into the pending datagram
+         break;
+      }
+      std::ignore = m_record_layer.prepare_record(
+         Record_Type::ACK, ack_record, policy(), cipher_state().get(), m_outgoing_datagram);
+   }
+
+   callbacks().tls_emit_data(m_outgoing_datagram);
+   m_outgoing_datagram.clear();
 }
 
 void DTLS_Channel_IO::notify_protocol_version_committed() {
