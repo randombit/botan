@@ -141,19 +141,23 @@ Handshake_Layer::CopyDataResult DTLS_Handshake_Layer::copy_data(const Policy& po
       //       handles iterative allocation and fragment memory budgets in a
       //       secure manner.
       // See: https://github.com/randombit/botan/pull/5803
-      auto [itr, _] =
-         m_current_read_message.try_emplace(header.message_sequence_number,
-                                            ReassembledMessage{
-                                               .message =
-                                                  {
-                                                     .epoch_number = data_from_peer.epoch,
-                                                     .type = read_handshake_message_type(header.msg_type),
-                                                     .header = header.serialize_tls_header_portion(),
-                                                     .payload = SerializedHandshakeMessage(header.message_length),
-                                                  },
-                                               .received_bytes = bitvector(header.message_length),
-                                               .complete = false,
-                                            });
+      auto itr = m_current_read_message.find(header.message_sequence_number);
+      if(itr == m_current_read_message.end()) {
+         itr = m_current_read_message
+                  .emplace(header.message_sequence_number,
+                           ReassembledMessage{
+                              .message =
+                                 {
+                                    .epoch_number = data_from_peer.epoch,
+                                    .type = read_handshake_message_type(header.msg_type),
+                                    .header = header.serialize_tls_header_portion(),
+                                    .payload = SerializedHandshakeMessage(header.message_length),
+                                 },
+                              .received_bytes = bitvector(header.message_length),
+                              .complete = false,
+                           })
+                  .first;
+      }
       auto& reassembled = itr->second;
 
       if(reassembled.message.epoch_number != data_from_peer.epoch) {
