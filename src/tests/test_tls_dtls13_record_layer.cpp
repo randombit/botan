@@ -31,19 +31,30 @@ constexpr auto epoch_appdata_0 = TLS::EpochNumber::create(3);
 
 auto create_policy(std::optional<uint16_t> minimum_record_size = {},
                    std::optional<size_t> maximum_queued_acknowledgements = {},
-                   std::optional<size_t> maximum_deprotection_failures = {}) {
+                   std::optional<size_t> maximum_deprotection_failures = {},
+                   std::optional<size_t> mtu = {},
+                   std::optional<size_t> padding_bytes = {}) {
    class Test_Policy : public Botan::TLS::Policy {
       public:
          Test_Policy(std::optional<uint16_t> minimum_record_size,
                      std::optional<size_t> maximum_queued_acknowledgements,
-                     std::optional<size_t> maximum_deprotection_failures) :
+                     std::optional<size_t> maximum_deprotection_failures,
+                     std::optional<size_t> mtu,
+                     std::optional<size_t> padding_bytes) :
                m_minimum_record_size(minimum_record_size),
                m_maximum_queued_acknowledgements(maximum_queued_acknowledgements),
-               m_maximum_deprotection_failures(maximum_deprotection_failures) {}
+               m_maximum_deprotection_failures(maximum_deprotection_failures),
+               m_mtu(mtu),
+               m_padding_bytes(padding_bytes) {}
 
          size_t record_padding_bytes(size_t plaintext_bytes) const override {
+            if(m_padding_bytes.has_value()) {
+               return *m_padding_bytes;
+            }
             return plaintext_bytes < m_minimum_record_size ? *m_minimum_record_size - plaintext_bytes : 0;
          }
+
+         size_t dtls_default_mtu() const override { return m_mtu.value_or(Policy::dtls_default_mtu()); }
 
          size_t dtls_maximum_queued_acknowledgements() const override {
             return m_maximum_queued_acknowledgements.value_or(Policy::dtls_maximum_queued_acknowledgements());
@@ -57,10 +68,12 @@ auto create_policy(std::optional<uint16_t> minimum_record_size = {},
          std::optional<uint16_t> m_minimum_record_size;
          std::optional<size_t> m_maximum_queued_acknowledgements;
          std::optional<size_t> m_maximum_deprotection_failures;
+         std::optional<size_t> m_mtu;
+         std::optional<size_t> m_padding_bytes;
    };
 
    return std::make_shared<Test_Policy>(
-      minimum_record_size, maximum_queued_acknowledgements, maximum_deprotection_failures);
+      minimum_record_size, maximum_queued_acknowledgements, maximum_deprotection_failures, mtu, padding_bytes);
 }
 
 std::unique_ptr<TLS::Cipher_State> make_cipher_state(TLS::Connection_Side side,
@@ -1063,6 +1076,47 @@ std::vector<Test::Result> protected_records() {
                const auto content = std::get<TLS::ApplicationData_Record>(read);
                result.test_enum_eq("type is ApplicationData", content.type, TLS::Record_Type::ApplicationData);
                result.test_bin_eq("payload matches", content.payload, payload);
+            }),
+
+      CHECK("padding does not push datagrams past the configured MTU",
+            [&](Test::Result& result) {
+               // MTU 1232 with AES_128_GCM leaves a record payload budget of
+               // 1210 bytes: 5 bytes unified header, 1 byte content type tag,
+               // 16 bytes authentication tag.
+               constexpr size_t mtu = 1232;
+               const auto padding_policy = create_policy({}, {}, {}, mtu, 16 /* padding bytes */);
+
+               const auto cs_client = make_cipher_state(TLS::Connection_Side::Client);
+               advance_to_application_traffic(*cs_client);
+
+               TLS::DTLS_Record_Layer rl{*padding_policy};
+               const auto payload_limit = rl.record_payload_size_limit(*padding_policy, cs_client.get());
+               result.test_sz_eq("payload budget fills the datagram exactly", payload_limit, 1210);
+
+               // 1. A padded record that occupies the datagram alone must not
+               //    exceed the configured MTU.
+               Botan::secure_vector<uint8_t> datagram;
+               rl.prepare_record(TLS::Record_Type::ApplicationData,
+                                 std::vector<uint8_t>(payload_limit, 0xAA),
+                                 *padding_policy,
+                                 cs_client.get(),
+                                 datagram);
+               result.test_sz_eq("padded record alone stays within the MTU", datagram.size(), mtu);
+
+               // 2. Ditto for a record sharing the datagram with a previously
+               //    marshalled record.
+               datagram.clear();
+               rl.prepare_record(TLS::Record_Type::ApplicationData,
+                                 Botan::hex_decode("73686f7274"),  // "short"
+                                 *padding_policy,
+                                 cs_client.get(),
+                                 datagram);
+               const size_t prefix_size = datagram.size();
+
+               const auto second_payload = std::vector<uint8_t>(payload_limit - prefix_size, 0xBB);
+               rl.prepare_record(
+                  TLS::Record_Type::ApplicationData, second_payload, *padding_policy, cs_client.get(), datagram);
+               result.test_sz_eq("padded record sharing the datagram stays within the MTU", datagram.size(), mtu);
             }),
 
       CHECK("round-trip with all relevant cipher suites",
