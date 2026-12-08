@@ -6,6 +6,7 @@
 * Botan is released under the Simplified BSD License (see license.txt)
 */
 
+#include "test_tls_asio_stream.h"
 #include "tests.h"
 
 #if defined(BOTAN_HAS_TLS) && defined(BOTAN_HAS_TLS_ASIO_STREAM)
@@ -503,7 +504,7 @@ std::shared_ptr<Botan::TLS::Context> get_context() {
  */
 template <class NextLayer>
 // NOLINTNEXTLINE(*-exception-escape) see TestStream
-class MockStream : public Botan::TLS::Stream<NextLayer, MockChannel> {
+class MockStream : public Test_TLS_Stream<NextLayer, MockChannel> {
    public:
       /**
        * Starts out with a plain MockChannel and with its next layer, which is
@@ -511,7 +512,7 @@ class MockStream : public Botan::TLS::Stream<NextLayer, MockChannel> {
        */
       template <typename... Args>
       MockStream(net::io_context& ioc, TestStream& remote, Args&&... args) :
-            Botan::TLS::Stream<NextLayer, MockChannel>(get_context(), ioc, std::forward<Args>(args)...) {
+            Test_TLS_Stream<NextLayer, MockChannel>(get_context(), ioc, std::forward<Args>(args)...) {
          use<MockChannel>();
          this->next_layer().connect(remote);
       }
