@@ -18,7 +18,7 @@ class BOTAN_TEST_API ACKs {
       explicit ACKs(std::vector<RecordNumber> record_numbers);
       explicit ACKs(std::span<const uint8_t> ack_record);
 
-      std::vector<uint8_t> serialize(size_t max_plaintext_length) const;
+      std::vector<std::vector<uint8_t>> serialize(size_t max_plaintext_length) const;
 
       std::span<const RecordNumber> record_numbers() const { return m_record_numbers; }
 
