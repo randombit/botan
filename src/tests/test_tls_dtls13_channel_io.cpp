@@ -1782,7 +1782,7 @@ std::vector<Test::Result> key_updates() {
                                        [&] { exchange.server_receives_tampered_records(1); });
                }
                result.test_throws<TLS::TLS_Exception>("deprotection failures exceeding the limit close the connection",
-                                                      "Too many deprotection failures in current read epoch",
+                                                      "Too many deprotection failures in a read epoch",
                                                       [&] { exchange.server_receives_tampered_records(1); });
 
                result.test_is_true("no KeyUpdate was triggered before closing", exchange.take_server_output().empty());

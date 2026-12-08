@@ -420,7 +420,46 @@ std::vector<Test::Result> protected_records() {
 
                result.require("ingest third tampered record", rl_in.copy_data(wire, true));
                result.test_throws<TLS::TLS_Exception>("deprotection failure limit exceeded",
-                                                      "Too many deprotection failures in current read epoch",
+                                                      "Too many deprotection failures in a read epoch",
+                                                      [&] { rl_in.next_record(cs_server.get()); });
+            }),
+
+      CHECK("exceeding the deprotection failure limit in a retained epoch closes the connection",
+            [&](Test::Result& result) {
+               constexpr size_t deprotection_failure_limit = 2;
+               const auto strict_policy = create_policy({}, {}, deprotection_failure_limit);
+
+               const auto cs_client = make_cipher_state(TLS::Connection_Side::Client);
+               const auto cs_server = make_cipher_state(TLS::Connection_Side::Server);
+               advance_to_application_traffic(*cs_client);
+               advance_to_application_traffic(*cs_server);
+
+               result.test_is_true("client advances its write epoch",
+                                   cs_client->update_write_keys() == TLS::EpochNumber::create(4));
+               result.test_is_true("server advances its read epoch",
+                                   cs_server->update_read_keys() == TLS::EpochNumber::create(4));
+
+               TLS::DTLS_Record_Layer rl_out{*strict_policy};
+               TLS::DTLS_Record_Layer rl_in{*strict_policy};
+
+               Botan::secure_vector<uint8_t> wire;
+               TLS::as_dtls_cipher_state(cs_client.get())
+                  ->protect_record(
+                     TLS::Record_Type::ApplicationData, Botan::hex_decode("deadbeef"), 0, wire, epoch_appdata_0);
+               wire.back() ^= 0x01;
+
+               for(size_t i = 1; i <= deprotection_failure_limit; ++i) {
+                  result.require("ingest tampered record", rl_in.copy_data(wire, true));
+                  result.test_is_true("authentication failure is silently discarded",
+                                      std::holds_alternative<TLS::BytesNeeded>(rl_in.next_record(cs_server.get())));
+               }
+
+               result.require("newest epoch's counter did not move",
+                              cs_server->current_read_epoch_deprotection_failures() == 0);
+
+               result.require("ingest one more tampered record", rl_in.copy_data(wire, true));
+               result.test_throws<TLS::TLS_Exception>("deprotection failure limit exceeded in retained epoch",
+                                                      "Too many deprotection failures",
                                                       [&] { rl_in.next_record(cs_server.get()); });
             }),
 

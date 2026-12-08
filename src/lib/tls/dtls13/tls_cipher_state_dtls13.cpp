@@ -13,10 +13,13 @@
 #include <botan/mem_ops.h>
 #include <botan/stream_cipher.h>
 #include <botan/tls_exceptn.h>
+
 #include <botan/internal/fmt.h>
 #include <botan/internal/int_utils.h>
 #include <botan/internal/loadstor.h>
 #include <botan/internal/tls_utils_dtls13.h>
+
+#include <algorithm>
 
 namespace Botan::TLS {
 
@@ -318,6 +321,18 @@ void DTLS_Cipher_State::clear_write_keys() {
 
 void DTLS_Cipher_State::clear_read_keys() {
    m_read_epochs.clear();
+}
+
+uint64_t DTLS_Cipher_State::max_read_epoch_deprotection_failures() const {
+   if(m_read_epochs.empty()) {
+      return 0;
+   }
+
+   return std::max_element(
+             m_read_epochs.begin(),
+             m_read_epochs.end(),
+             [](const Epoch& a, const Epoch& b) { return a.deprotection_failures < b.deprotection_failures; })
+      ->deprotection_failures;
 }
 
 std::optional<std::reference_wrapper<DTLS_Cipher_State::Epoch>> DTLS_Cipher_State::latest_epoch_matching_epoch_hint(
