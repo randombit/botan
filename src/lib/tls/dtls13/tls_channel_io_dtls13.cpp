@@ -246,10 +246,11 @@ void DTLS_Channel_IO::send_key_update(const Key_Update& msg) {
 }
 
 void DTLS_Channel_IO::send_acknowledgements() {
-   // There might be nothing to acknowledge, e.g. when all recently received
-   // handshake records contained fragments that had to be discarded. Don't
-   // emit a pointless empty ACK record in that case.
-   if(!record_layer().has_outstanding_acknowledgements()) {
+   // Once closed for writing, we must not emit any further records (write keys
+   // may already have been cleared). Also skip if there is nothing to ACK, e.g.
+   // when all recently received handshake records contained fragments that had
+   // to be discarded.
+   if(is_closed_for_writing() || !record_layer().has_outstanding_acknowledgements()) {
       return;
    }
 
@@ -322,6 +323,7 @@ void DTLS_Channel_IO::notify_closed_for_writing() {
    m_ack_timer.cancel();
    m_retransmission_timer.cancel();
    m_outgoing_datagram.clear();
+   record_layer().clear_outstanding_acknowledgements();
 
    // Even when a currently-pending KeyUpdate were to be ACKed by the peer now,
    // we wouldn't be able to send anything under the new keys anymore...
@@ -494,9 +496,11 @@ void DTLS_Channel_IO::process(const Handshake_Record& record) {
    //    Otherwise, deadlock can ensue.
    //
    // If the handshake record was fully consumed or was a retransmission of a
-   // previously consumed message, we can (re-)acknowledge this record.
-   if(result == Handshake_Layer::CopyDataResult::Consumed ||
-      result == Handshake_Layer::CopyDataResult::DiscardedDuplicate) {
+   // previously consumed message, we can (re-)acknowledge this record (unless
+   // our write side is already closed).
+   if(!is_closed_for_writing() &&  //
+      (result == Handshake_Layer::CopyDataResult::Consumed ||
+       result == Handshake_Layer::CopyDataResult::DiscardedDuplicate)) {
       record_layer().acknowledge_handshake_record(
          {
             .epoch = record.epoch.value(),
