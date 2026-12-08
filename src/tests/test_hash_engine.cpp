@@ -47,6 +47,7 @@ class Hash_Engine_Tests final : public Test {
                test_two_part_inputs(result, rng(), *engine, *ref_hash);
                test_common_prefix(result, rng(), *ref_hash, provider);
                test_chaining_in_place(result, rng(), *engine, *ref_hash);
+               test_repeated_lengths(result, rng(), *engine, *ref_hash);
             }
 
             result.end_timer();
@@ -254,6 +255,60 @@ class Hash_Engine_Tests final : public Test {
                expected[i] = ref_hash.process<std::vector<uint8_t>>(expected[i]);
             }
             result.test_bin_eq("chained hash", bufs[i], expected[i]);
+         }
+      }
+
+      /**
+      * Engines keep their layout of the blocks between batches whose inputs
+      * are the same lengths, so repeat lengths with differing batch sizes
+      */
+      static void test_repeated_lengths(Test::Result& result,
+                                        Botan::RandomNumberGenerator& rng,
+                                        Botan::Hash_Engine& engine,
+                                        Botan::HashFunction& ref_hash) {
+         const size_t p = engine.parallelism();
+
+         struct Batch {
+               size_t len1;
+               size_t len2;
+               size_t count;
+         };
+
+         const std::vector<Batch> batches = {{22, 16, p + 3},
+                                             {22, 16, 1},
+                                             {22, 16, 2 * p + 1},
+                                             {22, 32, p},
+                                             {22, 16, p},
+                                             {22, 0, 2},
+                                             {22, 0, p + 1},
+                                             {0, 22, p + 1},
+                                             {150, 16, 2},
+                                             {150, 16, p + 1}};
+
+         for(const auto& batch : batches) {
+            std::vector<std::vector<uint8_t>> in1_bufs(batch.count);
+            std::vector<std::vector<uint8_t>> in2_bufs(batch.count);
+            std::vector<std::vector<uint8_t>> output_bufs(batch.count);
+            std::vector<std::span<const uint8_t>> in1_spans(batch.count);
+            std::vector<std::span<const uint8_t>> in2_spans(batch.count);
+            std::vector<std::span<uint8_t>> output_spans(batch.count);
+
+            for(size_t i = 0; i != batch.count; ++i) {
+               in1_bufs[i] = rng.random_vec<std::vector<uint8_t>>(batch.len1);
+               in2_bufs[i] = rng.random_vec<std::vector<uint8_t>>(batch.len2);
+               output_bufs[i].resize(engine.output_length());
+               in1_spans[i] = in1_bufs[i];
+               in2_spans[i] = in2_bufs[i];
+               output_spans[i] = output_bufs[i];
+            }
+
+            engine.batch_hash(output_spans, in1_spans, in2_spans);
+
+            for(size_t i = 0; i != batch.count; ++i) {
+               ref_hash.update(in1_bufs[i]);
+               ref_hash.update(in2_bufs[i]);
+               result.test_bin_eq("batch_hash repeated lengths", output_bufs[i], ref_hash.final_stdvec());
+            }
          }
       }
 

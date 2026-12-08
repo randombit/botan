@@ -99,6 +99,9 @@ class Keccak_MB_Engine final : public Hash_Engine {
             m_permute(permute),
             m_absorb(absorb),
             m_prefix_full_bytes(common_prefix.size() - common_prefix.size() % m_rate),
+            // The part of the prefix not covered by the initial states is
+            // absorbed along with the inputs
+            m_plan(m_rate, 1, Hash_Engine::common_prefix().subspan(m_prefix_full_bytes)),
             m_initial_states(25 * lanes),
             m_states(25 * lanes),
             m_block_ptrs(STRIP_BLOCKS * lanes) {
@@ -136,15 +139,14 @@ class Keccak_MB_Engine final : public Hash_Engine {
             return;
          }
 
-         // The part of the prefix not covered by the initial states is
-         // absorbed along with the inputs
-         const auto rem = common_prefix().subspan(m_prefix_full_bytes);
-         Hash_Engine_Block_Plan plan(m_rate, 1, rem, inputs1, inputs2);
+         auto& plan = m_plan;
 
-         // The padding is the domain suffix following the message, then a
-         // final bit in the last byte of the last block
-         const uint8_t final_bit[1] = {0x80};
-         plan.init_scratch(m_scratch, m_lanes, m_suffix, final_bit);
+         if(plan.set_inputs(inputs1, inputs2)) {
+            // The padding is the domain suffix following the message, then a
+            // final bit in the last byte of the last block
+            const uint8_t final_bit[1] = {0x80};
+            plan.init_scratch(m_scratch, m_lanes, m_suffix, final_bit);
+         }
 
          const auto steps = plan.steps();
          const size_t blocks = plan.blocks();
@@ -153,9 +155,7 @@ class Keccak_MB_Engine final : public Hash_Engine {
             // Excess lanes of the last batch just recompute the final message
             const auto lane_idx = [&](size_t l) { return std::min(base + l, count - 1); };
 
-            for(size_t l = 0; l != m_lanes; ++l) {
-               plan.fill_scratch(l, lane_idx(l));
-            }
+            plan.fill_scratch(m_lanes, base);
 
             size_t si = 0;
             for(size_t b0 = 0; b0 < blocks; b0 += STRIP_BLOCKS) {
@@ -221,6 +221,7 @@ class Keccak_MB_Engine final : public Hash_Engine {
       permute_fn m_permute;
       absorb_fn m_absorb;
       size_t m_prefix_full_bytes;
+      Hash_Engine_Block_Plan m_plan;
       secure_vector<uint64_t> m_initial_states;
       secure_vector<uint64_t> m_states;
       std::vector<const uint8_t*> m_block_ptrs;
