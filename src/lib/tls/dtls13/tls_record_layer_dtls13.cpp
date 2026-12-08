@@ -276,8 +276,8 @@ Record_Layer::ReadResult DTLS_Record_Layer::next_record(Cipher_State* cipher_sta
          // The deprotection failure counter only grows on deprotection
          // failures. Hence, this check is a no-op for records discarded for
          // other reasons (e.g. replays).
-         if(cs != nullptr && cs->current_read_epoch_deprotection_failures() > m_deprotection_failure_limit) {
-            throw TLS_Exception(Alert::BadRecordMac, "Too many deprotection failures in current read epoch");
+         if(cs != nullptr && cs->max_read_epoch_deprotection_failures() > m_deprotection_failure_limit) {
+            throw TLS_Exception(Alert::BadRecordMac, "Too many deprotection failures in a read epoch");
          }
       } else {
          std::visit(

@@ -66,6 +66,12 @@ class BOTAN_TEST_API DTLS_Cipher_State final : public Cipher_State {
        */
       std::optional<Record> deprotect_record(ProtectedRecord_DTLS record, size_t incoming_record_size_limit);
 
+      /**
+       * @returns the highest number of deprotection failures among the retained
+       * read epochs.
+       */
+      uint64_t max_read_epoch_deprotection_failures() const;
+
       void clear_write_keys() override;
       void clear_read_keys() override;
 
