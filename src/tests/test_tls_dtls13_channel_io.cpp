@@ -1339,6 +1339,35 @@ std::vector<Test::Result> retransmissions_and_acknowledgements() {
                }
             }),
 
+      CHECK("no ACKs are scheduled or emitted after closing for writing",
+            [&](Test::Result& result) {
+               Exchange exchange(result);
+               exchange.commit();
+               exchange.send_server_flight();
+
+               // Complete the client's final flight so the server acknowledges it
+               const auto finished = exchange.client_sends(Finished, 32);
+               result.require("peer sends a single datagram", finished.size() == 1);
+               result.test_sz_eq(
+                  "Finished is delivered", exchange.deliver_to_server(finished.front()).events.size(), 1);
+               exchange.server().io->notify_received_complete_flight(TLS::Expected_Response::None);
+               exchange.take_server_output();
+
+               // Simulate sending close_notify: write keys are cleared while the read side stays open
+               exchange.server().cipher_state->clear_write_keys();
+               exchange.server().io->notify_closed_for_writing();
+
+               // A subsequent retransmitted handshake record must neither arm the ACK timer nor emit an ACK
+               const auto retransmission = exchange.client_retransmits();
+               result.require("peer retransmits a single datagram", retransmission.size() == 1);
+               result.test_is_true("retransmission yields no event",
+                                   exchange.deliver_to_server(retransmission.front()).events.empty());
+
+               result.test_opt_is_null("ACK timer is not armed after write closure", next_timeout(exchange.server()));
+               exchange.advance_server_clock(ack_timeout_ms);
+               result.test_is_true("no ACK is emitted after write closure", exchange.take_server_output().empty());
+            }),
+
       CHECK(
          "the handshake epoch is retained for twice the maximum segment lifetime",
          [=](Test::Result& result) {

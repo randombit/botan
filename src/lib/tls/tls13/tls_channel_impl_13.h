@@ -80,9 +80,9 @@ class Channel_Impl_13 : public Channel_Impl {
       */
       bool is_closed() const override { return is_closed_for_reading() && is_closed_for_writing(); }
 
-      bool is_closed_for_reading() const override { return !m_can_read; }
+      bool is_closed_for_reading() const override;
 
-      bool is_closed_for_writing() const override { return !m_can_write; }
+      bool is_closed_for_writing() const override;
 
       /**
       * Key material export (RFC 5705)
@@ -239,9 +239,6 @@ class Channel_Impl_13 : public Channel_Impl {
       std::shared_ptr<RandomNumberGenerator> m_rng;
       std::shared_ptr<const Policy> m_policy;
       std::shared_ptr<Cipher_State> m_cipher_state;
-
-      bool m_can_read;
-      bool m_can_write;
 };
 }  // namespace Botan::TLS
 
