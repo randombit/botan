@@ -10,6 +10,7 @@
 
 #include <botan/tls_exceptn.h>
 #include <botan/internal/buffer_slicer.h>
+#include <botan/internal/buffer_stuffer.h>
 #include <botan/internal/concat_util.h>
 #include <botan/internal/int_utils.h>
 #include <botan/internal/loadstor.h>
@@ -58,30 +59,35 @@ ACKs::ACKs(std::span<const uint8_t> ack_record) {
    BOTAN_ASSERT_NOMSG(m_record_numbers.size() == length / record_number_size);
 }
 
-std::vector<uint8_t> ACKs::serialize(size_t max_plaintext_length) const {
-   std::vector<uint8_t> result;
-
+std::vector<std::vector<uint8_t>> ACKs::serialize(size_t max_plaintext_length) const {
    BOTAN_ARG_CHECK(max_plaintext_length >= length_field_size + record_number_size,
                    "max_plaintext_length has to allow accommodating at least one ACKed record");
 
-   const auto max_ack_records = (max_plaintext_length - length_field_size) / record_number_size;
-   BOTAN_DEBUG_ASSERT(max_ack_records > 0);
+   const auto max_records_per_ack = (max_plaintext_length - length_field_size) / record_number_size;
+   BOTAN_DEBUG_ASSERT(max_records_per_ack > 0);
 
-   const auto acks_to_serialize = std::min<size_t>(m_record_numbers.size(), max_ack_records);
+   std::vector<std::vector<uint8_t>> result;
+   std::span<const RecordNumber> remaining{m_record_numbers};
+   while(!remaining.empty()) {
+      // Use latest chunk first to prioritize acknowledging the most recent records (RFC 9147 Section 7.1),
+      // since the caller may not send all ACKs in one datagram due to MTU limits.
+      const auto chunk = remaining.last(std::min(max_records_per_ack, remaining.size()));
+      remaining = remaining.first(remaining.size() - chunk.size());
 
-   const auto ack_bytes = acks_to_serialize * record_number_size;
-   const auto total_bytes = length_field_size + ack_bytes;
-   result.reserve(total_bytes);
+      const auto ack_bytes = chunk.size() * record_number_size;
+      std::vector<uint8_t> record(length_field_size + ack_bytes);
+      BufferStuffer bs(record);
 
-   const auto length = store_be(checked_cast_to<uint16_t>(ack_bytes));
-   result.insert(result.end(), length.begin(), length.end());
-   for(const auto& record_number : std::span{m_record_numbers}.last(acks_to_serialize)) {
-      auto one_ack = concat(store_be(record_number.epoch.index()),  //
-                            store_be(record_number.sequence_number));
-      result.insert(result.end(), one_ack.begin(), one_ack.end());
+      store_be(bs.next<length_field_size>(), checked_cast_to<uint16_t>(ack_bytes));
+      for(const auto& record_number : chunk) {
+         store_be(bs.next<record_number_size>(), record_number.epoch.index(), record_number.sequence_number);
+      }
+
+      BOTAN_DEBUG_ASSERT(bs.full());
+      BOTAN_ASSERT_NOMSG(record.size() <= max_plaintext_length);
+      result.push_back(std::move(record));
    }
 
-   BOTAN_ASSERT_NOMSG(result.size() <= max_plaintext_length);
    return result;
 }
 
