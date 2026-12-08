@@ -829,9 +829,6 @@ RecordNumber TLS_Cipher_State::protect_record(Record_Type type,
 
    // RFC 8446 5.3
    //    Sequence numbers MUST NOT wrap.
-   // RFC 9147 4.2.1
-   //    Implementations MUST either abandon an association or rekey prior to
-   //    allowing the sequence number to wrap.
    if(m_write_epoch->sequence_number == std::numeric_limits<uint64_t>::max()) {
       throw Invalid_State("TLS write sequence number overflow");
    }

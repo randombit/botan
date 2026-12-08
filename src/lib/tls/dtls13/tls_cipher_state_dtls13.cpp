@@ -129,6 +129,15 @@ RecordNumber DTLS_Cipher_State::protect_record(Record_Type type,
       }
    }();
 
+   // RFC 8446 5.3
+   //    Sequence numbers MUST NOT wrap.
+   // RFC 9147 4.2.1
+   //    Implementations MUST either abandon an association or rekey prior to
+   //    allowing the sequence number to wrap.
+   if(epoch.sequence_number == std::numeric_limits<uint64_t>::max()) {
+      throw Invalid_State("DTLS write sequence number overflow");
+   }
+
    // 1. Figure out how many encrypted bytes we will produce
    // RFC 9147 Figure 2 DTLSInnerPlaintext = content | type | zeros
 
