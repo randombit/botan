@@ -230,6 +230,69 @@ class ECC_Mul2_Inf_Tests final : public Test {
             check_related("x*g + y*id", g, id);
             check_related("x*id + y*g", id, g);
 
+            // The same cases where the generator is implicitly the first point
+            const auto check_gx_hy_inf = [&](const char* what,
+                                             const Botan::EC_Scalar& x,
+                                             const Botan::EC_AffinePoint& h,
+                                             const Botan::EC_Scalar& y) {
+               if(const auto pt = Botan::EC_AffinePoint::mul_gx_hy(x, h, y, rng())) {
+                  result.test_failure(Botan::fmt("EC_AffinePoint::mul_gx_hy {} unexpectedly produced a result", what));
+               } else {
+                  result.test_success(Botan::fmt("EC_AffinePoint::mul_gx_hy {} returned nullopt as expected", what));
+               }
+            };
+
+            check_gx_hy_inf("0*g + r*id", zero, id, r);
+            check_gx_hy_inf("0*g + 0*z", zero, z, zero);
+            check_gx_hy_inf("r*g + -r*g", r, g, neg_r);
+            check_gx_hy_inf("-r*g + r*g", neg_r, g, r);
+            check_gx_hy_inf("r*g + r*-g", r, g.negate(), r);
+            check_gx_hy_inf("-r2*g + r*g2", neg_r2, g2, r);
+
+            const auto check_gx_hy = [&](const char* what,
+                                         const Botan::EC_Scalar& x,
+                                         const Botan::EC_AffinePoint& h,
+                                         const Botan::EC_Scalar& y) {
+               const auto expected = g.mul(x, rng()).add(h.mul(y, rng()));
+               result.test_is_false(Botan::fmt("{} is not the identity", what), expected.is_identity());
+
+               Botan::Null_RNG null_rng;
+               const auto pt = Botan::EC_AffinePoint::mul_gx_hy(x, h, y, rng());
+               const auto pt_null = Botan::EC_AffinePoint::mul_gx_hy(x, h, y, null_rng);
+               const auto pt_px_qy = Botan::EC_AffinePoint::mul_px_qy(g, x, h, y, rng());
+
+               if(pt && pt_null && pt_px_qy) {
+                  const auto expected_bytes = expected.serialize_uncompressed();
+                  result.test_bin_eq(what, pt->serialize_uncompressed(), expected_bytes);
+                  result.test_bin_eq(
+                     Botan::fmt("{} with an unseeded RNG", what), pt_null->serialize_uncompressed(), expected_bytes);
+                  result.test_bin_eq(
+                     Botan::fmt("{} matches mul_px_qy", what), pt_px_qy->serialize_uncompressed(), expected_bytes);
+               } else {
+                  result.test_failure(Botan::fmt("EC_AffinePoint::mul_gx_hy {} unexpectedly returned nullopt", what));
+               }
+            };
+
+            for(size_t i = 0; i != 4; ++i) {
+               const auto x = Botan::EC_Scalar::random(group, rng());
+               const auto y = Botan::EC_Scalar::random(group, rng());
+
+               check_gx_hy("x*g + y*z", x, z, y);
+               check_gx_hy("x*g + y*-z", x, z.negate(), y);
+               check_gx_hy("x*g + y*g", x, g, y);
+               check_gx_hy("x*g + y*-g", x, g.negate(), y);
+               check_gx_hy("x*g + y*2g", x, g2, y);
+               check_gx_hy("x*g + y*-3g", x, g3.negate(), y);
+               check_gx_hy("x*g + y*id", x, id, y);
+               check_gx_hy("x*g + 0*z", x, z, zero);
+               check_gx_hy("0*g + y*z", zero, z, y);
+
+               // Here the two halves are the same point
+               check_gx_hy("x*g + x*g", x, g, x);
+               check_gx_hy("2x*g + x*2g", x + x, g2, x);
+               check_gx_hy("-3x*g + x*-3g", (x + x + x).negate(), g3.negate(), x);
+            }
+
             // Test 'zeroization' (explicit erasure of the scalar content)
             auto r2 = Botan::EC_Scalar::random(group, rng());
             result.test_is_true("random value is not zero", !r2.is_zero());

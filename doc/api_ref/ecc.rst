@@ -201,6 +201,17 @@ side channels) unless otherwise documented. Usually this is denoted by including
       Constant time 2-ary multiscalar multiplication. Returns p*x + q*y, or
       nullopt if the resulting point was the identity element.
 
+   .. cpp:function::  static std::optional<EC_AffinePoint> mul_gx_hy(const EC_Scalar& x, \
+                          const EC_AffinePoint& h, \
+                          const EC_Scalar& y, \
+                          RandomNumberGenerator& rng)
+
+      Constant time 2-ary multiscalar multiplication where the first point is
+      the standard generator g of the group. Returns g*x + h*y, or nullopt if
+      the resulting point was the identity element. This is faster than using
+      ``mul_px_qy`` with the generator as one of the points, and is the
+      operation needed for example to create a Pedersen commitment.
+
    .. cpp:function::  static EC_AffinePoint add(const EC_AffinePoint& p, const EC_AffinePoint& q)
 
       Elliptic curve point addition.

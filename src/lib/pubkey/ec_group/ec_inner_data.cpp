@@ -610,6 +610,48 @@ std::unique_ptr<EC_AffinePoint_Data> EC_Group_Data::mul_px_qy(const EC_AffinePoi
    }
 }
 
+std::unique_ptr<EC_AffinePoint_Data> EC_Group_Data::mul_gx_hy(const EC_Scalar_Data& x,
+                                                              const EC_AffinePoint_Data& h,
+                                                              const EC_Scalar_Data& y,
+                                                              RandomNumberGenerator& rng) const {
+   if(m_pcurve) {
+      auto pt = m_pcurve->mul_gx_hy(EC_Scalar_Data_PC::checked_ref(x).value(),
+                                    EC_AffinePoint_Data_PC::checked_ref(h).value(),
+                                    EC_Scalar_Data_PC::checked_ref(y).value(),
+                                    rng);
+
+      if(pt) {
+         return std::make_unique<EC_AffinePoint_Data_PC>(shared_from_this(), m_pcurve->point_to_affine(*pt));
+      } else {
+         return nullptr;
+      }
+   } else {
+#if defined(BOTAN_HAS_LEGACY_EC_POINT)
+      std::vector<BigInt> ws;
+      const auto& group = h.group();
+
+      BOTAN_STATE_CHECK(group->m_base_mult != nullptr);
+      const EC_Point_Var_Point_Precompute h_mul(h.to_legacy_point(), rng, ws);
+
+      const auto order = group->order() * group->cofactor();  // See #3800
+
+      const auto gx = group->m_base_mult->mul(EC_Scalar_Data_BN::checked_ref(x).value(), rng, m_order, ws);
+      const auto hy = h_mul.mul(EC_Scalar_Data_BN::checked_ref(y).value(), rng, order, ws);
+
+      auto gx_hy = gx + hy;
+
+      if(!gx_hy.is_zero()) {
+         gx_hy.force_affine();
+         return std::make_unique<EC_AffinePoint_Data_BN>(shared_from_this(), std::move(gx_hy));
+      } else {
+         return nullptr;
+      }
+#else
+      throw Not_Implemented("Legacy EC interfaces disabled in this build configuration");
+#endif
+   }
+}
+
 std::unique_ptr<EC_AffinePoint_Data> EC_Group_Data::affine_add(const EC_AffinePoint_Data& p,
                                                                const EC_AffinePoint_Data& q) const {
    if(m_pcurve) {

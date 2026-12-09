@@ -251,6 +251,18 @@ std::optional<EC_AffinePoint> EC_AffinePoint::mul_px_qy(const EC_AffinePoint& p,
    }
 }
 
+std::optional<EC_AffinePoint> EC_AffinePoint::mul_gx_hy(const EC_Scalar& x,
+                                                        const EC_AffinePoint& h,
+                                                        const EC_Scalar& y,
+                                                        RandomNumberGenerator& rng) {
+   auto pt = h._inner().group()->mul_gx_hy(x._inner(), h._inner(), y._inner(), rng);
+   if(pt) {
+      return EC_AffinePoint(std::move(pt));
+   } else {
+      return {};
+   }
+}
+
 EC_AffinePoint EC_AffinePoint::add(const EC_AffinePoint& q) const {
    auto pt = _inner().group()->affine_add(_inner(), q._inner());
    return EC_AffinePoint(std::move(pt));

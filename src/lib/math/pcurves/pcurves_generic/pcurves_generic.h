@@ -57,6 +57,11 @@ class GenericPrimeOrderCurve final : public PrimeOrderCurve,
                                                const Scalar& y,
                                                RandomNumberGenerator& rng) const override;
 
+      std::optional<ProjectivePoint> mul_gx_hy(const Scalar& x,
+                                               const AffinePoint& h,
+                                               const Scalar& y,
+                                               RandomNumberGenerator& rng) const override;
+
       bool mul2_vartime_x_mod_order_eq(const PrecomputedMul2Table& tableb,
                                        const Scalar& v,
                                        const Scalar& s1,

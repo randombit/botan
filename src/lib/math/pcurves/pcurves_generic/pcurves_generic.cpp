@@ -1683,6 +1683,21 @@ std::optional<PrimeOrderCurve::ProjectivePoint> GenericPrimeOrderCurve::mul_px_q
    }
 }
 
+std::optional<PrimeOrderCurve::ProjectivePoint> GenericPrimeOrderCurve::mul_gx_hy(const Scalar& x,
+                                                                                  const AffinePoint& h,
+                                                                                  const Scalar& y,
+                                                                                  RandomNumberGenerator& rng) const {
+   BOTAN_STATE_CHECK(m_basemul != nullptr);
+   const auto gx = m_basemul->mul(from_stash(x), rng);
+   const auto hy = varpoint_mul(from_stash(h), from_stash(y), rng);
+   const auto pt = gx + hy;
+   if(pt.is_identity().as_bool()) {
+      return {};
+   } else {
+      return stash(pt);
+   }
+}
+
 bool GenericPrimeOrderCurve::mul2_vartime_x_mod_order_eq(const PrecomputedMul2Table& tableb,
                                                          const Scalar& v,
                                                          const Scalar& s1,

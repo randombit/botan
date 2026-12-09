@@ -331,12 +331,11 @@ std::vector<uint8_t> ProverContext::generate_message(RandomNumberGenerator& rng)
    BOTAN_STATE_CHECK(m_state == State::Initial);
 
    const auto x = EC_Scalar::random(m_params.group(), rng);
-   const auto g = EC_AffinePoint::generator(m_params.group());
 
    const auto scope = CT::scoped_poison(x, m_secret.m_w0);
 
    // RFC 9383 Section 3.3: X = x*P + w0*M
-   if(auto share_p = EC_AffinePoint::mul_px_qy(g, x, m_params.spake2p_m(), m_secret.m_w0, rng)) {
+   if(auto share_p = EC_AffinePoint::mul_gx_hy(x, m_params.spake2p_m(), m_secret.m_w0, rng)) {
       CT::unpoison(*share_p);
       m_our_message = std::make_pair(share_p->serialize_uncompressed(), x);
       m_state = State::ShareGenerated;
@@ -429,12 +428,11 @@ std::vector<uint8_t> VerifierContext::process_message(std::span<const uint8_t> p
    const auto& w0 = m_record.m_w0;
 
    const auto y = EC_Scalar::random(m_params.group(), rng);
-   const auto g = EC_AffinePoint::generator(m_params.group());
 
    const auto scope = CT::scoped_poison(y, w0);
 
    // RFC 9383 Section 3.3: Y = y*P + w0*N
-   const auto share_v_pt = EC_AffinePoint::mul_px_qy(g, y, m_params.spake2p_n(), w0, rng);
+   const auto share_v_pt = EC_AffinePoint::mul_gx_hy(y, m_params.spake2p_n(), w0, rng);
    CT::unpoison(share_v_pt);
    if(!share_v_pt) {
       throw Internal_Error("Computed the identity element during SPAKE2+ key exchange");

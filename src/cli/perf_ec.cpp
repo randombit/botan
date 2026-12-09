@@ -73,6 +73,8 @@ class PerfTest_EllipticCurve_Mul2 final : public PerfTest {
             auto mul2_vt_timer = config.make_timer(group_name + " mul2_vartime");
             auto mul2_ct_timer = config.make_timer(group_name + " blinded mul2");
             auto mul2_ct_nb_timer = config.make_timer(group_name + " unblinded mul2");
+            auto mul2_g_timer = config.make_timer(group_name + " blinded mul2 with g");
+            auto mul2_g_nb_timer = config.make_timer(group_name + " unblinded mul2 with g");
 
             Botan::Null_RNG null_rng;
 
@@ -94,14 +96,23 @@ class PerfTest_EllipticCurve_Mul2 final : public PerfTest {
                const auto pt3 =
                   mul2_ct_nb_timer->run([&]() { return Botan::EC_AffinePoint::mul_px_qy(g, k, y, k2, null_rng); });
 
+               const auto pt4 = mul2_g_timer->run([&]() { return Botan::EC_AffinePoint::mul_gx_hy(k, y, k2, rng); });
+
+               const auto pt5 =
+                  mul2_g_nb_timer->run([&]() { return Botan::EC_AffinePoint::mul_gx_hy(k, y, k2, null_rng); });
+
                BOTAN_ASSERT_NOMSG(pt == pt2);
                BOTAN_ASSERT_NOMSG(pt == pt3);
+               BOTAN_ASSERT_NOMSG(pt == pt4);
+               BOTAN_ASSERT_NOMSG(pt == pt5);
             }
 
             config.record_result(*mul2_setup_timer);
             config.record_result(*mul2_vt_timer);
             config.record_result(*mul2_ct_timer);
             config.record_result(*mul2_ct_nb_timer);
+            config.record_result(*mul2_g_timer);
+            config.record_result(*mul2_g_nb_timer);
          }
       }
 };

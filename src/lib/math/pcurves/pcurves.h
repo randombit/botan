@@ -230,6 +230,16 @@ class PrimeOrderCurve /* NOLINT(*-special-member-functions) */ {
                                                        const Scalar& y,
                                                        RandomNumberGenerator& rng) const = 0;
 
+      /// Perform 2-ary multiplication where the first point is the generator (constant time)
+      ///
+      /// Compute g*x + h*y
+      ///
+      /// Returns nullopt if the produced point is the point at infinity
+      virtual std::optional<ProjectivePoint> mul_gx_hy(const Scalar& x,
+                                                       const AffinePoint& h,
+                                                       const Scalar& y,
+                                                       RandomNumberGenerator& rng) const = 0;
+
       /// Perform 2-ary multiplication (variable time), reducing x modulo order
       ///
       /// Compute p*x + q*y in variable time, then extract the x coordinate of

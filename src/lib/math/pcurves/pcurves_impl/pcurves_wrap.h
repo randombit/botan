@@ -98,6 +98,29 @@ class PrimeOrderCurveImpl final : public PrimeOrderCurve {
          }
       }
 
+      std::optional<ProjectivePoint> mul_gx_hy(const Scalar& x,
+                                               const AffinePoint& h,
+                                               const Scalar& y,
+                                               RandomNumberGenerator& rng) const override {
+         /*
+         * The precomputed table handles the generator without any doublings,
+         * so the two halves are computed separately and then added. This is
+         * faster than the joint multiplication used for two arbitrary points,
+         * which shares the doublings but is restricted to small windows.
+         *
+         * The addition is a doubling only if g*x == h*y
+         */
+         const auto gx = m_mul_by_g.mul(from_stash(x), rng);
+         const auto hy = varpoint_mul<C, VarPointWindowBits>(from_stash(h), from_stash(y), rng);
+         const auto pt = gx + hy;
+
+         if(pt.is_identity().as_bool()) {
+            return {};
+         } else {
+            return stash(pt);
+         }
+      }
+
       bool mul2_vartime_x_mod_order_eq(const PrecomputedMul2Table& tableb,
                                        const Scalar& v,
                                        const Scalar& x,

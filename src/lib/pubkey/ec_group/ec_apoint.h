@@ -138,6 +138,20 @@ class BOTAN_PUBLIC_API(3, 6) EC_AffinePoint final {
                                                      const EC_Scalar& y,
                                                      RandomNumberGenerator& rng);
 
+      /// Compute 2-ary multiscalar multiplication - g*x + h*y
+      ///
+      /// Here g is the standard generator of the group that h is a point of.
+      /// This is faster than mul_px_qy, which cannot make use of the
+      /// precomputed table for the generator.
+      ///
+      /// This operation runs in constant time with respect to x, h, and y
+      ///
+      /// @returns g*x+h*y, or nullopt if the result was the point at infinity
+      static std::optional<EC_AffinePoint> mul_gx_hy(const EC_Scalar& x,
+                                                     const EC_AffinePoint& h,
+                                                     const EC_Scalar& y,
+                                                     RandomNumberGenerator& rng);
+
       /// Point addition
       ///
       /// Note that this is quite slow since it converts the resulting
