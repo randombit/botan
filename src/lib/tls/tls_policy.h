@@ -869,6 +869,8 @@ class BOTAN_PUBLIC_API(2, 0) NSA_Suite_B_128 : public Policy {
       bool allow_tls13() const override { return false; }
 
       bool allow_dtls12() const override { return false; }
+
+      bool allow_dtls13() const override { return false; }
 };
 
 /**
@@ -901,6 +903,8 @@ class BOTAN_PUBLIC_API(2, 7) NSA_Suite_B_192 : public Policy {
       bool allow_tls13() const override { return false; }
 
       bool allow_dtls12() const override { return false; }
+
+      bool allow_dtls13() const override { return false; }
 };
 
 /**
@@ -966,6 +970,8 @@ class BOTAN_PUBLIC_API(2, 0) BSI_TR_02102_2 : public Policy {
       bool allow_tls13() const override { return true; }
 
       bool allow_dtls12() const override { return false; }
+
+      bool allow_dtls13() const override { return true; }
 };
 
 /**
