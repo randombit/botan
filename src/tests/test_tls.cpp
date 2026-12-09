@@ -1169,7 +1169,7 @@ BOTAN_REGISTER_TEST("tls", "tls12_oversized_session_ticket", Test_TLS12_Oversize
 
    #endif
 
-   #if defined(BOTAN_HAS_TLS_12) && defined(BOTAN_HAS_TLS_13) && defined(BOTAN_HAS_TLS_13_PQC) && \
+   #if defined(BOTAN_HAS_TLS_12) && defined(BOTAN_HAS_DTLS_13) && defined(BOTAN_HAS_TLS_13_PQC) && \
       defined(BOTAN_HAS_X25519) && defined(BOTAN_HAS_X448)
 
 class Test_TLS_Policy_Text : public Test {
