@@ -21,6 +21,13 @@ jobs:
         env:
           CARGO_TARGET_DIR: ${{ runner.temp }}/hqc-rust-tests
         run: cargo test --release --locked --manifest-path src/lib/pubkey/hqc/rust/Cargo.toml
+      # Static analysis of the crate. Lints of the group clippy::correctness are
+      # errors by default and fail this step; the remaining groups only warn.
+      - name: Rust static analysis (clippy)
+        if: matrix.build-tool == 'make'
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/hqc-rust-tests
+        run: cargo clippy --locked --all-targets --manifest-path src/lib/pubkey/hqc/rust/Cargo.toml
       - name: Check that HQC is disabled by default
         run: |
           python3 configure.py --with-build-dir=default-build --rustc=missing-rustc --without-documentation

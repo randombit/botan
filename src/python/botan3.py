@@ -559,6 +559,8 @@ def _set_prototypes(dll):
     ffi_api(dll.botan_pubkey_load_ml_kem, [c_void_p, c_void_p, c_size_t, c_char_p])
     ffi_api(dll.botan_privkey_load_frodokem, [c_void_p, c_void_p, c_size_t, c_char_p])
     ffi_api(dll.botan_pubkey_load_frodokem, [c_void_p, c_void_p, c_size_t, c_char_p])
+    ffi_api(dll.botan_privkey_load_hqc, [c_void_p, c_void_p, c_size_t, c_char_p])
+    ffi_api(dll.botan_pubkey_load_hqc, [c_void_p, c_void_p, c_size_t, c_char_p])
     ffi_api(dll.botan_privkey_load_classic_mceliece, [c_void_p, c_void_p, c_size_t, c_char_p])
     ffi_api(dll.botan_pubkey_load_classic_mceliece, [c_void_p, c_void_p, c_size_t, c_char_p])
     ffi_api(dll.botan_privkey_load_ecdsa, [c_void_p, c_void_p, c_char_p])
@@ -1952,6 +1954,14 @@ class PublicKey(_NonCopyable): # pylint: disable=invalid-name
         return pub
 
     @classmethod
+    def load_hqc(cls, hqc_mode: str, key: bytes) -> PublicKey:
+        """Load an HQC public key giving the mode as a string (like "HQCr4-3")
+        and the raw encoding of the public key. HQC is not part of a default build."""
+        pub = PublicKey()
+        _DLL.botan_pubkey_load_hqc(byref(pub._handle()), key, len(key), _ctype_str(hqc_mode))
+        return pub
+
+    @classmethod
     def load_classic_mceliece(cls, cmce_mode: str, key: bytes) -> PublicKey:
         """Load a Classic McEliece public key giving the mode as a string (like "348864f")
         and the raw encoding of the public key."""
@@ -2232,6 +2242,15 @@ class PrivateKey(_NonCopyable):
         and the raw encoding of the private key."""
         priv = PrivateKey()
         _DLL.botan_privkey_load_frodokem(byref(priv._handle()), key, len(key), _ctype_str(frodo_mode))
+        return priv
+
+    @classmethod
+    def load_hqc(cls, hqc_mode: str, key: bytes) -> PrivateKey:
+        """Return a private HQC key giving the mode as a string (like "HQCr4-3")
+        and the raw encoding of the private key (the 32 byte seed). HQC is not
+        part of a default build."""
+        priv = PrivateKey()
+        _DLL.botan_privkey_load_hqc(byref(priv._handle()), key, len(key), _ctype_str(hqc_mode))
         return priv
 
     @classmethod

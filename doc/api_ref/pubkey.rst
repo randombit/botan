@@ -461,6 +461,12 @@ Botan's private arc. The private key is the 32 byte master seed of the
 specification; the public key is derived from it when a private key is loaded,
 which costs one key generation. The key formats are not yet stable.
 
+The example below generates an HQCr4 key pair and performs an encapsulation
+and a decapsulation.
+
+.. literalinclude:: /../src/examples/hqc.cpp
+   :language: cpp
+
 ElGamal
 ~~~~~~~
 
