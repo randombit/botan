@@ -71,10 +71,6 @@
    #include <botan/dh.h>
 #endif
 
-#if defined(BOTAN_HAS_KYBER) || defined(BOTAN_HAS_KYBER_90S)
-   #include <botan/kyber.h>
-#endif
-
 #if defined(BOTAN_HAS_ML_KEM)
    #include <botan/ml_kem.h>
 #endif
@@ -1200,6 +1196,8 @@ int botan_pubkey_x448_get_pubkey(botan_pubkey_t key, uint8_t output[56]) {
 
 /*
 * Algorithm specific key operations: Kyber
+*
+* TODO(Botan4) remove these functions when Kyber R3 is dropped
 */
 
 int botan_privkey_load_kyber(botan_privkey_t* key, const uint8_t privkey[], size_t key_len) {
@@ -1209,13 +1207,13 @@ int botan_privkey_load_kyber(botan_privkey_t* key, const uint8_t privkey[], size
    }
    *key = nullptr;
 
-   const auto mode = [](size_t len) -> std::optional<Botan::KyberMode> {
+   const auto mode = [](size_t len) -> std::optional<Botan::ML_KEM_Mode> {
       if(len == 1632) {
-         return Botan::KyberMode::Kyber512_R3;
+         return Botan::ML_KEM_Mode::Kyber512_R3;
       } else if(len == 2400) {
-         return Botan::KyberMode::Kyber768_R3;
+         return Botan::ML_KEM_Mode::Kyber768_R3;
       } else if(len == 3168) {
-         return Botan::KyberMode::Kyber1024_R3;
+         return Botan::ML_KEM_Mode::Kyber1024_R3;
       } else {
          return {};
       }
@@ -1223,7 +1221,7 @@ int botan_privkey_load_kyber(botan_privkey_t* key, const uint8_t privkey[], size
 
    if(mode.has_value()) {
       return ffi_guard_thunk(__func__, [=]() -> int {
-         auto kyber = std::make_unique<Botan::Kyber_PrivateKey>(std::span{privkey, key_len}, *mode);
+         auto kyber = std::make_unique<Botan::ML_KEM_PrivateKey>(std::span{privkey, key_len}, *mode);
          return ffi_new_object(key, std::move(kyber));
       });
    } else {
@@ -1242,13 +1240,13 @@ int botan_pubkey_load_kyber(botan_pubkey_t* key, const uint8_t pubkey[], size_t 
    }
    *key = nullptr;
 
-   const auto mode = [](size_t len) -> std::optional<Botan::KyberMode> {
+   const auto mode = [](size_t len) -> std::optional<Botan::ML_KEM_Mode> {
       if(len == 800) {
-         return Botan::KyberMode::Kyber512_R3;
+         return Botan::ML_KEM_Mode::Kyber512_R3;
       } else if(len == 1184) {
-         return Botan::KyberMode::Kyber768_R3;
+         return Botan::ML_KEM_Mode::Kyber768_R3;
       } else if(len == 1568) {
-         return Botan::KyberMode::Kyber1024_R3;
+         return Botan::ML_KEM_Mode::Kyber1024_R3;
       } else {
          return {};
       }
@@ -1256,7 +1254,7 @@ int botan_pubkey_load_kyber(botan_pubkey_t* key, const uint8_t pubkey[], size_t 
 
    if(mode.has_value()) {
       return ffi_guard_thunk(__func__, [=]() -> int {
-         auto kyber = std::make_unique<Botan::Kyber_PublicKey>(std::span{pubkey, key_len}, *mode);
+         auto kyber = std::make_unique<Botan::ML_KEM_PublicKey>(std::span{pubkey, key_len}, *mode);
          return ffi_new_object(key, std::move(kyber));
       });
    } else {
@@ -1271,7 +1269,7 @@ int botan_pubkey_load_kyber(botan_pubkey_t* key, const uint8_t pubkey[], size_t 
 int botan_privkey_view_kyber_raw_key(botan_privkey_t key, botan_view_ctx ctx, botan_view_bin_fn view) {
 #if defined(BOTAN_HAS_KYBER)
    return BOTAN_FFI_VISIT(key, [=](const auto& k) -> int {
-      if(auto kyber = dynamic_cast<const Botan::Kyber_PrivateKey*>(&k)) {
+      if(auto kyber = dynamic_cast<const Botan::ML_KEM_PrivateKey*>(&k)) {
          return invoke_view_callback(view, ctx, kyber->raw_private_key_bits());
       } else {
          return BOTAN_FFI_ERROR_BAD_PARAMETER;
@@ -1286,7 +1284,7 @@ int botan_privkey_view_kyber_raw_key(botan_privkey_t key, botan_view_ctx ctx, bo
 int botan_pubkey_view_kyber_raw_key(botan_pubkey_t key, botan_view_ctx ctx, botan_view_bin_fn view) {
 #if defined(BOTAN_HAS_KYBER)
    return BOTAN_FFI_VISIT(key, [=](const auto& k) -> int {
-      if(auto kyber = dynamic_cast<const Botan::Kyber_PublicKey*>(&k)) {
+      if(auto kyber = dynamic_cast<const Botan::ML_KEM_PublicKey*>(&k)) {
          return invoke_view_callback(view, ctx, kyber->public_key_bits());
       } else {
          return BOTAN_FFI_ERROR_BAD_PARAMETER;

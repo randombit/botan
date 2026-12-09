@@ -59,6 +59,7 @@
 
 # Kyber OIDs are currently in Botan's private arc
 # as specified in CRYSTALS-Kyber 3.01 (NIST's PQC competition round 3)
+# TODO(Botan4) remove these when Kyber R3 is dropped
 1.3.6.1.4.1.25258.1.7.1 = Kyber-512-r3
 1.3.6.1.4.1.25258.1.7.2 = Kyber-768-r3
 1.3.6.1.4.1.25258.1.7.3 = Kyber-1024-r3

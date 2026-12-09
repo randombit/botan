@@ -1,0 +1,41 @@
+<defines>
+ML_KEM -> 20240821
+
+# TODO(Botan4) remove this when Kyber R3 is dropped
+KYBER_COMMON -> 20220107
+</defines>
+
+<module_info>
+name -> "ML-KEM"
+brief -> "Module Lattice KEM"
+</module_info>
+
+<requires>
+asn1
+hash
+hash_engine
+module_lattice
+pubkey
+rng
+sha3
+shake
+shake_xof
+xof
+</requires>
+
+<header:internal>
+ml_kem_algos.h
+ml_kem_constants.h
+ml_kem_encaps_base.h
+ml_kem_helpers.h
+ml_kem_keys.h
+ml_kem_polynomial.h
+ml_kem_symmetric_primitives.h
+ml_kem_types.h
+ml_kem_impl.h
+</header:internal>
+
+<header:public>
+kyber.h
+ml_kem.h
+</header:public>

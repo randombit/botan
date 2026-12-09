@@ -550,6 +550,7 @@ def _set_prototypes(dll):
     ffi_api(dll.botan_pubkey_load_ml_dsa, [c_void_p, c_void_p, c_size_t, c_char_p])
     ffi_api(dll.botan_privkey_load_slh_dsa, [c_void_p, c_void_p, c_size_t, c_char_p])
     ffi_api(dll.botan_pubkey_load_slh_dsa, [c_void_p, c_void_p, c_size_t, c_char_p])
+    # TODO(Botan4) remove these when Kyber R3 is dropped
     ffi_api(dll.botan_privkey_load_kyber, [c_void_p, c_char_p, c_size_t])
     ffi_api(dll.botan_pubkey_load_kyber, [c_void_p, c_char_p, c_size_t])
     ffi_api(dll.botan_privkey_view_kyber_raw_key, [c_void_p, c_void_p, _VIEW_BIN_CALLBACK])
@@ -1910,6 +1911,7 @@ class PublicKey(_NonCopyable): # pylint: disable=invalid-name
         _DLL.botan_pubkey_load_sm2_sec1(byref(pub._handle()), bits, len(bits), _ctype_str(curve))
         return pub
 
+    # TODO(Botan4) remove this when Kyber R3 is dropped
     @classmethod
     def load_kyber(cls, key: bytes) -> PublicKey:
         """Load a Kyber public key from the raw encoding of the public key"""
@@ -2020,6 +2022,7 @@ class PublicKey(_NonCopyable): # pylint: disable=invalid-name
         This might not be available for all key types and raise an exception in that case."""
         return _call_fn_viewing_vec(lambda vc, vfn: _DLL.botan_pubkey_view_raw(self.__obj, vc, vfn))
 
+    # TODO(Botan4) remove this when Kyber R3 is dropped
     def view_kyber_raw_key(self) -> bytes:
         """Deprecated: use to_raw() instead"""
         return _call_fn_viewing_vec(lambda vc, vfn: _DLL.botan_pubkey_view_kyber_raw_key(self.__obj, vc, vfn))
@@ -2194,6 +2197,7 @@ class PrivateKey(_NonCopyable):
         _DLL.botan_privkey_load_sm2(byref(priv._handle()), x._handle(), _ctype_str(curve))
         return priv
 
+    # TODO(Botan4) remove this when Kyber R3 is dropped
     @classmethod
     def load_kyber(cls, key: bytes) -> PrivateKey:
         """Return a private Kyber key from the raw encoding of the private key"""
@@ -2291,6 +2295,7 @@ class PrivateKey(_NonCopyable):
         This might not be available for all key types and raise an exception in that case."""
         return _call_fn_viewing_vec(lambda vc, vfn: _DLL.botan_privkey_view_raw(self.__obj, vc, vfn))
 
+    # TODO(Botan4) remove this when Kyber R3 is dropped
     def view_kyber_raw_key(self) -> bytes:
         """Deprecated: use to_raw() instead"""
         return _call_fn_viewing_vec(lambda vc, vfn: _DLL.botan_privkey_view_kyber_raw_key(self.__obj, vc, vfn))

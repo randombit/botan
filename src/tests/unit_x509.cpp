@@ -1701,6 +1701,7 @@ Test::Result test_valid_constraints(const Botan::Private_Key& key, const std::st
       result.test_is_false("crl sign not permitted", crl_sign.compatible_with(key));
       result.test_is_false("sign", sign_everything.compatible_with(key));
    } else if(pk_algo == "Kyber" || pk_algo == "FrodoKEM" || pk_algo == "ML-KEM" || pk_algo == "ClassicMcEliece") {
+      // TODO(Botan4) remove "Kyber" when Kyber R3 is dropped
       // KEMs can encrypt and agree
       result.test_is_false("all constraints not permitted", all.compatible_with(key));
       result.test_is_false("cert sign not permitted", ca.compatible_with(key));
@@ -2676,6 +2677,7 @@ class X509_Cert_Unit_Tests final : public Test {
          /*
          These are algos which cannot sign but can be included in certs
          */
+         // TODO(Botan4) remove "Kyber" when Kyber R3 is dropped
          const std::vector<std::string> enc_algos = {
             "DH", "ECDH", "ElGamal", "Kyber", "ML-KEM", "FrodoKEM", "ClassicMcEliece"};
 

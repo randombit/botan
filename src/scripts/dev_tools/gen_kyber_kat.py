@@ -3,7 +3,7 @@
 #
 # Strips the KAT harness in the Kyber reference implementation down to a less
 # space consuming version. This script was used to generate:
-#   * `src/tests/data/pubkey/kyber_kat.vec` and
+#   * `src/tests/data/pubkey/kyber_r3_kat.vec` and
 #   * `src/tests/data/pubkey/ml_kem_ipd.vec`
 # test data from the *.rsp files in the reference implementation repository.
 #
@@ -116,6 +116,7 @@ def compress_kat(kat, mode):
 def parse_arguments():
     parser = argparse.ArgumentParser()
     parser.add_argument("files", nargs="+", help="Input files")
+    # TODO(Botan4) remove this when Kyber R3 is dropped
     parser.add_argument("--kyber-r3", action="store_true", help="Enable Kyber R3 mode", default=False)
     parser.add_argument("--ml-kem-ipd", action="store_true", help="Enable ML-KEM initial public draft mode", default=False)
     parser.add_argument("--ml-kem", action="store_true", help="Enable ML-KEM final mode", default=False)
@@ -181,7 +182,7 @@ def selected_mode(args):
 
 def output_file(mode):
     if mode == "Kyber-r3":
-        return "src/tests/data/pubkey/kyber_kat.vec"
+        return "src/tests/data/pubkey/kyber_r3_kat.vec"
     if mode == "ML-KEM-ipd":
         return "src/tests/data/pubkey/ml_kem_ipd.vec"
     if mode == "ML-KEM":

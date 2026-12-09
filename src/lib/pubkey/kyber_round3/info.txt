@@ -1,0 +1,20 @@
+# TODO(Botan4) remove this module when Kyber R3 is dropped
+
+<defines>
+KYBER_ROUND3 -> 20240117
+</defines>
+
+<module_info>
+name -> "Kyber Round 3 Encapsulation"
+brief -> "Kyber key encapsulation as specified in the Round 3 spec"
+type -> "Internal"
+lifecycle -> "Deprecated"
+</module_info>
+
+<requires>
+ml_kem
+</requires>
+
+<header:internal>
+kyber_round3_impl.h
+</header:internal>

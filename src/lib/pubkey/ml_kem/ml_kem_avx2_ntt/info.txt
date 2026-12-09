@@ -1,0 +1,27 @@
+<internal_defines>
+ML_KEM_NTT_AVX2 -> 20260921
+</internal_defines>
+
+<module_info>
+name -> "ML-KEM AVX2 NTT"
+brief -> "ML-KEM polynomial arithmetic using AVX2"
+type -> "Internal"
+</module_info>
+
+<isa>
+avx2
+</isa>
+
+<arch>
+x86_32
+x86_64
+x32
+</arch>
+
+<requires>
+cpuid
+</requires>
+
+<header:internal>
+ml_kem_avx2.h
+</header:internal>

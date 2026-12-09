@@ -465,6 +465,7 @@ class Concurrent_Public_Key_Operations_Test : public Test {
             ConcurrentPkTestCase("FrodoKEM", "FrodoKEM-640-SHAKE", "Raw"),
             ConcurrentPkTestCase("FrodoKEM", "FrodoKEM-640-AES", "Raw"),
             ConcurrentPkTestCase("ML-KEM", "ML-KEM-512", "Raw"),
+            // TODO(Botan4) remove these when Kyber R3 is dropped
             ConcurrentPkTestCase("Kyber", "Kyber-512-90s-r3", "Raw"),
             ConcurrentPkTestCase("Kyber", "Kyber-512-r3", "Raw"),
          };
