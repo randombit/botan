@@ -293,6 +293,12 @@ class RetransmissionTimer final {
                .flight_timer = {},
             })) {
          BOTAN_ASSERT_NONNULL(m_token->callbacks);
+
+         // A zero timeout would cause retransmissions without any backoff
+         using namespace std::chrono_literals;
+         if(m_token->initial_timeout == 0ms || m_token->initial_timeout > m_token->max_timeout) {
+            throw Invalid_Argument("Policy specifies invalid DTLS retransmission timeouts");
+         }
       }
 
       ~RetransmissionTimer() = default;
