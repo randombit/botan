@@ -660,6 +660,19 @@ class IntMod final {
       }
 
       /**
+      * Return this raised to the power (p+1)/4, which requires p == 3 (mod 4)
+      *
+      * If this is a quadratic residue then the result is a square root of
+      * it. Otherwise the result is a square root of its negation.
+      */
+      constexpr Self pow_p_plus_1_over_4() const
+         requires(Self::P_MOD_4 == 3)
+      {
+         constexpr auto P_PLUS_1_OVER_4 = p_plus_1_over_4(P);
+         return pow_vartime(P_PLUS_1_OVER_4);
+      }
+
+      /**
       * Return the modular square root if it exists
       *
       * The CT::Option will be unset if the square root does not exist
@@ -667,9 +680,7 @@ class IntMod final {
       constexpr CT::Option<Self> sqrt() const {
          if constexpr(Self::P_MOD_4 == 3) {
             // The easy case for square root is when p == 3 (mod 4)
-
-            constexpr auto P_PLUS_1_OVER_4 = p_plus_1_over_4(P);
-            auto z = pow_vartime(P_PLUS_1_OVER_4);
+            auto z = this->pow_p_plus_1_over_4();
 
             // Zero out the return value if it would otherwise be incorrect
             const CT::Choice correct = (z.square() == *this);
@@ -1881,6 +1892,20 @@ const auto& SSWU_C1()
 }
 
 /**
+* SSWU constant C3 - sqrt(-Z)
+*
+* Z is not a square, and neither is -1 since p == 3 (mod 4), so -Z is a square
+*/
+template <typename C>
+const auto& SSWU_C3()
+   requires C::ValidForSswuHash
+{
+   // TODO(Botan4) Make this a constexpr once compilers have caught up
+   static const typename C::FieldElement C3 = pow_p_plus_1_over_4<C>(C::SSWU_Z.negate());
+   return C3;
+}
+
+/**
 * Map to curve (SSWU)
 *
 * See RFC 9380 ("Hashing to Elliptic Curves") section 6.6.2
@@ -1895,15 +1920,27 @@ inline auto map_to_curve_sswu(const typename C::FieldElement& u) -> typename C::
    x1.conditional_assign(tv1.is_zero(), SSWU_C2<C>());
    const auto x2 = z_u2 * x1;
 
-   // By design one of gx1 and gx2 must be a quadratic residue
-   const CT::Option<typename C::FieldElement> y1 = sqrt_field_element<C>(C::x3_ax_b(x1));
-   const CT::Option<typename C::FieldElement> y2 = sqrt_field_element<C>(C::x3_ax_b(x2));
+   /*
+   * By design one of gx1 = g(x1) and gx2 = g(x2) is a square, and we need the
+   * square root of whichever one that is. Both can be had from a single
+   * exponentiation, as in the sqrt_ratio of RFC 9380 Appendix F.2.1.
+   *
+   * Let s = gx1^((p+1)/4). If gx1 is a square then s is its square root.
+   * Otherwise s^2 = -gx1. In that case, since gx2 = (Z * u^2)^3 * gx1
+   *
+   *   (s * Z * u^3 * sqrt(-Z))^2 = -gx1 * Z^2 * u^6 * -Z = gx2
+   *
+   * The identity relating gx2 to gx1 does not hold in the exceptional case
+   * where tv1 is zero, but Z is chosen such that then gx1 is a square.
+   */
+   const auto gx1 = C::x3_ax_b(x1);
+   const auto s = pow_p_plus_1_over_4<C>(gx1);
+   const auto gx1_is_square = (s.square() == gx1);
 
-   const auto use_y1 = y1.has_value();
+   const auto y2 = s * z_u2 * u * SSWU_C3<C>();
 
-   const auto x = C::FieldElement::choose(use_y1, x1, x2);
-   const auto y =
-      C::FieldElement::choose(use_y1, y1.value_or(C::FieldElement::zero()), y2.value_or(C::FieldElement::zero()));
+   const auto x = C::FieldElement::choose(gx1_is_square, x1, x2);
+   const auto y = C::FieldElement::choose(gx1_is_square, s, y2);
 
    auto pt = typename C::AffinePoint(x, y.correct_sign(u.is_even()));
 
