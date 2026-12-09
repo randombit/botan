@@ -166,6 +166,11 @@ class Utility_Function_Tests final : public Test {
          result.test_sz_eq("ceil_division(max, max - 1)", Botan::ceil_division(max, max - 1), 2);
          result.test_sz_eq("ceil_division(max, max)", Botan::ceil_division(max, max), 1);
 
+         // (bits + 7) / 8 would wrap to 0 for the last two
+         result.test_sz_eq("ceil_tobytes(max - 7)", Botan::ceil_tobytes(max - 7), max / 8);
+         result.test_sz_eq("ceil_tobytes(max - 6)", Botan::ceil_tobytes(max - 6), max / 8 + 1);
+         result.test_sz_eq("ceil_tobytes(max)", Botan::ceil_tobytes(max), max / 8 + 1);
+
          return result;
       }
 

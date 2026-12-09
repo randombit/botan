@@ -174,7 +174,7 @@ BOTAN_FORCE_INLINE constexpr T ceil_division(T a, T b) {
  */
 template <std::unsigned_integral T>
 BOTAN_FORCE_INLINE constexpr T ceil_tobytes(T bits) {
-   return (bits + 7) / 8;
+   return ceil_division<T>(bits, 8);
 }
 
 // Potentially variable time ctz used for OCB
