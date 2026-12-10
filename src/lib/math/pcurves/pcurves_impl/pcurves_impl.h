@@ -420,11 +420,26 @@ class IntMod final {
       * (Alternate view, returns this raised to the 2^nth power)
       */
       constexpr void square_n(size_t n) {
-         std::array<W, 2 * N> z;  // NOLINT(*-member-init)
-         for(size_t i = 0; i != n; ++i) {
-            comba_sqr<N>(z.data(), this->data());
-            m_val = Rep::redc(z);
+         // Conditional ok: n is public
+         if(n == 0) {
+            return;
          }
+
+         /*
+         * The intermediate values are each a new variable, rather than
+         * assigning to m_val each time, since if redc is not inlined then the
+         * assignment is a copy out of the returned temporary, which the
+         * compiler implements using 16 byte loads of a value that was just
+         * written using 8 byte stores. This prevents store forwarding and
+         * costs about 20 cycles for each squaring.
+         */
+         std::array<W, 2 * N> z;  // NOLINT(*-member-init)
+         comba_sqr<N>(z.data(), this->data());
+         for(size_t i = 1; i != n; ++i) {
+            const std::array<W, N> t = Rep::redc(z);
+            comba_sqr<N>(z.data(), t.data());
+         }
+         m_val = Rep::redc(z);
       }
 
       /**
