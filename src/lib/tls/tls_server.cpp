@@ -121,6 +121,18 @@ size_t Server::from_peer(std::span<const uint8_t> data) {
    }
 #endif
 
+   // TODO(Botan4) remove this, see Policy::dtls_epoch0_restart_in_place
+   //
+   // The peer of a DTLS 1.2 association started over, and policy has this
+   // server carry on with it. The implementation closed exactly as it does
+   // when it reports the restart to the application, and what follows is what
+   // the application is asked to do then: replace it, and hand the new one
+   // the ClientHello.
+   if(auto restart = m_impl->take_dtls_restart_in_place()) {
+      m_impl = std::move(restart->successor);
+      read = m_impl->from_peer(restart->client_hello_record);
+   }
+
    return read;
 }
 

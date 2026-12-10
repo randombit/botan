@@ -561,10 +561,36 @@ class BOTAN_PUBLIC_API(2, 0) Policy /* NOLINT(*-special-member-functions) */ {
       virtual std::vector<Certificate_Type> accepted_server_certificate_types() const;
 
       /**
-      * If true, then allow a DTLS client to restart a connection to the
-      * same server association as described in section 4.2.8 of the DTLS RFC
+      * If true, a DTLS server lets a client that has lost an association
+      * replace it by starting a new handshake from the same address and port,
+      * as described in RFC 6347 section 4.2.8.
+      *
+      * @warning This exists only for certain specialized deployment scenarios.
+      * Do not enable it on a DTLS server exposed to the open internet.
+      *
+      * Default: false
       */
       virtual bool allow_dtls_epoch0_restart() const;
+
+      /**
+      * Decides what a DTLS server does once a client has completed the cookie
+      * exchange for a restart (see allow_dtls_epoch0_restart).
+      *
+      * If true, the TLS::Server that held the old association also conducts
+      * the new handshake, as servers did before Botan 3.15. The application
+      * is not told and Callbacks::tls_dtls_peer_restarted is not called. Only
+      * DTLS 1.2 can be negotiated this way.
+      *
+      * If false, the TLS::Server closes and reports the restart through
+      * Callbacks::tls_dtls_peer_restarted, and the application continues the
+      * handshake with a new TLS::Server.
+      *
+      * This will be removed in Botan 4, where a server always behaves as it
+      * does here when this returns false.
+      *
+      * Default: true
+      */
+      virtual bool dtls_epoch0_restart_in_place() const;
 
       /**
       * Specify the lifetime of a cookie issued by the DTLS server

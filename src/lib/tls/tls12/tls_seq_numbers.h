@@ -31,19 +31,17 @@ class Connection_Sequence_Numbers /* NOLINT(*-special-member-functions) */ {
       virtual bool already_seen(uint64_t seq) const = 0;
       virtual void read_accept(uint64_t seq) = 0;
 
-      virtual void reset() = 0;
+      /**
+      * For a DTLS server that has yet to send a flight: have its own epoch
+      * zero records carry sequence numbers no lower than that of this record
+      * from the client.
+      */
+      virtual void follow_client_epoch0_sequence(uint64_t client_record_sequence) = 0;
 };
 
 class Stream_Sequence_Numbers final : public Connection_Sequence_Numbers {
    public:
       Stream_Sequence_Numbers() : m_write_seq_no(0), m_read_seq_no(0), m_read_epoch(0), m_write_epoch(0) {}
-
-      void reset() override {
-         m_write_seq_no = 0;
-         m_read_seq_no = 0;
-         m_read_epoch = 0;
-         m_write_epoch = 0;
-      }
 
       void new_read_cipher_state() override {
          m_read_epoch = next_epoch(m_read_epoch);
@@ -67,6 +65,10 @@ class Stream_Sequence_Numbers final : public Connection_Sequence_Numbers {
       }
 
       uint64_t next_read_sequence() override { return m_read_seq_no; }
+
+      void follow_client_epoch0_sequence(uint64_t /*client_record_sequence*/) override {
+         throw Invalid_State("TLS sequence numbers are implicit");
+      }
 
       bool already_seen(uint64_t /*seq*/) const override { return false; }
 
@@ -96,20 +98,10 @@ class Datagram_Sequence_Numbers final : public Connection_Sequence_Numbers {
    public:
       explicit Datagram_Sequence_Numbers(uint64_t initial_read_sequence_number = 0,
                                          uint64_t initial_write_sequence_number = 0) {
-         Datagram_Sequence_Numbers::reset();
-
          const auto is_epoch0 = ((initial_read_sequence_number >> 48) + (initial_write_sequence_number >> 48)) == 0;
          BOTAN_ARG_CHECK(is_epoch0, "Initial sequence numbers must be in epoch 0");
 
          m_write_seqs[0] = initial_write_sequence_number;
-      }
-
-      void reset() override {
-         m_write_seqs.clear();
-         m_write_seqs[0] = 0;
-         m_write_epoch = 0;
-         m_read_epoch = 0;
-         m_read_windows.clear();
          m_read_windows[0] = Replay_Window{};
       }
 
@@ -141,6 +133,39 @@ class Datagram_Sequence_Numbers final : public Connection_Sequence_Numbers {
       }
 
       uint64_t next_read_sequence() override { throw Invalid_State("DTLS uses explicit sequence numbers"); }
+
+      /*
+      RFC 6347 4.2.1: "In order to avoid sequence number duplication in case of
+      multiple cookie exchanges, the server MUST use the record sequence number
+      in the ClientHello as the record sequence number in its initial
+      ServerHello."
+
+      A server gets this by counting only while every ClientHello is the next
+      record the client wrote, which one that is lost or sent twice is not. A
+      server that takes over from an association the client abandoned (RFC
+      6347 4.2.8) does not get it at all: it did not send the
+      HelloVerifyRequests, which went out under the sequence numbers of the
+      ClientHellos they answered. Counting from zero there could repeat one of
+      those numbers, and a client that rejects replays at epoch zero would then
+      discard part of the first flight. The client's own records only count
+      upwards, so starting where the one being answered stands cannot collide
+      with anything the client was sent in answer to an earlier one.
+
+      Datagram_Handshake_IO calls this for each ClientHello it takes up.
+
+      That record is unauthenticated, so an implausible value is not followed:
+      no handshake comes anywhere near this many records.
+      */
+      void follow_client_epoch0_sequence(uint64_t client_record_sequence) override {
+         constexpr uint64_t MAX_PLAUSIBLE_SEQUENCE = 0xFFFFFFFF;
+         const uint64_t sequence = client_record_sequence & 0x0000FFFFFFFFFFFF;
+
+         const auto next = m_write_seqs.find(0);
+
+         if(next != m_write_seqs.end() && sequence <= MAX_PLAUSIBLE_SEQUENCE && sequence > next->second) {
+            next->second = sequence;
+         }
+      }
 
       bool already_seen(uint64_t sequence) const override {
          const uint16_t epoch = static_cast<uint16_t>(sequence >> 48);

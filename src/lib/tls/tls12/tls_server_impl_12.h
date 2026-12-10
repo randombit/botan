@@ -106,12 +106,9 @@ class Server_Impl_12 final : public Channel_Impl_12 {
 
       void process_handshake_msg(Handshake_State& pending_state,
                                  Handshake_Type type,
-                                 const std::vector<uint8_t>& contents,
-                                 bool epoch0_restart) override;
+                                 const std::vector<uint8_t>& contents) override;
 
-      void process_client_hello_msg(Server_Handshake_State& pending_state,
-                                    const std::vector<uint8_t>& contents,
-                                    bool epoch0_restart);
+      void process_client_hello_msg(Server_Handshake_State& pending_state, const std::vector<uint8_t>& contents);
 
       void process_certificate_msg(Server_Handshake_State& pending_state, const std::vector<uint8_t>& contents);
 
@@ -127,15 +124,26 @@ class Server_Impl_12 final : public Channel_Impl_12 {
                                 Handshake_Type type,
                                 const std::vector<uint8_t>& contents);
 
-      void session_resume(Server_Handshake_State& pending_state,
-                          const Session_with_Handle& session_info,
-                          bool epoch0_restart);
+      void session_resume(Server_Handshake_State& pending_state, const Session_with_Handle& session_info);
 
-      void session_create(Server_Handshake_State& pending_state, bool epoch0_restart);
+      void session_create(Server_Handshake_State& pending_state);
 
       std::unique_ptr<Handshake_State> new_handshake_state(std::unique_ptr<Handshake_IO> io) override;
 
-      bool dtls_epoch0_restart_enabled() const override;
+      bool process_dtls_epoch0_handshake_record(std::span<const uint8_t> record,
+                                                uint64_t record_sequence,
+                                                Protocol_Version record_version) override;
+
+      std::shared_ptr<Channel_Impl> create_dtls_restart_successor(
+         const std::shared_ptr<Callbacks>& callbacks,
+         const std::shared_ptr<Session_Manager>& session_manager,
+         const std::shared_ptr<const Policy>& policy,
+         const std::shared_ptr<RandomNumberGenerator>& rng,
+         size_t reserved_io_buffer_size) const override;
+
+      // The secret DTLS cookies are computed under, empty if there is none.
+      // Read each time it is needed so that the application can rotate it.
+      secure_vector<uint8_t> dtls_cookie_secret() const;
 
       std::shared_ptr<Credentials_Manager> m_creds;
       std::string m_next_protocol;

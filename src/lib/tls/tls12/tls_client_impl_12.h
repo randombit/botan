@@ -110,8 +110,7 @@ class Client_Impl_12 final : public Channel_Impl_12 {
 
       void process_handshake_msg(Handshake_State& pending_state,
                                  Handshake_Type type,
-                                 const std::vector<uint8_t>& contents,
-                                 bool epoch0_restart) override;
+                                 const std::vector<uint8_t>& contents) override;
 
       std::unique_ptr<Handshake_State> new_handshake_state(std::unique_ptr<Handshake_IO> io) override;
 
