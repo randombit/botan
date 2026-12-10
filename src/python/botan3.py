@@ -1856,7 +1856,7 @@ class PublicKey(_NonCopyable): # pylint: disable=invalid-name
 
     @classmethod
     def load_ecdsa(cls, curve: str, pub_x: MPILike, pub_y: MPILike) -> PublicKey:
-        """Load an ECDSA public key giving the curve as a string (like "secp256r1") and the public point
+        """Load an ECDSA public key giving the curve as a string (like "secp384r1") and the public point
         as a pair of integers giving the affine coordinates."""
         pub = PublicKey()
         pub_x = MPI(pub_x)
@@ -1866,7 +1866,7 @@ class PublicKey(_NonCopyable): # pylint: disable=invalid-name
 
     @classmethod
     def load_ecdsa_sec1(cls, curve: str, sec1_encoding: str | bytes) -> PublicKey:
-        """Load an ECDSA public key giving the curve as a string (like "secp256r1")
+        """Load an ECDSA public key giving the curve as a string (like "secp384r1")
         and the public point in SEC1 format."""
         pub = PublicKey()
         bits = _ctype_bits(sec1_encoding)
@@ -1875,7 +1875,7 @@ class PublicKey(_NonCopyable): # pylint: disable=invalid-name
 
     @classmethod
     def load_ecdh(cls, curve: str, pub_x: MPILike, pub_y: MPILike) -> PublicKey:
-        """Load an ECDH public key giving the curve as a string (like "secp256r1") and the public point
+        """Load an ECDH public key giving the curve as a string (like "secp384r1") and the public point
         as a pair of integers giving the affine coordinates."""
         pub = PublicKey()
         pub_x = MPI(pub_x)
@@ -1885,7 +1885,7 @@ class PublicKey(_NonCopyable): # pylint: disable=invalid-name
 
     @classmethod
     def load_ecdh_sec1(cls, curve: str, sec1_encoding: str | bytes) -> PublicKey:
-        """Load an ECDH public key giving the curve as a string (like "secp256r1")
+        """Load an ECDH public key giving the curve as a string (like "secp384r1")
         and the public point in SEC1 format."""
         pub = PublicKey()
         bits = _ctype_bits(sec1_encoding)
@@ -2099,7 +2099,7 @@ class PrivateKey(_NonCopyable):
         """Creates a new private key. The parameter type/value depends on
         the algorithm. For "rsa" is is the size of the key in bits.
         For "ecdsa" and "ecdh" it is a group name (for instance
-        "secp256r1"). For "ecdh" there is also a special case for groups
+        "secp384r1"). For "ecdh" there is also a special case for groups
         "curve25519" and "x448" (which are actually completely distinct key types
         with a non-standard encoding)."""
         if algo == 'rsa':

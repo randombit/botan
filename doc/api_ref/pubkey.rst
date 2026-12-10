@@ -446,8 +446,8 @@ in ``pk_algs.h``
     Examples of algorithm/parameter pairs that can be provided here:
 
     * "RSA" / "3072"
-    * "ECDSA" / "secp256r1"
-    * "Ed5519" / ""
+    * "ECDSA" / "secp384r1"
+    * "Ed448" / ""
     * "ML-KEM" / "ML-KEM-768"
     * "DH" / "modp/ietf/2048"
 
@@ -500,8 +500,8 @@ Others require additionally specifying which curve to use. First create a
 relevant :cpp:class:`EC_Group` using for example :cpp:func:`EC_Group::from_name`
 or :cpp:func:`EC_Group::from_OID`. Then pass it to the private key
 constructor. If the choice of group is not otherwise mandated by your
-application, use "secp256r1" (aka P-256) or "secp384r1" (aka P-384) as they are
-fastest, widely implemented, and considered secure.
+application, use "secp384r1" (aka P-384) as it is fast, widely implemented,
+and considered secure.
 
 .. cpp:function:: ECDH_PrivateKey::ECDH_PrivateKey(RandomNumberGenerator& rng, const EC_Group& group)
 
@@ -2126,7 +2126,7 @@ Deriving Keys
   .. cpp:function:: size_t agreed_value_size() const
 
       Return the byte length of what the underlying key agreement outputs.
-      For example ECDH with secp256r1 will return 32, while finite field
+      For example ECDH with secp384r1 will return 48, while finite field
       Diffie-Hellman with a 2048 bit modulus will return 256.
 
   .. cpp:function:: SymmetricKey derive_key(size_t key_len, \

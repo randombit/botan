@@ -66,6 +66,9 @@ class BOTAN_PUBLIC_API(2, 0) Policy /* NOLINT(*-special-member-functions) */ {
       /**
       * Returns a list of signature algorithms we are willing to
       * use, in order of preference.
+      *
+      * Keys which sign the peer's certificate chain must be RSA, ECDSA or
+      * ML-DSA keys of an algorithm included in this list.
       */
       virtual std::vector<std::string> allowed_signature_methods() const;
 
@@ -84,13 +87,16 @@ class BOTAN_PUBLIC_API(2, 0) Policy /* NOLINT(*-special-member-functions) */ {
 
       /**
       * Return a list of schemes we are willing to accept for signatures in
-      * certificates.
+      * certificates. If a list is returned, the default tls_verify_cert_chain()
+      * rejects a chain with any other signature, apart from that of the trust
+      * anchor.
       *
       * By default, the same restrictions as in acceptable_signature_schemes()
-      * apply.
+      * are advertised to the peer, but the signatures in the peer's chain are
+      * not checked against them.
       *
-      * @return std::nullopt if the same restrictions as defined in
-      *         acceptable_signature_schemes() should apply
+      * @return std::nullopt to advertise only acceptable_signature_schemes(),
+      *         without checking certificate signatures
       */
       virtual std::optional<std::vector<Signature_Scheme>> acceptable_certificate_signature_schemes() const;
 
@@ -283,7 +289,9 @@ class BOTAN_PUBLIC_API(2, 0) Policy /* NOLINT(*-special-member-functions) */ {
       * parameter. Return the 2 Byte TLS group identifier specifying the group
       * parameter a server should use.
       *
-      * Default: 2048 bit IETF IPsec group ("modp/ietf/2048")
+      * Default: the first FFDHE group in key_exchange_groups() of at least
+      * minimum_dh_group_size() bits, otherwise the smallest RFC 7919 group of
+      * at least that size
       *
       * @note Has no effect for TLS 1.3 connections.
       */
@@ -297,9 +305,10 @@ class BOTAN_PUBLIC_API(2, 0) Policy /* NOLINT(*-special-member-functions) */ {
       * options - accept the group, or reject it with a fatal alert then attempt
       * to reconnect after disabling ephemeral Diffie-Hellman.
       *
-      * Default: 2048 bits
+      * Smaller groups in key_exchange_groups() are neither offered
+      * nor selected.
       *
-      * This only affects the TLS 1.2 client
+      * Default: 2048 bits
       */
       virtual size_t minimum_dh_group_size() const;
 
@@ -327,6 +336,10 @@ class BOTAN_PUBLIC_API(2, 0) Policy /* NOLINT(*-special-member-functions) */ {
       /**
       * Return the minimum ECDH group size we're willing to use
       * for key exchange
+      *
+      * Smaller groups in key_exchange_groups() are neither offered
+      * nor selected. The classical part of a hybrid post-quantum
+      * group is not counted.
       *
       * Default 255, allowing x25519 and larger
       * x25519 is the smallest curve we will negotiate

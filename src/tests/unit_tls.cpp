@@ -1145,7 +1145,7 @@ class TLS_Unit_Tests final : public Test {
          enable_versions(policy, legacy_versions());
 
          if(kex_policy.find("RSA") != std::string::npos) {
-            policy->set("signature_methods", "IMPLICIT");
+            policy->set("signature_methods", "RSA IMPLICIT");
          }
 
          const auto versions = versions_for_policy(results, legacy_versions(), *policy, cipher_policy, mac_policy);
@@ -1188,7 +1188,7 @@ class TLS_Unit_Tests final : public Test {
          enable_versions(policy, available_versions());
 
          if(kex_policy.find("RSA") != std::string::npos) {
-            policy->set("signature_methods", "IMPLICIT");
+            policy->set("signature_methods", "RSA IMPLICIT");
          }
 
          for(const auto& kv : extra_policies) {
@@ -3033,7 +3033,29 @@ class TLS_Unit_Tests final : public Test {
                                  "groups",
                                  "x25519"
                               }});
+
+         if(Botan::EC_Group::supports_named_group("secp521r1")) {
+            test_modern_versions("AES-128/GCM minimum ECDH 384",
+                                 results,
+                                 creds,
+                                 rng,
+                                 "ECDH",
+                                 "AES-128/GCM",
+                                 "AEAD",
+                                 {{"groups", "x25519 secp256r1 secp521r1"},
+                                  { "minimum_ecdh_group_size",
+                                    "384" }});
+         }
    #endif
+
+         test_modern_versions("AES-128/GCM minimum ECDH 384 default groups",
+                              results,
+                              creds,
+                              rng,
+                              "ECDH",
+                              "AES-128/GCM",
+                              "AEAD",
+                              {{"minimum_ecdh_group_size", "384"}});
 
          test_modern_versions("AES-128/GCM FFDHE-2048",
                               results,
@@ -3043,6 +3065,27 @@ class TLS_Unit_Tests final : public Test {
                               "AES-128/GCM",
                               "AEAD",
                               {{"groups", "ffdhe/ietf/2048"}});
+
+         test_modern_versions("AES-128/GCM minimum DH 3072",
+                              results,
+                              creds,
+                              rng,
+                              "DH",
+                              "AES-128/GCM",
+                              "AEAD",
+                              {{"groups", "ffdhe/ietf/2048 ffdhe/ietf/3072"}, {"minimum_dh_group_size", "3072"}});
+
+         // In TLS 1.2 the client sends no FFDHE groups, so the server uses its default_dh_group()
+         if(Botan::EC_Group::supports_named_group("secp384r1")) {
+            test_modern_versions("AES-128/GCM minimum DH 3072 default DH group",
+                                 results,
+                                 creds,
+                                 rng,
+                                 "DH",
+                                 "AES-128/GCM",
+                                 "AEAD",
+                                 {{"groups", "secp384r1"}, {"minimum_dh_group_size", "3072"}});
+         }
 
          test_modern_versions("AES-128/GCM with record padding",
                               results,

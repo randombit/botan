@@ -65,6 +65,20 @@ class BOTAN_PUBLIC_API(3, 15) Path_Validation_Policy /* NOLINT(*-special-member-
       virtual bool key_is_acceptable(const Public_Key& key) const;
 
       /**
+      * This is consulted for the signature on each certificate in the path,
+      * except the self-signature of the trust anchor. It is not consulted for
+      * signatures on CRLs or OCSP responses.
+      *
+      * The default accepts any signature algorithm
+      *
+      * @param signature_algorithm the signature algorithm of the certificate
+      * @param issuer_key the public key which signed the certificate
+      * @return true if the signature is accepted
+      */
+      virtual bool certificate_signature_is_acceptable(const AlgorithmIdentifier& signature_algorithm,
+                                                       const Public_Key& issuer_key) const;
+
+      /**
       * @return whether revocation information is required. Default is false
       */
       virtual bool require_revocation_information() const;
@@ -187,6 +201,15 @@ class BOTAN_PUBLIC_API(3, 15) Path_Validation_Options final : public Path_Valida
       Path_Validation_Options with_forbidden_key_algorithm(std::string_view algo) const;
 
       /**
+      * Reject elliptic curve keys (ECDSA, ECGDSA, ECKCDSA, SM2, GOST 34.10,
+      * Ed25519 and Ed448) shorter than a certain length. This applies in
+      * addition to any other setting for the key.
+      *
+      * @param minimum_key_bits the minimum acceptable Public_Key::key_length
+      */
+      Path_Validation_Options with_minimum_ec_key_length(size_t minimum_key_bits) const;
+
+      /**
       * Trust a hash function, in addition to the defaults
       */
       Path_Validation_Options with_trusted_hash(std::string_view hash_name) const;
@@ -223,6 +246,7 @@ class BOTAN_PUBLIC_API(3, 15) Path_Validation_Options final : public Path_Valida
       std::optional<bool> m_ignore_trusted_root_time_range;
       std::optional<bool> m_require_self_signed_trust_anchors;
       std::optional<size_t> m_minimum_key_strength;
+      size_t m_minimum_ec_key_length = 0;
       // Minimum key length for each named algorithm, or nullopt if forbidden
       std::map<std::string, std::optional<size_t>, std::less<>> m_key_algorithms;
       std::map<std::string, bool, std::less<>> m_hashes;

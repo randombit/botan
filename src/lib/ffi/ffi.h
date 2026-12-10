@@ -1612,7 +1612,7 @@ BOTAN_FFI_EXPORT(3, 8) int botan_ec_group_from_pem(botan_ec_group_t* ec_group, c
 BOTAN_FFI_EXPORT(3, 8) int botan_ec_group_from_oid(botan_ec_group_t* ec_group, botan_asn1_oid_t oid);
 
 /**
-* Initialize an EC Group from a common group name (eg "secp256r1")
+* Initialize an EC Group from a common group name (eg "secp384r1")
 * @param ec_group the new object will be placed here
 * @param name a known group name
 * @returns negative number on error, or zero on success
@@ -1922,7 +1922,7 @@ BOTAN_FFI_EXPORT(2, 0) int botan_privkey_create_rsa(botan_privkey_t* key, botan_
 * Create a new ECDSA private key
 * @param key the new object will be placed here
 * @param rng a random number generator
-* @param params the name of the curve, eg "secp256r1"
+* @param params the name of the curve, eg "secp384r1"
 * @return 0 on success, a negative value on failure
 */
 BOTAN_FFI_DEPRECATED("Use botan_privkey_create")
@@ -1932,7 +1932,7 @@ BOTAN_FFI_EXPORT(2, 0) int botan_privkey_create_ecdsa(botan_privkey_t* key, bota
 * Create a new ECDH private key
 * @param key the new object will be placed here
 * @param rng a random number generator
-* @param params the name of the curve, eg "secp256r1"
+* @param params the name of the curve, eg "secp384r1"
 * @return 0 on success, a negative value on failure
 */
 BOTAN_FFI_DEPRECATED("Use botan_privkey_create")
@@ -3001,7 +3001,7 @@ int botan_pubkey_ecc_key_used_explicit_encoding(botan_pubkey_t key);
 * Load an ECDSA private key from its secret scalar
 * @param key the new object will be placed here
 * @param scalar the private scalar
-* @param curve_name the name of the curve, eg "secp256r1"
+* @param curve_name the name of the curve, eg "secp384r1"
 * @return 0 on success, a negative value on failure
 */
 BOTAN_FFI_EXPORT(2, 2)
@@ -3012,7 +3012,7 @@ int botan_privkey_load_ecdsa(botan_privkey_t* key, botan_mp_t scalar, const char
 * @param key the new object will be placed here
 * @param public_x the x coordinate of the public point
 * @param public_y the y coordinate of the public point
-* @param curve_name the name of the curve, eg "secp256r1"
+* @param curve_name the name of the curve, eg "secp384r1"
 * @return 0 on success, a negative value on failure
 */
 BOTAN_FFI_EXPORT(2, 2)
@@ -3023,7 +3023,7 @@ int botan_pubkey_load_ecdsa(botan_pubkey_t* key, botan_mp_t public_x, botan_mp_t
 * @param key the new object will be placed here
 * @param sec1 the SEC1 compressed or uncompressed point encoding
 * @param sec1_len length of sec1 in bytes
-* @param curve_name the name of the curve, eg "secp256r1"
+* @param curve_name the name of the curve, eg "secp384r1"
 * @return 0 on success, a negative value on failure
 */
 BOTAN_FFI_EXPORT(3, 10)
@@ -3034,7 +3034,7 @@ int botan_pubkey_load_ecdsa_sec1(botan_pubkey_t* key, const uint8_t sec1[], size
 * @param key the new object will be placed here
 * @param public_x the x coordinate of the public point
 * @param public_y the y coordinate of the public point
-* @param curve_name the name of the curve, eg "secp256r1"
+* @param curve_name the name of the curve, eg "secp384r1"
 * @return 0 on success, a negative value on failure
 */
 BOTAN_FFI_EXPORT(2, 2)
@@ -3045,7 +3045,7 @@ int botan_pubkey_load_ecdh(botan_pubkey_t* key, botan_mp_t public_x, botan_mp_t 
 * @param key the new object will be placed here
 * @param sec1 the SEC1 compressed or uncompressed point encoding
 * @param sec1_len length of sec1 in bytes
-* @param curve_name the name of the curve, eg "secp256r1"
+* @param curve_name the name of the curve, eg "secp384r1"
 * @return 0 on success, a negative value on failure
 */
 BOTAN_FFI_EXPORT(3, 10)
@@ -3055,7 +3055,7 @@ int botan_pubkey_load_ecdh_sec1(botan_pubkey_t* key, const uint8_t sec1[], size_
 * Load an ECDH private key from its secret scalar
 * @param key the new object will be placed here
 * @param scalar the private scalar
-* @param curve_name the name of the curve, eg "secp256r1"
+* @param curve_name the name of the curve, eg "secp384r1"
 * @return 0 on success, a negative value on failure
 */
 BOTAN_FFI_EXPORT(2, 2)

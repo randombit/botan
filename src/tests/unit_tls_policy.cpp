@@ -69,6 +69,9 @@ class TLS_Policy_Unit_Tests final : public Test {
          results.push_back(test_peer_key_acceptable_ecdsa(this->rng()));
          results.push_back(test_peer_key_acceptable_dh());
          results.push_back(test_key_exchange_groups_to_offer());
+         results.push_back(test_minimum_ecdh_group_size_selection());
+         results.push_back(test_minimum_dh_group_size_selection());
+         results.push_back(test_group_sizes_match_keys(this->rng()));
          results.push_back(test_signature_scheme_preference());
          results.push_back(test_choose_key_exchange_group());
          results.push_back(test_require_extended_master_secret());
@@ -105,7 +108,7 @@ class TLS_Policy_Unit_Tests final : public Test {
 
    #if defined(BOTAN_HAS_TLS_13_PQC) && defined(BOTAN_HAS_ML_KEM) && defined(BOTAN_HAS_X25519)
       static Test::Result test_hybrid_peer_key_acceptable(Botan::RandomNumberGenerator& rng) {
-         Test::Result result("TLS Policy minimum ECDH group size applies to hybrid groups");
+         Test::Result result("TLS Policy minimum ECDH group size ignores hybrid groups");
 
          class Min_ECDH_384_Policy final : public Botan::TLS::Policy {
             public:
@@ -117,9 +120,8 @@ class TLS_Policy_Unit_Tests final : public Test {
          const auto key = callbacks.tls_kem_generate_key(group, rng);
          const auto key_share = key->raw_public_key_bits();
 
-         result.test_throws<Botan::TLS::TLS_Exception>("X25519 component is too small", [&] {
-            callbacks.tls_kem_encapsulate(group, key_share, rng, Min_ECDH_384_Policy());
-         });
+         result.test_no_throw("X25519 component is not counted",
+                              [&] { callbacks.tls_kem_encapsulate(group, key_share, rng, Min_ECDH_384_Policy()); });
          result.test_no_throw("accepted by the default policy",
                               [&] { callbacks.tls_kem_encapsulate(group, key_share, rng, Botan::TLS::Policy()); });
 
@@ -402,6 +404,48 @@ class TLS_Policy_Unit_Tests final : public Test {
             chain_is_accepted(crl_sha256, TP("minimum_signature_strength = 80\nminimum_ecdsa_group_size = 384")));
          result.test_is_true("Minimum RSA size does not apply to ECDSA keys",
                              chain_is_accepted(crl_sha256, TP("minimum_rsa_bits = 4096")));
+         result.test_is_false("Chain rejected if ECDSA is not an allowed signature method",
+                              chain_is_accepted(crl_sha256, TP("signature_methods = RSA")));
+
+         // A root issuing an end entity certificate, with the root trusted
+         const auto root_and_leaf_accepted =
+            [&](const std::string& root_file, const std::string& leaf_file, const Botan::TLS::Policy& policy) {
+               const Botan::X509_Certificate root(Test::data_file(root_file));
+               const Botan::X509_Certificate end_entity(Test::data_file(leaf_file));
+
+               Botan::Certificate_Store_In_Memory trusted;
+               trusted.add_certificate(root);
+
+               Fixed_Time_Callbacks callbacks(Botan::calendar_point(2027, 1, 1, 0, 0, 0).to_std_timepoint());
+               try {
+                  callbacks.tls_verify_cert_chain(
+                     {end_entity}, {}, {&trusted}, Botan::Usage_Type::UNSPECIFIED, "", policy);
+                  return true;
+               } catch(Botan::TLS::TLS_Exception&) {
+                  return false;
+               }
+            };
+
+         // Each chain here is a root issuing a P-384 ECDSA end entity certificate
+         const auto key_algo_chain_is_accepted = [&](const std::string& root_algo, const std::string& policy_text) {
+            const std::string dir = "x509/tls_chain_key_algo/";
+            return root_and_leaf_accepted(dir + root_algo + "_root.pem",
+                                          dir + root_algo + "_leaf.pem",
+                                          TP("require_cert_revocation_info = false\n" + policy_text));
+         };
+
+      #if defined(BOTAN_HAS_ED25519)
+         result.test_is_false("Chain with an Ed25519 issuer rejected", key_algo_chain_is_accepted("ed25519", ""));
+         result.test_is_false("Chain with an Ed25519 issuer rejected even if Ed25519 is allowed",
+                              key_algo_chain_is_accepted("ed25519", "signature_methods = ECDSA RSA Ed25519"));
+      #endif
+
+      #if defined(BOTAN_HAS_ML_DSA)
+         result.test_is_false("Chain with an ML-DSA issuer rejected if ML-DSA is not allowed",
+                              key_algo_chain_is_accepted("mldsa", "signature_methods = ECDSA RSA"));
+         result.test_is_true("Chain with an ML-DSA issuer accepted if ML-DSA is allowed",
+                             key_algo_chain_is_accepted("mldsa", "signature_methods = ECDSA RSA ML-DSA"));
+      #endif
 
       #if defined(BOTAN_HAS_RSA) && defined(BOTAN_HAS_EMSA_PKCS1)
          // Here both the intermediate and the root have 2048 bit RSA keys
@@ -436,6 +480,65 @@ class TLS_Policy_Unit_Tests final : public Test {
                               rsa_chain_is_accepted("minimum_signature_strength = 128\nminimum_rsa_bits = 1024"));
          result.test_is_true("Minimum ECDSA size does not apply to RSA keys",
                              rsa_chain_is_accepted("minimum_ecdsa_group_size = 521"));
+         result.test_is_false("RSA chain rejected if RSA is not an allowed signature method",
+                              rsa_chain_is_accepted("signature_methods = ECDSA"));
+      #endif
+
+         using Sig = Botan::TLS::Signature_Scheme;
+
+         class Cert_Schemes_Policy final : public Botan::TLS::Text_Policy {
+            public:
+               explicit Cert_Schemes_Policy(std::optional<std::vector<Sig>> schemes, const std::string& text = "") :
+                     Text_Policy("require_cert_revocation_info = false\n" + text), m_schemes(std::move(schemes)) {}
+
+               std::optional<std::vector<Sig>> acceptable_certificate_signature_schemes() const override {
+                  return m_schemes;
+               }
+
+            private:
+               std::optional<std::vector<Sig>> m_schemes;
+         };
+
+         const std::string scheme_dir = "x509/tls_chain_sig_scheme/";
+
+      #if defined(BOTAN_HAS_SHA2_64)
+         // The root has a P-384 key, signs itself with SHA-512 and the end entity with SHA-384
+         if(Botan::EC_Group::supports_named_group("secp384r1")) {
+            const auto ecdsa_chain_is_accepted = [&](const Botan::TLS::Policy& policy) {
+               return root_and_leaf_accepted(scheme_dir + "ecdsa_root.pem", scheme_dir + "ecdsa_leaf.pem", policy);
+            };
+
+            result.test_is_true("Chain accepted by default",
+                                ecdsa_chain_is_accepted(Cert_Schemes_Policy(std::nullopt)));
+            result.test_is_true("Acceptable signature schemes do not apply to certificates",
+                                ecdsa_chain_is_accepted(
+                                   Cert_Schemes_Policy(std::nullopt, "acceptable_signature_schemes = ECDSA_SHA256")));
+            result.test_is_true("Signature of the trust anchor is not checked",
+                                ecdsa_chain_is_accepted(Cert_Schemes_Policy(std::vector<Sig>{Sig::ECDSA_SHA384})));
+            result.test_is_false(
+               "Chain rejected if its signature scheme is not acceptable",
+               ecdsa_chain_is_accepted(Cert_Schemes_Policy(std::vector<Sig>{Sig::ECDSA_SHA256, Sig::ECDSA_SHA512})));
+            result.test_is_false("Chain rejected if no certificate signature scheme is acceptable",
+                                 ecdsa_chain_is_accepted(Cert_Schemes_Policy(std::vector<Sig>{})));
+         }
+      #endif
+
+      #if defined(BOTAN_HAS_RSA) && defined(BOTAN_HAS_PSS) && defined(BOTAN_HAS_SHA2_64)
+         // The end entity certificates are signed with RSA-PSS and SHA-256, with a salt of 32 or 20 bytes
+         const auto pss_chain_is_accepted = [&](const std::string& leaf_file, std::optional<std::vector<Sig>> schemes) {
+            return root_and_leaf_accepted(
+               scheme_dir + "rsa_root.pem", scheme_dir + leaf_file, Cert_Schemes_Policy(std::move(schemes)));
+         };
+
+         result.test_is_true("RSA-PSS chain accepted by default",
+                             pss_chain_is_accepted("rsa_pss_leaf.pem", std::nullopt));
+         result.test_is_true("RSA-PSS chain accepted with its scheme",
+                             pss_chain_is_accepted("rsa_pss_leaf.pem", std::vector<Sig>{Sig::RSA_PSS_SHA256}));
+         result.test_is_false(
+            "RSA-PSS chain rejected with another hash",
+            pss_chain_is_accepted("rsa_pss_leaf.pem", std::vector<Sig>{Sig::RSA_PSS_SHA384, Sig::RSA_PKCS1_SHA256}));
+         result.test_is_false("RSA-PSS chain rejected with a salt shorter than the hash",
+                              pss_chain_is_accepted("rsa_pss_salt20_leaf.pem", std::vector<Sig>{Sig::RSA_PSS_SHA256}));
       #endif
    #endif
 
@@ -497,6 +600,139 @@ class TLS_Policy_Unit_Tests final : public Test {
                              TP(two_groups).key_exchange_groups_to_offer()[0] == Botan::TLS::Group_Params::SECP256R1);
          result.test_is_true("list of offerings (1)",
                              TP(two_groups).key_exchange_groups_to_offer()[1] == Botan::TLS::Group_Params::FFDHE_4096);
+
+         return result;
+      }
+
+      static Test::Result test_minimum_ecdh_group_size_selection() {
+         Test::Result result("TLS Policy minimum ECDH group size in group selection");
+
+         using GP = Botan::TLS::Group_Params;
+         using TP = Botan::TLS::Text_Policy;
+
+         const GP x25519 = GP::X25519;
+         const GP p256 = GP::SECP256R1;
+         const GP p384 = GP::SECP384R1;
+
+         if(!x25519.is_available() || !p256.is_available() || !p384.is_available()) {
+            result.note_missing("x25519, secp256r1 and secp384r1");
+            return result;
+         }
+
+         const TP policy("key_exchange_groups = x25519 secp256r1 secp384r1\nminimum_ecdh_group_size = 384\n");
+
+         const auto offers = policy.key_exchange_groups_to_offer();
+         if(result.test_sz_eq("one share offered", offers.size(), 1)) {
+            result.test_u16_eq("share of the first large enough group", offers[0].wire_code(), p384.wire_code());
+         }
+
+         result.test_u16_eq("offered small share is not selected",
+                            policy.choose_key_exchange_group({x25519, p256, p384}, {x25519}).wire_code(),
+                            p384.wire_code());
+         result.test_u16_eq("small groups are not selected",
+                            policy.choose_key_exchange_group({x25519, p256}, {}).wire_code(),
+                            GP(GP::NONE).wire_code());
+
+         const TP only_small("key_exchange_groups = x25519\nminimum_ecdh_group_size = 384\n");
+         result.test_is_true("no share offered if no group is large enough",
+                             only_small.key_exchange_groups_to_offer().empty());
+
+         const GP hybrid = GP::HYBRID_X25519_ML_KEM_768;
+         if(hybrid.is_available()) {
+            const TP hybrid_policy("key_exchange_groups = x25519/ML-KEM-768 x25519\nminimum_ecdh_group_size = 384\n");
+            result.test_u16_eq("hybrid group is selected",
+                               hybrid_policy.choose_key_exchange_group({x25519, hybrid}, {hybrid}).wire_code(),
+                               hybrid.wire_code());
+
+            const auto hybrid_offers = hybrid_policy.key_exchange_groups_to_offer();
+            if(result.test_sz_eq("one hybrid share offered", hybrid_offers.size(), 1)) {
+               result.test_u16_eq("hybrid share offered", hybrid_offers[0].wire_code(), hybrid.wire_code());
+            }
+         }
+
+         return result;
+      }
+
+      static Test::Result test_minimum_dh_group_size_selection() {
+         Test::Result result("TLS Policy minimum DH group size in group selection");
+
+         using GP = Botan::TLS::Group_Params;
+         using TP = Botan::TLS::Text_Policy;
+
+         const GP ffdhe2048 = GP::FFDHE_2048;
+         const GP ffdhe3072 = GP::FFDHE_3072;
+
+         if(!ffdhe2048.is_available() || !ffdhe3072.is_available()) {
+            result.note_missing("FFDHE groups");
+            return result;
+         }
+
+         const TP policy("key_exchange_groups = ffdhe/ietf/2048 ffdhe/ietf/3072\nminimum_dh_group_size = 3072\n");
+
+         const auto offers = policy.key_exchange_groups_to_offer();
+         if(result.test_sz_eq("one share offered", offers.size(), 1)) {
+            result.test_u16_eq("share of the first large enough group", offers[0].wire_code(), ffdhe3072.wire_code());
+         }
+
+         result.test_u16_eq("offered small share is not selected",
+                            policy.choose_key_exchange_group({ffdhe2048, ffdhe3072}, {ffdhe2048}).wire_code(),
+                            ffdhe3072.wire_code());
+         result.test_u16_eq("small groups are not selected",
+                            policy.choose_key_exchange_group({ffdhe2048}, {}).wire_code(),
+                            GP(GP::NONE).wire_code());
+         result.test_u16_eq(
+            "default DH group is large enough", policy.default_dh_group().wire_code(), ffdhe3072.wire_code());
+
+         result.test_u16_eq(
+            "default DH group without FFDHE groups",
+            TP("key_exchange_groups = secp384r1\nminimum_dh_group_size = 3072\n").default_dh_group().wire_code(),
+            ffdhe3072.wire_code());
+         result.test_u16_eq("default DH group of the default policy",
+                            Botan::TLS::Policy().default_dh_group().wire_code(),
+                            ffdhe2048.wire_code());
+         result.test_u16_eq("no default DH group if none is large enough",
+                            TP("minimum_dh_group_size = 8193\n").default_dh_group().wire_code(),
+                            GP(GP::NONE).wire_code());
+
+         return result;
+      }
+
+      static Test::Result test_group_sizes_match_keys(Botan::RandomNumberGenerator& rng) {
+         Test::Result result("TLS Policy group sizes match the key sizes");
+
+         class Single_Group_Policy final : public Botan::TLS::Policy {
+            public:
+               Single_Group_Policy(Botan::TLS::Group_Params group, size_t min_bits) :
+                     m_group(group), m_min_bits(min_bits) {}
+
+               std::vector<Botan::TLS::Group_Params> key_exchange_groups() const override { return {m_group}; }
+
+               size_t minimum_ecdh_group_size() const override { return m_min_bits; }
+
+               size_t minimum_dh_group_size() const override { return m_min_bits; }
+
+            private:
+               Botan::TLS::Group_Params m_group;
+               size_t m_min_bits;
+         };
+
+         Null_Callbacks callbacks;
+         for(uint32_t code = 0; code <= 0xFFFF; ++code) {
+            const Botan::TLS::Group_Params group(static_cast<uint16_t>(code));
+            if(!(group.is_pure_ecc_group() || group.is_dh_named_group()) || !group.is_available()) {
+               continue;
+            }
+
+            const auto name = group.to_string().value_or("unknown");
+            const size_t bits = callbacks.tls_generate_ephemeral_key(group, rng)->key_length();
+
+            result.test_u16_eq(name + " selected at its own size",
+                               Single_Group_Policy(group, bits).choose_key_exchange_group({group}, {}).wire_code(),
+                               group.wire_code());
+            result.test_u16_eq(name + " not selected below its size",
+                               Single_Group_Policy(group, bits + 1).choose_key_exchange_group({group}, {}).wire_code(),
+                               Botan::TLS::Group_Params(Botan::TLS::Group_Params::NONE).wire_code());
+         }
 
          return result;
       }

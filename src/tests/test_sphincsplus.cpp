@@ -337,7 +337,7 @@ class SLH_DSA_X509_Tests : public Test {
          Botan::Certificate_Store_In_Memory store;
          store.add_certificate(Botan::X509_Certificate(Test::data_file("x509/slh-dsa/slh-dsa-root.pem")));
 
-         const Botan::Path_Validation_Restrictions restrictions;
+         const Botan::Path_Validation_Options restrictions;
          const auto path_result = Botan::x509_path_validate(ee, restrictions, store);
          if(!result.test_is_true("SLH-DSA-SHAKE chain validates", path_result.successful_validation())) {
             result.test_note(path_result.result_string());

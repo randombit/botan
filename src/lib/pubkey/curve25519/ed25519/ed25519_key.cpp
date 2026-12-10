@@ -19,6 +19,7 @@
 #include <botan/internal/ed25519_internal.h>
 #include <botan/internal/pk_ops_impl.h>
 #include <botan/internal/pk_options_impl.h>
+#include <botan/internal/workfactor.h>
 #include <array>
 
 namespace Botan {
@@ -53,6 +54,10 @@ const secure_vector<uint8_t>& Ed25519_PrivateKey::get_private_key() const {
 
 secure_vector<uint8_t> Ed25519_PrivateKey::raw_private_key_bits() const {
    return m_private->key();
+}
+
+size_t Ed25519_PublicKey::estimated_strength() const {
+   return ecp_work_factor(key_length());
 }
 
 AlgorithmIdentifier Ed25519_PublicKey::algorithm_identifier() const {

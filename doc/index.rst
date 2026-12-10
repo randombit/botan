@@ -33,7 +33,6 @@ are listed below:
 * :ref:`XMSS <xmss_example>`
 * :ref:`Stream Ciphers <stream_ciphers_example>`
 * :ref:`TLS Client <tls_client_example>`
-* :ref:`TLS Client (PQC/hybrid) <tls_hybrid_client_example>`
 * :ref:`HTTPS Client <https_client_example>`
 * :ref:`TLS Server <tls_server_example>`
 * :ref:`X.509 <x509_certificates_example>`

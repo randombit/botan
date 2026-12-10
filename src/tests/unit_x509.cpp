@@ -118,6 +118,11 @@ Botan::X509_Cert_Options req_opts3(const std::string& sig_padding = "") {
    return opts;
 }
 
+// Accepts the key of a test CA, however short
+Botan::Path_Validation_Options options_accepting_ca_key(const Botan::Public_Key& ca_key) {
+   return Botan::Path_Validation_Options().with_accepted_key_algorithm(ca_key.algo_name(), ca_key.key_length());
+}
+
 std::unique_ptr<Botan::Private_Key> make_a_private_key(const std::string& algo, Botan::RandomNumberGenerator& rng) {
    const std::string params = [&] {
       // Here we override defaults as needed
@@ -1131,7 +1136,9 @@ Test::Result test_verify_gost2012_cert() {
          Botan::Certificate_Store_In_Memory trusted;
          trusted.add_certificate(root_cert);
 
-         const Botan::Path_Validation_Restrictions restrictions(false, 128, false, {"Streebog-256"});
+         const auto restrictions = Botan::Path_Validation_Options()
+                                      .with_trusted_hash("Streebog-256")
+                                      .with_accepted_key_algorithm("GOST-34.10-2012-256", 256);
          const auto validation_time = Botan::calendar_point(2024, 1, 1, 0, 0, 0).to_std_timepoint();
          const Botan::Path_Validation_Result validation_result = Botan::x509_path_validate(
             root_int, restrictions, trusted, "", Botan::Usage_Type::UNSPECIFIED, validation_time);
@@ -1241,7 +1248,7 @@ Test::Result test_padding_config() {
 
    // sanity check for verification, the heavy lifting is done in the other unit tests
    const Botan::Certificate_Store_In_Memory trusted(ca_exp.ca_certificate());
-   const Botan::Path_Validation_Restrictions restrictions(false, 80);
+   const Botan::Path_Validation_Options restrictions;
    const Botan::Path_Validation_Result validation_result =
       Botan::x509_path_validate(end_cert_pss, restrictions, trusted);
    test_result.test_is_true("PSS signed certificate validates", validation_result.successful_validation());
@@ -1409,7 +1416,7 @@ Test::Result test_x509_cert(const Botan::Private_Key& ca_key,
    const Botan::X509_CRL crl1 = ca.new_crl(rng);
 
    /* Verify the certs */
-   const Botan::Path_Validation_Restrictions restrictions(false, 80);
+   const auto restrictions = options_accepting_ca_key(ca_key);
    Botan::Certificate_Store_In_Memory store;
 
    // First try with an empty store
@@ -1618,7 +1625,7 @@ Test::Result test_self_issued(const Botan::Private_Key& ca_key,
    // check that this chain can can be verified successfully
    const Botan::Certificate_Store_In_Memory trusted(ca.ca_certificate());
 
-   const Botan::Path_Validation_Restrictions restrictions(false, 80);
+   const auto restrictions = options_accepting_ca_key(ca_key);
 
    const Botan::Path_Validation_Result validation_result =
       Botan::x509_path_validate(self_issued_cert, restrictions, trusted);
@@ -1845,7 +1852,7 @@ Test::Result test_x509_wrong_context_crl_extensions() {
 
       const std::vector<std::optional<Botan::X509_CRL>> crls = {crl};
       const auto crl_status =
-         Botan::PKIX::check_crl(cert_path, crls, validation_time, Botan::Path_Validation_Restrictions());
+         Botan::PKIX::check_crl(cert_path, crls, validation_time, Botan::Path_Validation_Options());
 
       const bool contains_expected_code =
          !crl_status.empty() &&
@@ -2342,7 +2349,7 @@ Test::Result test_x509_tn_auth_list_path_validation() {
       {"under_malformed_no_list", {ca_malformed}, encoding_error, 1},
    };
 
-   const Botan::Path_Validation_Restrictions restrictions;
+   const auto restrictions = Botan::Path_Validation_Options().with_accepted_key_algorithm("ECDSA", 256);
 
    for(const auto& chain_case : cases) {
       const std::string name(chain_case.leaf);
@@ -2549,7 +2556,7 @@ Test::Result test_hash_based_sig_default_trusted_hashes(Botan::RandomNumberGener
       #endif
    };
 
-   const Botan::Path_Validation_Restrictions restrictions;
+   const Botan::Path_Validation_Options restrictions;
 
    for(const auto& param_set : param_sets) {
       if(Botan::HashFunction::create(param_set.hash) == nullptr) {
