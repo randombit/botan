@@ -254,7 +254,7 @@ class IntMod final {
          }
 
          std::array<W, N> r;  // NOLINT(*-member-init)
-         bigint_monty_maybe_sub<N>(r.data(), carry, t.data(), P.data());
+         bigint_monty_maybe_sub_wordwise<N>(r.data(), carry, t.data(), P.data());
          return Self(r);
       }
 
@@ -306,11 +306,17 @@ class IntMod final {
 
       /// Return (*this) multiplied by 2
       constexpr BOTAN_FORCE_INLINE Self mul2() const {
-         std::array<W, N> t = value();
-         const W carry = shift_left<1>(t);
+         std::array<W, N> t;  // NOLINT(*-member-init)
+
+         // Computed as x + x since GCC vectorizes a one bit left shift, and
+         // the 16 byte loads of the input then prevent store forwarding
+         W carry = 0;
+         for(size_t i = 0; i != N; ++i) {
+            t[i] = word_add(m_val[i], m_val[i], &carry);
+         }
 
          std::array<W, N> r;  // NOLINT(*-member-init)
-         bigint_monty_maybe_sub<N>(r.data(), carry, t.data(), P.data());
+         bigint_monty_maybe_sub_wordwise<N>(r.data(), carry, t.data(), P.data());
          return Self(r);
       }
 

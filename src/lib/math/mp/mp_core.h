@@ -268,6 +268,40 @@ inline constexpr void bigint_monty_maybe_sub(W z[N], W x0, const W x[N], const W
 }
 
 /**
+* Conditional subtraction for Montgomery reduction
+*
+* This computes exactly the same result as bigint_monty_maybe_sub. The
+* difference is in how the result is selected.
+*
+* bigint_monty_maybe_sub uses a loop which GCC vectorizes. The resulting 16
+* byte loads read x and the difference immediately after both were written
+* one word at a time, which prevents store forwarding. Here the selection is
+* done one word at a time instead, with the value barrier within
+* Mask::select keeping it that way.
+*
+* This is not always an improvement, since the result is then also written
+* one word at a time. If the caller goes on to copy the result as a whole,
+* then that copy has the same problem, and the vectorized selection can be
+* the better of the two.
+*/
+template <size_t N, WordType W>
+inline constexpr void bigint_monty_maybe_sub_wordwise(W z[N], W x0, const W x[N], const W y[N]) {
+   W borrow = 0;
+
+   for(size_t i = 0; i != N; ++i) {
+      z[i] = word_sub(x[i], y[i], &borrow);
+   }
+
+   borrow = (x0 - borrow) > x0;
+
+   const auto mask = CT::Mask<W>::expand_zero_or_one(borrow);
+
+   for(size_t i = 0; i != N; ++i) {
+      z[i] = mask.select(x[i], z[i]);
+   }
+}
+
+/**
 * Return abs(x-y), ie if x >= y, then compute z = x - y
 * Otherwise compute z = y - x
 * No borrow is possible since the result is always >= 0
