@@ -3177,7 +3177,9 @@ int botan_pk_op_encrypt_output_length(botan_pk_op_encrypt_t op, size_t ptext_len
 * @param op the encryption operation
 * @param rng a random number generator
 * @param out output buffer
-* @param out_len on input the size of out, on output the number of bytes written or required
+* @param out_len on input the size of out, on output the number of bytes written or required;
+* the required length may vary between calls, so use botan_pk_op_encrypt_output_length
+* to size the buffer instead of reusing a length returned by a previous call
 * @param plaintext the message to encrypt
 * @param plaintext_len length of plaintext in bytes
 * @return 0 on success, a negative value on failure
