@@ -329,7 +329,7 @@ class IntMod final {
       friend constexpr BOTAN_FORCE_INLINE Self operator*(const Self& a, const Self& b) {
          std::array<W, 2 * N> z;  // NOLINT(*-member-init)
          comba_mul<N>(z.data(), a.data(), b.data());
-         return Self(Rep::redc(z));
+         return Self(Reduce{}, z);
       }
 
       /**
@@ -409,7 +409,7 @@ class IntMod final {
       constexpr BOTAN_FORCE_INLINE Self square() const {
          std::array<W, 2 * N> z;  // NOLINT(*-member-init)
          comba_sqr<N>(z.data(), this->data());
-         return Self(Rep::redc(z));
+         return Self(Reduce{}, z);
       }
 
       /**
@@ -903,6 +903,19 @@ class IntMod final {
 #else
       explicit constexpr IntMod(std::array<W, N> v) : m_val(v) {}
 #endif
+
+      /**
+      * Construct by reducing a double width product
+      *
+      * Here the result of the reduction initializes m_val directly. Using
+      * the constructors above instead would copy it out of the temporary that
+      * redc returned, and unless redc was inlined, compilers perform that copy
+      * using 16 byte loads of a value that was just written using 8 byte
+      * stores, which stalls.
+      */
+      struct Reduce {};
+
+      constexpr BOTAN_FORCE_INLINE IntMod(Reduce /*tag*/, const std::array<W, 2 * N>& z) : m_val(Rep::redc(z)) {}
 
       std::array<W, N> m_val;
 };
