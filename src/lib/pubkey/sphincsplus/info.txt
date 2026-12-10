@@ -1,0 +1,16 @@
+# TODO(Botan4) remove this module when SPHINCS+ is dropped
+
+<defines>
+SPHINCS_PLUS -> 20261206
+</defines>
+
+<module_info>
+name -> "SPHINCS+"
+brief -> "SPHINCS+ as specified in the round 3.1 submission"
+type -> "Internal"
+lifecycle -> "Deprecated"
+</module_info>
+
+<requires>
+slh_dsa
+</requires>

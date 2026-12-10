@@ -113,11 +113,7 @@
    #include <botan/ml_dsa.h>
 #endif
 
-#if defined(BOTAN_HAS_SPHINCS_PLUS_WITH_SHA2) || defined(BOTAN_HAS_SPHINCS_PLUS_WITH_SHAKE)
-   #include <botan/sphincsplus.h>
-#endif
-
-#if defined(BOTAN_HAS_SLH_DSA_WITH_SHA2) || defined(BOTAN_HAS_SLH_DSA_WITH_SHAKE)
+#if defined(BOTAN_HAS_SLH_DSA)
    #include <botan/slh_dsa.h>
 #endif
 
@@ -281,13 +277,14 @@ std::unique_ptr<Public_Key> load_public_key(const AlgorithmIdentifier& alg_id,
    }
 #endif
 
-#if defined(BOTAN_HAS_SPHINCS_PLUS_WITH_SHA2) || defined(BOTAN_HAS_SPHINCS_PLUS_WITH_SHAKE)
+// TODO(Botan4) remove this when SPHINCS+ is dropped
+#if defined(BOTAN_HAS_SPHINCS_PLUS)
    if(alg_name == "SPHINCS+" || alg_name.starts_with("SphincsPlus-")) {
-      return std::make_unique<SphincsPlus_PublicKey>(alg_id, key_bits);
+      return std::make_unique<SLH_DSA_PublicKey>(alg_id, key_bits);
    }
 #endif
 
-#if defined(BOTAN_HAS_SLH_DSA_WITH_SHA2) || defined(BOTAN_HAS_SLH_DSA_WITH_SHAKE)
+#if defined(BOTAN_HAS_SLH_DSA)
    if(alg_name.starts_with("SLH-DSA-") || alg_name.starts_with("Hash-SLH-DSA-")) {
       return std::make_unique<SLH_DSA_PublicKey>(alg_id, key_bits);
    }
@@ -441,13 +438,14 @@ std::unique_ptr<Private_Key> load_private_key(const AlgorithmIdentifier& alg_id,
    }
 #endif
 
-#if defined(BOTAN_HAS_SPHINCS_PLUS_WITH_SHA2) || defined(BOTAN_HAS_SPHINCS_PLUS_WITH_SHAKE)
+// TODO(Botan4) remove this when SPHINCS+ is dropped
+#if defined(BOTAN_HAS_SPHINCS_PLUS)
    if(alg_name == "SPHINCS+" || alg_name.starts_with("SphincsPlus-")) {
-      return std::make_unique<SphincsPlus_PrivateKey>(alg_id, key_bits);
+      return std::make_unique<SLH_DSA_PrivateKey>(alg_id, key_bits);
    }
 #endif
 
-#if defined(BOTAN_HAS_SLH_DSA_WITH_SHA2) || defined(BOTAN_HAS_SLH_DSA_WITH_SHAKE)
+#if defined(BOTAN_HAS_SLH_DSA)
    if(alg_name.starts_with("SLH-DSA-") || alg_name.starts_with("Hash-SLH-DSA-")) {
       return std::make_unique<SLH_DSA_PrivateKey>(alg_id, key_bits);
    }
@@ -636,15 +634,16 @@ std::unique_ptr<Private_Key> create_private_key(std::string_view alg_name,
    }
 #endif
 
-#if defined(BOTAN_HAS_SPHINCS_PLUS_WITH_SHA2) || defined(BOTAN_HAS_SPHINCS_PLUS_WITH_SHAKE)
+// TODO(Botan4) remove this when SPHINCS+ is dropped
+#if defined(BOTAN_HAS_SPHINCS_PLUS)
    if(alg_name == "SPHINCS+" || alg_name == "SphincsPlus") {
-      const auto sphincs_params = Sphincs_Parameters::create(params);
+      const auto sphincs_params = SLH_DSA_Parameters::create(params);
 
-      return std::make_unique<SphincsPlus_PrivateKey>(rng, sphincs_params);
+      return std::make_unique<SLH_DSA_PrivateKey>(rng, sphincs_params);
    }
 #endif
 
-#if defined(BOTAN_HAS_SLH_DSA_WITH_SHA2) || defined(BOTAN_HAS_SLH_DSA_WITH_SHAKE)
+#if defined(BOTAN_HAS_SLH_DSA)
    if(alg_name == "SLH-DSA") {
       const auto slh_dsa_params = SLH_DSA_Parameters::create(params);
 

@@ -7,5 +7,5 @@ name -> "SPHINCS+ (SHAKE-256)"
 </module_info>
 
 <requires>
-sphincsplus_shake_base
+slh_dsa_shake
 </requires>

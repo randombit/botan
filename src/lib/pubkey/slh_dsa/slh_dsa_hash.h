@@ -1,0 +1,148 @@
+/*
+ * SLH-DSA Hash Function Interface
+ * (C) 2023 Jack Lloyd
+ *     2023 Fabian Albert, René Meusel, Amos Treiber - Rohde & Schwarz Cybersecurity
+ *
+ * Botan is released under the Simplified BSD License (see license.txt)
+ **/
+
+#ifndef BOTAN_SLH_DSA_HASH_H_
+#define BOTAN_SLH_DSA_HASH_H_
+
+#include <botan/hash.h>
+#include <botan/slh_dsa.h>
+#include <botan/internal/slh_dsa_address.h>
+#include <botan/internal/slh_dsa_types.h>
+
+namespace Botan {
+
+class Hash_Engine;
+
+/**
+ * A collection of pseudorandom hash functions required for SLH-DSA
+ * computations. See FIPS 205, Section 11.2.1 and 11.2.2.
+ **/
+class BOTAN_TEST_API SLH_DSA_Hash_Functions /* NOLINT(*-special-member-functions) */ {
+   public:
+      virtual ~SLH_DSA_Hash_Functions() = default;
+
+      /**
+       * Creates a SLH_DSA_Hash_Functions object instantiating the hash
+       * functions used for the specified @p params. The @p pub_seed is
+       * used to seed the hash functions (possibly padded). This is pre-computed
+       * and the respective state is copied on the further calls on H(seed) with
+       * tweak_hash, i.e., T and PRF.
+       */
+      static std::unique_ptr<SLH_DSA_Hash_Functions> create(const SLH_DSA_Parameters& params,
+                                                            const SlhDsaPublicSeed& pub_seed);
+
+      std::tuple<SlhDsaHashedMessage, XmssTreeIndexInLayer, TreeNodeIndex> H_msg(
+         StrongSpan<const SlhDsaMessageRandomness> r, const SlhDsaTreeNode& root, const SlhDsaMessageInternal& message);
+
+      /**
+       * Using SK.PRF, the optional randomness, and a message, computes the message random R,
+       * and the tree and leaf indices.
+       *
+       * @param out output location for the message hash
+       * @param sk_prf SK.PRF
+       * @param opt_rand optional randomness
+       * @param msg message
+       */
+      virtual void PRF_msg(StrongSpan<SlhDsaMessageRandomness> out,
+                           StrongSpan<const SlhDsaSecretPRF> sk_prf,
+                           StrongSpan<const SlhDsaOptionalRandomness> opt_rand,
+                           const SlhDsaMessageInternal& msg) = 0;
+
+      template <typename... BufferTs>
+      void T(std::span<uint8_t> out, const SLH_DSA_Address& address, const BufferTs&... in) {
+         auto& hash = tweak_hash(address, (in.size() + ...));
+         (hash.update(in), ...);
+         hash.final(out);
+      }
+
+      template <typename OutT = std::vector<uint8_t>, typename... BufferTs>
+      OutT T(const SLH_DSA_Address& address, const BufferTs&... in) {
+         OutT t(m_params.n());
+         T(t, address, in...);
+         return t;
+      }
+
+      void PRF(StrongSpan<ForsLeafSecret> out, const SlhDsaSecretSeed& sk_seed, const SLH_DSA_Address& address) {
+         T(out, address, sk_seed);
+      }
+
+      void PRF(StrongSpan<WotsNode> out, const SlhDsaSecretSeed& sk_seed, const SLH_DSA_Address& address) {
+         T(out, address, sk_seed);
+      }
+
+      /**
+      * Batched variant of T with a single input buffer per lane
+      *
+      * Computes outputs[i] = T(addresses[i], inputs[i]). All inputs must
+      * have identical length. outputs[i] may alias inputs[i], as used for
+      * stepping WOTS+ chains in place.
+      */
+      void T_batch(std::span<std::span<uint8_t>> outputs,
+                   std::span<const SLH_DSA_Address> addresses,
+                   std::span<std::span<const uint8_t>> inputs);
+
+      /**
+      * Batched variant of PRF: outputs[i] = PRF(sk_seed, addresses[i])
+      */
+      void PRF_batch(std::span<std::span<uint8_t>> outputs,
+                     const SlhDsaSecretSeed& sk_seed,
+                     std::span<const SLH_DSA_Address> addresses);
+
+      virtual std::string msg_hash_function_name() const = 0;
+
+   protected:
+      SLH_DSA_Hash_Functions(const SLH_DSA_Parameters& params, const SlhDsaPublicSeed& pub_seed);
+
+      /**
+       * Prepare the underlying hash function for hashing any given input
+       * depending on the expected input length.
+       *
+       * @param address       the SLH-DSA address of the hash to be tweaked
+       * @param input_length  the input buffer length that will be processed
+       *                      with the tweaked hash (typically N or 2*N)
+       * @returns a reference to a Botan::HashFunction that is preconditioned
+       *          with the given tweaking parameters.
+       *
+       * @note Callers are expected to finalize (i.e. reset) the returned
+       *       HashFunction after use.
+       */
+      virtual HashFunction& tweak_hash(const SLH_DSA_Address& address, size_t input_length) = 0;
+
+      /**
+      * @return engine for batched tweaked hashing of inputs of the given length
+      */
+      virtual Hash_Engine& tweak_hash_engine(size_t input_length) = 0;
+
+      /**
+      * @return byte length of the address encoding used for tweaked hashing
+      */
+      virtual size_t address_encoding_len() const = 0;
+
+      /**
+      * Write the encodings of @p addresses used for tweaked hashing to @p out,
+      * one after another, each address_encoding_len() bytes long
+      */
+      virtual void encode_addresses(std::span<uint8_t> out, std::span<const SLH_DSA_Address> addresses) const = 0;
+
+      virtual std::vector<uint8_t> H_msg_digest(StrongSpan<const SlhDsaMessageRandomness> r,
+                                                const SlhDsaTreeNode& root,
+                                                const SlhDsaMessageInternal& message) = 0;
+
+      const SLH_DSA_Parameters& m_params;  // NOLINT(*non-private-member-variable*)
+      const SlhDsaPublicSeed& m_pub_seed;  // NOLINT(*non-private-member-variable*)
+
+   private:
+      // Scratch space for batched hashing
+      std::vector<uint8_t> m_adrs_buf;
+      std::vector<std::span<const uint8_t>> m_adrs_spans;
+      std::vector<std::span<const uint8_t>> m_prf_inputs;
+};
+
+}  // namespace Botan
+
+#endif
