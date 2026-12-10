@@ -9,6 +9,7 @@
 #define BOTAN_UTIL_FILESYSTEM_H_
 
 #include <botan/exceptn.h>
+#include <botan/secmem.h>
 #include <string>
 #include <vector>
 
@@ -25,6 +26,15 @@ class No_Filesystem_Access final : public Exception {
 BOTAN_TEST_API bool has_filesystem_impl();
 
 BOTAN_TEST_API std::vector<std::string> get_files_recursive(std::string_view dir);
+
+#if defined(BOTAN_TARGET_OS_HAS_FILESYSTEM)
+
+/**
+* Read the whole of a file, throwing Stream_IO_Error if it cannot be opened or read
+*/
+secure_vector<uint8_t> read_file_contents(std::string_view path);
+
+#endif
 
 }  // namespace Botan
 

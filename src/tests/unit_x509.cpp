@@ -13,6 +13,7 @@
    #include <botan/der_enc.h>
    #include <botan/hash.h>
    #include <botan/hex.h>
+   #include <botan/pem.h>
    #include <botan/pk_algs.h>
    #include <botan/pkcs10.h>
    #include <botan/pkcs8.h>
@@ -779,6 +780,126 @@ Test::Result test_x509_spki_with_signature_oid() {
 
    result.test_throws<Botan::Decoding_Error>("signature OID is not a key algorithm",
                                              [&]() { Botan::X509::load_key(spki); });
+      #endif
+
+   return result;
+}
+
+Test::Result test_x509_objects_containing_pem() {
+   Test::Result result("X509 objects containing PEM");
+
+      #if defined(BOTAN_HAS_RSA) && defined(BOTAN_HAS_ED25519)
+   auto rng = Test::new_rng(__func__);
+
+   const auto key = make_a_private_key("Ed25519", *rng);
+   Botan::PK_Signer signer(*key, *rng, "Pure");
+
+   const auto make_cert = [&](std::string_view cn, const std::vector<uint8_t>& spki) {
+      Botan::X509_DN dn;
+      dn.add_attribute("X520.CommonName", cn);
+      // This puts the key beyond the first 4096 bytes, where parsing the certificate itself looks for PEM
+      for(size_t i = 0; i != 40; ++i) {
+         dn.add_attribute("X520.OrganizationalUnit", std::string(60, 'A' + static_cast<char>(i % 26)));
+      }
+      return Botan::X509_CA::make_cert(signer,
+                                       *rng,
+                                       signer.algorithm_identifier(),
+                                       spki,
+                                       from_date(-1, 01, 01),
+                                       from_date(2, 01, 01),
+                                       dn,
+                                       dn,
+                                       Botan::Extensions());
+   };
+
+   // An RSA public key whose modulus begins with the given PEM text
+   const auto rsa_key_containing = [](std::string_view pem) {
+      std::vector<uint8_t> modulus = {0xC5};
+      modulus.insert(modulus.end(), pem.begin(), pem.end());
+      modulus.resize(modulus.size() + 16, 0x5A);
+      modulus.back() = 0x01;
+
+      std::vector<uint8_t> rsa_key;
+      Botan::DER_Encoder(rsa_key)
+         .start_sequence()
+         .encode(Botan::BigInt::from_bytes(modulus))
+         .encode(static_cast<size_t>(65537))
+         .end_cons();
+
+      std::vector<uint8_t> spki;
+      Botan::DER_Encoder(spki)
+         .start_sequence()
+         .encode(Botan::AlgorithmIdentifier(Botan::OID::from_string("RSA"), Botan::AlgorithmIdentifier::USE_NULL_PARAM))
+         .encode(rsa_key, Botan::ASN1_Type::BitString)
+         .end_cons();
+      return spki;
+   };
+
+   const auto spki = rsa_key_containing(Botan::PEM_Code::encode(key->subject_public_key(), "PUBLIC KEY"));
+   result.test_str_eq("parse_der gives the RSA key", Botan::Public_Key::parse_der(spki)->algo_name(), "RSA");
+
+   const auto cert_key = make_cert("Outer", spki).subject_public_key();
+   result.test_str_eq("certificate key is the RSA key", cert_key->algo_name(), "RSA");
+   result.test_bin_eq("certificate key encoding", cert_key->subject_public_key(), spki);
+      #endif
+
+   return result;
+}
+
+// Tests only deprecated functions, so can be removed along with them
+Test::Result test_x509_deprecated_loaders_der_containing_pem() {
+   Test::Result result("Deprecated loaders given DER containing PEM");
+
+      #if defined(BOTAN_HAS_RSA) && defined(BOTAN_HAS_ED25519)
+   const std::string dir = "x509/misc/embedded_pem/";
+
+   const auto pub = Test::read_binary_data_file(dir + "pub.der");
+   result.test_bin_eq("X509::load_key", Botan::X509::load_key(pub)->subject_public_key(), pub);
+      #endif
+
+   return result;
+}
+
+Test::Result test_x509_parse_file() {
+   Test::Result result("X509 and key parse_file");
+
+      #if defined(BOTAN_HAS_ED25519)
+   const std::string dir = "x509/misc/parse_file/";
+   const auto file = [&](const std::string& name) { return Test::data_file(dir + name); };
+
+   const auto pub = Test::read_binary_data_file(dir + "pub.der");
+
+   for(const std::string name : {"pub.der", "pub.pem"}) {
+      result.test_bin_eq(
+         "Public_Key reads " + name, Botan::Public_Key::parse_file(file(name))->subject_public_key(), pub);
+   }
+   // The deprecated X509::load_key; remove this along with it
+   result.test_bin_eq("X509::load_key", Botan::X509::load_key(file("pub.pem"))->subject_public_key(), pub);
+   result.test_throws<Botan::Decoding_Error>("Public_Key rejects a certificate",
+                                             [&]() { Botan::Public_Key::parse_file(file("cert.pem")); });
+
+   // Variations seen in real inputs, which other libraries also accept
+   const std::string pem = Test::read_data_file(dir + "pub.pem");
+   const auto replace_all = [](std::string s, std::string_view from, std::string_view to) {
+      for(size_t pos = s.find(from); pos != std::string::npos; pos = s.find(from, pos + to.size())) {
+         s.replace(pos, from.size(), to);
+      }
+      return s;
+   };
+
+   const std::vector<std::pair<std::string, std::string>> variants = {
+      {"text before", "A comment\n" + pem},
+      {"text like a boundary before", "-----BEGINNING OF REPORT-----\n" + pem},
+      {"blank lines around", "\n" + pem + "\n\n"},
+      {"text after", pem + "Some text\n"},
+      {"CRLF", replace_all(pem, "\n", "\r\n")},
+      {"trailing spaces", replace_all(pem, "\n", " \n")},
+      {"indented", "  " + replace_all(pem, "\n", "\n  ")},
+   };
+
+   for(const auto& [what, input] : variants) {
+      result.test_bin_eq("parse_pem accepts " + what, Botan::Public_Key::parse_pem(input)->subject_public_key(), pub);
+   }
       #endif
 
    return result;
@@ -2714,6 +2835,9 @@ class X509_Cert_Unit_Tests final : public Test {
          results.push_back(test_crl_dn_name());
          results.push_back(test_rdn_multielement_set_name());
          results.push_back(test_x509_decode_list());
+         results.push_back(test_x509_objects_containing_pem());
+         results.push_back(test_x509_deprecated_loaders_der_containing_pem());
+         results.push_back(test_x509_parse_file());
          results.push_back(test_rsa_oaep());
          results.push_back(test_x509_spki_with_signature_oid());
          results.push_back(test_x509_authority_info_access_extension());

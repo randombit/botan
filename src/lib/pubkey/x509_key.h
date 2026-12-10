@@ -11,8 +11,12 @@
 #include <botan/data_src.h>
 #include <botan/pk_keys.h>
 #include <memory>
+#include <span>
 #include <string>
+#include <string_view>
 #include <vector>
+
+BOTAN_DEPRECATED_HEADER("x509_key.h")
 
 namespace Botan::X509 {
 
@@ -21,7 +25,7 @@ namespace Botan::X509 {
 * @param key the public key to encode
 * @return BER encoding of this key
 */
-inline std::vector<uint8_t> BER_encode(const Public_Key& key) {
+BOTAN_DEPRECATED("Use Public_Key::subject_public_key") inline std::vector<uint8_t> BER_encode(const Public_Key& key) {
    return key.subject_public_key();
 }
 
@@ -30,13 +34,16 @@ inline std::vector<uint8_t> BER_encode(const Public_Key& key) {
 * @param key the key to encode
 * @return PEM encoded key
 */
-BOTAN_PUBLIC_API(2, 0) std::string PEM_encode(const Public_Key& key);
+BOTAN_DEPRECATED("Use Public_Key::to_pem") inline std::string PEM_encode(const Public_Key& key) {
+   return key.to_pem();
+}
 
 /**
 * Create a public key from a data source.
 * @param source the source providing the DER or PEM encoded key
 * @return new public key object
 */
+BOTAN_DEPRECATED("Use Public_Key::parse_der or Public_Key::parse_pem")
 BOTAN_PUBLIC_API(3, 0) std::unique_ptr<Public_Key> load_key(DataSource& source);
 
 #if defined(BOTAN_TARGET_OS_HAS_FILESYSTEM)
@@ -45,10 +52,8 @@ BOTAN_PUBLIC_API(3, 0) std::unique_ptr<Public_Key> load_key(DataSource& source);
 * @param filename pathname to the file to load
 * @return new public key object
 */
-inline std::unique_ptr<Public_Key> load_key(std::string_view filename) {
-   DataSource_Stream source(filename, true);
-   return X509::load_key(source);
-}
+BOTAN_DEPRECATED("Use Public_Key::parse_file")
+BOTAN_PUBLIC_API(3, 0) std::unique_ptr<Public_Key> load_key(std::string_view filename);
 #endif
 
 /**
@@ -56,29 +61,24 @@ inline std::unique_ptr<Public_Key> load_key(std::string_view filename) {
 * @param enc the memory region containing the DER or PEM encoded key
 * @return new public key object
 */
-inline std::unique_ptr<Public_Key> load_key(const std::vector<uint8_t>& enc) {
-   DataSource_Memory source(enc);
-   return X509::load_key(source);
-}
+BOTAN_DEPRECATED("Use Public_Key::parse_der or Public_Key::parse_pem")
+BOTAN_PUBLIC_API(3, 0) std::unique_ptr<Public_Key> load_key(const std::vector<uint8_t>& enc);
 
 /**
 * Create a public key from a memory region.
 * @param enc the memory region containing the DER or PEM encoded key
 * @return new public key object
 */
-inline std::unique_ptr<Public_Key> load_key(std::span<const uint8_t> enc) {
-   DataSource_Memory source(enc);
-   return X509::load_key(source);
-}
+BOTAN_DEPRECATED("Use Public_Key::parse_der or Public_Key::parse_pem")
+BOTAN_PUBLIC_API(3, 0) std::unique_ptr<Public_Key> load_key(std::span<const uint8_t> enc);
 
 /**
 * Copy a key.
 * @param key the public key to copy
 * @return new public key object
 */
-inline std::unique_ptr<Public_Key> copy_key(const Public_Key& key) {
-   DataSource_Memory source(PEM_encode(key));
-   return X509::load_key(source);
+BOTAN_DEPRECATED("Use Public_Key::parse_der") inline std::unique_ptr<Public_Key> copy_key(const Public_Key& key) {
+   return Public_Key::parse_der(key.subject_public_key());
 }
 
 }  // namespace Botan::X509

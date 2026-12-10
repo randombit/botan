@@ -22,7 +22,6 @@
 #include <vector>
 
 namespace Botan {
-class Public_Key;
 class RandomNumberGenerator;
 
 namespace TLS {
@@ -131,11 +130,6 @@ BOTAN_TEST_API bool verify_dtls_cookie_for_association(std::span<const uint8_t> 
                                                        std::chrono::system_clock::time_point now,
                                                        std::optional<std::chrono::seconds> lifetime,
                                                        std::span<const uint8_t> association);
-
-/**
- * Decode the DER encoded SubjectPublicKeyInfo of a raw public key (RFC 7250)
- */
-std::unique_ptr<Public_Key> decode_raw_public_key(std::span<const uint8_t> spki);
 
 /**
  * Parse a "status_request" extension. In a ClientHello, a request for any
