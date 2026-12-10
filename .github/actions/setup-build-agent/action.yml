@@ -21,7 +21,7 @@ inputs:
   arch:
     description: Target CPU architecture
     required: false
-    default: x64
+    default: unset
 
 runs:
   using: composite

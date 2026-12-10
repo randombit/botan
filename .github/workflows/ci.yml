@@ -147,17 +147,16 @@ jobs:
           - target: shared
             compiler: xcode
             host_os: macos-15-intel
-          - target: amalgamation
-            compiler: xcode
-            host_os: macos-15-intel
-            make_tool: ninja
+            arch: x86_64
           - target: shared
             compiler: xcode
-            host_os: macos-15 # uses Apple Silicon
+            host_os: macos-26
             make_tool: ninja
+            arch: aarch64
           - target: amalgamation
             compiler: xcode
-            host_os: macos-15 # uses Apple Silicon
+            host_os: macos-26
+            arch: aarch64
 
     runs-on: ${{ matrix.host_os }}
 
@@ -403,9 +402,11 @@ jobs:
             compiler: gcc
             host_os: windows-2022
             make_tool: make
+            arch: x86_64
           - target: cross-ios-arm64
             compiler: xcode
             host_os: macos-26
+            arch: aarch64
           - target: cross-arm32-baremetal
             compiler: gcc
             host_os: ubuntu-26.04
@@ -426,6 +427,7 @@ jobs:
           target: ${{ matrix.target }}
           compiler: ${{ matrix.compiler }}
           cache-key: ${{ matrix.host_os }}-${{ matrix.compiler }}-xcompile-${{ matrix.target }}
+          arch: ${{ matrix.arch }}
 
       - name: Build and Test Botan
         run: python3 ./src/scripts/ci_build.py --cc='${{ matrix.compiler }}' --ci-image='${{ matrix.host_os }}' --make-tool='${{ matrix.make_tool }}' --test-results-dir=junit_results ${{ matrix.target }}

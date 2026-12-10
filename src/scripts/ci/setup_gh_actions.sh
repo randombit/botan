@@ -93,19 +93,22 @@ if type -p "apt-get"; then
         echo "PKCS11_LIB=/usr/lib/softhsm/libsofthsm2.so" >> "$GITHUB_ENV"
     fi
 else
-    export HOMEBREW_NO_AUTO_UPDATE=1
-    export HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1
-    brew install ccache
+    # TODO(Botan4) remove conditional
+    if [ "$ARCH" != "x86_64" ]; then
+       export HOMEBREW_NO_AUTO_UPDATE=1
+       export HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK=1
+       brew install ccache
 
-    if [ "$TARGET" = "shared" ]  || [ "$TARGET" = "amalgamation" ] ; then
-        brew install boost
+       if [ "$TARGET" = "shared" ]  || [ "$TARGET" = "amalgamation" ] ; then
+           brew install boost
 
-        # On Apple Silicon we need to specify the include directory
-        # so that the build can find the boost headers.
-        boostincdir=$(brew --prefix boost)/include
-        echo "BOOST_INCLUDEDIR=$boostincdir" >> "$GITHUB_ENV"
-    elif [ "$TARGET" = "emscripten" ]; then
-        brew install emscripten
+           # On Apple Silicon we need to specify the include directory
+           # so that the build can find the boost headers.
+           boostincdir=$(brew --prefix boost)/include
+           echo "BOOST_INCLUDEDIR=$boostincdir" >> "$GITHUB_ENV"
+       elif [ "$TARGET" = "emscripten" ]; then
+           brew install emscripten
+       fi
     fi
 
     if [ -d '/Applications/Xcode_16.1.app/Contents/Developer' ]; then
