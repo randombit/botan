@@ -82,6 +82,12 @@ extern "C" {
 #endif
 
 /*
+ * This header is also valid C, so the constants below cannot be scoped enums
+ * with a fixed underlying type or constexpr values.
+ */
+/* NOLINTBEGIN(performance-enum-size,cppcoreguidelines-use-enum-class,cppcoreguidelines-macro-usage) */
+
+/*
  * Parameter-set discriminants.
  *
  * The enum is for naming only. Functions take the discriminant as a plain
@@ -228,6 +234,8 @@ typedef struct hqc_ct_callbacks_t {
  * memory allocation section, version 3 the constant-time checker section.
  */
 #define HQC_CALLBACKS_VERSION 3
+
+/* NOLINTEND(performance-enum-size,cppcoreguidelines-use-enum-class,cppcoreguidelines-macro-usage) */
 
 typedef struct hqc_callbacks_t {
       uint32_t version; /* Must be HQC_CALLBACKS_VERSION. */

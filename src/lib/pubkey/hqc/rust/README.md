@@ -340,7 +340,7 @@ hand, so the round trip through real callbacks is left to `cargo test` and to
 Botan's test suite.
 
 ```sh
-gcc -O2 -Iinclude botan_abi_smoketest.c -o smoketest \
+gcc -O2 -I include botan_abi_smoketest.c -o smoketest \
     -L target/release -lrust_hqc -lpthread -ldl -lm
 ./smoketest
 ```

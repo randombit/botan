@@ -10,7 +10,7 @@
  * The full round trip through real callbacks is exercised by `cargo test`
  * (with sha3-crate callbacks) and by Botan's test suite (with Botan's hashes).
  *
- *   gcc -O2 -Iinclude botan_abi_smoketest.c -o smoketest \
+ *   gcc -O2 -I include botan_abi_smoketest.c -o smoketest \
  *       -L target/release -lrust_hqc -lpthread -ldl -lm
  */
 #include "hqc_c_api.h"
