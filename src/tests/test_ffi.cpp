@@ -5060,6 +5060,22 @@ class FFI_FrodoKEM_Test final : public FFI_KEM_Roundtrip_Test {
       }
 };
 
+class FFI_HQC_Test final : public FFI_KEM_Roundtrip_Test {
+   public:
+      std::string name() const override { return "FFI HQC"; }
+
+   protected:
+      // The module hqc is not part of a default build; without it the key
+      // generation reports "not implemented" and the test is skipped.
+      const char* algo() const override { return "HQCr4"; }
+
+      privkey_loader_fn_t private_key_load_function() const override { return botan_privkey_load_hqc; }
+
+      pubkey_loader_fn_t public_key_load_function() const override { return botan_pubkey_load_hqc; }
+
+      std::vector<const char*> modes() const override { return {"HQCr4-1", "HQCr4-3", "HQCr4-5"}; }
+};
+
 class FFI_ML_DSA_Test final : public FFI_Signature_Roundtrip_Test {
    public:
       std::string name() const override { return "FFI ML-DSA"; }
@@ -6322,6 +6338,7 @@ BOTAN_REGISTER_TEST("ffi", "ffi_ml_kem", FFI_ML_KEM_Test);
 BOTAN_REGISTER_TEST("ffi", "ffi_ml_dsa", FFI_ML_DSA_Test);
 BOTAN_REGISTER_TEST("ffi", "ffi_slh_dsa", FFI_SLH_DSA_Test);
 BOTAN_REGISTER_TEST("ffi", "ffi_frodokem", FFI_FrodoKEM_Test);
+BOTAN_REGISTER_TEST("ffi", "ffi_hqc", FFI_HQC_Test);
 BOTAN_REGISTER_TEST("ffi", "ffi_cmce", FFI_Classic_McEliece_Test);
 BOTAN_REGISTER_TEST("ffi", "ffi_elgamal", FFI_ElGamal_Test);
 BOTAN_REGISTER_TEST("ffi", "ffi_dh", FFI_DH_Test);

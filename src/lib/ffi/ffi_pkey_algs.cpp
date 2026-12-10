@@ -79,6 +79,10 @@
    #include <botan/frodokem.h>
 #endif
 
+#if defined(BOTAN_HAS_HQC)
+   #include <botan/hqc.h>
+#endif
+
 #if defined(BOTAN_HAS_ML_DSA)
    #include <botan/ml_dsa.h>
 #endif
@@ -1484,6 +1488,48 @@ int botan_pubkey_load_frodokem(botan_pubkey_t* key, const uint8_t pubkey[], size
    });
 #else
    BOTAN_UNUSED(key, pubkey, key_len, frodo_mode);
+   return BOTAN_FFI_ERROR_NOT_IMPLEMENTED;
+#endif
+}
+
+/*
+* Algorithm specific key operations: HQC
+*/
+
+int botan_privkey_load_hqc(botan_privkey_t* key, const uint8_t privkey[], size_t key_len, const char* hqc_mode) {
+#if defined(BOTAN_HAS_HQC)
+   if(Botan::any_null_pointers(key, privkey, hqc_mode)) {
+      return BOTAN_FFI_ERROR_NULL_POINTER;
+   }
+
+   *key = nullptr;
+
+   return ffi_guard_thunk(__func__, [=]() -> int {
+      const auto mode = Botan::HQC_Mode(hqc_mode);
+      auto hqc_key = std::make_unique<Botan::HQC_PrivateKey>(std::span{privkey, key_len}, mode);
+      return ffi_new_object(key, std::move(hqc_key));
+   });
+#else
+   BOTAN_UNUSED(key, privkey, key_len, hqc_mode);
+   return BOTAN_FFI_ERROR_NOT_IMPLEMENTED;
+#endif
+}
+
+int botan_pubkey_load_hqc(botan_pubkey_t* key, const uint8_t pubkey[], size_t key_len, const char* hqc_mode) {
+#if defined(BOTAN_HAS_HQC)
+   if(Botan::any_null_pointers(key, pubkey, hqc_mode)) {
+      return BOTAN_FFI_ERROR_NULL_POINTER;
+   }
+
+   *key = nullptr;
+
+   return ffi_guard_thunk(__func__, [=]() -> int {
+      const auto mode = Botan::HQC_Mode(hqc_mode);
+      auto hqc_key = std::make_unique<Botan::HQC_PublicKey>(std::span{pubkey, key_len}, mode);
+      return ffi_new_object(key, std::move(hqc_key));
+   });
+#else
+   BOTAN_UNUSED(key, pubkey, key_len, hqc_mode);
    return BOTAN_FFI_ERROR_NOT_IMPLEMENTED;
 #endif
 }

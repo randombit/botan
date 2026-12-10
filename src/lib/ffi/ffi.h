@@ -2959,6 +2959,36 @@ BOTAN_FFI_EXPORT(3, 6)
 int botan_pubkey_load_ml_kem(botan_pubkey_t* key, const uint8_t pubkey[], size_t key_len, const char* mlkem_mode);
 
 /*
+* Algorithm specific key operations: HQC
+*
+* HQC is not built by default (requires --enable-modules=hqc). The algorithm
+* name "HQCr4" and the key formats refer to the round-4 submission and are
+* not yet stable.
+*/
+
+/**
+* Load an HQC private key from its raw encoding (the 32 byte seed)
+* @param key the new object will be placed here
+* @param privkey the raw private key
+* @param key_len length of privkey in bytes
+* @param hqc_mode the parameter set, eg "HQCr4-3"
+* @return 0 on success, a negative value on failure
+*/
+BOTAN_FFI_EXPORT(3, 15)
+int botan_privkey_load_hqc(botan_privkey_t* key, const uint8_t privkey[], size_t key_len, const char* hqc_mode);
+
+/**
+* Load an HQC public key from its raw encoding
+* @param key the new object will be placed here
+* @param pubkey the raw public key
+* @param key_len length of pubkey in bytes
+* @param hqc_mode the parameter set, eg "HQCr4-3"
+* @return 0 on success, a negative value on failure
+*/
+BOTAN_FFI_EXPORT(3, 15)
+int botan_pubkey_load_hqc(botan_pubkey_t* key, const uint8_t pubkey[], size_t key_len, const char* hqc_mode);
+
+/*
 * Algorithm specific key operations: SLH-DSA
 */
 
