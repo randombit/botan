@@ -158,12 +158,21 @@ class BOTAN_UNSTABLE_API Hello_Retry_Request final : public Server_Hello_13 {
                           const Policy& policy,
                           Credentials_Manager& credentials_manager,
                           Callbacks& cb,
-                          TLS_Flavor flavor);
+                          TLS_Flavor flavor,
+                          bool include_cookie);
 
    public:
       Handshake_Type type() const override { return Handshake_Type::HelloRetryRequest; }
 
       Handshake_Type wire_type() const override { return Handshake_Type::ServerHello; }
+
+      void validate_client_hello_cookie(const Client_Hello_13& ch,
+                                        const Policy& policy,
+                                        Credentials_Manager& credentials_manager,
+                                        Callbacks& cb) const;
+
+   private:
+      std::optional<std::vector<uint8_t>> m_dtls_cookie_input_bits;
 };
 
 class BOTAN_UNSTABLE_API Encrypted_Extensions final : public Handshake_Message {

@@ -14,7 +14,6 @@
 #include <botan/tls_extensions_13.h>
 #include <botan/tls_policy.h>
 #include <botan/x509cert.h>
-#include <botan/internal/ct_utils.h>
 #include <botan/internal/loadstor.h>
 #include <botan/internal/stl_util.h>
 #include <botan/internal/tls_channel_io.h>
@@ -675,32 +674,8 @@ void Server_Impl_13::handle(const Client_Hello_13& client_hello) {
          }
       }
 
-      const auto* ch_cookie = exts.get<Cookie>();
-      const auto* hrr_cookie = hrr_exts.get<Cookie>();
-
-      // RFC 9846 4.2.2
-      //    ... Including a "cookie" extension if one was provided in the
-      //    HelloRetryRequest.
-      if(hrr_cookie == nullptr && ch_cookie != nullptr) {
-         throw TLS_Exception(Alert::IllegalParameter,
-                             "Received a Cookie in a second ClientHello, but we did not send one in HelloRetryRequest");
-      }
-
-      // RFC 9846 4.3.2
-      //    When sending the new ClientHello, the client MUST copy the contents
-      //    of the extension received in the HelloRetryRequest into a "cookie"
-      //    extension in the new ClientHello.
-      if(hrr_cookie != nullptr) {
-         if(ch_cookie == nullptr) {
-            throw TLS_Exception(Alert::IllegalParameter,
-                                "Received a second ClientHello without a Cookie, but we sent one in HelloRetryRequest");
-         }
-
-         if(!CT::is_equal<uint8_t>(hrr_cookie->get_cookie(), ch_cookie->get_cookie()).as_bool()) {
-            throw TLS_Exception(Alert::IllegalParameter,
-                                "The second ClientHello did not contain the matching cookie from HelloRetryRequest");
-         }
-      }
+      m_handshake->state.hello_retry_request().validate_client_hello_cookie(
+         client_hello, policy(), credentials_manager(), callbacks());
    }
 
    callbacks().tls_examine_extensions(exts, Connection_Side::Client, client_hello.type());
