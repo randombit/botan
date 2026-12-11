@@ -21,6 +21,147 @@ class Secp384r1Rep final {
       typedef typename Params::W W;
 
       constexpr static std::array<W, N> redc(const std::array<W, 2 * N>& z) {
+         if constexpr(WordInfo<W>::bits == 64) {
+            return redc_u64(z);
+         } else {
+            return redc_u32(z);
+         }
+      }
+
+      /**
+      * Reduction using 64-bit words, folding the high half twice using
+      * 2^384 = C (mod p) where C = 2^384 - p = 2^128 + 2^96 - 2^32 + 1
+      *
+      * This needs a little over half as many instructions as the 32-bit limb
+      * version below, and gives the same result for any 768-bit input.
+      *
+      * Write the input as L + H*2^384. The first fold computes V = L + H*C,
+      * which is less than 2^513. Writing V in turn as V_lo + T*2^384, where T
+      * is less than 2^129, the second fold computes R = V_lo + T*C which is
+      * less than 2^384 + 2^258, so less than 2*p.
+      *
+      * Rather than computing R and then conditionally subtracting p, the
+      * second fold is done using T + 1, which produces R + C = R - p + 2^384.
+      * If that carries out of 384 bits, then R >= p and the low 384 bits are
+      * already R - p. Otherwise R < p, and it is recovered by subtracting C,
+      * or equivalently by adding p modulo 2^384.
+      */
+      constexpr static std::array<W, N> redc_u64(const std::array<W, 2 * N>& z)
+         requires(WordInfo<W>::bits == 64)
+      {
+         // The high half H is z[6..11]; form Hs = H << 32
+         //
+         // This (and Ts below) is written out rather than using a loop since
+         // otherwise GCC vectorizes the shifts, and then the 16 byte loads of
+         // z stall as it was just written using 8 byte stores.
+         const std::array<W, 7> hs = {
+            z[6] << 32,
+            (z[7] << 32) | (z[6] >> 32),
+            (z[8] << 32) | (z[7] >> 32),
+            (z[9] << 32) | (z[8] >> 32),
+            (z[10] << 32) | (z[9] >> 32),
+            (z[11] << 32) | (z[10] >> 32),
+            z[11] >> 32,
+         };
+
+         // Y = (Hs << 64) - Hs, which is non-negative and less than 2^480
+         std::array<W, 8> y;  // NOLINT(*-member-init)
+         W borrow = 0;
+         y[0] = word_sub(static_cast<W>(0), hs[0], &borrow);
+         for(size_t j = 1; j != 7; ++j) {
+            y[j] = word_sub(hs[j - 1], hs[j], &borrow);
+         }
+         y[7] = word_sub(hs[6], static_cast<W>(0), &borrow);
+
+         // V + 2^384 = Y + L + H + (H << 128) + 2^384 < 2^513
+         //
+         // The 2^384 is the +1 to T described above. The terms are added to Y
+         // one at a time, so that only the 9 words of the sum are live. No
+         // partial sum before the last can exceed 8 words.
+         std::array<W, 9> v;  // NOLINT(*-member-init)
+         W carry = 0;
+         for(size_t j = 0; j != 6; ++j) {
+            v[j] = word_add(y[j], z[j], &carry);
+         }
+         v[6] = word_add(y[6], static_cast<W>(0), &carry);
+         v[7] = y[7] + carry;
+
+         carry = 0;
+         for(size_t j = 0; j != 6; ++j) {
+            v[j] = word_add(v[j], z[6 + j], &carry);
+         }
+         v[6] = word_add(v[6], static_cast<W>(1), &carry);
+         v[7] += carry;
+
+         carry = 0;
+         for(size_t j = 2; j != 8; ++j) {
+            v[j] = word_add(v[j], z[4 + j], &carry);
+         }
+         v[8] = carry;
+
+         // T + 1 <= 2^129, so t2 is at most 2
+         const W t0 = v[6];
+         const W t1 = v[7];
+         const W t2 = v[8];
+
+         // Ts = (T + 1) << 32, which fits in 3 words since t2 is so small
+         const std::array<W, 3> ts = {
+            t0 << 32,
+            (t1 << 32) | (t0 >> 32),
+            (t2 << 32) | (t1 >> 32),
+         };
+
+         // U = (T + 1) * C = (T + 1) + ((T + 1) << 128) + (Ts << 64) - Ts
+         //
+         // U is less than 2^258, so 5 words suffices
+         std::array<W, 5> u;  // NOLINT(*-member-init)
+         carry = 0;
+         u[0] = t0;
+         u[1] = t1;
+         u[2] = word_add(t2, t0, &carry);
+         u[3] = word_add(static_cast<W>(0), t1, &carry);
+         u[4] = t2 + carry;
+         carry = 0;
+         for(size_t j = 1; j != 4; ++j) {
+            u[j] = word_add(u[j], ts[j - 1], &carry);
+         }
+         u[4] += carry;
+         borrow = 0;
+         for(size_t j = 0; j != 3; ++j) {
+            u[j] = word_sub(u[j], ts[j], &borrow);
+         }
+         u[3] = word_sub(u[3], static_cast<W>(0), &borrow);
+         u[4] -= borrow;
+
+         // V_lo + U = R + C
+         std::array<W, N> r;  // NOLINT(*-member-init)
+         carry = 0;
+         for(size_t j = 0; j != 5; ++j) {
+            r[j] = word_add(v[j], u[j], &carry);
+         }
+         r[5] = word_add(v[5], static_cast<W>(0), &carry);
+
+         // If there was no carry out then R < p and we must subtract C,
+         // which is done by adding p and ignoring the carry out
+         const W mask = CT::value_barrier<W>(carry - 1);
+
+         // The barriers force the masking to happen up front; otherwise GCC
+         // interleaves it with the additions, and then has to save and
+         // restore the carry flag around each one
+         std::array<W, N> pm;  // NOLINT(*-member-init)
+         for(size_t j = 0; j != N; ++j) {
+            pm[j] = CT::value_barrier<W>(P[j] & mask);
+         }
+
+         carry = 0;
+         for(size_t j = 0; j != N; ++j) {
+            r[j] = word_add(r[j], pm[j], &carry);
+         }
+
+         return r;
+      }
+
+      constexpr static std::array<W, N> redc_u32(const std::array<W, 2 * N>& z) {
          const int64_t X00 = get_uint32(z.data(), 0);
          const int64_t X01 = get_uint32(z.data(), 1);
          const int64_t X02 = get_uint32(z.data(), 2);
