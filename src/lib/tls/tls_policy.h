@@ -153,7 +153,12 @@ class BOTAN_PUBLIC_API(2, 0) Policy /* NOLINT(*-special-member-functions) */ {
       * plus Group_Params::SECP384R1 if enabled, otherwise the most preferred
       * ECC group.
       *
-      * @note Has an effect on TLS 1.3 clients, only.
+      * @note Has an effect on (D)TLS 1.3 clients, only. For DTLS, note that
+      *       the defaults / post-quantum groups may result in a fragmented
+      *       client hello. Since a DTLS 1.3 server may react with a
+      *       HelloRetryRequest for DoS protection (RFC 9147 5.1), it is
+      *       preferable to return an empty vector here to avoid fragmentation
+      *       in such a case.
       */
       virtual std::vector<Group_Params> key_exchange_groups_to_offer() const;
 
@@ -636,6 +641,52 @@ class BOTAN_PUBLIC_API(2, 0) Policy /* NOLINT(*-special-member-functions) */ {
       virtual size_t dtls_maximum_timeout() const;
 
       /**
+      * @return the maximum time in milliseconds that a DTLS 1.3 interaction
+      * may stall after we sent a flight: unless the peer completes its
+      * response flight or acknowledges the flight that ends the interaction
+      * within this time, the connection is abandoned. nullopt disables the
+      * flight timeout.
+      *
+      * The timeout is armed when a flight is sent and is not reset by progress
+      * afterwards (neither by retransmissions of the flight nor by partial
+      * progress of the peer's next flight): it bounds the whole interaction.
+      *
+      * In DTLS 1.3, once a peer acknowledges all records of an outstanding
+      * flight (explicitly via an ACK record or implicitly by sending part of
+      * the next flight), retransmissions stop (RFC 9147 7.1/7.2). Without a
+      * flight timeout, a peer that acknowledges a flight and never completes
+      * its response can leave the handshake stuck indefinitely.
+      *
+      * By default, this returns the total duration of the retransmission
+      * schedule implied by dtls_initial_timeout(), dtls_maximum_timeout(), and
+      * dtls_maximum_retransmissions(), plus one more retransmission interval
+      * as a margin. Returns nullopt if dtls_maximum_retransmissions() returns
+      * nullopt or dtls_initial_timeout() is zero.
+      *
+      * @note Only applies for DTLS 1.3 associations.
+      */
+      virtual std::optional<size_t> dtls_flight_timeout() const;
+
+      /**
+      * DTLS 1.3 defines a record acknowledgement mechanism to allow the peer to
+      * acknowledge incoming handshake message fragments. In order to coalesce
+      * multiple incoming handshake records into a single acknowledgement, they
+      * are sent with a delay started on the first incoming record. If the
+      * peer's entire flight is received before the delay expires, no
+      * acknowledgement is sent and our response flight implicitly acknowledges
+      * the peer's flight.
+      *
+      * Default: 25% of dtls_initial_timeout (see RFC 9147 Section 7.1) or 25ms
+      *          as a lower bound.
+      *
+      * @note Only applies for DTLS 1.3 associations.
+      *
+      * @return the delay in milliseconds from the first received handshake
+      *         record until emitting an acknowledgement record.
+      */
+      virtual size_t dtls_acknowledgement_delay() const;
+
+      /**
       * @return the maximum number of times a DTLS handshake flight will be
       * retransmitted on timeouts before the handshake is abandoned. After this
       * many timer-driven retransmissions without progress, timeout_check()
@@ -662,6 +713,29 @@ class BOTAN_PUBLIC_API(2, 0) Policy /* NOLINT(*-special-member-functions) */ {
       * ClientHello indefinitely.
       */
       virtual std::optional<size_t> dtls_maximum_hello_verify_requests() const;
+
+      /**
+       * @return the maximum number of queued DTLS record acknowledgements.
+       *
+       * Dropping ACKs won't cause a connection to fail, but may result in
+       * spurious retransmissions. This is used to cap the amount of consumed
+       * memory for the stored ACK information.
+       *
+       * Default: 32
+       *
+       * @note Only applies for DTLS 1.3 associations.
+       */
+      virtual size_t dtls_maximum_queued_acknowledgements() const;
+
+      /**
+       * @return the maximum number of allowed record deprotection failures
+       *
+       * If a DTLS 1.3 association receives more than this many records which
+       * fail deprotection in a single epoch, the association is terminated.
+       *
+       * TODO: enforce this in DTLS 1.2 as well
+       */
+      virtual size_t dtls_maximum_deprotection_failures() const;
 
       /**
       * @return the maximum size of a single handshake message, in bytes.
@@ -795,6 +869,8 @@ class BOTAN_PUBLIC_API(2, 0) NSA_Suite_B_128 : public Policy {
       bool allow_tls13() const override { return false; }
 
       bool allow_dtls12() const override { return false; }
+
+      bool allow_dtls13() const override { return false; }
 };
 
 /**
@@ -827,6 +903,8 @@ class BOTAN_PUBLIC_API(2, 7) NSA_Suite_B_192 : public Policy {
       bool allow_tls13() const override { return false; }
 
       bool allow_dtls12() const override { return false; }
+
+      bool allow_dtls13() const override { return false; }
 };
 
 /**
@@ -892,10 +970,12 @@ class BOTAN_PUBLIC_API(2, 0) BSI_TR_02102_2 : public Policy {
       bool allow_tls13() const override { return true; }
 
       bool allow_dtls12() const override { return false; }
+
+      bool allow_dtls13() const override { return true; }
 };
 
 /**
-* Policy for DTLS. We require DTLS v1.2 and an AEAD mode.
+* Policy for DTLS. We require DTLS v1.2 or v1.3 and an AEAD mode.
 */
 class BOTAN_PUBLIC_API(2, 0) Datagram_Policy : public Policy {
    public:
@@ -905,7 +985,9 @@ class BOTAN_PUBLIC_API(2, 0) Datagram_Policy : public Policy {
 
       bool allow_tls13() const override { return false; }
 
-      bool allow_dtls12() const override { return true; }
+      // We don't enable DTLS 1.2/1.3 explicitly because we assume that the
+      // default policy (from which we inherit) always enables it when it is
+      // available in the given build of the library.
 };
 
 /*
@@ -998,9 +1080,17 @@ class BOTAN_PUBLIC_API(2, 0) Text_Policy : public Policy {
 
       size_t dtls_maximum_timeout() const override;
 
+      std::optional<size_t> dtls_flight_timeout() const override;
+
+      size_t dtls_acknowledgement_delay() const override;
+
       std::optional<size_t> dtls_maximum_hello_verify_requests() const override;
 
       std::optional<std::chrono::seconds> dtls_cookie_lifetime() const override;
+
+      size_t dtls_maximum_queued_acknowledgements() const override;
+
+      size_t dtls_maximum_deprotection_failures() const override;
 
       std::optional<size_t> max_useless_records() const override;
 

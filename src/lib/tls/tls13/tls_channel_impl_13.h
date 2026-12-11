@@ -80,9 +80,9 @@ class Channel_Impl_13 : public Channel_Impl {
       */
       bool is_closed() const override { return is_closed_for_reading() && is_closed_for_writing(); }
 
-      bool is_closed_for_reading() const override { return !m_can_read; }
+      bool is_closed_for_reading() const override;
 
-      bool is_closed_for_writing() const override { return !m_can_write; }
+      bool is_closed_for_writing() const override;
 
       /**
       * Key material export (RFC 5705)
@@ -99,6 +99,12 @@ class Channel_Impl_13 : public Channel_Impl {
       void renegotiate(bool /* unused */) override {
          throw Invalid_Argument("renegotiation is not allowed in TLS 1.3");
       }
+
+      /**
+       * Terminate the connection (on sending or receiving an error alert) and
+       * clear secrets
+       */
+      void shutdown();
 
       /**
       * Attempt to update the session's traffic key material
@@ -143,6 +149,8 @@ class Channel_Impl_13 : public Channel_Impl {
       Cipher_State* cipher_state() { return m_cipher_state.get(); }
 
    protected:
+      void init();
+
       Cipher_State& setup_cipher_state(std::unique_ptr<Cipher_State> cipher_state);
 
       virtual void process_handshake_msg(Handshake_Message_13 msg) = 0;
@@ -176,12 +184,6 @@ class Channel_Impl_13 : public Channel_Impl {
       void process(const Alert_Record& alert_record);
       void process(const ChangeCipherSpec_Record& ccs_record);
       void process(const ApplicationData_Record& app_data_record);
-
-      /**
-       * Terminate the connection (on sending or receiving an error alert) and
-       * clear secrets
-       */
-      void shutdown();
 
    protected:
 #if defined(BOTAN_HAS_TLS_DOWNGRADE_SUPPORT)
@@ -237,9 +239,6 @@ class Channel_Impl_13 : public Channel_Impl {
       std::shared_ptr<RandomNumberGenerator> m_rng;
       std::shared_ptr<const Policy> m_policy;
       std::shared_ptr<Cipher_State> m_cipher_state;
-
-      bool m_can_read;
-      bool m_can_write;
 };
 }  // namespace Botan::TLS
 

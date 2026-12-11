@@ -4,6 +4,7 @@ allow_tls12 = true
 allow_tls13 = true
 allow_dtls10 = false
 allow_dtls12 = false
+allow_dtls13 = true
 
 ciphers = AES-256/GCM AES-128/GCM AES-256/CCM AES-128/CCM AES-256 AES-128
 signature_hashes = SHA-512 SHA-384 SHA-256
