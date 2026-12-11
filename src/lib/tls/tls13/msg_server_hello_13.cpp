@@ -16,6 +16,7 @@
 #include <botan/tls_exceptn.h>
 #include <botan/tls_extensions_13.h>
 #include <botan/tls_policy.h>
+#include <botan/internal/ct_utils.h>
 #include <botan/internal/loadstor.h>
 #include <botan/internal/stl_util.h>
 #include <botan/internal/tls_messages_internal.h>
@@ -88,7 +89,7 @@ std::variant<Hello_Retry_Request, Server_Hello_13> Server_Hello_13::create(const
                                policy.dtls_server_require_cookie_exchange();
 
    if(hello_retry_request_allowed && (hrr_for_cookie || hrr_for_key_exchange)) {
-      return Hello_Retry_Request(ch, selected_group, policy, credentials_mgr, cb, flavor);
+      return Hello_Retry_Request(ch, selected_group, policy, credentials_mgr, cb, flavor, hrr_for_cookie);
    } else {
       return Server_Hello_13(ch, selected_group, session_mgr, credentials_mgr, rng, cb, policy, flavor);
    }
@@ -406,7 +407,8 @@ Hello_Retry_Request::Hello_Retry_Request(const Client_Hello_13& ch,
                                          const Policy& policy,
                                          Credentials_Manager& credentials_manager,
                                          Callbacks& cb,
-                                         TLS_Flavor flavor) :
+                                         TLS_Flavor flavor,
+                                         bool include_cookie) :
       Server_Hello_13(std::make_unique<Server_Hello_Internal>(
                          flavor.legacy_version(),
                          // RFC 9147 5.
@@ -463,7 +465,7 @@ Hello_Retry_Request::Hello_Retry_Request(const Client_Hello_13& ch,
    //    cookie technique used by Photuris and IKE. [...] DTLS 1.3 reuses the
    //    HelloRetryRequest message and conveys the cookie to the client via an
    //    extension.
-   if(flavor.is_datagram() && policy.dtls_server_require_cookie_exchange()) {
+   if(include_cookie) {
       const std::string client_identity = cb.tls_peer_network_identity();
       if(client_identity.empty()) {
          // RFC 9147 Section 11
@@ -479,10 +481,10 @@ Hello_Retry_Request::Hello_Retry_Request(const Client_Hello_13& ch,
             "Since Botan 3.13 DTLS server requires tls_peer_network_identity() return a non-empty value");
       }
 
-      m_data->extensions().add(new Cookie(calculate_cookie(ch.cookie_input_data(),
-                                                           client_identity,
-                                                           credentials_manager.dtls_cookie_secret(),
-                                                           cb.tls_current_timestamp())));
+      auto cookie_input_bits = ch.cookie_input_data();
+      m_data->extensions().add(new Cookie(calculate_cookie(
+         cookie_input_bits, client_identity, credentials_manager.dtls_cookie_secret(), cb.tls_current_timestamp())));
+      m_dtls_cookie_input_bits = std::move(cookie_input_bits);
    }
 
    // NOLINTEND(*-owning-memory)
@@ -495,6 +497,54 @@ Hello_Retry_Request::Hello_Retry_Request(const Client_Hello_13& ch,
       throw TLS_Exception(
          Alert::InternalError,
          "Application tls_modify_extensions callback removed Key_Share or Cookie from the HelloRetryRequest");
+   }
+}
+
+void Hello_Retry_Request::validate_client_hello_cookie(const Client_Hello_13& ch,
+                                                       const Policy& policy,
+                                                       Credentials_Manager& credentials_manager,
+                                                       Callbacks& cb) const {
+   const auto* ch_cookie = ch.extensions().get<Cookie>();
+   const auto* hrr_cookie = extensions().get<Cookie>();
+
+   // RFC 9846 4.2.2
+   //    ... Including a "cookie" extension if one was provided in the
+   //    HelloRetryRequest.
+   if(hrr_cookie == nullptr && ch_cookie != nullptr) {
+      throw TLS_Exception(Alert::IllegalParameter,
+                          "Received a Cookie in a second ClientHello, but we did not send one in HelloRetryRequest");
+   }
+
+   // RFC 9846 4.3.2
+   //    When sending the new ClientHello, the client MUST copy the contents
+   //    of the extension received in the HelloRetryRequest into a "cookie"
+   //    extension in the new ClientHello.
+   if(hrr_cookie != nullptr) {
+      if(ch_cookie == nullptr) {
+         throw TLS_Exception(Alert::IllegalParameter,
+                             "Received a second ClientHello without a Cookie, but we sent one in HelloRetryRequest");
+      }
+
+      if(!CT::is_equal<uint8_t>(hrr_cookie->get_cookie(), ch_cookie->get_cookie()).as_bool()) {
+         throw TLS_Exception(Alert::IllegalParameter,
+                             "The second ClientHello did not contain the matching cookie from HelloRetryRequest");
+      }
+
+      BOTAN_ASSERT_IMPLICATION(
+         selected_version().is_datagram_protocol() && policy.dtls_server_require_cookie_exchange(),
+         m_dtls_cookie_input_bits.has_value(),
+         "DTLS HelloRetryRequest must have captured ClientHello1 cookie input bits");
+
+      if(m_dtls_cookie_input_bits.has_value()) {
+         if(!verify_dtls_cookie(ch_cookie->get_cookie(),
+                                *m_dtls_cookie_input_bits,
+                                cb.tls_peer_network_identity(),
+                                credentials_manager.dtls_cookie_secret(),
+                                cb.tls_current_timestamp(),
+                                policy.dtls_cookie_lifetime())) {
+            throw TLS_Exception(Alert::IllegalParameter, "The second ClientHello did not contain a valid cookie");
+         }
+      }
    }
 }
 

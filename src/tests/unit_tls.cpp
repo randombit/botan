@@ -11,7 +11,9 @@
 */
 
 #include "tests.h"
+#include <algorithm>
 #include <chrono>
+#include <deque>
 #include <memory>
 #include <vector>
 
@@ -148,9 +150,9 @@ class Credentials_Manager_Test final : public Botan::Credentials_Manager {
          return Botan::hex_decode_locked("AABBCCDDEEFF012345678012345678");
       }
 
-      Botan::secure_vector<uint8_t> dtls_cookie_secret() override {
-         return Botan::hex_decode_locked("4AEA5EAD279CADEB537A594DA0E9DE3A");
-      }
+      Botan::secure_vector<uint8_t> dtls_cookie_secret() override { return m_dtls_cookie_secret; }
+
+      void set_dtls_cookie_secret(Botan::secure_vector<uint8_t> secret) { m_dtls_cookie_secret = std::move(secret); }
 
       std::vector<Botan::TLS::ExternalPSK> find_preshared_keys(
          std::string_view host,
@@ -202,6 +204,7 @@ class Credentials_Manager_Test final : public Botan::Credentials_Manager {
       std::vector<Botan::X509_DN> m_acceptable_cas;
       std::vector<std::string> m_last_client_cert_key_types;
       size_t m_last_client_cert_sig_scheme_count = 0;
+      Botan::secure_vector<uint8_t> m_dtls_cookie_secret = Botan::hex_decode_locked("4AEA5EAD279CADEB537A594DA0E9DE3A");
 };
 
 std::shared_ptr<Credentials_Manager_Test> create_creds(Botan::RandomNumberGenerator& rng,
@@ -2954,6 +2957,168 @@ class TLS_Unit_Tests final : public Test {
       }
    #endif
 
+   #if defined(BOTAN_HAS_DTLS_13)
+      void test_dtls13_cookie_lifetime(std::vector<Test::Result>& results,
+                                       const std::shared_ptr<Credentials_Manager_Test>& creds,
+                                       const std::shared_ptr<Botan::RandomNumberGenerator>& rng) {
+         class DTLS13_Cookie_Callbacks final : public Botan::TLS::Callbacks {
+            public:
+               explicit DTLS13_Cookie_Callbacks(std::deque<std::vector<uint8_t>>& outbox) :
+                     m_outbox(outbox), m_wall_clock(std::chrono::system_clock::now()) {}
+
+               void tls_emit_data(std::span<const uint8_t> data) override {
+                  m_outbox.emplace_back(data.begin(), data.end());
+               }
+
+               void tls_record_received(uint64_t /*seq*/, std::span<const uint8_t> data) override {
+                  m_received.insert(m_received.end(), data.begin(), data.end());
+               }
+
+               void tls_alert(Botan::TLS::Alert alert) override { m_alerts.push_back(alert); }
+
+               void tls_inspect_handshake_msg(const Botan::TLS::Handshake_Message& msg) override {
+                  if(msg.type() == Botan::TLS::Handshake_Type::HelloRetryRequest) {
+                     ++m_hrr_count;
+                  }
+               }
+
+               std::string tls_peer_network_identity() override { return "test-peer"; }
+
+               std::chrono::system_clock::time_point tls_current_timestamp() override { return m_wall_clock; }
+
+               void advance_wall_clock(std::chrono::seconds delta) { m_wall_clock += delta; }
+
+               const std::vector<uint8_t>& received() const { return m_received; }
+
+               const std::vector<Botan::TLS::Alert>& alerts() const { return m_alerts; }
+
+               size_t hrr_count() const { return m_hrr_count; }
+
+            private:
+               std::deque<std::vector<uint8_t>>& m_outbox;
+               std::chrono::system_clock::time_point m_wall_clock;
+               std::vector<uint8_t> m_received;
+               std::vector<Botan::TLS::Alert> m_alerts;
+               size_t m_hrr_count = 0;
+         };
+
+         using std::chrono::seconds;
+         const seconds default_lifetime = Botan::TLS::Policy().dtls_cookie_lifetime().value();
+
+         const auto deliver_all = [](std::deque<std::vector<uint8_t>>& queue, Botan::TLS::Channel& peer) {
+            while(!queue.empty()) {
+               auto datagram = std::move(queue.front());
+               queue.pop_front();
+               peer.received_data(datagram);
+            }
+         };
+
+         const std::array<Botan::TLS::Protocol_Version, 1> dtls13 = {Botan::TLS::Protocol_Version::DTLS_V13};
+         const auto saved_cookie_secret = creds->dtls_cookie_secret();
+
+         const auto run_case = [&](const char* name, bool cookies_expire, bool expect_abort, auto&& before_retry) {
+            Test::Result result(name);
+            result.test_u64_eq("default cookie lifetime", default_lifetime.count(), 60);
+
+            std::deque<std::vector<uint8_t>> c2s;
+            std::deque<std::vector<uint8_t>> s2c;
+            const auto client_cb = std::make_shared<DTLS13_Cookie_Callbacks>(c2s);
+            const auto server_cb = std::make_shared<DTLS13_Cookie_Callbacks>(s2c);
+            const auto client_policy = std::make_shared<Test_Policy>();
+            const auto server_policy = std::make_shared<Test_Policy>();
+            set_allowed_versions(client_policy, dtls13);
+            set_allowed_versions(server_policy, dtls13);
+            if(!cookies_expire) {
+               server_policy->set("dtls_cookie_lifetime", "none");
+            }
+            const auto session_manager = std::make_shared<Botan::TLS::Session_Manager_Noop>();
+
+            Botan::TLS::Server server(server_cb, session_manager, creds, server_policy, rng, true);
+            Botan::TLS::Client client(client_cb,
+                                      session_manager,
+                                      creds,
+                                      client_policy,
+                                      rng,
+                                      Botan::TLS::Server_Information("server.example.com"),
+                                      Botan::TLS::Version_Code::DTLS_V13);
+
+            try {
+               // Flight 1: ClientHello1 -> Server responds with HelloRetryRequest carrying cookie
+               result.require("client emitted initial ClientHello", !c2s.empty());
+               deliver_all(c2s, server);
+
+               // Flight 2: HelloRetryRequest -> Client responds with ClientHello2 carrying echoed cookie
+               result.require("server emitted HelloRetryRequest", !s2c.empty());
+               deliver_all(s2c, client);
+               result.require("client saw HelloRetryRequest", client_cb->hrr_count() == 1);
+               result.require("client emitted retried ClientHello", !c2s.empty());
+
+               // Apply the time skew or secret rotation before ClientHello2 arrives at the server
+               before_retry(*server_cb);
+
+               if(expect_abort) {
+                  try {
+                     deliver_all(c2s, server);
+                     result.test_failure("server accepted stale DTLS 1.3 cookie");
+                  } catch(const Botan::TLS::TLS_Exception& e) {
+                     result.test_is_true("server aborted with illegal_parameter",
+                                         e.type() == Botan::TLS::AlertType::IllegalParameter);
+                  }
+
+                  result.test_is_false("server did not become active", server.is_active());
+                  result.test_is_true("server closed the connection", server.is_closed());
+                  result.test_is_false("server emitted an alert", s2c.empty());
+
+                  if(!s2c.empty()) {
+                     deliver_all(s2c, client);
+                  }
+
+                  result.test_sz_eq("client did not receive a second HelloRetryRequest", client_cb->hrr_count(), 1);
+                  result.test_is_false("client did not become active", client.is_active());
+                  result.test_is_true(
+                     "client received fatal illegal_parameter alert",
+                     std::any_of(
+                        client_cb->alerts().begin(), client_cb->alerts().end(), [](const Botan::TLS::Alert& a) {
+                           return a.is_fatal() && a.type() == Botan::TLS::AlertType::IllegalParameter;
+                        }));
+               } else {
+                  for(size_t round = 0; round < 16 && (!c2s.empty() || !s2c.empty()); ++round) {
+                     deliver_all(c2s, server);
+                     deliver_all(s2c, client);
+                  }
+
+                  result.test_is_true("client is active", client.is_active());
+                  result.test_is_true("server is active", server.is_active());
+
+                  const std::vector<uint8_t> ping = {'p', 'i', 'n', 'g'};
+                  client.send(ping);
+                  deliver_all(c2s, server);
+                  result.test_bin_eq("server received application data", server_cb->received(), ping);
+               }
+            } catch(const std::exception& e) {
+               result.test_failure("unexpected exception", e.what());
+            }
+
+            creds->set_dtls_cookie_secret(saved_cookie_secret);
+            results.push_back(result);
+         };
+
+         run_case("DTLS 1.3 cookie returned at the end of its lifetime", true, false, [&](auto& server_cb) {
+            server_cb.advance_wall_clock(default_lifetime);
+         });
+         run_case("DTLS 1.3 cookie returned past its lifetime aborts the handshake", true, true, [&](auto& server_cb) {
+            server_cb.advance_wall_clock(default_lifetime + seconds(1));
+         });
+         run_case("DTLS 1.3 cookie returned long after under a policy without cookie expiry",
+                  false,
+                  false,
+                  [&](auto& server_cb) { server_cb.advance_wall_clock(std::chrono::hours(10 * 365 * 24)); });
+         run_case("DTLS 1.3 cookie rejected after cookie secret rotation", true, true, [&](auto& /*server_cb*/) {
+            creds->set_dtls_cookie_secret(Botan::hex_decode_locked("B1C2D3E4F5061728394A5B6C7D8E9F00"));
+         });
+      }
+   #endif
+
    public:
       std::vector<Test::Result> run() override {
          std::vector<Test::Result> results;
@@ -3158,6 +3323,10 @@ class TLS_Unit_Tests final : public Test {
 
    #if defined(BOTAN_HAS_TLS_13)
          test_tls13_automatic_key_updates(results, creds, rng);
+   #endif
+
+   #if defined(BOTAN_HAS_DTLS_13)
+         test_dtls13_cookie_lifetime(results, creds, rng);
    #endif
 
          // Too many consecutive warning alerts close the connection
