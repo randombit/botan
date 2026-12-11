@@ -31,16 +31,12 @@ class P521Rep final {
 
          /*
          * Extract the high part of z (z >> 521)
+         *
+         * This is written as an initializer list instead of a loop, since
+         * GCC vectorizes the loop, and then the 16 byte loads of z stall
+         * since it was just written using 8 byte stores.
          */
-         std::array<W, N> t;  // NOLINT(*-member-init)
-
-         for(size_t i = 0; i != N; ++i) {
-            t[i] = z[(N - 1) + i] >> 9;
-         }
-
-         for(size_t i = 0; i != N - 1; ++i) {
-            t[i] |= z[(N - 1) + i + 1] << (WordInfo<W>::bits - 9);
-         }
+         std::array<W, N> t = high_part(z, std::make_index_sequence<N - 1>{});
 
          // Now t += z & (2**521-1)
          W carry = 0;
@@ -68,11 +64,12 @@ class P521Rep final {
          * Also must detect/handle x == P
          */
          const W is_eq_p521 = [&]() {
-            W sum = WordInfo<W>::max;
-            for(size_t i = 0; i != N - 1; ++i) {
-               sum &= t[i];
-            }
-            sum &= (CLEARED_TOP_BITS | t[N - 1]);
+            /*
+            * As with the shift above this is a single expression instead of
+            * a loop, since GCC vectorizes the loop, and t was just written
+            * one word at a time.
+            */
+            const W sum = and_of_low_words(t, std::make_index_sequence<N - 1>{}) & (CLEARED_TOP_BITS | t[N - 1]);
 
             return CT::Mask<W>::is_zero(sum ^ WordInfo<W>::max).value();
          }();
@@ -93,6 +90,22 @@ class P521Rep final {
       constexpr static std::array<W, N> wide_to_rep(const std::array<W, 2 * N>& x) { return redc(x); }
 
       constexpr static std::array<W, N> from_rep(const std::array<W, N>& z) { return z; }
+
+   private:
+      /// Return the AND of all of the words of t except the last
+      template <size_t... I>
+      constexpr static W and_of_low_words(const std::array<W, N>& t, std::index_sequence<I...> /*unused*/) {
+         return (t[I] & ...);
+      }
+
+      /// Return z >> 521
+      template <size_t... I>
+      constexpr static std::array<W, N> high_part(const std::array<W, 2 * N>& z, std::index_sequence<I...> /*unused*/) {
+         return {
+            ((z[(N - 1) + I] >> 9) | (z[N + I] << (WordInfo<W>::bits - 9)))...,
+            z[2 * N - 2] >> 9,
+         };
+      }
 };
 
 // clang-format off

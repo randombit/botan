@@ -254,7 +254,7 @@ class IntMod final {
          }
 
          std::array<W, N> r;  // NOLINT(*-member-init)
-         bigint_monty_maybe_sub<N>(r.data(), carry, t.data(), P.data());
+         bigint_monty_maybe_sub_wordwise<N>(r.data(), carry, t.data(), P.data());
          return Self(r);
       }
 
@@ -306,11 +306,17 @@ class IntMod final {
 
       /// Return (*this) multiplied by 2
       constexpr BOTAN_FORCE_INLINE Self mul2() const {
-         std::array<W, N> t = value();
-         const W carry = shift_left<1>(t);
+         std::array<W, N> t;  // NOLINT(*-member-init)
+
+         // Computed as x + x since GCC vectorizes a one bit left shift, and
+         // the 16 byte loads of the input then prevent store forwarding
+         W carry = 0;
+         for(size_t i = 0; i != N; ++i) {
+            t[i] = word_add(m_val[i], m_val[i], &carry);
+         }
 
          std::array<W, N> r;  // NOLINT(*-member-init)
-         bigint_monty_maybe_sub<N>(r.data(), carry, t.data(), P.data());
+         bigint_monty_maybe_sub_wordwise<N>(r.data(), carry, t.data(), P.data());
          return Self(r);
       }
 
@@ -329,7 +335,7 @@ class IntMod final {
       friend constexpr BOTAN_FORCE_INLINE Self operator*(const Self& a, const Self& b) {
          std::array<W, 2 * N> z;  // NOLINT(*-member-init)
          comba_mul<N>(z.data(), a.data(), b.data());
-         return Self(Rep::redc(z));
+         return Self(Reduce{}, z);
       }
 
       /**
@@ -409,7 +415,7 @@ class IntMod final {
       constexpr BOTAN_FORCE_INLINE Self square() const {
          std::array<W, 2 * N> z;  // NOLINT(*-member-init)
          comba_sqr<N>(z.data(), this->data());
-         return Self(Rep::redc(z));
+         return Self(Reduce{}, z);
       }
 
       /**
@@ -420,11 +426,26 @@ class IntMod final {
       * (Alternate view, returns this raised to the 2^nth power)
       */
       constexpr void square_n(size_t n) {
-         std::array<W, 2 * N> z;  // NOLINT(*-member-init)
-         for(size_t i = 0; i != n; ++i) {
-            comba_sqr<N>(z.data(), this->data());
-            m_val = Rep::redc(z);
+         // Conditional ok: n is public
+         if(n == 0) {
+            return;
          }
+
+         /*
+         * The intermediate values are each a new variable, rather than
+         * assigning to m_val each time, since if redc is not inlined then the
+         * assignment is a copy out of the returned temporary, which the
+         * compiler implements using 16 byte loads of a value that was just
+         * written using 8 byte stores. This prevents store forwarding and
+         * costs about 20 cycles for each squaring.
+         */
+         std::array<W, 2 * N> z;  // NOLINT(*-member-init)
+         comba_sqr<N>(z.data(), this->data());
+         for(size_t i = 1; i != n; ++i) {
+            const std::array<W, N> t = Rep::redc(z);
+            comba_sqr<N>(z.data(), t.data());
+         }
+         m_val = Rep::redc(z);
       }
 
       /**
@@ -888,6 +909,19 @@ class IntMod final {
 #else
       explicit constexpr IntMod(std::array<W, N> v) : m_val(v) {}
 #endif
+
+      /**
+      * Construct by reducing a double width product
+      *
+      * Here the result of the reduction initializes m_val directly. Using
+      * the constructors above instead would copy it out of the temporary that
+      * redc returned, and unless redc was inlined, compilers perform that copy
+      * using 16 byte loads of a value that was just written using 8 byte
+      * stores, which stalls.
+      */
+      struct Reduce {};
+
+      constexpr BOTAN_FORCE_INLINE IntMod(Reduce /*tag*/, const std::array<W, 2 * N>& z) : m_val(Rep::redc(z)) {}
 
       std::array<W, N> m_val;
 };
