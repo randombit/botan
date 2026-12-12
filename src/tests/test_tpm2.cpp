@@ -265,7 +265,7 @@ std::vector<Test::Result> test_tpm2_context() {
                }),
 
    #if defined(BOTAN_HAS_TPM2_RSA_ADAPTER)
-         // TODO: Since SRK is always RSA in start_tpm2_simulator.sh, the test always requires the RSA adapter?
+         // TODO: Since SRK is always RSA in start_tpm2_simulator.py, the test always requires the RSA adapter?
          CHECK("Fetch Storage Root Key RSA", [&](Test::Result& result) {
             auto srk = ctx->storage_root_key({}, {});
             result.require("SRK is not null", srk != nullptr);

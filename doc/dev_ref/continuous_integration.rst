@@ -80,10 +80,14 @@ for various architectures (currently including ARM and PPC64), MinGW build,
 and a build that produces the coverage report.
 
 The Github Actions configuration is in ``.github/workflows/ci.yml`` which
-executes platform dependent setup scripts ``src/scripts/ci/setup_gh_actions.sh``
-or ``src/scripts/ci/setup_gh_actions.ps1`` and ``.../setup_gh_actions_after_vcvars.ps1``
-to install needed packages and detect certain platform specifics like compiler
-cache locations.
+executes the setup script ``src/scripts/ci/setup_gh_actions.py`` to install needed
+packages and detect certain platform specifics like compiler cache locations. To
+see what the setup for a particular job would do, without changing anything, run
+it with ``--dry-run``, for example:
+
+.. code-block:: bash
+
+   python3 src/scripts/ci/setup_gh_actions.py tools shared --dry-run --os=macos --cpu=arm64
 
 Then ``src/scripts/ci_build.py`` is invoked to steer the actual build and test
 runs.

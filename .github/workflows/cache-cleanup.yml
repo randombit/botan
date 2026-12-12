@@ -18,6 +18,7 @@ jobs:
   cleanup:
     name: Delete caches for closed PR
     runs-on: ubuntu-26.04
+    timeout-minutes: 10
     permissions:
       # Required for `gh cache delete`
       actions: write

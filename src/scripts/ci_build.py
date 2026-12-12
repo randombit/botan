@@ -468,7 +468,7 @@ def determine_flags(target, target_os, target_cpu, target_cc, cc_bin, ccache,
 
         def add_boost_support(target, target_os):
             # TODO(Botan4) remove this
-            # setup_gh_actions.sh does not install Boost on x86-64 macOS
+            # setup_gh_actions.py does not install Boost on x86-64 macOS
             if target_os == 'osx' and 'BOOST_INCLUDEDIR' not in os.environ:
                 return False
 
@@ -488,7 +488,7 @@ def determine_flags(target, target_os, target_cpu, target_cc, cc_bin, ccache,
 
             if 'BOOST_INCLUDEDIR' in os.environ:
                 # ./configure.py needs boost's location on some platforms
-                # BOOST_INCLUDEDIR is set by the setup_gh_actions.* script
+                # BOOST_INCLUDEDIR is set by setup_gh_actions.py
                 flags += ['--with-external-includedir', os.environ.get('BOOST_INCLUDEDIR')]
 
             if target_os == 'mingw':

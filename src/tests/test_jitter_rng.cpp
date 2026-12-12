@@ -57,7 +57,7 @@ std::vector<Test::Result> test_jitter_rng() {
 
       CHECK("Jitter_RNG NTG.1",
             [](Test::Result& result) {
-               const auto ntg1 = Botan::Jitter_RNG::Mode::NTG1;
+               constexpr auto ntg1 = Botan::Jitter_RNG::Mode::NTG1;
 
                if(Botan::Jitter_RNG::ntg1_supported()) {
                   try {
@@ -72,13 +72,13 @@ std::vector<Test::Result> test_jitter_rng() {
                   }
                } else {
                   result.test_throws<Botan::Not_Implemented>("NTG.1 is rejected if unsupported by jitterentropy",
-                                                             [ntg1]() { Botan::Jitter_RNG rng(ntg1); });
+                                                             []() { const Botan::Jitter_RNG rng(ntg1); });
                }
             }),
 
       CHECK("JitterRNG as entropy source",
             [](Test::Result& result) {
-               for(std::string_view mode : {"jitter_rng", "jitter_rng_fips", "jitter_rng_ntg1"}) {
+               for(const std::string_view mode : {"jitter_rng", "jitter_rng_fips", "jitter_rng_ntg1"}) {
                   try {
                      Botan::Entropy_Sources entropy_sources;
                      entropy_sources.add_source(Botan::Entropy_Source::create(mode));
