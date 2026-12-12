@@ -49,11 +49,12 @@ class MDx_MB_Engine final : public Hash_Engine {
             m_provider(provider),
             m_output_length(output_length),
             m_lanes(lanes),
-            m_block_bytes(block_bytes),
-            m_ctr_bytes(ctr_bytes),
             m_prefix_full_bytes(common_prefix.size() - common_prefix.size() % block_bytes),
             m_compress(compress),
             m_extract(extract),
+            // The part of the prefix not covered by the midstate is hashed
+            // along with the inputs
+            m_plan(block_bytes, 1 + ctr_bytes, Hash_Engine::common_prefix().subspan(m_prefix_full_bytes)),
             m_initial_states(8 * lanes * sizeof(W)),
             m_states(8 * lanes * sizeof(W)),
             m_digests(8 * lanes * sizeof(W)),
@@ -87,24 +88,25 @@ class MDx_MB_Engine final : public Hash_Engine {
             return;
          }
 
-         // The part of the prefix not covered by the midstate is hashed
-         // along with the inputs
-         const auto rem = common_prefix().subspan(m_prefix_full_bytes);
-         Hash_Engine_Block_Plan plan(m_block_bytes, 1 + m_ctr_bytes, rem, inputs1, inputs2);
+         auto& plan = m_plan;
 
-         // The padding is a 0x80 byte following the message, then the
-         // message length in bits ending the last block. Only the low 8
-         // bytes of the length are written; any high bytes stay zero.
-         const uint64_t total_bits = 8 * (static_cast<uint64_t>(m_prefix_full_bytes) + plan.stream_len());
-         plan.init_scratch(m_scratch, m_lanes, 0x80, store_be(total_bits));
+         if(plan.set_inputs(inputs1, inputs2)) {
+            // The padding is a 0x80 byte following the message, then the
+            // message length in bits ending the last block. Only the low 8
+            // bytes of the length are written; any high bytes stay zero.
+            const uint64_t total_bits = 8 * (static_cast<uint64_t>(m_prefix_full_bytes) + plan.stream_len());
+            plan.init_scratch(m_scratch, m_lanes, 0x80, store_be(total_bits));
+         }
+
+         // Locals, since stores to the outputs could otherwise alias the members
+         const size_t output_length = m_output_length;
+         const uint8_t* digests = m_digests.data();
 
          for(size_t base = 0; base < count; base += m_lanes) {
             // Excess lanes of the last batch just recompute the final message
             const auto lane_idx = [&](size_t l) { return std::min(base + l, count - 1); };
 
-            for(size_t l = 0; l != m_lanes; ++l) {
-               plan.fill_scratch(l, lane_idx(l));
-            }
+            plan.fill_scratch(m_lanes, base);
 
             copy_mem(m_states, m_initial_states);
 
@@ -120,7 +122,7 @@ class MDx_MB_Engine final : public Hash_Engine {
 
             const size_t used_lanes = std::min(m_lanes, count - base);
             for(size_t l = 0; l != used_lanes; ++l) {
-               copy_short(outputs[base + l].data(), &m_digests[l * DIGEST_BYTES], m_output_length);
+               copy_short(outputs[base + l].data(), &digests[l * DIGEST_BYTES], output_length);
             }
          }
       }
@@ -132,11 +134,10 @@ class MDx_MB_Engine final : public Hash_Engine {
       std::string m_provider;
       size_t m_output_length;
       size_t m_lanes;
-      size_t m_block_bytes;
-      size_t m_ctr_bytes;
       size_t m_prefix_full_bytes;
       compress_fn m_compress;
       extract_fn m_extract;
+      Hash_Engine_Block_Plan m_plan;
       secure_vector<uint8_t> m_initial_states;
       secure_vector<uint8_t> m_states;
       secure_vector<uint8_t> m_digests;

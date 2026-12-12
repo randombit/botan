@@ -11,6 +11,7 @@
 #include <botan/internal/sp_fors.h>
 
 #include <botan/assert.h>
+#include <botan/mem_ops.h>
 #include <botan/sp_parameters.h>
 
 #include <botan/internal/buffer_slicer.h>
@@ -159,35 +160,79 @@ SphincsTreeNode fors_public_key_from_signature(const SphincsHashedMessage& hashe
    const auto fors_pk_addr =
       Sphincs_Address::as_keypair_from(address).set_type(Sphincs_Address::ForsTreeRootsCompression);
 
-   BufferSlicer s(signature);
-   std::vector<uint8_t> roots_buffer(params.k() * params.n());
-   BufferStuffer roots(roots_buffer);
+   const size_t n = params.n();
+   const size_t k = params.k();
+   const uint32_t a = params.a();
 
-   // For each of the k FORS subtrees: Reconstruct the subtree's root node by using the
-   // leaf and the authentication path offered in the FORS signature.
-   BOTAN_ASSERT_NOMSG(indices.size() == params.k());
-   for(uint32_t i = 0; i < params.k(); ++i) {
-      const uint32_t idx_offset = i * (1 << params.a());
+   // For each tree the signature holds the secret leaf then the authentication path
+   const std::span<const uint8_t> sig = signature.get();
+   const size_t tree_sig_bytes = n * (1 + a);
+   BOTAN_ASSERT_NOMSG(indices.size() == k && sig.size() == k * tree_sig_bytes);
 
-      // Compute the FORS leaf by using the secret leaf contained in the signature
-      fors_tree_addr.set_tree_height(TreeLayerIndex(0)).set_tree_index(indices[i] + idx_offset);
-      const auto fors_leaf_secret = s.take<ForsLeafSecret>(params.n());
-      const auto auth_path = s.take<SphincsAuthenticationPath>(params.n() * params.a());
-      const auto leaf = hashes.T<SphincsTreeNode>(fors_tree_addr, fors_leaf_secret);
+   // The node reached so far in each tree, which ends as its root
+   std::vector<uint8_t> roots_buffer(k * n);
 
-      // Reconstruct the subtree's root using the authentication path
-      compute_root(roots.next<SphincsTreeNode>(params.n()),
-                   params,
-                   hashes,
-                   leaf,
-                   indices[i],
-                   idx_offset,
-                   auth_path,
-                   params.a(),
-                   fors_tree_addr);
+   if(hashes.T_batch_lanes(2 * n) == 1) {
+      // Nothing is hashed side by side, so take the trees one at a time
+      BufferSlicer s(signature);
+      BufferStuffer roots(roots_buffer);
+
+      // For each of the k FORS subtrees: Reconstruct the subtree's root node by using the
+      // leaf and the authentication path offered in the FORS signature.
+      for(uint32_t i = 0; i < k; ++i) {
+         const uint32_t idx_offset = i * (1 << a);
+
+         // Compute the FORS leaf by using the secret leaf contained in the signature
+         fors_tree_addr.set_tree_height(TreeLayerIndex(0)).set_tree_index(indices[i] + idx_offset);
+         const auto fors_leaf_secret = s.take<ForsLeafSecret>(n);
+         const auto auth_path = s.take<SphincsAuthenticationPath>(n * a);
+         const auto leaf = hashes.T<SphincsTreeNode>(fors_tree_addr, fors_leaf_secret);
+
+         // Reconstruct the subtree's root using the authentication path
+         compute_root(
+            roots.next<SphincsTreeNode>(n), params, hashes, leaf, indices[i], idx_offset, auth_path, a, fors_tree_addr);
+      }
+
+      BOTAN_ASSERT_NOMSG(roots.full());
+   } else {
+      // Each tree's node and its sibling, in the order they are hashed
+      std::vector<uint8_t> pairs(k * 2 * n);
+
+      std::vector<Sphincs_Address> addrs(k, fors_tree_addr);
+      std::vector<std::span<uint8_t>> nodes(k);
+      std::vector<std::span<const uint8_t>> ins(k);
+
+      // Compute the FORS leaves by using the secret leaves contained in the signature
+      for(size_t i = 0; i != k; ++i) {
+         const uint32_t idx_offset = static_cast<uint32_t>(i) << a;
+         addrs[i].set_tree_height(TreeLayerIndex(0)).set_tree_index(indices[i] + idx_offset);
+         nodes[i] = std::span(roots_buffer).subspan(i * n, n);
+         ins[i] = sig.subspan(i * tree_sig_bytes, n);
+      }
+
+      hashes.T_batch(nodes, addrs, ins);
+
+      // Reconstruct the root of every subtree using the authentication paths,
+      // one level of all the trees at a time
+      for(uint32_t h = 0; h != a; ++h) {
+         for(size_t i = 0; i != k; ++i) {
+            const uint32_t idx = indices[i].get() >> h;
+            const uint32_t idx_offset = static_cast<uint32_t>(i) << (a - h - 1);
+
+            // If the current node is a right node in the tree (i.e. its index
+            // is uneven) the hash function inputs must be swapped.
+            const size_t is_right = idx & 1;
+            const auto pair = std::span(pairs).subspan(i * 2 * n, 2 * n);
+            copy_mem(pair.subspan(is_right * n, n), nodes[i]);
+            copy_mem(pair.subspan((1 - is_right) * n, n), sig.subspan(i * tree_sig_bytes + (1 + h) * n, n));
+
+            addrs[i].set_tree_height(TreeLayerIndex(h + 1)).set_tree_index(TreeNodeIndex((idx >> 1) + idx_offset));
+            ins[i] = pair;
+         }
+
+         hashes.T_batch(nodes, addrs, ins);
+      }
    }
-
-   BOTAN_ASSERT_NOMSG(roots.full());
 
    // Reconstruct the public key the signature creates with the hash of the concatenation of all roots
    // Only if the signature is valid, the pk is the correct FORS pk.

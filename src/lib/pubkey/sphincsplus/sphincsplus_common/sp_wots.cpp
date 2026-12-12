@@ -9,8 +9,10 @@
 #include <botan/internal/sp_wots.h>
 
 #include <botan/mem_ops.h>
+#include <botan/internal/hash_chain_rounds.h>
 #include <botan/internal/loadstor.h>
 #include <botan/internal/sp_hash.h>
+#include <algorithm>
 
 namespace Botan {
 namespace {
@@ -92,36 +94,51 @@ WotsPublicKey wots_public_key_from_signature(const SphincsTreeNode& hashed_messa
    std::copy(signature.begin(), signature.end(), pk_buffer.begin());
    const std::span<uint8_t> pk_bytes(pk_buffer.get());
 
-   std::vector<Sphincs_Address> chain_addrs(len, address);
-   for(size_t i = 0; i != len; ++i) {
-      chain_addrs[i].set_chain_address(WotsChainIndex(static_cast<uint32_t>(i)));
-   }
+   const size_t lanes = hashes.T_batch_lanes(n);
 
-   std::vector<Sphincs_Address> addrs;
-   std::vector<std::span<uint8_t>> outs;
-   std::vector<std::span<const uint8_t>> ins;
-   addrs.reserve(len);
-   outs.reserve(len);
-   ins.reserve(len);
-
-   // Walk the chains in lock-step; chain i joins in once the step counter
-   // reaches its position in the signature
-   for(WotsHashIndex k(0); k < params.w() - 1; k++) {
-      addrs.clear();
-      outs.clear();
-      ins.clear();
-
+   if(lanes == 1) {
+      // Nothing is hashed side by side, so walk each chain on its own
+      Sphincs_Address chain_address = address;
       for(size_t i = 0; i != len; ++i) {
-         if(lengths[i] <= k) {
-            chain_addrs[i].set_hash_address(k);
-            addrs.push_back(chain_addrs[i]);
-            const auto node = pk_bytes.subspan(i * n, n);
-            outs.push_back(node);
-            ins.push_back(node);
+         chain_address.set_chain_address(WotsChainIndex(static_cast<uint32_t>(i)));
+         const auto node = pk_bytes.subspan(i * n, n);
+         for(WotsHashIndex k = lengths[i]; k < params.w() - 1; k++) {
+            chain_address.set_hash_address(k);
+            hashes.T(node, chain_address, node);
          }
       }
+      return pk_buffer;
+   }
 
-      hashes.T_batch(outs, addrs, ins);
+   // The hashes each chain still needs to reach the top
+   std::vector<uint32_t> steps(len);
+   for(size_t i = 0; i != len; ++i) {
+      steps[i] = static_cast<uint32_t>(params.w() - 1) - lengths[i].get();
+   }
+
+   // Each round takes one step of some of the chains, as many as fill the
+   // lanes of the hash engine
+   const Hash_Chain_Rounds schedule(steps, lanes);
+
+   std::vector<WotsHashIndex> next = lengths;
+
+   std::vector<Sphincs_Address> addrs(schedule.width(), address);
+   std::vector<std::span<uint8_t>> outs(schedule.width());
+   std::vector<std::span<const uint8_t>> ins(schedule.width());
+
+   for(size_t r = 0; r != schedule.rounds(); ++r) {
+      const auto chains = schedule.round(r);
+
+      for(size_t c = 0; c != chains.size(); ++c) {
+         const uint32_t i = chains[c];
+         addrs[c].set_chain_address(WotsChainIndex(i)).set_hash_address(next[i]++);
+         const auto node = pk_bytes.subspan(i * n, n);
+         outs[c] = node;
+         ins[c] = node;
+      }
+
+      const size_t count = chains.size();
+      hashes.T_batch(std::span(outs).first(count), std::span(addrs).first(count), std::span(ins).first(count));
    }
 
    return pk_buffer;
