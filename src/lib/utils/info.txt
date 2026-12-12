@@ -52,6 +52,7 @@ rotate.h
 scoped_cleanup.h
 stack_scrubbing.h
 stl_util.h
+thread_local.h
 time_utils.h
 value_barrier.h
 </header:internal>

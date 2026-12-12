@@ -531,6 +531,13 @@ def determine_flags(target, target_os, target_cpu, target_cc, cc_bin, ccache,
     if target in ['coverage', 'sanitizer']:
         test_cmd += ['--run-long-tests']
 
+        if target_os == 'linux':
+            # This disables the use of C++'s thread_local keyword, forcing
+            # the build into a POSIX-based fallback using pthread_setspecific.
+            # We do that to cover the fallback in the test suite, not for any
+            # technical necessity.
+            flags += ['--without-os-features=thread_local']
+
         if target_os == 'windows' and target == 'sanitizer':
             # GitHub Actions worker intermittently ran out of memory when
             # asked to allocate multi-gigabyte buffers under MSVC's ASan.
