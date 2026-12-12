@@ -3246,6 +3246,130 @@ int botan_pk_op_decrypt(
 #define BOTAN_PUBKEY_DER_FORMAT_SIGNATURE 1
 
 /**
+* Opaque type of public key signature generation/verification options
+*/
+typedef struct botan_pk_signature_options_struct* botan_pk_signature_options_t;
+
+/**
+* Create an empty signature options object
+* @param opts the new object will be placed here
+* @return 0 on success, a negative value on failure
+*/
+BOTAN_FFI_EXPORT(3, 15) int botan_pk_signature_options_init(botan_pk_signature_options_t* opts);
+
+/**
+* Frees all resources of the signature options object
+* @param opts the options object to destroy
+* @return 0 if success, error if invalid object handle
+*/
+BOTAN_FFI_EXPORT(3, 15) int botan_pk_signature_options_destroy(botan_pk_signature_options_t opts);
+
+/**
+* View a human-readable representation of the signature options
+* @param opts the options object
+* @param ctx context for the view callback
+* @param view callback receiving the formatted string
+* @return 0 on success, a negative value on failure
+*/
+BOTAN_FFI_EXPORT(3, 15)
+int botan_pk_signature_options_view_string(botan_pk_signature_options_t opts,
+                                           botan_view_ctx ctx,
+                                           botan_view_str_fn view);
+
+/**
+* Specify the hash function to use for signing or verification
+* @param opts the options object
+* @param hash the hash function name, eg "SHA-256"
+* @return 0 on success, a negative value on failure
+*/
+BOTAN_FFI_EXPORT(3, 15)
+int botan_pk_signature_options_set_hash(botan_pk_signature_options_t opts, const char* hash);
+
+/**
+* Specify the padding scheme to use for signing or verification
+* @param opts the options object
+* @param padding the padding scheme name, eg "PSS" or "PKCS1v15"
+* @return 0 on success, a negative value on failure
+*/
+BOTAN_FFI_EXPORT(3, 15)
+int botan_pk_signature_options_set_padding(botan_pk_signature_options_t opts, const char* padding);
+
+/**
+* Request that the library prehash the message before signing or verifying
+* @param opts the options object
+* @param prehash the prehash function name, or NULL to use the algorithm-specific default
+* @return 0 on success, a negative value on failure
+*/
+BOTAN_FFI_EXPORT(3, 15)
+int botan_pk_signature_options_set_prehash(botan_pk_signature_options_t opts, const char* prehash);
+
+/**
+* Specify that the caller has already hashed the message
+* @param opts the options object
+* @param hash the hash function name that was used, or NULL if unspecified
+* @return 0 on success, a negative value on failure
+*/
+BOTAN_FFI_EXPORT(3, 15)
+int botan_pk_signature_options_set_externally_computed_prehash(botan_pk_signature_options_t opts, const char* hash);
+
+/**
+* Specify a binary context string for the signature (eg ML-DSA FIPS 204 context or SM2 user ID)
+* @param opts the options object
+* @param context the context bytes (may be NULL only if context_len is 0)
+* @param context_len length of context in bytes
+* @return 0 on success, a negative value on failure
+*/
+BOTAN_FFI_EXPORT(3, 15)
+int botan_pk_signature_options_set_context(botan_pk_signature_options_t opts,
+                                           const uint8_t context[],
+                                           size_t context_len);
+
+/**
+* Specify the salt size to be used (eg for RSA-PSS)
+* @param opts the options object
+* @param salt_size salt length in bytes
+* @return 0 on success, a negative value on failure
+*/
+BOTAN_FFI_EXPORT(3, 15)
+int botan_pk_signature_options_set_salt_size(botan_pk_signature_options_t opts, size_t salt_size);
+
+/**
+* Request producing a deterministic signature (ignored for verification)
+* @param opts the options object
+* @param deterministic non-zero to request deterministic signing, 0 otherwise
+* @return 0 on success, a negative value on failure
+*/
+BOTAN_FFI_EXPORT(3, 15)
+int botan_pk_signature_options_set_deterministic(botan_pk_signature_options_t opts, int deterministic);
+
+/**
+* Specify producing or expecting a DER encoded signature (eg for ECDSA)
+* @param opts the options object
+* @param der_encoded non-zero to use DER encoding, 0 otherwise
+* @return 0 on success, a negative value on failure
+*/
+BOTAN_FFI_EXPORT(3, 15)
+int botan_pk_signature_options_set_der_encoded(botan_pk_signature_options_t opts, int der_encoded);
+
+/**
+* Specify producing or expecting an explicit trailer field (eg for ISO-9796)
+* @param opts the options object
+* @param explicit_trailer non-zero to use an explicit trailer field, 0 otherwise
+* @return 0 on success, a negative value on failure
+*/
+BOTAN_FFI_EXPORT(3, 15)
+int botan_pk_signature_options_set_explicit_trailer(botan_pk_signature_options_t opts, int explicit_trailer);
+
+/**
+* Specify the provider implementation to use
+* @param opts the options object
+* @param provider the provider name
+* @return 0 on success, a negative value on failure
+*/
+BOTAN_FFI_EXPORT(3, 15)
+int botan_pk_signature_options_set_provider(botan_pk_signature_options_t opts, const char* provider);
+
+/**
 * Opaque type of a signature generation operation
 */
 typedef struct botan_pk_op_sign_struct* botan_pk_op_sign_t;
@@ -3260,6 +3384,22 @@ typedef struct botan_pk_op_sign_struct* botan_pk_op_sign_t;
 */
 BOTAN_FFI_EXPORT(2, 0)
 int botan_pk_op_sign_create(botan_pk_op_sign_t* op, botan_privkey_t key, const char* hash_and_padding, uint32_t flags);
+
+/**
+* Create a signature generation operation using a signature options object
+* @param op the new object will be placed here
+* @param key the private key to sign with
+* @param rng a random number generator used for operation setup and internal blinding
+*            (must not be NULL; shared with the operation so the caller may destroy its
+*            handle after this call)
+* @param opts signature options, or NULL to use default options (not consumed)
+* @return 0 on success, a negative value on failure
+*/
+BOTAN_FFI_EXPORT(3, 15)
+int botan_pk_op_sign_create_with_options(botan_pk_op_sign_t* op,
+                                         botan_privkey_t key,
+                                         botan_rng_t rng,
+                                         botan_pk_signature_options_t opts);
 
 /**
 * Frees all resources of the signature generation operation object
@@ -3318,6 +3458,18 @@ int botan_pk_op_verify_create(botan_pk_op_verify_t* op,
                               botan_pubkey_t key,
                               const char* hash_and_padding,
                               uint32_t flags);
+
+/**
+* Create a signature verification operation using a signature options object
+* @param op the new object will be placed here
+* @param key the public key to verify with
+* @param opts signature options, or NULL to use default options (not consumed)
+* @return 0 on success, a negative value on failure
+*/
+BOTAN_FFI_EXPORT(3, 15)
+int botan_pk_op_verify_create_with_options(botan_pk_op_verify_t* op,
+                                           botan_pubkey_t key,
+                                           botan_pk_signature_options_t opts);
 
 /**
 * Frees all resources of the signature verification operation object

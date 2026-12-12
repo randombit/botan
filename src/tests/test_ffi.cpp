@@ -6271,6 +6271,181 @@ class FFI_SPAKE2P_Test final : public FFI_Test {
       }
 };
 
+class FFI_PK_Signature_Options_Test final : public FFI_Test {
+   public:
+      std::string name() const override { return "FFI PK Signature Options"; }
+
+      void ffi_test(Test::Result& result, botan_rng_t rng) override {
+         // Null pointer and basic lifecycle checks
+         TEST_FFI_RC(BOTAN_FFI_ERROR_NULL_POINTER, botan_pk_signature_options_init, (nullptr));
+         TEST_FFI_OK(botan_pk_signature_options_destroy, (nullptr));
+
+         botan_pk_signature_options_t opts = nullptr;
+         REQUIRE_FFI_OK(botan_pk_signature_options_init, (&opts));
+
+         // Null pointer checks on setters
+         TEST_FFI_RC(BOTAN_FFI_ERROR_NULL_POINTER, botan_pk_signature_options_set_hash, (nullptr, "SHA-256"));
+         TEST_FFI_RC(BOTAN_FFI_ERROR_NULL_POINTER, botan_pk_signature_options_set_hash, (opts, nullptr));
+         TEST_FFI_RC(BOTAN_FFI_ERROR_NULL_POINTER, botan_pk_signature_options_set_padding, (opts, nullptr));
+         TEST_FFI_RC(BOTAN_FFI_ERROR_NULL_POINTER, botan_pk_signature_options_set_provider, (opts, nullptr));
+         TEST_FFI_RC(BOTAN_FFI_ERROR_NULL_POINTER, botan_pk_signature_options_set_context, (opts, nullptr, 4));
+
+         // Verify all setters map onto PK_Signature_Options and state errors propagate
+         TEST_FFI_OK(botan_pk_signature_options_set_hash, (opts, "SHA-256"));
+         TEST_FFI_RC(BOTAN_FFI_ERROR_INVALID_OBJECT_STATE, botan_pk_signature_options_set_hash, (opts, "SHA-384"));
+         TEST_FFI_OK(botan_pk_signature_options_set_padding, (opts, "PSS"));
+         TEST_FFI_OK(botan_pk_signature_options_set_salt_size, (opts, 32));
+         TEST_FFI_OK(botan_pk_signature_options_set_deterministic, (opts, 1));
+         TEST_FFI_OK(botan_pk_signature_options_set_der_encoded, (opts, 1));
+         TEST_FFI_OK(botan_pk_signature_options_set_explicit_trailer, (opts, 1));
+         TEST_FFI_OK(botan_pk_signature_options_set_provider, (opts, "base"));
+         TEST_FFI_OK(botan_pk_signature_options_set_prehash, (opts, nullptr));
+
+         const uint8_t ctx_sample[] = {0x01, 0x00, 0x02};
+         TEST_FFI_OK(botan_pk_signature_options_set_context, (opts, ctx_sample, sizeof(ctx_sample)));
+
+         ViewStringSink str_sink;
+         TEST_FFI_OK(botan_pk_signature_options_view_string, (opts, str_sink.delegate(), str_sink.callback()));
+         const std::string opts_str = str_sink.get();
+         result.test_is_true("options string contains hash", opts_str.find("Hash='SHA-256'") != std::string::npos);
+         result.test_is_true("options string contains padding", opts_str.find("Padding='PSS'") != std::string::npos);
+         result.test_is_true("options string contains provider", opts_str.find("Provider='base'") != std::string::npos);
+         result.test_is_true("options string contains prehash", opts_str.find("Prehash=default") != std::string::npos);
+         result.test_is_true("options string contains context", opts_str.find("Context=010002") != std::string::npos);
+         result.test_is_true("options string contains salt len", opts_str.find("SaltLen=32") != std::string::npos);
+         result.test_is_true("options string contains DER", opts_str.find("DerSignature") != std::string::npos);
+         result.test_is_true("options string contains deterministic",
+                             opts_str.find("Deterministic") != std::string::npos);
+         result.test_is_true("options string contains explicit trailer",
+                             opts_str.find("ExplicitTrailer") != std::string::npos);
+         TEST_FFI_OK(botan_pk_signature_options_destroy, (opts));
+
+         // Verify externally_computed_prehash and empty (nullptr, 0) context
+         botan_pk_signature_options_t ext_opts = nullptr;
+         REQUIRE_FFI_OK(botan_pk_signature_options_init, (&ext_opts));
+         TEST_FFI_OK(botan_pk_signature_options_set_externally_computed_prehash, (ext_opts, "SHA-256"));
+         TEST_FFI_OK(botan_pk_signature_options_set_context, (ext_opts, nullptr, 0));
+         ViewStringSink ext_sink;
+         TEST_FFI_OK(botan_pk_signature_options_view_string, (ext_opts, ext_sink.delegate(), ext_sink.callback()));
+         result.test_is_true("options string contains external prehash",
+                             ext_sink.get().find("ExternalPrehash=SHA-256") != std::string::npos);
+         TEST_FFI_OK(botan_pk_signature_options_destroy, (ext_opts));
+
+         const std::vector<uint8_t> msg = {'m', 'e', 's', 's', 'a', 'g', 'e'};
+
+         auto sign_with = [&](botan_privkey_t priv, botan_pk_signature_options_t sign_opts) -> std::vector<uint8_t> {
+            botan_pk_op_sign_t signer = nullptr;
+            std::vector<uint8_t> sig;
+            if(TEST_FFI_OK(botan_pk_op_sign_create_with_options, (&signer, priv, rng, sign_opts))) {
+               size_t sig_len = 0;
+               TEST_FFI_OK(botan_pk_op_sign_output_length, (signer, &sig_len));
+               TEST_FFI_OK(botan_pk_op_sign_update, (signer, msg.data(), msg.size()));
+               sig.resize(sig_len);
+               TEST_FFI_OK(botan_pk_op_sign_finish, (signer, rng, sig.data(), &sig_len));
+               sig.resize(sig_len);
+               TEST_FFI_OK(botan_pk_op_sign_destroy, (signer));
+            }
+            return sig;
+         };
+
+         auto verify_with =
+            [&](botan_pubkey_t pub, botan_pk_signature_options_t verify_opts, const std::vector<uint8_t>& sig) -> int {
+            botan_pk_op_verify_t verifier = nullptr;
+            int rc = botan_pk_op_verify_create_with_options(&verifier, pub, verify_opts);
+            if(rc != BOTAN_FFI_SUCCESS) {
+               return rc;
+            }
+            TEST_FFI_OK(botan_pk_op_verify_update, (verifier, msg.data(), msg.size()));
+            rc = botan_pk_op_verify_finish(verifier, sig.data(), sig.size());
+            TEST_FFI_OK(botan_pk_op_verify_destroy, (verifier));
+            return rc;
+         };
+
+         // End-to-end sign/verify with options (NULL defaults, context option,
+         // mandatory RNG check, and error code mapping for unsupported options)
+         botan_privkey_t mldsa_priv = nullptr;
+         if(TEST_FFI_INIT(botan_privkey_create, (&mldsa_priv, "ML-DSA", "ML-DSA-4x4", rng))) {
+            botan_pubkey_t mldsa_pub = nullptr;
+            REQUIRE_FFI_OK(botan_privkey_export_pubkey, (&mldsa_pub, mldsa_priv));
+
+            botan_pk_op_sign_t bad_signer = nullptr;
+            TEST_FFI_RC(
+               BOTAN_FFI_ERROR_NULL_POINTER, botan_pk_op_sign_create_with_options, (nullptr, mldsa_priv, rng, nullptr));
+            TEST_FFI_RC(BOTAN_FFI_ERROR_NULL_POINTER,
+                        botan_pk_op_sign_create_with_options,
+                        (&bad_signer, mldsa_priv, nullptr, nullptr));
+            TEST_FFI_RC(
+               BOTAN_FFI_ERROR_NULL_POINTER, botan_pk_op_verify_create_with_options, (nullptr, mldsa_pub, nullptr));
+
+            // NULL opts maps to default PK_Signature_Options{}
+            const auto default_sig = sign_with(mldsa_priv, nullptr);
+            result.test_rc_ok("ML-DSA verify with NULL default options", verify_with(mldsa_pub, nullptr, default_sig));
+
+            // Non-empty context passed through to signer and verifier
+            const std::vector<uint8_t> bin_ctx = {0x43, 0x6f, 0x6d, 0x70, 0x00, 0xff, 0x00, 0x42};
+            botan_pk_signature_options_t ctx_opts = nullptr;
+            REQUIRE_FFI_OK(botan_pk_signature_options_init, (&ctx_opts));
+            TEST_FFI_OK(botan_pk_signature_options_set_context, (ctx_opts, bin_ctx.data(), bin_ctx.size()));
+
+            const auto ctx_sig = sign_with(mldsa_priv, ctx_opts);
+            result.test_rc_ok("ML-DSA verify with matching context", verify_with(mldsa_pub, ctx_opts, ctx_sig));
+            result.test_rc("ML-DSA verify rejects mismatched context",
+                           verify_with(mldsa_pub, nullptr, ctx_sig),
+                           BOTAN_FFI_INVALID_VERIFIER);
+            TEST_FFI_OK(botan_pk_signature_options_destroy, (ctx_opts));
+
+            // Unsupported option maps to BOTAN_FFI_ERROR_BAD_PARAMETER
+            botan_pk_signature_options_t bad_opts = nullptr;
+            REQUIRE_FFI_OK(botan_pk_signature_options_init, (&bad_opts));
+            TEST_FFI_OK(botan_pk_signature_options_set_der_encoded, (bad_opts, 1));
+            TEST_FFI_RC(BOTAN_FFI_ERROR_BAD_PARAMETER,
+                        botan_pk_op_sign_create_with_options,
+                        (&bad_signer, mldsa_priv, rng, bad_opts));
+            TEST_FFI_OK(botan_pk_signature_options_destroy, (bad_opts));
+
+            TEST_FFI_OK(botan_pubkey_destroy, (mldsa_pub));
+            TEST_FFI_OK(botan_privkey_destroy, (mldsa_priv));
+         }
+
+         // FFI RNG lifetime safety: RSA retains a reference to the setup RNG for
+         // blinding during sign(), so destroying the caller's RNG handle before
+         // signing must remain safe because the signer shares ownership of it.
+         botan_privkey_t rsa_priv = nullptr;
+         if(TEST_FFI_INIT(botan_privkey_create_rsa, (&rsa_priv, rng, 1024))) {
+            botan_pubkey_t rsa_pub = nullptr;
+            REQUIRE_FFI_OK(botan_privkey_export_pubkey, (&rsa_pub, rsa_priv));
+
+            botan_pk_signature_options_t rsa_opts = nullptr;
+            REQUIRE_FFI_OK(botan_pk_signature_options_init, (&rsa_opts));
+            TEST_FFI_OK(botan_pk_signature_options_set_padding, (rsa_opts, "PSS"));
+            TEST_FFI_OK(botan_pk_signature_options_set_hash, (rsa_opts, "SHA-256"));
+
+            botan_rng_t tmp_rng = nullptr;
+            REQUIRE_FFI_OK(botan_rng_init, (&tmp_rng, "user"));
+            botan_pk_op_sign_t rsa_signer = nullptr;
+            REQUIRE_FFI_OK(botan_pk_op_sign_create_with_options, (&rsa_signer, rsa_priv, tmp_rng, rsa_opts));
+            size_t rng_use_count = 0;
+            TEST_FFI_OK(botan_use_count, (tmp_rng, &rng_use_count));
+            result.test_sz_eq("signer shares ownership of setup RNG", rng_use_count, 2);
+            TEST_FFI_OK(botan_rng_destroy, (tmp_rng));
+
+            size_t rsa_sig_len = 0;
+            TEST_FFI_OK(botan_pk_op_sign_output_length, (rsa_signer, &rsa_sig_len));
+            TEST_FFI_OK(botan_pk_op_sign_update, (rsa_signer, msg.data(), msg.size()));
+            std::vector<uint8_t> rsa_sig(rsa_sig_len);
+            TEST_FFI_OK(botan_pk_op_sign_finish, (rsa_signer, rng, rsa_sig.data(), &rsa_sig_len));
+            rsa_sig.resize(rsa_sig_len);
+            TEST_FFI_OK(botan_pk_op_sign_destroy, (rsa_signer));
+            result.test_rc_ok("RSA-PSS verify after setup RNG handle destroyed",
+                              verify_with(rsa_pub, rsa_opts, rsa_sig));
+
+            TEST_FFI_OK(botan_pk_signature_options_destroy, (rsa_opts));
+            TEST_FFI_OK(botan_pubkey_destroy, (rsa_pub));
+            TEST_FFI_OK(botan_privkey_destroy, (rsa_priv));
+         }
+      }
+};
+
 // NOLINTEND(*-init-variables)
 
 BOTAN_REGISTER_TEST("ffi", "ffi_utils", FFI_Utils_Test);
@@ -6320,6 +6495,7 @@ BOTAN_REGISTER_TEST("ffi", "ffi_kyber768", FFI_Kyber768_Test);
 BOTAN_REGISTER_TEST("ffi", "ffi_kyber1024", FFI_Kyber1024_Test);
 BOTAN_REGISTER_TEST("ffi", "ffi_ml_kem", FFI_ML_KEM_Test);
 BOTAN_REGISTER_TEST("ffi", "ffi_ml_dsa", FFI_ML_DSA_Test);
+BOTAN_REGISTER_TEST("ffi", "ffi_pk_signature_options", FFI_PK_Signature_Options_Test);
 BOTAN_REGISTER_TEST("ffi", "ffi_slh_dsa", FFI_SLH_DSA_Test);
 BOTAN_REGISTER_TEST("ffi", "ffi_frodokem", FFI_FrodoKEM_Test);
 BOTAN_REGISTER_TEST("ffi", "ffi_cmce", FFI_Classic_McEliece_Test);

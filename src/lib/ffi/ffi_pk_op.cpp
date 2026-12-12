@@ -6,11 +6,42 @@
 
 #include <botan/ffi.h>
 
+#include <botan/pk_options.h>
 #include <botan/pubkey.h>
 #include <botan/system_rng.h>
 #include <botan/internal/ffi_pkey.h>
 #include <botan/internal/ffi_rng.h>
 #include <botan/internal/ffi_util.h>
+#include <memory>
+#include <optional>
+#include <span>
+
+namespace {
+
+/*
+* Some PK_Signer implementations (notably RSA_Private_Operation) retain a
+* reference to the RandomNumberGenerator passed to PK_Signer's constructor for
+* the lifetime of the operation. Keeping a shared_ptr to the caller-supplied
+* RNG declared before the PK_Signer guarantees the RNG outlives the signer
+* even if the caller destroys its botan_rng_t handle first.
+*/
+struct FFI_PK_Signer final {
+      std::shared_ptr<Botan::RandomNumberGenerator> rng;
+      Botan::PK_Signer signer;
+
+      FFI_PK_Signer(const Botan::Private_Key& key,
+                    Botan::RandomNumberGenerator& sys_rng,
+                    std::string_view hash,
+                    Botan::Signature_Format format) :
+            rng(nullptr), signer(key, sys_rng, hash, format) {}
+
+      FFI_PK_Signer(const Botan::Private_Key& key,
+                    std::shared_ptr<Botan::RandomNumberGenerator> caller_rng,
+                    const Botan::PK_Signature_Options& opts) :
+            rng(std::move(caller_rng)), signer(key, *rng, opts) {}
+};
+
+}  // namespace
 
 extern "C" {
 
@@ -18,7 +49,8 @@ using namespace Botan_FFI;
 
 BOTAN_FFI_DECLARE_UNIQUE_STRUCT(botan_pk_op_encrypt_struct, Botan::PK_Encryptor, 0x891F3FC3);
 BOTAN_FFI_DECLARE_UNIQUE_STRUCT(botan_pk_op_decrypt_struct, Botan::PK_Decryptor, 0x912F3C37);
-BOTAN_FFI_DECLARE_UNIQUE_STRUCT(botan_pk_op_sign_struct, Botan::PK_Signer, 0x1AF0C39F);
+BOTAN_FFI_DECLARE_UNIQUE_STRUCT(botan_pk_signature_options_struct, Botan::PK_Signature_Options, 0x5A3E7D1B);
+BOTAN_FFI_DECLARE_UNIQUE_STRUCT(botan_pk_op_sign_struct, FFI_PK_Signer, 0x1AF0C39F);
 BOTAN_FFI_DECLARE_UNIQUE_STRUCT(botan_pk_op_verify_struct, Botan::PK_Verifier, 0x2B91F936);
 BOTAN_FFI_DECLARE_UNIQUE_STRUCT(botan_pk_op_ka_struct, Botan::PK_Key_Agreement, 0x2939CAB1);
 
@@ -113,6 +145,96 @@ int botan_pk_op_decrypt(
 }
 
 /*
+* Signature Options
+*/
+int botan_pk_signature_options_init(botan_pk_signature_options_t* opts) {
+   if(opts == nullptr) {
+      return BOTAN_FFI_ERROR_NULL_POINTER;
+   }
+
+   return ffi_guard_thunk(__func__, [=]() -> int {
+      *opts = nullptr;
+      return ffi_new_object(opts, std::make_unique<Botan::PK_Signature_Options>());
+   });
+}
+
+int botan_pk_signature_options_destroy(botan_pk_signature_options_t opts) {
+   return BOTAN_FFI_CHECKED_DELETE(opts);
+}
+
+int botan_pk_signature_options_view_string(botan_pk_signature_options_t opts,
+                                           botan_view_ctx ctx,
+                                           botan_view_str_fn view) {
+   return BOTAN_FFI_VISIT(opts, [=](const auto& o) { return invoke_view_callback(view, ctx, o.to_string()); });
+}
+
+int botan_pk_signature_options_set_hash(botan_pk_signature_options_t opts, const char* hash) {
+   if(hash == nullptr) {
+      return BOTAN_FFI_ERROR_NULL_POINTER;
+   }
+   return BOTAN_FFI_VISIT(opts, [=](auto& o) { o = o.with_hash(hash); });
+}
+
+int botan_pk_signature_options_set_padding(botan_pk_signature_options_t opts, const char* padding) {
+   if(padding == nullptr) {
+      return BOTAN_FFI_ERROR_NULL_POINTER;
+   }
+   return BOTAN_FFI_VISIT(opts, [=](auto& o) { o = o.with_padding(padding); });
+}
+
+int botan_pk_signature_options_set_prehash(botan_pk_signature_options_t opts, const char* prehash) {
+   return BOTAN_FFI_VISIT(opts, [=](auto& o) {
+      std::optional<std::string> ph;
+      if(prehash != nullptr && *prehash != '\0') {
+         ph = std::string(prehash);
+      }
+      o = o.with_prehash(std::move(ph));
+   });
+}
+
+int botan_pk_signature_options_set_externally_computed_prehash(botan_pk_signature_options_t opts, const char* hash) {
+   return BOTAN_FFI_VISIT(opts, [=](auto& o) {
+      std::optional<std::string> h;
+      if(hash != nullptr && *hash != '\0') {
+         h = std::string(hash);
+      }
+      o = o.with_externally_computed_prehash(std::move(h));
+   });
+}
+
+int botan_pk_signature_options_set_context(botan_pk_signature_options_t opts,
+                                           const uint8_t context[],
+                                           size_t context_len) {
+   if(context_len > 0 && context == nullptr) {
+      return BOTAN_FFI_ERROR_NULL_POINTER;
+   }
+   return BOTAN_FFI_VISIT(opts, [=](auto& o) { o = o.with_context(std::span<const uint8_t>(context, context_len)); });
+}
+
+int botan_pk_signature_options_set_salt_size(botan_pk_signature_options_t opts, size_t salt_size) {
+   return BOTAN_FFI_VISIT(opts, [=](auto& o) { o = o.with_salt_size(salt_size); });
+}
+
+int botan_pk_signature_options_set_deterministic(botan_pk_signature_options_t opts, int deterministic) {
+   return BOTAN_FFI_VISIT(opts, [=](auto& o) { o = o.with_deterministic_signature(deterministic != 0); });
+}
+
+int botan_pk_signature_options_set_der_encoded(botan_pk_signature_options_t opts, int der_encoded) {
+   return BOTAN_FFI_VISIT(opts, [=](auto& o) { o = o.with_der_encoded_signature(der_encoded != 0); });
+}
+
+int botan_pk_signature_options_set_explicit_trailer(botan_pk_signature_options_t opts, int explicit_trailer) {
+   return BOTAN_FFI_VISIT(opts, [=](auto& o) { o = o.with_explicit_trailer_field(explicit_trailer != 0); });
+}
+
+int botan_pk_signature_options_set_provider(botan_pk_signature_options_t opts, const char* provider) {
+   if(provider == nullptr) {
+      return BOTAN_FFI_ERROR_NULL_POINTER;
+   }
+   return BOTAN_FFI_VISIT(opts, [=](auto& o) { o = o.with_provider(provider); });
+}
+
+/*
 * Signature Generation
 */
 int botan_pk_op_sign_create(botan_pk_op_sign_t* op, botan_privkey_t key_obj, const char* hash, uint32_t flags) {
@@ -130,7 +252,26 @@ int botan_pk_op_sign_create(botan_pk_op_sign_t* op, botan_privkey_t key_obj, con
       const bool use_der = (flags & BOTAN_PUBKEY_DER_FORMAT_SIGNATURE) != 0;
       const auto format = use_der ? Botan::Signature_Format::DerSequence : Botan::Signature_Format::Standard;
 
-      auto pk = std::make_unique<Botan::PK_Signer>(safe_get(key_obj), Botan::system_rng(), hash, format);
+      auto pk = std::make_unique<FFI_PK_Signer>(safe_get(key_obj), Botan::system_rng(), hash, format);
+      return ffi_new_object(op, std::move(pk));
+   });
+}
+
+int botan_pk_op_sign_create_with_options(botan_pk_op_sign_t* op,
+                                         botan_privkey_t key_obj,
+                                         botan_rng_t rng_obj,
+                                         botan_pk_signature_options_t opts_obj) {
+   if(op == nullptr) {
+      return BOTAN_FFI_ERROR_NULL_POINTER;
+   }
+
+   return ffi_guard_thunk(__func__, [=]() -> int {
+      *op = nullptr;
+
+      const Botan::PK_Signature_Options default_opts;
+      const auto& opts = (opts_obj != nullptr) ? safe_get(opts_obj) : default_opts;
+
+      auto pk = std::make_unique<FFI_PK_Signer>(safe_get(key_obj), safe_get_sp(rng_obj), opts);
       return ffi_new_object(op, std::move(pk));
    });
 }
@@ -144,7 +285,7 @@ int botan_pk_op_sign_output_length(botan_pk_op_sign_t op, size_t* sig_len) {
       return BOTAN_FFI_ERROR_NULL_POINTER;
    }
 
-   return BOTAN_FFI_VISIT(op, [=](const auto& o) { *sig_len = o.signature_length(); });
+   return BOTAN_FFI_VISIT(op, [=](const auto& o) { *sig_len = o.signer.signature_length(); });
 }
 
 int botan_pk_op_sign_update(botan_pk_op_sign_t op, const uint8_t in[], size_t in_len) {
@@ -152,16 +293,17 @@ int botan_pk_op_sign_update(botan_pk_op_sign_t op, const uint8_t in[], size_t in
       return BOTAN_FFI_ERROR_NULL_POINTER;
    }
 
-   return BOTAN_FFI_VISIT(op, [=](auto& o) { o.update(in, in_len); });
+   return BOTAN_FFI_VISIT(op, [=](auto& o) { o.signer.update(in, in_len); });
 }
 
 int botan_pk_op_sign_finish(botan_pk_op_sign_t op, botan_rng_t rng_obj, uint8_t out[], size_t* out_len) {
    return BOTAN_FFI_VISIT(op, [=](auto& o) {
       // Check before signing, which resets the message and may consume a stateful key index
-      if(const int rc = check_and_prepare_output_space(out, out_len, o.signature_length()); rc != BOTAN_FFI_SUCCESS) {
+      if(const int rc = check_and_prepare_output_space(out, out_len, o.signer.signature_length());
+         rc != BOTAN_FFI_SUCCESS) {
          return rc;
       }
-      return write_vec_output(out, out_len, o.signature(safe_get(rng_obj)));
+      return write_vec_output(out, out_len, o.signer.signature(safe_get(rng_obj)));
    });
 }
 
@@ -179,6 +321,24 @@ int botan_pk_op_verify_create(botan_pk_op_verify_t* op, botan_pubkey_t key_obj, 
       const bool use_der = (flags & BOTAN_PUBKEY_DER_FORMAT_SIGNATURE) != 0;
       const auto format = use_der ? Botan::Signature_Format::DerSequence : Botan::Signature_Format::Standard;
       auto pk = std::make_unique<Botan::PK_Verifier>(safe_get(key_obj), hash, format);
+      return ffi_new_object(op, std::move(pk));
+   });
+}
+
+int botan_pk_op_verify_create_with_options(botan_pk_op_verify_t* op,
+                                           botan_pubkey_t key_obj,
+                                           botan_pk_signature_options_t opts_obj) {
+   if(op == nullptr) {
+      return BOTAN_FFI_ERROR_NULL_POINTER;
+   }
+
+   return ffi_guard_thunk(__func__, [=]() -> int {
+      *op = nullptr;
+
+      const Botan::PK_Signature_Options default_opts;
+      const auto& opts = (opts_obj != nullptr) ? safe_get(opts_obj) : default_opts;
+
+      auto pk = std::make_unique<Botan::PK_Verifier>(safe_get(key_obj), opts);
       return ffi_new_object(op, std::move(pk));
    });
 }
