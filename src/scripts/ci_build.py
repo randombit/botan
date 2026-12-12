@@ -467,6 +467,11 @@ def determine_flags(target, target_os, target_cpu, target_cc, cc_bin, ccache,
             flags += ['--with-commoncrypto']
 
         def add_boost_support(target, target_os):
+            # TODO(Botan4) remove this
+            # setup_gh_actions.sh does not install Boost on x86-64 macOS
+            if target_os == 'osx' and 'BOOST_INCLUDEDIR' not in os.environ:
+                return False
+
             if target in ['coverage', 'amalgamation', 'no_tls12', 'no_tls13']:
                 return True
 

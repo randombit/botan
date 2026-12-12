@@ -174,6 +174,7 @@ jobs:
           target: ${{ matrix.target }}
           compiler: ${{ matrix.compiler }}
           cache-key: macos-${{ matrix.compiler }}-${{ matrix.host_os }}-${{ matrix.target }}
+          arch: ${{ matrix.arch }}
 
       - name: Build and Test Botan
         run: python3 ./src/scripts/ci_build.py --cc='${{ matrix.compiler }}' --ci-image='${{ matrix.host_os }}' --make-tool='${{ matrix.make_tool }}' --test-results-dir=junit_results ${{ matrix.target }}
