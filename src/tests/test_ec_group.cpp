@@ -538,6 +538,7 @@ class EC_Group_Registration_Tests final : public Test {
             results.push_back(test_ec_group_duplicate_orders());
             results.push_back(test_ec_group_incorrect_order());
             results.push_back(test_ec_group_registration_with_custom_oid());
+            results.push_back(test_ec_group_registration_x962_p239());
             results.push_back(test_ec_group_registration_with_mismatched_custom_oid());
             results.push_back(test_ec_group_alias_oid_cache());
             results.push_back(test_ec_group_unregistration());
@@ -817,6 +818,45 @@ class EC_Group_Registration_Tests final : public Test {
             result.test_failure("Group with custom OID did not get a pcurve pointer");
          }
    #endif
+
+         return result;
+      }
+
+      Test::Result test_ec_group_registration_x962_p239() {
+         Test::Result result("EC_Group registration of X9.62 239-bit group");
+
+         Botan::EC_Group::clear_registered_curve_data();
+
+         // x962_p239v1
+         const Botan::BigInt p("0x7FFFFFFFFFFFFFFFFFFFFFFF7FFFFFFFFFFF8000000000007FFFFFFFFFFF");
+         const Botan::BigInt a("0x7FFFFFFFFFFFFFFFFFFFFFFF7FFFFFFFFFFF8000000000007FFFFFFFFFFC");
+         const Botan::BigInt b("0x6B016C3BDCF18941D0D654921475CA71A9DB2FB27D1D37796185C2942C0A");
+
+         const Botan::BigInt g_x("0xFFA963CDCA8816CCC33B8642BEDF905C3D358573D3F27FBBD3B3CB9AAAF");
+         const Botan::BigInt g_y("0x7DEBE8E4E90A5DAE6E4054CA530BA04654B36818CE226B39FCCB7B02F1AE");
+         const Botan::BigInt order("0x7FFFFFFFFFFFFFFFFFFFFFFF7FFFFF9E5E9A9F5D9071FBD1522688909D0B");
+
+         const BigInt p239 = Botan::BigInt::power_of_2(239) - Botan::BigInt::power_of_2(143) -
+                             Botan::BigInt::power_of_2(95) + Botan::BigInt::power_of_2(47) - 1;
+
+         result.test_bn_eq("X9.62 239-bit prime is 2**239 - 2**143 - 2**95 + 2**47 - 1", p, p239);
+
+         const Botan::OID custom_oid("1.3.6.1.4.1.25258.100.239");
+
+         // The 239-bit exception is only for the X9.62 prime
+         result.test_throws<Botan::Invalid_Argument>(
+            "Other 239-bit primes are rejected", "EC_Group with p of 239 bits must be the X9.62 prime", [&] {
+               const Botan::BigInt other_p("0x7FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFE5B");
+               static_cast<void>(Botan::EC_Group::register_custom_group(custom_oid, other_p, a, b, g_x, g_y, order));
+            });
+
+         const auto reg_group = Botan::EC_Group::register_custom_group(custom_oid, p, a, b, g_x, g_y, order);
+
+         result.test_success("Registration success");
+         result.test_is_true("Group has correct OID", reg_group.get_curve_oid() == custom_oid);
+         result.test_bn_eq("Group has correct prime", reg_group.get_p(), p);
+
+         result.test_is_true("Group can be unregistered", Botan::EC_Group::unregister(custom_oid));
 
          return result;
       }
