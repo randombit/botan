@@ -50,6 +50,8 @@ class ARIA_128 final : public Block_Cipher_Fixed_Params<16, 16> {
 #if defined(BOTAN_HAS_ARIA_HWAES)
       void aria_hwaes_encrypt(const uint8_t in[], uint8_t out[], size_t blocks) const;
       void aria_hwaes_decrypt(const uint8_t in[], uint8_t out[], size_t blocks) const;
+      static void aria_hwaes_fo(uint32_t& T0, uint32_t& T1, uint32_t& T2, uint32_t& T3);
+      static void aria_hwaes_fe(uint32_t& T0, uint32_t& T1, uint32_t& T2, uint32_t& T3);
 #endif
 
       // Encryption and Decryption round keys.
@@ -85,6 +87,8 @@ class ARIA_192 final : public Block_Cipher_Fixed_Params<16, 24> {
 #if defined(BOTAN_HAS_ARIA_HWAES)
       void aria_hwaes_encrypt(const uint8_t in[], uint8_t out[], size_t blocks) const;
       void aria_hwaes_decrypt(const uint8_t in[], uint8_t out[], size_t blocks) const;
+      static void aria_hwaes_fo(uint32_t& T0, uint32_t& T1, uint32_t& T2, uint32_t& T3);
+      static void aria_hwaes_fe(uint32_t& T0, uint32_t& T1, uint32_t& T2, uint32_t& T3);
 #endif
 
       // Encryption and Decryption round keys.
@@ -120,6 +124,8 @@ class ARIA_256 final : public Block_Cipher_Fixed_Params<16, 32> {
 #if defined(BOTAN_HAS_ARIA_HWAES)
       void aria_hwaes_encrypt(const uint8_t in[], uint8_t out[], size_t blocks) const;
       void aria_hwaes_decrypt(const uint8_t in[], uint8_t out[], size_t blocks) const;
+      static void aria_hwaes_fo(uint32_t& T0, uint32_t& T1, uint32_t& T2, uint32_t& T3);
+      static void aria_hwaes_fe(uint32_t& T0, uint32_t& T1, uint32_t& T2, uint32_t& T3);
 #endif
 
       // Encryption and Decryption round keys.
