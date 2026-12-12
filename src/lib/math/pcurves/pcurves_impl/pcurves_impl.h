@@ -376,6 +376,24 @@ class IntMod final {
       }
 
       /**
+      * Masked accumulation
+      *
+      * If `cond` is true, ORs `nx` into `x` and `ny` into `y`.
+      *
+      * This is used for table lookups, where x and y start as zero and at
+      * most one of the entries is selected. It is cheaper than a sequence of
+      * conditional assignments since nothing has to be masked out.
+      */
+      static constexpr void conditional_or(Self& x, Self& y, CT::Choice cond, const Self& nx, const Self& ny) {
+         const W mask = cond.into_bitmask<W>();
+
+         for(size_t i = 0; i != N; ++i) {
+            x.m_val[i] |= nx.m_val[i] & mask;
+            y.m_val[i] |= ny.m_val[i] & mask;
+         }
+      }
+
+      /**
       * Conditional assignment
       *
       * If `cond` is true, sets `x` to `nx`, `y` to `ny`, and `z` to `nz`
@@ -985,7 +1003,8 @@ class AffineCurvePoint final {
          const size_t idx1 = idx - 1;
          for(size_t i = 0; i != pts.size(); ++i) {
             const auto found = CT::Mask<size_t>::is_equal(idx1, i).as_choice();
-            result.conditional_assign(found, pts[i]);
+            // The result starts as all zeros, and at most one entry is selected
+            FieldElement::conditional_or(result.m_x, result.m_y, found, pts[i].m_x, pts[i].m_y);
          }
 
          return result;
