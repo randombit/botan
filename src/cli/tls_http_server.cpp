@@ -65,6 +65,24 @@ using boost::asio::ip::tcp;      // from <boost/asio/ip/tcp.hpp>
 using tcp_stream = typename beast::tcp_stream::rebind_executor<
    net::use_awaitable_t<>::executor_with_default<net::any_io_executor>>::other;
 
+/**
+ * The TLS stream as Beast gets to use it. Beast writes a message as a number
+ * of buffer sequences, each of a different type, and the stream's write
+ * operation would be compiled again for each of them. Here they all become
+ * the same type of sequence first, which costs a small allocation per write.
+ */
+class tls_stream_t : public Botan::TLS::Stream<tcp_stream> {
+   public:
+      using Stream::Stream;
+
+      template <typename ConstBufferSequence, typename WriteToken>
+      auto async_write_some(const ConstBufferSequence& buffers, WriteToken&& token) {
+         return Stream::async_write_some(
+            std::vector<net::const_buffer>(net::buffer_sequence_begin(buffers), net::buffer_sequence_end(buffers)),
+            std::forward<WriteToken>(token));
+      }
+};
+
 class Logger final {
    private:
       std::string timestamp() const {
@@ -228,7 +246,7 @@ net::awaitable<void> do_session(tcp_stream stream,
 
    // Set up Botan's TLS stack
    const auto callbacks = std::make_shared<TlsHttpCallbacks>();
-   Botan::TLS::Stream<tcp_stream> tls_stream(std::move(stream), std::move(tls_ctx), callbacks);
+   tls_stream_t tls_stream(std::move(stream), std::move(tls_ctx), callbacks);
 
    std::exception_ptr protocol_exception;
 

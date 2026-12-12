@@ -7,6 +7,7 @@
 * Botan is released under the Simplified BSD License (see license.txt)
 */
 
+#include "test_tls_asio_stream.h"
 #include "tests.h"
 
 #if defined(BOTAN_HAS_TLS) && defined(BOTAN_HAS_TLS_ASIO_STREAM) && defined(BOTAN_TARGET_OS_HAS_THREADS)
@@ -46,7 +47,7 @@ namespace net = boost::asio;
 
 using boost::system::error_code;
 using net::ip::tcp;
-using ssl_stream = Botan::TLS::Stream<net::ip::tcp::socket>;
+using ssl_stream = Test_TLS_Stream<net::ip::tcp::socket>;
 using namespace std::placeholders;
 
 // NOLINTBEGIN(cert-err58-cpp,*-throwing-static-initialization)

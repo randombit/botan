@@ -21,7 +21,9 @@
    #include <botan/tls_policy.h>
    #include <botan/internal/buffer_slicer.h>
    #include <botan/internal/concat_util.h>
+   #include <botan/internal/fmt.h>
    #include <botan/internal/loadstor.h>
+   #include <botan/internal/stl_util.h>
    #include <botan/internal/tls_channel_io.h>
    #include <botan/internal/tls_cipher_state.h>
    #include <botan/internal/tls_flight_13.h>
@@ -345,113 +347,177 @@ std::shared_ptr<TLS::Cipher_State> rfc8448_application_traffic(TLS::Connection_S
    return cs;
 }
 
-std::vector<Test::Result> receive_unprotected_records() {
+/**
+ * The events in a form to compare: the type of each handshake message, and
+ * the content type of each record followed by what it carries.
+ */
+std::string describe(const std::vector<TLS::Channel_IO::ReceiveEvent>& events) {
+   const auto message_type = [](const auto& message) {
+      return std::visit([](const auto& m) { return std::string(TLS::handshake_type_to_string(m.type())); }, message);
+   };
+
+   std::string described;
+   for(const auto& event : events) {
+      described += described.empty() ? "" : ", ";
+      described += std::visit(
+         Botan::overloaded{
+            [&](const TLS::Handshake_Message_13& m) { return message_type(m); },
+            [&](const TLS::Post_Handshake_Message_13& m) { return message_type(m); },
+            [](const TLS::ChangeCipherSpec_Record& r) { return "change_cipher_spec " + Botan::hex_encode(r.payload); },
+            [](const TLS::ApplicationData_Record& r) { return "application_data " + Botan::hex_encode(r.payload); },
+            [](const TLS::Alert_Record& r) {
+               const TLS::Alert alert(r.payload);
+               return (alert.is_fatal() ? "fatal alert " : "warning alert ") + alert.type_string();
+            },
+            [](TLS::BytesNeeded) { return std::string("bytes_needed"); },
+         },
+         event);
+   }
+   return described;
+}
+
+/// The application data of RFC 8448 as describe() gives it
+std::string rfc8448_app_data_event() {
+   return "application_data " + Botan::hex_encode(Botan::hex_decode(rfc8448::app_data));
+}
+
+enum class Keys : uint8_t { None, Handshake, Application };
+
+/// Epoch steering: the tests install the traffic keys, as Channel_IO does not
+std::shared_ptr<TLS::Cipher_State> rfc8448_traffic(TLS::Connection_Side side, Keys keys) {
+   switch(keys) {
+      case Keys::Handshake:
+         return rfc8448_handshake_traffic(side);
+      case Keys::Application:
+         return rfc8448_application_traffic(side);
+      case Keys::None:
+         return nullptr;
+   }
+   throw Test_Error("Unknown keys");
+}
+
+std::vector<Test::Result> receive_records() {
+   using enum TLS::Connection_Side;
+
+   struct Receive {
+         const char* what;
+         TLS::Connection_Side side;
+         Keys keys;
+         std::vector<std::string_view> records;
+         std::string events;
+   };
+
+   const auto app_data = rfc8448_app_data_event();
+
+   // Protected records are in the order of RFC 8448, to match its sequence numbers
+   const std::vector<Receive> cases = {
+      {"nothing", Server, Keys::None, {}, ""},
+      {"client hello", Server, Keys::None, {rfc8448::client_hello_record}, "client_hello"},
+      {"change cipher spec", Server, Keys::None, {rfc8448::ccs_record}, "change_cipher_spec 01"},
+      {"client hello followed by a coalesced change cipher spec",
+       Server,
+       Keys::None,
+       {rfc8448::client_hello_record, rfc8448::ccs_record},
+       "client_hello, change_cipher_spec 01"},
+      {"server hello", Client, Keys::None, {rfc8448::server_hello_record}, "server_hello"},
+   #if defined(BOTAN_HAS_RSA)
+      {"encrypted server handshake flight",
+       Client,
+       Keys::Handshake,
+       {rfc8448::server_handshake_messages_record},
+       "encrypted_extensions, certificate, certificate_verify, finished"},
+   #endif
+      {"encrypted client finished", Server, Keys::Handshake, {rfc8448::client_finished_record}, "finished"},
+      {"new session ticket and application data",
+       Client,
+       Keys::Application,
+       {rfc8448::new_session_ticket_record, rfc8448::server_app_data_record},
+       "new_session_ticket, " + app_data},
+      {"application data and close notify",
+       Server,
+       Keys::Application,
+       {rfc8448::client_app_data_record, rfc8448::client_close_notify_record},
+       app_data + ", warning alert close_notify"},
+   };
+
+   std::vector<Test::Result> results;
+   results.reserve(cases.size());
+   for(const auto& c : cases) {
+      results.push_back(CHECK(Botan::fmt("receive {}", c.what).c_str(), [&](Test::Result& result) {
+         const auto io = make_channel_io(c.side, std::make_shared<Mock_Callbacks>());
+         const auto cs = rfc8448_traffic(c.side, c.keys);
+         io->set_cipher_state(cs);
+         auto th = make_transcript_hash();
+
+         for(const auto record : c.records) {
+            io->copy_data(Botan::hex_decode(record));
+         }
+         const auto drained = drain_events(*io, th, c.keys == Keys::Application);
+
+         result.test_str_eq("events", describe(drained.events), c.events);
+         result.test_sz_eq("no more bytes needed", drained.bytes_needed, 0);
+      }));
+   }
+   return results;
+}
+
+std::vector<Test::Result> receive_partial_records() {
+   // Gives the channel a record in four pieces: its header in two, its content in two
+   const auto receive_in_pieces = [](Test::Result& result,
+                                     TLS::Connection_Side side,
+                                     Keys keys,
+                                     std::string_view record_hex,
+                                     size_t first_content_bytes,
+                                     std::string_view expected_event,
+                                     std::string_view expected_transcript_hash = "") {
+      const auto io = make_channel_io(side, std::make_shared<Mock_Callbacks>());
+      const auto cs = rfc8448_traffic(side, keys);
+      io->set_cipher_state(cs);
+      auto th = make_transcript_hash();
+
+      const auto record = Botan::hex_decode(record_hex);
+      const size_t content_bytes = record.size() - TLS::TLS_HEADER_SIZE;
+      const std::vector<std::pair<size_t, size_t>> given_and_then_needed = {
+         {3, TLS::TLS_HEADER_SIZE - 3},
+         {2, content_bytes},
+         {first_content_bytes, content_bytes - first_content_bytes},
+         {content_bytes - first_content_bytes, 0},
+      };
+
+      size_t offset = 0;
+      for(const auto& [given, needed] : given_and_then_needed) {
+         io->copy_data(std::span{record}.subspan(offset, given));
+         offset += given;
+         const auto drained = drain_events(*io, th, keys == Keys::Application);
+         result.test_sz_eq("bytes needed", drained.bytes_needed, needed);
+         result.test_str_eq("events", describe(drained.events), (needed > 0) ? "" : expected_event);
+      }
+
+      if(!expected_transcript_hash.empty()) {
+         result.test_bin_eq("transcript hash", th->current(), Botan::hex_decode(expected_transcript_hash));
+      }
+   };
+
    return {
-      CHECK("empty input yields BytesNeeded(0)",
-            [&](Test::Result& result) {
-               const auto callbacks = std::make_shared<Mock_Callbacks>();
-               const auto io = make_channel_io(TLS::Connection_Side::Server, callbacks);
-               auto th = make_transcript_hash();
-
-               const auto drained = drain_events(*io, th, false);
-               result.test_sz_eq("no events", drained.events.size(), 0);
-               result.test_sz_eq("no bytes needed", drained.bytes_needed, 0);
-            }),
-
-      CHECK("receive client hello in one record",
-            [&](Test::Result& result) {
-               const auto callbacks = std::make_shared<Mock_Callbacks>();
-               const auto io = make_channel_io(TLS::Connection_Side::Server, callbacks);
-               auto th = make_transcript_hash();
-
-               io->copy_data(Botan::hex_decode(rfc8448::client_hello_record));
-               const auto drained = drain_events(*io, th, false);
-
-               result.require("one event", drained.events.size() == 1);
-               result.require("event is a handshake message",
-                              std::holds_alternative<TLS::Handshake_Message_13>(drained.events.front()));
-               result.test_is_true("event is a client hello",
-                                   std::holds_alternative<TLS::Client_Hello_13>(
-                                      std::get<TLS::Handshake_Message_13>(drained.events.front())));
-               result.test_sz_eq("no more bytes needed", drained.bytes_needed, 0);
-               result.test_bin_eq("transcript hash was updated with the client hello",
-                                  th->current(),
-                                  Botan::hex_decode(rfc8448::th_client_hello));
-            }),
-
       CHECK("receive client hello in fragments",
             [&](Test::Result& result) {
-               const auto callbacks = std::make_shared<Mock_Callbacks>();
-               const auto io = make_channel_io(TLS::Connection_Side::Server, callbacks);
-               auto th = make_transcript_hash();
-
-               const auto record = Botan::hex_decode(rfc8448::client_hello_record);
-
-               io->copy_data(std::span{record}.first(3));
-               auto drained = drain_events(*io, th, false);
-               result.test_sz_eq("no events yet", drained.events.size(), 0);
-               result.test_sz_eq(
-                  "missing bytes to complete the header", drained.bytes_needed, TLS::TLS_HEADER_SIZE - 3);
-
-               io->copy_data(std::span{record}.subspan(3, 2));
-               drained = drain_events(*io, th, false);
-               result.test_sz_eq("no events yet", drained.events.size(), 0);
-               result.test_sz_eq("missing payload bytes", drained.bytes_needed, record.size() - TLS::TLS_HEADER_SIZE);
-
-               const auto partial_length = 100;
-               io->copy_data(std::span{record}.subspan(TLS::TLS_HEADER_SIZE, partial_length));
-               drained = drain_events(*io, th, false);
-               result.test_sz_eq("no events yet", drained.events.size(), 0);
-               result.test_sz_eq(
-                  "missing payload bytes", drained.bytes_needed, record.size() - TLS::TLS_HEADER_SIZE - partial_length);
-
-               io->copy_data(std::span{record}.subspan(TLS::TLS_HEADER_SIZE + partial_length));
-               drained = drain_events(*io, th, false);
-               result.require("one event", drained.events.size() == 1);
-               result.require("event is a handshake message",
-                              std::holds_alternative<TLS::Handshake_Message_13>(drained.events.front()));
-               result.test_is_true("event is a client hello",
-                                   std::holds_alternative<TLS::Client_Hello_13>(
-                                      std::get<TLS::Handshake_Message_13>(drained.events.front())));
-               result.test_sz_eq("no more bytes needed", drained.bytes_needed, 0);
+               receive_in_pieces(result,
+                                 TLS::Connection_Side::Server,
+                                 Keys::None,
+                                 rfc8448::client_hello_record,
+                                 100,
+                                 "client_hello",
+                                 rfc8448::th_client_hello);
             }),
 
-      CHECK("receive change cipher spec record",
+      CHECK("receive fragmented application data record",
             [&](Test::Result& result) {
-               const auto callbacks = std::make_shared<Mock_Callbacks>();
-               const auto io = make_channel_io(TLS::Connection_Side::Server, callbacks);
-               auto th = make_transcript_hash();
-
-               io->copy_data(Botan::hex_decode(rfc8448::ccs_record));
-               const auto drained = drain_events(*io, th, false);
-
-               result.require("one event", drained.events.size() == 1);
-               result.require("event is a CCS record",
-                              std::holds_alternative<TLS::ChangeCipherSpec_Record>(drained.events.front()));
-               result.test_bin_eq(
-                  "CCS byte is 0x01", std::get<TLS::ChangeCipherSpec_Record>(drained.events.front()).payload, "01");
-               result.test_sz_eq("no more bytes needed", drained.bytes_needed, 0);
-            }),
-
-      CHECK("receive client hello followed by coalesced CCS",
-            [&](Test::Result& result) {
-               const auto callbacks = std::make_shared<Mock_Callbacks>();
-               const auto io = make_channel_io(TLS::Connection_Side::Server, callbacks);
-               auto th = make_transcript_hash();
-
-               io->copy_data(Botan::concat(Botan::hex_decode(rfc8448::client_hello_record),
-                                           Botan::hex_decode(rfc8448::ccs_record)));
-               const auto drained = drain_events(*io, th, false);
-
-               result.require("two events", drained.events.size() == 2);
-               result.require("first event is a handshake message",
-                              std::holds_alternative<TLS::Handshake_Message_13>(drained.events.at(0)));
-               result.test_is_true("first event is a client hello",
-                                   std::holds_alternative<TLS::Client_Hello_13>(
-                                      std::get<TLS::Handshake_Message_13>(drained.events.at(0))));
-               result.test_is_true("second event is a CCS record",
-                                   std::holds_alternative<TLS::ChangeCipherSpec_Record>(drained.events.at(1)));
-               result.test_sz_eq("no more bytes needed", drained.bytes_needed, 0);
+               receive_in_pieces(result,
+                                 TLS::Connection_Side::Server,
+                                 Keys::Application,
+                                 rfc8448::client_app_data_record,
+                                 30,
+                                 rfc8448_app_data_event());
             }),
 
       CHECK("notify_closed_for_reading discards a partially received record",
@@ -472,184 +538,6 @@ std::vector<Test::Result> receive_unprotected_records() {
                const auto drained = drain_events(*io, th, false);
                result.require("no more events", drained.events.empty());
             }),
-
-      CHECK("client receives server hello",
-            [&](Test::Result& result) {
-               const auto callbacks = std::make_shared<Mock_Callbacks>();
-               const auto io = make_channel_io(TLS::Connection_Side::Client, callbacks);
-               auto th = make_transcript_hash();
-
-               io->copy_data(Botan::hex_decode(rfc8448::server_hello_record));
-               const auto drained = drain_events(*io, th, false);
-
-               result.require("one event", drained.events.size() == 1);
-               result.require("event is a handshake message",
-                              std::holds_alternative<TLS::Handshake_Message_13>(drained.events.front()));
-               result.test_is_true("event is a server hello",
-                                   std::holds_alternative<TLS::Server_Hello_13>(
-                                      std::get<TLS::Handshake_Message_13>(drained.events.front())));
-               result.test_sz_eq("no more bytes needed", drained.bytes_needed, 0);
-            }),
-   };
-}
-
-std::vector<Test::Result> receive_protected_records() {
-   return {
-   #if defined(BOTAN_HAS_RSA)
-      CHECK("client receives the encrypted handshake flight",
-            [&](Test::Result& result) {
-               const auto callbacks = std::make_shared<Mock_Callbacks>();
-               const auto io = make_channel_io(TLS::Connection_Side::Client, callbacks);
-               auto th = make_transcript_hash();
-
-               // Epoch steering: install the handshake traffic keys
-               const auto cs = rfc8448_handshake_traffic(TLS::Connection_Side::Client);
-               io->set_cipher_state(cs);
-
-               io->copy_data(Botan::hex_decode(rfc8448::server_handshake_messages_record));
-               const auto drained_flight = drain_events(*io, th, false);
-
-               result.require("four events", drained_flight.events.size() == 4);
-               result.require(
-                  "all events are handshake messages",
-                  std::all_of(drained_flight.events.begin(), drained_flight.events.end(), [](const auto& e) {
-                     return std::holds_alternative<TLS::Handshake_Message_13>(e);
-                  }));
-               result.test_is_true("event 1 is encrypted extensions",
-                                   std::holds_alternative<TLS::Encrypted_Extensions>(
-                                      std::get<TLS::Handshake_Message_13>(drained_flight.events.at(0))));
-               result.test_is_true("event 2 is certificate",
-                                   std::holds_alternative<TLS::Certificate_13>(
-                                      std::get<TLS::Handshake_Message_13>(drained_flight.events.at(1))));
-               result.test_is_true("event 3 is certificate verify",
-                                   std::holds_alternative<TLS::Certificate_Verify_13>(
-                                      std::get<TLS::Handshake_Message_13>(drained_flight.events.at(2))));
-               result.test_is_true("event 4 is finished",
-                                   std::holds_alternative<TLS::Finished_13>(
-                                      std::get<TLS::Handshake_Message_13>(drained_flight.events.at(3))));
-               result.test_sz_eq("no more bytes needed", drained_flight.bytes_needed, 0);
-            }),
-   #endif
-
-         CHECK("server receives encrypted client finished",
-               [&](Test::Result& result) {
-                  const auto callbacks = std::make_shared<Mock_Callbacks>();
-                  const auto io = make_channel_io(TLS::Connection_Side::Server, callbacks);
-                  auto th = make_transcript_hash();
-
-                  // Epoch steering: install the handshake traffic keys
-                  const auto cs = rfc8448_handshake_traffic(TLS::Connection_Side::Server);
-                  io->set_cipher_state(cs);
-
-                  io->copy_data(Botan::hex_decode(rfc8448::client_finished_record));
-                  const auto drained = drain_events(*io, th, false);
-
-                  result.require("one event", drained.events.size() == 1);
-                  result.require("event is a handshake message",
-                                 std::holds_alternative<TLS::Handshake_Message_13>(drained.events.front()));
-                  result.test_is_true("event is a finished",
-                                      std::holds_alternative<TLS::Finished_13>(
-                                         std::get<TLS::Handshake_Message_13>(drained.events.front())));
-                  result.test_sz_eq("no more bytes needed", drained.bytes_needed, 0);
-               }),
-
-         CHECK("receive post-handshake new session ticket and application data",
-               [&](Test::Result& result) {
-                  const auto callbacks = std::make_shared<Mock_Callbacks>();
-                  const auto io = make_channel_io(TLS::Connection_Side::Client, callbacks);
-                  auto th = make_transcript_hash();
-
-                  // Epoch steering: install the application traffic keys
-                  const auto cs = rfc8448_application_traffic(TLS::Connection_Side::Client);
-                  io->set_cipher_state(cs);
-
-                  // Feed the records in RFC order to match the sequence numbers
-                  // the RFC 8448 transcripts were produced with
-                  io->copy_data(Botan::concat(Botan::hex_decode(rfc8448::new_session_ticket_record),
-                                              Botan::hex_decode(rfc8448::server_app_data_record)));
-                  const auto drained = drain_events(*io, th, true /* handshake complete */);
-
-                  result.require("two events", drained.events.size() == 2);
-                  result.require("first event is a post-handshake message",
-                                 std::holds_alternative<TLS::Post_Handshake_Message_13>(drained.events.at(0)));
-                  result.test_is_true("first event is a new session ticket",
-                                      std::holds_alternative<TLS::New_Session_Ticket_13>(
-                                         std::get<TLS::Post_Handshake_Message_13>(drained.events.at(0))));
-
-                  result.require("second event is application data",
-                                 std::holds_alternative<TLS::ApplicationData_Record>(drained.events.at(1)));
-                  result.test_bin_eq("application payload",
-                                     std::get<TLS::ApplicationData_Record>(drained.events.at(1)).payload,
-                                     Botan::hex_decode(rfc8448::app_data));
-                  result.test_sz_eq("no more bytes needed", drained.bytes_needed, 0);
-               }),
-
-         CHECK("receive application data and close-notify alert",
-               [&](Test::Result& result) {
-                  const auto callbacks = std::make_shared<Mock_Callbacks>();
-                  const auto io = make_channel_io(TLS::Connection_Side::Server, callbacks);
-                  auto th = make_transcript_hash();
-
-                  // Epoch steering: install the application traffic keys
-                  const auto cs = rfc8448_application_traffic(TLS::Connection_Side::Server);
-                  io->set_cipher_state(cs);
-
-                  // Feed the records in RFC order to match the sequence numbers
-                  // the RFC 8448 transcripts were produced with
-                  io->copy_data(Botan::concat(Botan::hex_decode(rfc8448::client_app_data_record),
-                                              Botan::hex_decode(rfc8448::client_close_notify_record)));
-                  const auto drained = drain_events(*io, th, true /* handshake complete */);
-
-                  result.require("two events", drained.events.size() == 2);
-
-                  result.require("first event is application data",
-                                 std::holds_alternative<TLS::ApplicationData_Record>(drained.events.at(0)));
-                  result.test_bin_eq("application payload",
-                                     std::get<TLS::ApplicationData_Record>(drained.events.at(0)).payload,
-                                     Botan::hex_decode(rfc8448::app_data));
-
-                  result.require("second event is an alert",
-                                 std::holds_alternative<TLS::Alert_Record>(drained.events.at(1)));
-                  const TLS::Alert alert(std::get<TLS::Alert_Record>(drained.events.at(1)).payload);
-                  result.test_enum_eq("alert is close-notify", alert.type(), TLS::AlertType::CloseNotify);
-                  result.test_is_false("close-notify is not fatal", alert.is_fatal());
-                  result.test_sz_eq("no more bytes needed", drained.bytes_needed, 0);
-               }),
-
-         CHECK("receive fragmented application data record", [&](Test::Result& result) {
-            const auto callbacks = std::make_shared<Mock_Callbacks>();
-            const auto io = make_channel_io(TLS::Connection_Side::Server, callbacks);
-            auto th = make_transcript_hash();
-
-            // Epoch steering: install the application traffic keys
-            const auto cs = rfc8448_application_traffic(TLS::Connection_Side::Server);
-            io->set_cipher_state(cs);
-
-            const auto record = Botan::hex_decode(rfc8448::client_app_data_record);
-
-            io->copy_data(std::span{record}.first(3));
-            auto drained = drain_events(*io, th, true);
-            result.test_sz_eq("missing bytes to complete the header", drained.bytes_needed, TLS::TLS_HEADER_SIZE - 3);
-
-            io->copy_data(std::span{record}.subspan(3, 2));
-            drained = drain_events(*io, th, true);
-            result.test_sz_eq("missing payload bytes", drained.bytes_needed, record.size() - TLS::TLS_HEADER_SIZE);
-
-            const auto partial_length = 30;
-            io->copy_data(std::span{record}.subspan(TLS::TLS_HEADER_SIZE, partial_length));
-            drained = drain_events(*io, th, true);
-            result.test_sz_eq(
-               "missing payload bytes", drained.bytes_needed, record.size() - TLS::TLS_HEADER_SIZE - partial_length);
-
-            io->copy_data(std::span{record}.subspan(TLS::TLS_HEADER_SIZE + partial_length));
-            drained = drain_events(*io, th, true);
-            result.require("one event", drained.events.size() == 1);
-            result.require("event is application data",
-                           std::holds_alternative<TLS::ApplicationData_Record>(drained.events.front()));
-            result.test_bin_eq("application payload",
-                               std::get<TLS::ApplicationData_Record>(drained.events.front()).payload,
-                               Botan::hex_decode(rfc8448::app_data));
-         }),
    };
 }
 
@@ -994,8 +882,8 @@ std::vector<Test::Result> send_alerts_and_ccs() {
 
 BOTAN_REGISTER_TEST_FN("tls",
                        "tls_channel_io_tls",
-                       receive_unprotected_records,
-                       receive_protected_records,
+                       receive_records,
+                       receive_partial_records,
                        receive_error_cases,
                        send_flights,
                        send_application_data,

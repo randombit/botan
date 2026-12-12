@@ -6,6 +6,7 @@
 * Botan is released under the Simplified BSD License (see license.txt)
 */
 
+#include "test_tls_asio_stream.h"
 #include "tests.h"
 
 #if defined(BOTAN_HAS_TLS) && defined(BOTAN_HAS_TLS_ASIO_STREAM)
@@ -17,6 +18,7 @@
       #include <botan/hex.h>
       #include <botan/tls_callbacks.h>
       #include <botan/tls_session_manager_noop.h>
+      #include <botan/internal/concat_util.h>
 
       #include <algorithm>
       #include <array>
@@ -53,8 +55,14 @@ class MockChannel {
             m_active(false),
             m_close_notify_received(false) {}
 
-   public:
-      std::size_t received_data(std::span<const uint8_t> data) {
+      virtual ~MockChannel() = default;
+
+      MockChannel(const MockChannel&) = delete;
+      MockChannel(MockChannel&&) = delete;
+      MockChannel& operator=(const MockChannel&) = delete;
+      MockChannel& operator=(MockChannel&&) = delete;
+
+      virtual std::size_t received_data(std::span<const uint8_t> data) {
          if(m_bytes_till_complete_record <= data.size()) {
             m_callbacks->tls_record_received(0, TEST_DATA);
             m_active = true;  // claim to be active once a full record has been received (for handshake test)
@@ -64,9 +72,9 @@ class MockChannel {
          return m_bytes_till_complete_record;
       }
 
-      void send(std::span<const uint8_t> buf) { m_callbacks->tls_emit_data(buf); }
+      virtual void send(std::span<const uint8_t> buf) { m_callbacks->tls_emit_data(buf); }
 
-      bool is_active() const { return m_active; }
+      virtual bool is_active() const { return m_active; }
 
       bool is_handshake_complete() const { return m_active; }
 
@@ -79,10 +87,10 @@ class MockChannel {
       void received_close_notify() {
          m_close_notify_received = true;
          m_callbacks->tls_alert(Botan::TLS::AlertType::CloseNotify);
-         send(close_notify_record());
+         MockChannel::send(close_notify_record());
       }
 
-      void close() { send(close_notify_record()); }
+      virtual void close() { MockChannel::send(close_notify_record()); }
 
    private:
       std::shared_ptr<Botan::TLS::Callbacks> m_callbacks;
@@ -97,21 +105,18 @@ class ThrowingMockChannel : public MockChannel {
 
       explicit ThrowingMockChannel(std::shared_ptr<Botan::TLS::Callbacks> core) : MockChannel(std::move(core)) {}
 
-      // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method)
-      std::size_t received_data(std::span<const uint8_t> /*data*/) {
+      std::size_t received_data(std::span<const uint8_t> /*data*/) override {
          throw Botan::TLS::Unexpected_Message("test_error");
       }
 
-      // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method)
-      void send(std::span<const uint8_t> /*data*/) { throw Botan::TLS::Unexpected_Message("test_error"); }
+      void send(std::span<const uint8_t> /*data*/) override { throw Botan::TLS::Unexpected_Message("test_error"); }
 };
 
 class CancellingMockChannel : public MockChannel {
    public:
       explicit CancellingMockChannel(std::shared_ptr<Botan::TLS::Callbacks> core) : MockChannel(std::move(core)) {}
 
-      // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method)
-      std::size_t received_data(std::span<const uint8_t> /*data*/) {
+      std::size_t received_data(std::span<const uint8_t> /*data*/) override {
          received_close_notify();
          return 0;
       }
@@ -129,8 +134,7 @@ class EmittingMockChannel : public MockChannel {
                           size_t replies = 1) :
             MockChannel(std::move(core)), m_record(std::move(record)), m_replies(replies) {}
 
-      // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method)
-      std::size_t received_data(std::span<const uint8_t> data) {
+      std::size_t received_data(std::span<const uint8_t> data) override {
          ++m_records_received;
 
          if(m_replies > 0) {
@@ -163,8 +167,7 @@ class AlertingMockChannel : public MockChannel {
 
       explicit AlertingMockChannel(std::shared_ptr<Botan::TLS::Callbacks> core) : MockChannel(std::move(core)) {}
 
-      // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method)
-      std::size_t received_data(std::span<const uint8_t> /*data*/) {
+      std::size_t received_data(std::span<const uint8_t> /*data*/) override {
          send(alert_record());
          throw Botan::TLS::Unexpected_Message("test_error");
       }
@@ -179,22 +182,19 @@ class ClosingMockChannel : public MockChannel {
    public:
       explicit ClosingMockChannel(std::shared_ptr<Botan::TLS::Callbacks> core) : MockChannel(std::move(core)) {}
 
-      // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method)
-      std::size_t received_data(std::span<const uint8_t> /*data*/) {
+      std::size_t received_data(std::span<const uint8_t> /*data*/) override {
          received_close_notify();
          return 0;
       }
 
-      // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method)
-      void send(std::span<const uint8_t> data) {
+      void send(std::span<const uint8_t> data) override {
          if(is_closed_for_writing()) {
             throw Botan::Invalid_State("Data cannot be sent on inactive TLS connection");
          }
          MockChannel::send(data);
       }
 
-      // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method)
-      void close() {
+      void close() override {
          if(!is_closed_for_writing()) {
             MockChannel::close();
          }
@@ -209,8 +209,7 @@ class CoalescedMockChannel : public MockChannel {
    public:
       explicit CoalescedMockChannel(std::shared_ptr<Botan::TLS::Callbacks> core) : MockChannel(std::move(core)) {}
 
-      // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method)
-      std::size_t received_data(std::span<const uint8_t> /*data*/) {
+      std::size_t received_data(std::span<const uint8_t> /*data*/) override {
          MockChannel::received_data(TEST_DATA);
          received_close_notify();
          return 0;
@@ -226,8 +225,7 @@ class PartialSendMockChannel : public MockChannel {
    public:
       explicit PartialSendMockChannel(std::shared_ptr<Botan::TLS::Callbacks> core) : MockChannel(std::move(core)) {}
 
-      // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method)
-      void send(std::span<const uint8_t> data) {
+      void send(std::span<const uint8_t> data) override {
          MockChannel::send(data.first(data.size() / 2));
          throw Botan::Internal_Error("test_error");
       }
@@ -241,8 +239,7 @@ class InactiveSendMockChannel : public MockChannel {
    public:
       explicit InactiveSendMockChannel(std::shared_ptr<Botan::TLS::Callbacks> core) : MockChannel(std::move(core)) {}
 
-      // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method)
-      void send(std::span<const uint8_t> data) {
+      void send(std::span<const uint8_t> data) override {
          if(!is_active()) {
             throw Botan::Invalid_State("Data cannot be sent on inactive TLS connection");
          }
@@ -258,8 +255,7 @@ class PartialSendClosingMockChannel : public PartialSendMockChannel {
    public:
       using PartialSendMockChannel::PartialSendMockChannel;
 
-      // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method)
-      std::size_t received_data(std::span<const uint8_t> data) {
+      std::size_t received_data(std::span<const uint8_t> data) override {
          if(!is_active()) {
             return MockChannel::received_data(data);
          }
@@ -278,8 +274,7 @@ class SwallowingMockChannel : public MockChannel {
    public:
       explicit SwallowingMockChannel(std::shared_ptr<Botan::TLS::Callbacks> core) : MockChannel(std::move(core)) {}
 
-      // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method)
-      std::size_t received_data(std::span<const uint8_t> data) {
+      std::size_t received_data(std::span<const uint8_t> data) override {
          if(!is_active()) {
             return MockChannel::received_data(data);
          }
@@ -287,14 +282,12 @@ class SwallowingMockChannel : public MockChannel {
          return 0;
       }
 
-      // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method)
-      void close() {
+      void close() override {
          emit_oversized_record();
          m_closed = true;
       }
 
-      // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method)
-      bool is_active() const { return MockChannel::is_active() && !m_closed; }
+      bool is_active() const override { return MockChannel::is_active() && !m_closed; }
 
    private:
       void emit_oversized_record() {
@@ -318,8 +311,7 @@ class FailingReceiveMockChannel : public MockChannel {
    public:
       explicit FailingReceiveMockChannel(std::shared_ptr<Botan::TLS::Callbacks> core) : MockChannel(std::move(core)) {}
 
-      // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method)
-      std::size_t received_data(std::span<const uint8_t> data) {
+      std::size_t received_data(std::span<const uint8_t> data) override {
          if(!is_active()) {
             return MockChannel::received_data(data);
          }
@@ -339,8 +331,7 @@ class NumberedMockChannel : public MockChannel {
       NumberedMockChannel(std::shared_ptr<Botan::TLS::Callbacks> core, std::mt19937& rng) :
             MockChannel(core), m_core(std::move(core)), m_rng(rng) {}
 
-      // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method)
-      std::size_t received_data(std::span<const uint8_t> /*data*/) {
+      std::size_t received_data(std::span<const uint8_t> /*data*/) override {
          switch(m_rng() % 3) {
             case 0:
                emit_record();
@@ -355,8 +346,7 @@ class NumberedMockChannel : public MockChannel {
       }
 
       // The plaintext is replaced by a numbered record
-      // NOLINTNEXTLINE(bugprone-derived-method-shadowing-base-method)
-      void send(std::span<const uint8_t> /*plaintext*/) {
+      void send(std::span<const uint8_t> /*plaintext*/) override {
          emit_record();
          m_last_send_end = m_emitted.size();
       }
@@ -418,6 +408,8 @@ class DeferredWriteStream {
       executor_type get_executor() noexcept { return m_inner.get_executor(); }
 
       TestStream& inner() { return m_inner; }
+
+      void connect(TestStream& remote) { m_inner.connect(remote); }
 
       template <class MutableBufferSequence>
       std::size_t read_some(const MutableBufferSequence& buffers, error_code& ec) {
@@ -498,130 +490,50 @@ class DeferredWriteStream {
       bool m_hold_writes = false;
 };
 
-// NOLINTNEXTLINE(*-exception-escape) see TestStream
-class AsioStream : public Botan::TLS::Stream<TestStream, MockChannel> {
-   public:
-      template <typename... Args>
-      explicit AsioStream(std::shared_ptr<Botan::TLS::Context> context, Args&&... args) :
-            Stream(std::move(context), std::forward<Args>(args)...) {
-         m_native_handle = std::make_unique<MockChannel>(m_core);
-      }
-};
-
-class ThrowingAsioStream : public Botan::TLS::Stream<TestStream, ThrowingMockChannel> {
-   public:
-      template <typename... Args>
-      explicit ThrowingAsioStream(std::shared_ptr<Botan::TLS::Context> context, Args&&... args) :
-            Stream(std::move(context), std::forward<Args>(args)...) {
-         m_native_handle = std::make_unique<ThrowingMockChannel>(m_core);
-      }
-};
-
-class CancellingAsioStream : public Botan::TLS::Stream<TestStream, CancellingMockChannel> {
-   public:
-      template <typename... Args>
-      explicit CancellingAsioStream(std::shared_ptr<Botan::TLS::Context> context, Args&&... args) :
-            Stream(std::move(context), std::forward<Args>(args)...) {
-         m_native_handle = std::make_unique<CancellingMockChannel>(m_core);
-      }
-};
-
-class EmittingAsioStream : public Botan::TLS::Stream<TestStream, EmittingMockChannel> {
-   public:
-      template <typename... Args>
-      explicit EmittingAsioStream(std::shared_ptr<Botan::TLS::Context> context,
-                                  std::vector<uint8_t> record,
-                                  Args&&... args) :
-            Stream(std::move(context), std::forward<Args>(args)...) {
-         m_native_handle = std::make_unique<EmittingMockChannel>(m_core, std::move(record));
-      }
-};
-
-class AlertingAsioStream : public Botan::TLS::Stream<TestStream, AlertingMockChannel> {
-   public:
-      template <typename... Args>
-      explicit AlertingAsioStream(std::shared_ptr<Botan::TLS::Context> context, Args&&... args) :
-            Stream(std::move(context), std::forward<Args>(args)...) {
-         m_native_handle = std::make_unique<AlertingMockChannel>(m_core);
-      }
-};
-
-class CoalescedAsioStream : public Botan::TLS::Stream<TestStream, CoalescedMockChannel> {
-   public:
-      template <typename... Args>
-      explicit CoalescedAsioStream(std::shared_ptr<Botan::TLS::Context> context, Args&&... args) :
-            Stream(std::move(context), std::forward<Args>(args)...) {
-         m_native_handle = std::make_unique<CoalescedMockChannel>(m_core);
-      }
-};
-
-class PartialSendAsioStream : public Botan::TLS::Stream<TestStream, PartialSendMockChannel> {
-   public:
-      template <typename... Args>
-      explicit PartialSendAsioStream(std::shared_ptr<Botan::TLS::Context> context, Args&&... args) :
-            Stream(std::move(context), std::forward<Args>(args)...) {
-         m_native_handle = std::make_unique<PartialSendMockChannel>(m_core);
-      }
-};
-
-class InactiveSendAsioStream : public Botan::TLS::Stream<TestStream, InactiveSendMockChannel> {
-   public:
-      template <typename... Args>
-      explicit InactiveSendAsioStream(std::shared_ptr<Botan::TLS::Context> context, Args&&... args) :
-            Stream(std::move(context), std::forward<Args>(args)...) {
-         m_native_handle = std::make_unique<InactiveSendMockChannel>(m_core);
-      }
-};
+std::shared_ptr<Botan::TLS::Context> get_context() {
+   return std::make_shared<Botan::TLS::Context>(std::make_shared<Botan::Credentials_Manager>(),
+                                                std::make_shared<Botan::Null_RNG>(),
+                                                std::make_shared<Botan::TLS::Session_Manager_Noop>(),
+                                                std::make_shared<Botan::TLS::Default_Policy>());
+}
 
 /**
- * A stream whose native handle is created on request only, as the real
- * stream's handshake does it, to test operations attempted before that.
+ * The stream under test, with a mocked channel as its native handle. All mock
+ * channels are used through MockChannel, so that the stream and its operations
+ * are instantiated once per next layer and not once per kind of channel.
  */
-class LateMockAsioStream : public Botan::TLS::Stream<TestStream, MockChannel> {
+template <class NextLayer>
+// NOLINTNEXTLINE(*-exception-escape) see TestStream
+class MockStream : public Test_TLS_Stream<NextLayer, MockChannel> {
    public:
+      /**
+       * Starts out with a plain MockChannel and with its next layer, which is
+       * constructed from @p ioc and @p args, connected to @p remote.
+       */
       template <typename... Args>
-      explicit LateMockAsioStream(std::shared_ptr<Botan::TLS::Context> context, Args&&... args) :
-            Stream(std::move(context), std::forward<Args>(args)...) {}
-
-      void create_native_handle() { m_native_handle = std::make_unique<MockChannel>(m_core); }
-};
-
-template <class ChannelT>
-class MockAsioStream : public Botan::TLS::Stream<TestStream, ChannelT> {
-   public:
-      template <typename... Args>
-      explicit MockAsioStream(std::shared_ptr<Botan::TLS::Context> context, Args&&... args) :
-            Botan::TLS::Stream<TestStream, ChannelT>(std::move(context), std::forward<Args>(args)...) {
-         this->m_native_handle = std::make_unique<ChannelT>(this->m_core);
+      MockStream(net::io_context& ioc, TestStream& remote, Args&&... args) :
+            Test_TLS_Stream<NextLayer, MockChannel>(get_context(), ioc, std::forward<Args>(args)...) {
+         use<MockChannel>();
+         this->next_layer().connect(remote);
       }
-};
 
-template <class ChannelT>
-class DeferredWriteAsioStream : public Botan::TLS::Stream<DeferredWriteStream, ChannelT> {
-   public:
-      template <typename ChannelFactory, typename... Args>
-      explicit DeferredWriteAsioStream(std::shared_ptr<Botan::TLS::Context> context,
-                                       const ChannelFactory& make_channel,
-                                       Args&&... args) :
-            Botan::TLS::Stream<DeferredWriteStream, ChannelT>(std::move(context), std::forward<Args>(args)...) {
-         this->m_native_handle = make_channel(this->m_core);
+      //! Replace the channel by a @p ChannelT constructed from @p args
+      template <typename ChannelT, typename... Args>
+      ChannelT& use(Args&&... args) {
+         auto channel = std::make_unique<ChannelT>(this->m_core, std::forward<Args>(args)...);
+         auto& ref = *channel;
+         this->m_native_handle = std::move(channel);
+         return ref;
       }
+
+      //! Leave the stream without a native handle, like the real stream is before its handshake
+      void remove_channel() { this->m_native_handle.reset(); }
 
       bool writing() const { return this->write_in_progress(); }
 };
 
-// Channel factories for DeferredWriteAsioStream
-
-auto emitting(const std::vector<uint8_t>& record, size_t replies = 1) {
-   return [record, replies](const std::shared_ptr<Botan::TLS::Callbacks>& core) {
-      return std::make_unique<EmittingMockChannel>(core, record, replies);
-   };
-}
-
-template <typename ChannelT>
-auto channel() {
-   return [](const std::shared_ptr<Botan::TLS::Callbacks>& core) { return std::make_unique<ChannelT>(core); };
-}
+using AsioStream = MockStream<TestStream>;
+using DeferredWriteAsioStream = MockStream<DeferredWriteStream>;
 
 static_assert(std::is_move_constructible_v<Botan::TLS::Stream<TestStream>>);
 static_assert(std::is_move_assignable_v<Botan::TLS::Stream<TestStream>>);
@@ -635,13 +547,6 @@ static_assert(std::is_move_assignable_v<Botan::TLS::Stream<TestStream>>);
  * The underlying network socket, claiming it read / wrote a number of bytes.
  */
 class Asio_Stream_Tests final : public Test {
-      std::shared_ptr<Botan::TLS::Context> get_context() {
-         return std::make_shared<Botan::TLS::Context>(std::make_shared<Botan::Credentials_Manager>(),
-                                                      std::make_shared<Botan::Null_RNG>(),
-                                                      std::make_shared<Botan::TLS::Session_Manager_Noop>(),
-                                                      std::make_shared<Botan::TLS::Default_Policy>());
-      }
-
       // use memcmp to check if the data in a is a prefix of the data in b
       bool contains(const void* a, const void* b, const std::size_t size) { return memcmp(a, b, size) == 0; }
 
@@ -669,340 +574,426 @@ class Asio_Stream_Tests final : public Test {
                  net::const_buffer(TEST_DATA, std::numeric_limits<std::size_t>::max() / 2)};
       }
 
+      static net::const_buffer test_buffer() { return net::const_buffer(TEST_DATA, TEST_DATA_SIZE); }
+
+      static std::vector<uint8_t> test_bytes() { return std::vector<uint8_t>(TEST_DATA, TEST_DATA + TEST_DATA_SIZE); }
+
+      //! Run the handlers that are ready
+      static void poll(net::io_context& ioc) {
+         ioc.restart();
+         ioc.poll();
+      }
+
+      //! Let the writes stalled in the next layer complete one by one, running what each makes ready
+      static void complete_writes(net::io_context& ioc, DeferredWriteAsioStream& ssl) {
+         while(ssl.next_layer().write_pending()) {
+            ssl.next_layer().complete_write();
+            poll(ioc);
+         }
+      }
+
       boost::string_view test_data() const {
          return boost::string_view(reinterpret_cast<const char*>(TEST_DATA), TEST_DATA_SIZE);
       }
 
-      void test_sync_handshake(std::vector<Test::Result>& results) {
+      enum class Mode : uint8_t { Sync, Async };
+
+      static std::string to_string(Mode mode) { return (mode == Mode::Sync) ? "sync" : "async"; }
+
+      //! How an operation on the stream ended
+      struct Outcome {
+            error_code ec;
+            std::size_t bytes_transferred = 0;
+      };
+
+      /**
+       * Runs one operation either through the stream's synchronous interface,
+       * which reports to an error_code, or through its asynchronous one, which
+       * takes a completion handler, and the event loop.
+       */
+      template <typename SyncOp, typename AsyncOp>
+      static Outcome perform(Test::Result& result, Mode mode, net::io_context& ioc, SyncOp sync_op, AsyncOp async_op) {
+         Outcome outcome;
+         if(mode == Mode::Sync) {
+            outcome.bytes_transferred = sync_op(outcome.ec);
+            return outcome;
+         }
+
+         bool completed = false;
+         async_op([&](const error_code& ec, std::size_t bytes_transferred = 0) {
+            outcome = {ec, bytes_transferred};
+            completed = true;
+         });
+
+         // Stop as soon as the handler ran, so that what the caller checks next
+         // is the state the handler was called in. Nothing here waits for anything
+         // outside the event loop: if the handler did not run by now it never will.
+         ioc.restart();
+         while(!completed && ioc.poll_one() > 0) {}
+         result.test_is_true("completion handler was called", completed);
+         return outcome;
+      }
+
+      static Outcome handshake(Test::Result& result, Mode mode, net::io_context& ioc, AsioStream& ssl) {
+         const auto side = Botan::TLS::Connection_Side::Client;
+         return perform(
+            result,
+            mode,
+            ioc,
+            [&](error_code& ec) {
+               ssl.handshake(side, ec);
+               return std::size_t(0);
+            },
+            [&](auto handler) { ssl.async_handshake(side, std::move(handler)); });
+      }
+
+      //! net::read() or net::async_read(), which read until @p buffers are full
+      template <typename Buffers>
+      static Outcome read(
+         Test::Result& result, Mode mode, net::io_context& ioc, AsioStream& ssl, const Buffers& buffers) {
+         return perform(
+            result,
+            mode,
+            ioc,
+            [&](error_code& ec) { return net::read(ssl, buffers, ec); },
+            [&](auto handler) { net::async_read(ssl, buffers, std::move(handler)); });
+      }
+
+      template <typename Buffers>
+      static Outcome read_some(
+         Test::Result& result, Mode mode, net::io_context& ioc, AsioStream& ssl, const Buffers& buffers) {
+         return perform(
+            result,
+            mode,
+            ioc,
+            [&](error_code& ec) { return ssl.read_some(buffers, ec); },
+            [&](auto handler) { ssl.async_read_some(buffers, std::move(handler)); });
+      }
+
+      //! net::write() or net::async_write(), which write all of @p buffers
+      template <typename Buffers>
+      static Outcome write(
+         Test::Result& result, Mode mode, net::io_context& ioc, AsioStream& ssl, const Buffers& buffers) {
+         return perform(
+            result,
+            mode,
+            ioc,
+            [&](error_code& ec) { return net::write(ssl, buffers, ec); },
+            [&](auto handler) { net::async_write(ssl, buffers, std::move(handler)); });
+      }
+
+      template <typename Buffers>
+      static Outcome write_some(
+         Test::Result& result, Mode mode, net::io_context& ioc, AsioStream& ssl, const Buffers& buffers) {
+         return perform(
+            result,
+            mode,
+            ioc,
+            [&](error_code& ec) { return ssl.write_some(buffers, ec); },
+            [&](auto handler) { ssl.async_write_some(buffers, std::move(handler)); });
+      }
+
+      void test_handshake(std::vector<Test::Result>& results, Mode mode) {
+         Test::Result result(to_string(mode) + " TLS handshake");
          net::io_context ioc;
-         const auto ctx = get_context();
-         AsioStream ssl(ctx, ioc, test_data());
+         TestStream remote{ioc};
+         AsioStream ssl(ioc, remote, test_data());
+         // mimic handshake initialization
+         ssl.native_handle()->send(TEST_DATA);
 
-         ssl.handshake(Botan::TLS::Connection_Side::Client);
+         const auto ec = handshake(result, mode, ioc, ssl).ec;
 
-         Test::Result result("sync TLS handshake");
+         result.test_is_true("does not report an error", !ec);
+         result.test_is_true("reads from socket", ssl.next_layer().nread() > 0);
+         result.test_is_true("writes from socket", ssl.next_layer().nwrite() > 0);
          result.test_is_true("feeds data into channel until active", ssl.native_handle()->is_active());
          results.push_back(result);
       }
 
-      void test_sync_handshake_error(std::vector<Test::Result>& results) {
+      void test_handshake_error(std::vector<Test::Result>& results, Mode mode) {
+         Test::Result result(to_string(mode) + " TLS handshake error");
          net::io_context ioc;
+         TestStream remote{ioc};
          // fail right away
          FailCount fc{0, net::error::no_recovery};
-         TestStream remote{ioc};
-
-         const auto ctx = get_context();
-         AsioStream ssl(ctx, ioc, fc);
-         ssl.next_layer().connect(remote);
-
+         AsioStream ssl(ioc, remote, fc);
          // mimic handshake initialization
          ssl.native_handle()->send(TEST_DATA);
 
-         error_code ec;
-         ssl.handshake(Botan::TLS::Connection_Side::Client, ec);
+         const auto ec = handshake(result, mode, ioc, ssl).ec;
 
-         Test::Result result("sync TLS handshake error");
          result.test_is_false("does not activate channel", ssl.native_handle()->is_active());
          result.test_is_true("propagates error code", ec == net::error::no_recovery);
          results.push_back(result);
       }
 
-      void test_sync_handshake_cancellation(std::vector<Test::Result>& results) {
+      void test_handshake_cancellation(std::vector<Test::Result>& results, Mode mode) {
+         Test::Result result(to_string(mode) + " TLS handshake cancellation");
          net::io_context ioc;
          TestStream remote{ioc};
-
-         const auto ctx = get_context();
-         CancellingAsioStream ssl(ctx, ioc, test_data());
-         ssl.next_layer().connect(remote);
-
+         AsioStream ssl(ioc, remote, test_data());
+         ssl.use<CancellingMockChannel>();
          // mimic handshake initialization
          ssl.native_handle()->send(TEST_DATA);
 
-         error_code ec;
-         ssl.handshake(Botan::TLS::Connection_Side::Client, ec);
+         const auto ec = handshake(result, mode, ioc, ssl).ec;
 
-         Test::Result result("sync TLS handshake cancellation");
          result.test_is_false("does not activate channel", ssl.native_handle()->is_active());
          result.test_is_false("does not finish handshake", ssl.native_handle()->is_handshake_complete());
          result.test_is_true("cancelled handshake means EOF", ec == net::error::eof);
          results.push_back(result);
       }
 
-      void test_sync_handshake_throw(std::vector<Test::Result>& results) {
+      void test_handshake_throw(std::vector<Test::Result>& results, Mode mode) {
+         Test::Result result(to_string(mode) + " TLS handshake throw");
          net::io_context ioc;
          TestStream remote{ioc};
+         AsioStream ssl(ioc, remote, test_data());
+         ssl.use<ThrowingMockChannel>();
 
-         const auto ctx = get_context();
-         ThrowingAsioStream ssl(ctx, ioc, test_data());
-         ssl.next_layer().connect(remote);
+         const auto ec = handshake(result, mode, ioc, ssl).ec;
 
-         error_code ec;
-         ssl.handshake(Botan::TLS::Connection_Side::Client, ec);
-
-         Test::Result result("sync TLS handshake error");
          result.test_is_false("does not activate channel", ssl.native_handle()->is_active());
          result.test_is_true("propagates error code", ec == ThrowingMockChannel::expected_ec());
          results.push_back(result);
       }
 
-      void test_async_handshake(std::vector<Test::Result>& results) {
+      void test_read_some_success(std::vector<Test::Result>& results, Mode mode) {
+         Test::Result result(to_string(mode) + " read_some success");
          net::io_context ioc;
          TestStream remote{ioc};
+         AsioStream ssl(ioc, remote, test_data());
 
-         const auto ctx = get_context();
-         AsioStream ssl(ctx, ioc, test_data());
-         ssl.next_layer().connect(remote);
+         // smaller than the record the channel hands out
+         uint8_t buf[128];
+         const auto [ec, bytes_transferred] = read(result, mode, ioc, ssl, net::buffer(buf));
 
-         // mimic handshake initialization
-         ssl.native_handle()->send(TEST_DATA);
-
-         Test::Result result("async TLS handshake");
-
-         auto handler = [&](const error_code&) {
-            result.test_is_true("reads from socket", ssl.next_layer().nread() > 0);
-            result.test_is_true("writes from socket", ssl.next_layer().nwrite() > 0);
-            result.test_is_true("feeds data into channel until active", ssl.native_handle()->is_active());
-         };
-
-         ssl.async_handshake(Botan::TLS::Connection_Side::Client, handler);
-
-         ssl.next_layer().close_remote();
-         ioc.run();
-         results.push_back(result);
-      }
-
-      void test_async_handshake_error(std::vector<Test::Result>& results) {
-         net::io_context ioc;
-         // fail right away
-         FailCount fc{0, net::error::no_recovery};
-         TestStream remote{ioc};
-
-         const auto ctx = get_context();
-         AsioStream ssl(ctx, ioc, fc);
-         ssl.next_layer().connect(remote);
-
-         // mimic handshake initialization
-         ssl.native_handle()->send(TEST_DATA);
-
-         Test::Result result("async TLS handshake error");
-
-         auto handler = [&](const error_code& ec) {
-            result.test_is_false("does not activate channel", ssl.native_handle()->is_active());
-            result.test_is_true("propagates error code", ec == net::error::no_recovery);
-         };
-
-         ssl.async_handshake(Botan::TLS::Connection_Side::Client, handler);
-
-         ioc.run();
-         results.push_back(result);
-      }
-
-      void test_async_handshake_cancellation(std::vector<Test::Result>& results) {
-         net::io_context ioc;
-         TestStream remote{ioc};
-
-         const auto ctx = get_context();
-         CancellingAsioStream ssl(ctx, ioc, test_data());
-         ssl.next_layer().connect(remote);
-
-         // mimic handshake initialization
-         ssl.native_handle()->send(TEST_DATA);
-
-         Test::Result result("async TLS handshake cancellation");
-
-         auto handler = [&](const error_code& ec) {
-            result.test_is_false("does not activate channel", ssl.native_handle()->is_active());
-            result.test_is_false("does not finish handshake", ssl.native_handle()->is_handshake_complete());
-            result.test_is_true("cancelled handshake means EOF", ec == net::error::eof);
-         };
-
-         ssl.async_handshake(Botan::TLS::Connection_Side::Client, handler);
-
-         ioc.run();
-         results.push_back(result);
-      }
-
-      void test_async_handshake_throw(std::vector<Test::Result>& results) {
-         net::io_context ioc;
-         TestStream remote{ioc};
-
-         const auto ctx = get_context();
-         ThrowingAsioStream ssl(ctx, ioc, test_data());
-         ssl.next_layer().connect(remote);
-
-         Test::Result result("async TLS handshake throw");
-
-         auto handler = [&](const error_code& ec) {
-            result.test_is_false("does not activate channel", ssl.native_handle()->is_active());
-            result.test_is_true("propagates error code", ec == ThrowingMockChannel::expected_ec());
-         };
-
-         ssl.async_handshake(Botan::TLS::Connection_Side::Client, handler);
-
-         ioc.run();
-         results.push_back(result);
-      }
-
-      void test_sync_read_some_success(std::vector<Test::Result>& results) {
-         net::io_context ioc;
-
-         const auto ctx = get_context();
-         AsioStream ssl(ctx, ioc, test_data());
-
-         const std::size_t buf_size = 128;
-         uint8_t buf[buf_size];
-         error_code ec;
-
-         const auto bytes_transferred = net::read(ssl, net::mutable_buffer(buf, sizeof(buf)), ec);
-
-         Test::Result result("sync read_some success");
-         result.test_is_true("reads the correct data", contains(buf, TEST_DATA, buf_size));
-         result.test_sz_eq("reads the correct amount of data", bytes_transferred, buf_size);
+         result.test_is_true("reads the correct data", contains(buf, TEST_DATA, sizeof(buf)));
+         result.test_sz_eq("reads the correct amount of data", bytes_transferred, sizeof(buf));
          result.test_is_true("does not report an error", !ec);
-
          results.push_back(result);
       }
 
-      void test_sync_read_some_buffer_sequence(std::vector<Test::Result>& results) {
+      void test_read_some_buffer_sequence(std::vector<Test::Result>& results, Mode mode) {
+         Test::Result result(to_string(mode) + " read_some buffer sequence");
          net::io_context ioc;
+         TestStream remote{ioc};
+         AsioStream ssl(ioc, remote, test_data());
 
-         const auto ctx = get_context();
-         AsioStream ssl(ctx, ioc, test_data());
-         error_code ec;
-
-         std::vector<net::mutable_buffer> data;
          uint8_t buf1[TEST_DATA_SIZE / 2];
          uint8_t buf2[TEST_DATA_SIZE / 2];
-         data.emplace_back(net::mutable_buffer(buf1, TEST_DATA_SIZE / 2));
-         data.emplace_back(net::mutable_buffer(buf2, TEST_DATA_SIZE / 2));
-
-         const auto bytes_transferred = net::read(ssl, data, ec);
-
-         Test::Result result("sync read_some buffer sequence");
+         const std::vector<net::mutable_buffer> data{net::buffer(buf1), net::buffer(buf2)};
+         const auto [ec, bytes_transferred] = read(result, mode, ioc, ssl, data);
 
          result.test_is_true("reads the correct data",
                              contains(buf1, TEST_DATA, TEST_DATA_SIZE / 2) &&
                                 contains(buf2, TEST_DATA + TEST_DATA_SIZE / 2, TEST_DATA_SIZE / 2));
          result.test_sz_eq("reads the correct amount of data", bytes_transferred, TEST_DATA_SIZE);
          result.test_is_true("does not report an error", !ec);
-
          results.push_back(result);
       }
 
-      void test_sync_read_some_error(std::vector<Test::Result>& results) {
+      void test_read_some_error(std::vector<Test::Result>& results, Mode mode) {
+         Test::Result result(to_string(mode) + " read_some error");
          net::io_context ioc;
+         TestStream remote{ioc};
          // fail right away
          FailCount fc{0, net::error::no_recovery};
-         TestStream remote{ioc};
-
-         const auto ctx = get_context();
-         AsioStream ssl(ctx, ioc, fc);
-         ssl.next_layer().connect(remote);
+         AsioStream ssl(ioc, remote, fc);
 
          uint8_t buf[128];
-         error_code ec;
+         const auto [ec, bytes_transferred] = read(result, mode, ioc, ssl, net::buffer(buf));
 
-         const auto bytes_transferred = net::read(ssl, net::mutable_buffer(buf, sizeof(buf)), ec);
-
-         Test::Result result("sync read_some error");
          result.test_sz_eq("didn't transfer anything", bytes_transferred, 0);
          result.test_is_true("propagates error code", ec == net::error::no_recovery);
-
          results.push_back(result);
       }
 
-      void test_sync_read_some_throw(std::vector<Test::Result>& results) {
+      void test_read_some_throw(std::vector<Test::Result>& results, Mode mode) {
+         Test::Result result(to_string(mode) + " read_some throw");
          net::io_context ioc;
          TestStream remote{ioc};
-
-         const auto ctx = get_context();
-         ThrowingAsioStream ssl(ctx, ioc, test_data());
-         ssl.next_layer().connect(remote);
+         AsioStream ssl(ioc, remote, test_data());
+         ssl.use<ThrowingMockChannel>();
 
          uint8_t buf[128];
-         error_code ec;
+         const auto [ec, bytes_transferred] = read(result, mode, ioc, ssl, net::buffer(buf));
 
-         const auto bytes_transferred = net::read(ssl, net::mutable_buffer(buf, sizeof(buf)), ec);
-
-         Test::Result result("sync read_some throw");
          result.test_sz_eq("didn't transfer anything", bytes_transferred, 0);
          result.test_is_true("propagates error code", ec == ThrowingMockChannel::expected_ec());
-
          results.push_back(result);
       }
 
-      void test_sync_read_zero_buffer(std::vector<Test::Result>& results) {
+      void test_read_zero_buffer(std::vector<Test::Result>& results, Mode mode) {
+         Test::Result result(to_string(mode) + " read_some into zero-size buffer");
          net::io_context ioc;
-         // any read from the next layer would fail right away
-         FailCount fc{0, net::error::no_recovery};
          TestStream remote{ioc};
-
-         const auto ctx = get_context();
-         AsioStream ssl(ctx, ioc, fc);
-         ssl.next_layer().connect(remote);
+         // any read from or write to the next layer would fail right away
+         FailCount fc{0, net::error::no_recovery};
+         AsioStream ssl(ioc, remote, fc);
          // data waiting to be sent is not flushed by a zero-byte read either
          ssl.native_handle()->send(TEST_DATA);
 
-         const std::size_t buf_size = 128;
-         uint8_t buf[buf_size];
-         error_code ec;
+         uint8_t buf[128];
+         const auto [ec, bytes_transferred] =
+            read_some(result, mode, ioc, ssl, net::mutable_buffer(buf, std::size_t(0)));
 
-         const auto bytes_transferred = ssl.read_some(net::mutable_buffer(buf, std::size_t(0)), ec);
-
-         Test::Result result("sync read_some into zero-size buffer");
          result.test_sz_eq("reads the correct amount of data", bytes_transferred, 0);
          result.test_is_true("does not report an error", !ec);
          result.test_sz_eq("does not read from the next layer", ssl.next_layer().nread(), 0);
          result.test_sz_eq("does not write to the next layer", ssl.next_layer().nwrite(), 0);
-
          results.push_back(result);
       }
 
-      void test_sync_read_some_sends_emitted_data(std::vector<Test::Result>& results) {
+      void test_read_some_sends_emitted_data(std::vector<Test::Result>& results, Mode mode) {
+         Test::Result result(to_string(mode) + " read_some sends records emitted by the TLS layer");
          net::io_context ioc;
          TestStream remote{ioc};
-
-         const auto ctx = get_context();
          // warning no_renegotiation
          const auto record = Botan::hex_decode("15030300020164");
-         EmittingAsioStream ssl(ctx, record, ioc, test_data());
-         ssl.next_layer().connect(remote);
+         AsioStream ssl(ioc, remote, test_data());
+         ssl.use<EmittingMockChannel>(record);
          ssl.next_layer().append(test_data());
          ssl.next_layer().read_size(TEST_DATA_SIZE);
 
          uint8_t buf[TEST_DATA_SIZE];
-         error_code ec;
+         const auto [ec, bytes_transferred] = read(result, mode, ioc, ssl, net::buffer(buf));
 
-         const auto bytes_transferred = net::read(ssl, net::mutable_buffer(buf, sizeof(buf)), ec);
-
-         Test::Result result("sync read_some sends records emitted by the TLS layer");
          result.test_is_true("does not report an error", !ec);
          result.test_sz_eq("reads the correct amount of data", bytes_transferred, TEST_DATA_SIZE);
          result.test_is_true("reads the correct data", contains(buf, TEST_DATA, TEST_DATA_SIZE));
          result.test_bin_eq("emitted record was sent", received_by(remote), record);
-
          results.push_back(result);
       }
 
-      void test_sync_read_some_sends_alert(std::vector<Test::Result>& results) {
+      void test_read_some_sends_alert(std::vector<Test::Result>& results, Mode mode) {
+         Test::Result result(to_string(mode) + " read_some sends the alert generated for a processing error");
          net::io_context ioc;
          TestStream remote{ioc};
-
-         const auto ctx = get_context();
-         AlertingAsioStream ssl(ctx, ioc, test_data());
-         ssl.next_layer().connect(remote);
+         AsioStream ssl(ioc, remote, test_data());
+         ssl.use<AlertingMockChannel>();
 
          uint8_t buf[128];
-         error_code ec;
+         const auto [ec, bytes_transferred] = read(result, mode, ioc, ssl, net::buffer(buf));
 
-         const auto bytes_transferred = net::read(ssl, net::mutable_buffer(buf, sizeof(buf)), ec);
-
-         Test::Result result("sync read_some sends the alert generated for a processing error");
          result.test_sz_eq("didn't transfer anything", bytes_transferred, 0);
          result.test_is_true("propagates error code", ec == AlertingMockChannel::expected_ec());
          result.test_bin_eq(
             "alert was sent before reporting the error", received_by(remote), AlertingMockChannel::alert_record());
+         results.push_back(result);
+      }
 
+      void test_read_after_output_failure(std::vector<Test::Result>& results, Mode mode) {
+         Test::Result result(to_string(mode) + " read_some discards the reply after an output failure");
+         net::io_context ioc;
+         TestStream remote{ioc};
+         AsioStream ssl(ioc, remote, test_data());
+         ssl.use<PartialSendClosingMockChannel>();
+         activate(ssl);
+         // the next record makes the channel answer with a close_notify
+         ssl.next_layer().append(test_data());
+
+         error_code write_ec;
+         ssl.write_some(test_buffer(), write_ec);
+         result.test_is_true("[precondition] write fails", write_ec == Botan::ErrorType::InternalError);
+
+         uint8_t buf[TEST_DATA_SIZE];
+         const auto [ec, bytes_transferred] = read_some(result, mode, ioc, ssl, net::buffer(buf));
+
+         result.test_is_true("read reports the close_notify", ec == net::error::eof);
+         result.test_sz_eq("read didn't transfer anything", bytes_transferred, 0);
+         result.test_is_true("nothing was written", remote.str().empty());
+         results.push_back(result);
+      }
+
+      void test_write_some_success(std::vector<Test::Result>& results, Mode mode) {
+         Test::Result result(to_string(mode) + " write_some success");
+         net::io_context ioc;
+         TestStream remote{ioc};
+         AsioStream ssl(ioc, remote);
+
+         const auto [ec, bytes_transferred] = write(result, mode, ioc, ssl, test_buffer());
+
+         result.test_is_true("writes the correct data", remote.str() == test_data());
+         result.test_sz_eq("writes the correct amount of data", bytes_transferred, TEST_DATA_SIZE);
+         result.test_is_true("does not report an error", !ec);
+         results.push_back(result);
+      }
+
+      void test_write_some_buffer_sequence(std::vector<Test::Result>& results, Mode mode) {
+         Test::Result result(to_string(mode) + " write_some buffer sequence");
+         net::io_context ioc;
+         TestStream remote{ioc};
+         AsioStream ssl(ioc, remote);
+
+         // this should be Botan::TLS::MAX_PLAINTEXT_SIZE + 1024 + 1
+         std::array<uint8_t, 17 * 1024 + 1> random_data{};
+         random_data.fill('4');  // chosen by fair dice roll
+         random_data.back() = '5';
+
+         std::vector<net::const_buffer> data;
+         data.emplace_back(net::const_buffer(random_data.data(), 1));
+         for(std::size_t i = 1; i < random_data.size(); i += 1024) {
+            data.emplace_back(net::const_buffer(random_data.data() + i, 1024));
+         }
+
+         result.test_is_true("[precondition] MAX_PLAINTEXT_SIZE is still smaller than random_data.size()",
+                             Botan::TLS::MAX_PLAINTEXT_SIZE < random_data.size());
+
+         const auto [ec, bytes_transferred] = write(result, mode, ioc, ssl, data);
+
+         result.test_sz_eq("writes the correct amount of data", bytes_transferred, random_data.size());
+         result.test_bin_eq("writes the correct data", received_by(remote), random_data);
+         result.test_sz_eq("correct number of writes", ssl.next_layer().nwrite(), 2);
+         result.test_is_true("does not report an error", !ec);
+         results.push_back(result);
+      }
+
+      void test_write_some_error(std::vector<Test::Result>& results, Mode mode) {
+         Test::Result result(to_string(mode) + " write_some error");
+         net::io_context ioc;
+         TestStream remote{ioc};
+         // fail right away
+         FailCount fc{0, net::error::no_recovery};
+         AsioStream ssl(ioc, remote, fc);
+
+         const auto [ec, bytes_transferred] = write(result, mode, ioc, ssl, test_buffer());
+
+         result.test_sz_eq("committed the data to the core", bytes_transferred, TEST_DATA_SIZE);
+         result.test_is_true("propagates error code", ec == net::error::no_recovery);
+         results.push_back(result);
+      }
+
+      void test_write_some_throw(std::vector<Test::Result>& results, Mode mode) {
+         Test::Result result(to_string(mode) + " write_some throw");
+         net::io_context ioc;
+         TestStream remote{ioc};
+         AsioStream ssl(ioc, remote);
+         ssl.use<ThrowingMockChannel>();
+
+         const auto [ec, bytes_transferred] = write(result, mode, ioc, ssl, test_buffer());
+
+         result.test_sz_eq("didn't transfer anything", bytes_transferred, 0);
+         result.test_is_true("propagates error code", ec == ThrowingMockChannel::expected_ec());
+         results.push_back(result);
+      }
+
+      void test_write_zero_buffer(std::vector<Test::Result>& results, Mode mode) {
+         Test::Result result(to_string(mode) + " write_some from zero-size buffer");
+         net::io_context ioc;
+         TestStream remote{ioc};
+         // any write to the next layer would fail right away
+         FailCount fc{0, net::error::no_recovery};
+         AsioStream ssl(ioc, remote, fc);
+         // data waiting to be sent is not flushed by a zero-byte write either
+         ssl.native_handle()->send(TEST_DATA);
+
+         const auto [ec, bytes_transferred] = write_some(result, mode, ioc, ssl, net::const_buffer());
+
+         result.test_sz_eq("writes the correct amount of data", bytes_transferred, 0);
+         result.test_is_true("does not report an error", !ec);
+         result.test_sz_eq("does not write to the next layer", ssl.next_layer().nwrite(), 0);
+         result.test_is_true("nothing was written", remote.str().empty());
          results.push_back(result);
       }
 
@@ -1010,9 +1001,7 @@ class Asio_Stream_Tests final : public Test {
          net::io_context ioc;
          TestStream remote{ioc};
 
-         const auto ctx = get_context();
-         AsioStream ssl(ctx, ioc, test_data());
-         ssl.next_layer().connect(remote);
+         AsioStream ssl(ioc, remote, test_data());
 
          Test::Result result("sync operations reset a stale error code");
 
@@ -1022,7 +1011,7 @@ class Asio_Stream_Tests final : public Test {
          result.test_is_true("handshake feeds data into channel until active", ssl.native_handle()->is_active());
 
          ec = net::error::no_recovery;
-         const auto written = ssl.write_some(net::const_buffer(TEST_DATA, TEST_DATA_SIZE), ec);
+         const auto written = ssl.write_some(test_buffer(), ec);
          result.test_is_true("write_some does not report an error", !ec);
          result.test_sz_eq("write_some writes the correct amount of data", written, TEST_DATA_SIZE);
          result.test_is_true("write_some writes the correct data", remote.str() == test_data());
@@ -1043,10 +1032,11 @@ class Asio_Stream_Tests final : public Test {
 
       void test_move_assignment(std::vector<Test::Result>& results) {
          net::io_context ioc;
+         TestStream remote{ioc};
+         TestStream unused{ioc};
 
-         const auto ctx = get_context();
-         AsioStream from(ctx, ioc, test_data());
-         AsioStream ssl(ctx, ioc);
+         AsioStream from(ioc, remote, test_data());
+         AsioStream ssl(ioc, unused);
          ssl = std::move(from);
 
          uint8_t buf[TEST_DATA_SIZE];
@@ -1122,163 +1112,14 @@ class Asio_Stream_Tests final : public Test {
          results.push_back(result);
       }
 
-      void test_async_read_some_success(std::vector<Test::Result>& results) {
-         net::io_context ioc;
-         const TestStream remote{ioc};
-
-         const auto ctx = get_context();
-         AsioStream ssl(ctx, ioc, test_data());
-         uint8_t data[TEST_DATA_SIZE]{};
-
-         Test::Result result("async read_some success");
-
-         auto read_handler = [&](const error_code& ec, std::size_t bytes_transferred) {
-            result.test_is_true("reads the correct data", contains(data, TEST_DATA, TEST_DATA_SIZE));
-            result.test_sz_eq("reads the correct amount of data", bytes_transferred, TEST_DATA_SIZE);
-            result.test_is_true("does not report an error", !ec);
-         };
-
-         const net::mutable_buffer buf{data, TEST_DATA_SIZE};
-         net::async_read(ssl, buf, read_handler);
-
-         ssl.next_layer().close_remote();
-         ioc.run();
-         results.push_back(result);
-      }
-
-      void test_async_read_some_buffer_sequence(std::vector<Test::Result>& results) {
-         net::io_context ioc;
-         const auto ctx = get_context();
-         AsioStream ssl(ctx, ioc, test_data());
-
-         std::vector<net::mutable_buffer> data;
-         uint8_t buf1[TEST_DATA_SIZE / 2];
-         uint8_t buf2[TEST_DATA_SIZE / 2];
-         data.emplace_back(net::mutable_buffer(buf1, TEST_DATA_SIZE / 2));
-         data.emplace_back(net::mutable_buffer(buf2, TEST_DATA_SIZE / 2));
-
-         Test::Result result("async read_some buffer sequence");
-
-         auto read_handler = [&](const error_code& ec, std::size_t bytes_transferred) {
-            result.test_is_true("reads the correct data",
-                                contains(buf1, TEST_DATA, TEST_DATA_SIZE / 2) &&
-                                   contains(buf2, TEST_DATA + TEST_DATA_SIZE / 2, TEST_DATA_SIZE / 2));
-            result.test_sz_eq("reads the correct amount of data", bytes_transferred, TEST_DATA_SIZE);
-            result.test_is_true("does not report an error", !ec);
-         };
-
-         net::async_read(ssl, data, read_handler);
-
-         ssl.next_layer().close_remote();
-         ioc.run();
-         results.push_back(result);
-      }
-
-      void test_async_read_some_error(std::vector<Test::Result>& results) {
-         net::io_context ioc;
-         // fail right away
-         FailCount fc{0, net::error::no_recovery};
-         const auto ctx = get_context();
-         AsioStream ssl(ctx, ioc, fc);
-         uint8_t data[TEST_DATA_SIZE];
-
-         Test::Result result("async read_some error");
-
-         auto read_handler = [&](const error_code& ec, std::size_t bytes_transferred) {
-            result.test_sz_eq("didn't transfer anything", bytes_transferred, 0);
-            result.test_is_true("propagates error code", ec == net::error::no_recovery);
-         };
-
-         const net::mutable_buffer buf{data, TEST_DATA_SIZE};
-         net::async_read(ssl, buf, read_handler);
-
-         ssl.next_layer().close_remote();
-         ioc.run();
-         results.push_back(result);
-      }
-
-      void test_async_read_some_throw(std::vector<Test::Result>& results) {
-         net::io_context ioc;
-         const auto ctx = get_context();
-         ThrowingAsioStream ssl(ctx, ioc, test_data());
-         uint8_t data[TEST_DATA_SIZE];
-
-         Test::Result result("async read_some throw");
-
-         auto read_handler = [&](const error_code& ec, std::size_t bytes_transferred) {
-            result.test_sz_eq("didn't transfer anything", bytes_transferred, 0);
-            result.test_is_true("propagates error code", ec == ThrowingMockChannel::expected_ec());
-         };
-
-         const net::mutable_buffer buf{data, TEST_DATA_SIZE};
-         net::async_read(ssl, buf, read_handler);
-
-         ssl.next_layer().close_remote();
-         ioc.run();
-         results.push_back(result);
-      }
-
-      void test_async_read_some_sends_emitted_data(std::vector<Test::Result>& results) {
-         net::io_context ioc;
-         TestStream remote{ioc};
-
-         const auto ctx = get_context();
-         // warning no_renegotiation
-         const auto record = Botan::hex_decode("15030300020164");
-         EmittingAsioStream ssl(ctx, record, ioc, test_data());
-         ssl.next_layer().connect(remote);
-         ssl.next_layer().append(test_data());
-         ssl.next_layer().read_size(TEST_DATA_SIZE);
-         uint8_t data[TEST_DATA_SIZE]{};
-
-         Test::Result result("async read_some sends records emitted by the TLS layer");
-
-         auto read_handler = [&](const error_code& ec, std::size_t bytes_transferred) {
-            result.test_is_true("does not report an error", !ec);
-            result.test_sz_eq("reads the correct amount of data", bytes_transferred, TEST_DATA_SIZE);
-            result.test_is_true("reads the correct data", contains(data, TEST_DATA, TEST_DATA_SIZE));
-            result.test_bin_eq("emitted record was sent", received_by(remote), record);
-         };
-
-         net::async_read(ssl, net::buffer(data), read_handler);
-
-         ioc.run();
-         results.push_back(result);
-      }
-
-      void test_async_read_some_sends_alert(std::vector<Test::Result>& results) {
-         net::io_context ioc;
-         TestStream remote{ioc};
-
-         const auto ctx = get_context();
-         AlertingAsioStream ssl(ctx, ioc, test_data());
-         ssl.next_layer().connect(remote);
-         uint8_t data[TEST_DATA_SIZE];
-
-         Test::Result result("async read_some sends the alert generated for a processing error");
-
-         auto read_handler = [&](const error_code& ec, std::size_t bytes_transferred) {
-            result.test_sz_eq("didn't transfer anything", bytes_transferred, 0);
-            result.test_is_true("propagates error code", ec == AlertingMockChannel::expected_ec());
-            result.test_bin_eq(
-               "alert was sent before reporting the error", received_by(remote), AlertingMockChannel::alert_record());
-         };
-
-         net::async_read(ssl, net::buffer(data), read_handler);
-
-         ioc.run();
-         results.push_back(result);
-      }
-
       void test_async_read_write_overlap(std::vector<Test::Result>& results) {
          net::io_context ioc;
          TestStream remote{ioc};
 
-         const auto ctx = get_context();
          // Large enough that appending it to the send buffer reallocates the buffer's storage
          const std::vector<uint8_t> record(4 * TEST_DATA_SIZE, 0x15);
-         DeferredWriteAsioStream<EmittingMockChannel> ssl(ctx, emitting(record), ioc, test_data());
-         ssl.next_layer().inner().connect(remote);
+         DeferredWriteAsioStream ssl(ioc, remote, test_data());
+         ssl.use<EmittingMockChannel>(record);
          ssl.next_layer().inner().append(test_data());
          ssl.next_layer().inner().read_size(TEST_DATA_SIZE);
          uint8_t data[TEST_DATA_SIZE]{};
@@ -1298,21 +1139,18 @@ class Asio_Stream_Tests final : public Test {
             result.test_is_true("reads the correct data", contains(data, TEST_DATA, TEST_DATA_SIZE));
          });
 
-         net::async_write(ssl,
-                          net::const_buffer(TEST_DATA, TEST_DATA_SIZE),
-                          [&](const error_code& ec, std::size_t bytes_transferred) {
-                             write_done = true;
-                             result.test_is_true("write does not report an error", !ec);
-                             result.test_sz_eq("writes the correct amount of data", bytes_transferred, TEST_DATA_SIZE);
-                          });
+         net::async_write(ssl, test_buffer(), [&](const error_code& ec, std::size_t bytes_transferred) {
+            write_done = true;
+            result.test_is_true("write does not report an error", !ec);
+            result.test_sz_eq("writes the correct amount of data", bytes_transferred, TEST_DATA_SIZE);
+         });
 
          ioc.run();
 
          result.test_is_true("read completed", read_done);
          result.test_is_true("write completed", write_done);
 
-         std::vector<uint8_t> expected(TEST_DATA, TEST_DATA + TEST_DATA_SIZE);
-         expected.insert(expected.end(), record.begin(), record.end());
+         const auto expected = Botan::concat(test_bytes(), record);
          result.test_bin_eq("records were written intact and in order", received_by(remote), expected);
 
          results.push_back(result);
@@ -1322,10 +1160,9 @@ class Asio_Stream_Tests final : public Test {
          net::io_context ioc;
          TestStream remote{ioc};
 
-         const auto ctx = get_context();
          const auto record = Botan::hex_decode("15030300020164");
-         DeferredWriteAsioStream<EmittingMockChannel> ssl(ctx, emitting(record), ioc, test_data());
-         ssl.next_layer().inner().connect(remote);
+         DeferredWriteAsioStream ssl(ioc, remote, test_data());
+         ssl.use<EmittingMockChannel>(record);
          ssl.next_layer().inner().append(test_data());
          ssl.next_layer().inner().read_size(TEST_DATA_SIZE);
          uint8_t data[TEST_DATA_SIZE]{};
@@ -1346,14 +1183,11 @@ class Asio_Stream_Tests final : public Test {
          net::post(ioc, [&] {
             result.test_is_true("[precondition] read operation is writing", ssl.writing());
 
-            net::async_write(ssl,
-                             net::const_buffer(TEST_DATA, TEST_DATA_SIZE),
-                             [&](const error_code& ec, std::size_t bytes_transferred) {
-                                write_done = true;
-                                result.test_is_true("write does not report an error", !ec);
-                                result.test_sz_eq(
-                                   "writes the correct amount of data", bytes_transferred, TEST_DATA_SIZE);
-                             });
+            net::async_write(ssl, test_buffer(), [&](const error_code& ec, std::size_t bytes_transferred) {
+               write_done = true;
+               result.test_is_true("write does not report an error", !ec);
+               result.test_sz_eq("writes the correct amount of data", bytes_transferred, TEST_DATA_SIZE);
+            });
          });
 
          ioc.run();
@@ -1372,10 +1206,9 @@ class Asio_Stream_Tests final : public Test {
          net::io_context ioc;
          TestStream remote{ioc};
 
-         const auto ctx = get_context();
          const auto record = Botan::hex_decode("15030300020164");
-         DeferredWriteAsioStream<EmittingMockChannel> ssl(ctx, emitting(record), ioc, test_data());
-         ssl.next_layer().inner().connect(remote);
+         DeferredWriteAsioStream ssl(ioc, remote, test_data());
+         ssl.use<EmittingMockChannel>(record);
          ssl.next_layer().inner().append(test_data());
          ssl.next_layer().inner().read_size(TEST_DATA_SIZE);
          uint8_t data[TEST_DATA_SIZE]{};
@@ -1398,7 +1231,7 @@ class Asio_Stream_Tests final : public Test {
 
             net::async_write(
                ssl,
-               net::const_buffer(TEST_DATA, TEST_DATA_SIZE),
+               test_buffer(),
                net::bind_cancellation_slot(cancel.slot(), [&](const error_code& ec, std::size_t bytes_transferred) {
                   write_done = true;
                   result.test_is_true("write was cancelled", ec == net::error::operation_aborted);
@@ -1421,14 +1254,13 @@ class Asio_Stream_Tests final : public Test {
          net::io_context ioc;
          TestStream remote{ioc};
 
-         const auto ctx = get_context();
          // The peer sends five requests that each provoke a reply, then application data
          const auto reply = Botan::hex_decode("15030300020164");
-         DeferredWriteAsioStream<EmittingMockChannel> ssl(ctx, emitting(reply, 5), ioc, test_data());
+         DeferredWriteAsioStream ssl(ioc, remote, test_data());
+         const auto& channel = ssl.use<EmittingMockChannel>(reply, 5);
          for(size_t i = 0; i < 5; ++i) {
             ssl.next_layer().inner().append(test_data());
          }
-         ssl.next_layer().inner().connect(remote);
          ssl.next_layer().inner().read_size(TEST_DATA_SIZE);
          ssl.next_layer().hold_writes();
          uint8_t data[TEST_DATA_SIZE]{};
@@ -1438,13 +1270,11 @@ class Asio_Stream_Tests final : public Test {
          bool read_done = false;
          bool write_done = false;
 
-         net::async_write(ssl,
-                          net::const_buffer(TEST_DATA, TEST_DATA_SIZE),
-                          [&](const error_code& ec, std::size_t bytes_transferred) {
-                             write_done = true;
-                             result.test_is_true("write does not report an error", !ec);
-                             result.test_sz_eq("writes the correct amount of data", bytes_transferred, TEST_DATA_SIZE);
-                          });
+         net::async_write(ssl, test_buffer(), [&](const error_code& ec, std::size_t bytes_transferred) {
+            write_done = true;
+            result.test_is_true("write does not report an error", !ec);
+            result.test_sz_eq("writes the correct amount of data", bytes_transferred, TEST_DATA_SIZE);
+         });
 
          net::async_read(ssl, net::buffer(data), [&](const error_code& ec, std::size_t bytes_transferred) {
             read_done = true;
@@ -1456,21 +1286,17 @@ class Asio_Stream_Tests final : public Test {
          // While the write is stalled, the read must not consume more input
          ioc.poll();
          result.test_is_true("[precondition] write is stalled", ssl.next_layer().write_pending());
-         result.test_sz_eq("one request was processed", ssl.native_handle()->records_received(), 1);
+         result.test_sz_eq("one request was processed", channel.records_received(), 1);
          result.test_is_false("read did not complete", read_done);
 
          // Releasing the writes one by one lets the read make progress
-         while(ssl.next_layer().write_pending()) {
-            ssl.next_layer().complete_write();
-            ioc.restart();
-            ioc.poll();
-         }
+         complete_writes(ioc, ssl);
 
          result.test_is_true("read completed", read_done);
          result.test_is_true("write completed", write_done);
-         result.test_sz_eq("all requests were processed", ssl.native_handle()->records_received(), 6);
+         result.test_sz_eq("all requests were processed", channel.records_received(), 6);
 
-         std::vector<uint8_t> expected(TEST_DATA, TEST_DATA + TEST_DATA_SIZE);
+         auto expected = test_bytes();
          for(size_t i = 0; i < 5; ++i) {
             expected.insert(expected.end(), reply.begin(), reply.end());
          }
@@ -1483,9 +1309,8 @@ class Asio_Stream_Tests final : public Test {
          net::io_context ioc;
          TestStream remote{ioc};
 
-         const auto ctx = get_context();
-         DeferredWriteAsioStream<AlertingMockChannel> ssl(ctx, channel<AlertingMockChannel>(), ioc, test_data());
-         ssl.next_layer().inner().connect(remote);
+         DeferredWriteAsioStream ssl(ioc, remote, test_data());
+         ssl.use<AlertingMockChannel>();
          ssl.next_layer().hold_writes();
          uint8_t data[TEST_DATA_SIZE]{};
 
@@ -1494,17 +1319,14 @@ class Asio_Stream_Tests final : public Test {
          bool read_done = false;
          bool write_done = false;
 
-         net::async_write(ssl,
-                          net::const_buffer(TEST_DATA, TEST_DATA_SIZE),
-                          [&](const error_code& ec, std::size_t bytes_transferred) {
-                             write_done = true;
-                             result.test_is_true("write does not report an error", !ec);
-                             result.test_sz_eq("writes the correct amount of data", bytes_transferred, TEST_DATA_SIZE);
-                          });
+         net::async_write(ssl, test_buffer(), [&](const error_code& ec, std::size_t bytes_transferred) {
+            write_done = true;
+            result.test_is_true("write does not report an error", !ec);
+            result.test_sz_eq("writes the correct amount of data", bytes_transferred, TEST_DATA_SIZE);
+         });
 
-         std::vector<uint8_t> expected(TEST_DATA, TEST_DATA + TEST_DATA_SIZE);
          const auto alert = AlertingMockChannel::alert_record();
-         expected.insert(expected.end(), alert.begin(), alert.end());
+         const auto expected = Botan::concat(test_bytes(), alert);
 
          net::async_read(ssl, net::buffer(data), [&](const error_code& ec, std::size_t bytes_transferred) {
             read_done = true;
@@ -1517,11 +1339,7 @@ class Asio_Stream_Tests final : public Test {
          result.test_is_true("[precondition] write is stalled", ssl.next_layer().write_pending());
          result.test_is_false("read did not complete while its alert is queued", read_done);
 
-         while(ssl.next_layer().write_pending()) {
-            ssl.next_layer().complete_write();
-            ioc.restart();
-            ioc.poll();
-         }
+         complete_writes(ioc, ssl);
 
          result.test_is_true("read completed", read_done);
          result.test_is_true("write completed", write_done);
@@ -1533,10 +1351,9 @@ class Asio_Stream_Tests final : public Test {
          net::io_context ioc;
          TestStream remote{ioc};
 
-         const auto ctx = get_context();
          const auto reply = Botan::hex_decode("15030300020164");
-         DeferredWriteAsioStream<EmittingMockChannel> ssl(ctx, emitting(reply), ioc, test_data());
-         ssl.next_layer().inner().connect(remote);
+         DeferredWriteAsioStream ssl(ioc, remote, test_data());
+         ssl.use<EmittingMockChannel>(reply);
          ssl.next_layer().inner().append(test_data());
          ssl.next_layer().inner().read_size(TEST_DATA_SIZE);
          ssl.next_layer().hold_writes();
@@ -1564,13 +1381,11 @@ class Asio_Stream_Tests final : public Test {
 
          // The read's write completes; the shutdown then sends close_notify, which fails
          ssl.next_layer().complete_write();
-         ioc.restart();
-         ioc.poll();
+         poll(ioc);
          result.test_is_true("[precondition] close_notify is being sent", ssl.next_layer().write_pending());
 
          ssl.next_layer().complete_write(net::error::connection_reset);
-         ioc.restart();
-         ioc.poll();
+         poll(ioc);
 
          result.test_is_true("read completed", read_done);
          result.test_is_true("shutdown completed", shutdown_done);
@@ -1583,9 +1398,8 @@ class Asio_Stream_Tests final : public Test {
          net::io_context ioc;
          TestStream remote{ioc};
 
-         const auto ctx = get_context();
-         DeferredWriteAsioStream<ClosingMockChannel> ssl(ctx, channel<ClosingMockChannel>(), ioc, test_data());
-         ssl.next_layer().inner().connect(remote);
+         DeferredWriteAsioStream ssl(ioc, remote, test_data());
+         ssl.use<ClosingMockChannel>();
          ssl.next_layer().hold_writes();
          uint8_t data[TEST_DATA_SIZE]{};
 
@@ -1595,21 +1409,18 @@ class Asio_Stream_Tests final : public Test {
          bool second_write_done = false;
 
          // Once the first write completes, the session is closed and the second write fails to encrypt
-         net::async_write(ssl, net::const_buffer(TEST_DATA, TEST_DATA_SIZE), [&](const error_code& ec, std::size_t) {
+         net::async_write(ssl, test_buffer(), [&](const error_code& ec, std::size_t) {
             result.test_is_true("first write does not report an error", !ec);
 
-            net::async_write(ssl,
-                             net::const_buffer(TEST_DATA, TEST_DATA_SIZE),
-                             [&](const error_code& ec2, std::size_t bytes_transferred) {
-                                second_write_done = true;
-                                result.test_is_true("second write reports an error", ec2.failed());
-                                result.test_sz_eq("second write wrote nothing", bytes_transferred, 0);
-                             });
+            net::async_write(ssl, test_buffer(), [&](const error_code& ec2, std::size_t bytes_transferred) {
+               second_write_done = true;
+               result.test_is_true("second write reports an error", ec2.failed());
+               result.test_sz_eq("second write wrote nothing", bytes_transferred, 0);
+            });
          });
 
-         std::vector<uint8_t> expected(TEST_DATA, TEST_DATA + TEST_DATA_SIZE);
          const auto reply = MockChannel::close_notify_record();
-         expected.insert(expected.end(), reply.begin(), reply.end());
+         const auto expected = Botan::concat(test_bytes(), reply);
 
          net::async_read(ssl, net::buffer(data), [&](const error_code& ec, std::size_t bytes_transferred) {
             read_done = true;
@@ -1622,11 +1433,7 @@ class Asio_Stream_Tests final : public Test {
          result.test_is_true("[precondition] write is stalled", ssl.next_layer().write_pending());
          result.test_is_false("read did not complete while its reply is queued", read_done);
 
-         while(ssl.next_layer().write_pending()) {
-            ssl.next_layer().complete_write();
-            ioc.restart();
-            ioc.poll();
-         }
+         complete_writes(ioc, ssl);
 
          result.test_is_true("read completed", read_done);
          result.test_is_true("second write completed", second_write_done);
@@ -1638,9 +1445,8 @@ class Asio_Stream_Tests final : public Test {
          net::io_context ioc;
          TestStream remote{ioc};
 
-         const auto ctx = get_context();
-         DeferredWriteAsioStream<ClosingMockChannel> ssl(ctx, channel<ClosingMockChannel>(), ioc, test_data());
-         ssl.next_layer().inner().connect(remote);
+         DeferredWriteAsioStream ssl(ioc, remote, test_data());
+         ssl.use<ClosingMockChannel>();
          ssl.next_layer().hold_writes();
          uint8_t data[TEST_DATA_SIZE]{};
 
@@ -1650,7 +1456,7 @@ class Asio_Stream_Tests final : public Test {
          bool shutdown_done = false;
 
          // Once the first write completes, the application shuts the (already closed) session down
-         net::async_write(ssl, net::const_buffer(TEST_DATA, TEST_DATA_SIZE), [&](const error_code& ec, std::size_t) {
+         net::async_write(ssl, test_buffer(), [&](const error_code& ec, std::size_t) {
             result.test_is_true("write does not report an error", !ec);
 
             ssl.async_shutdown([&](const error_code& ec2) {
@@ -1659,9 +1465,8 @@ class Asio_Stream_Tests final : public Test {
             });
          });
 
-         std::vector<uint8_t> expected(TEST_DATA, TEST_DATA + TEST_DATA_SIZE);
          const auto reply = MockChannel::close_notify_record();
-         expected.insert(expected.end(), reply.begin(), reply.end());
+         const auto expected = Botan::concat(test_bytes(), reply);
 
          net::async_read(ssl, net::buffer(data), [&](const error_code& ec, std::size_t bytes_transferred) {
             read_done = true;
@@ -1674,11 +1479,7 @@ class Asio_Stream_Tests final : public Test {
          result.test_is_true("[precondition] write is stalled", ssl.next_layer().write_pending());
          result.test_is_false("read did not complete while its reply is queued", read_done);
 
-         while(ssl.next_layer().write_pending()) {
-            ssl.next_layer().complete_write();
-            ioc.restart();
-            ioc.poll();
-         }
+         complete_writes(ioc, ssl);
 
          result.test_is_true("read completed", read_done);
          result.test_is_true("shutdown completed", shutdown_done);
@@ -1690,9 +1491,8 @@ class Asio_Stream_Tests final : public Test {
          net::io_context ioc;
          TestStream remote{ioc};
 
-         const auto ctx = get_context();
-         DeferredWriteAsioStream<CoalescedMockChannel> ssl(ctx, channel<CoalescedMockChannel>(), ioc, test_data());
-         ssl.next_layer().inner().connect(remote);
+         DeferredWriteAsioStream ssl(ioc, remote, test_data());
+         ssl.use<CoalescedMockChannel>();
          uint8_t data[TEST_DATA_SIZE]{};
 
          Test::Result result("async read hands out application data before sending the reply generated alongside");
@@ -1731,9 +1531,8 @@ class Asio_Stream_Tests final : public Test {
          net::io_context ioc;
          TestStream remote{ioc};
 
-         const auto ctx = get_context();
-         DeferredWriteAsioStream<CoalescedMockChannel> ssl(ctx, channel<CoalescedMockChannel>(), ioc, test_data());
-         ssl.next_layer().inner().connect(remote);
+         DeferredWriteAsioStream ssl(ioc, remote, test_data());
+         ssl.use<CoalescedMockChannel>();
          ssl.next_layer().hold_writes();
          uint8_t data[TEST_DATA_SIZE]{};
 
@@ -1742,13 +1541,11 @@ class Asio_Stream_Tests final : public Test {
          bool read_done = false;
          bool write_done = false;
 
-         net::async_write(ssl,
-                          net::const_buffer(TEST_DATA, TEST_DATA_SIZE),
-                          [&](const error_code& ec, std::size_t bytes_transferred) {
-                             write_done = true;
-                             result.test_is_true("write does not report an error", !ec);
-                             result.test_sz_eq("writes the correct amount of data", bytes_transferred, TEST_DATA_SIZE);
-                          });
+         net::async_write(ssl, test_buffer(), [&](const error_code& ec, std::size_t bytes_transferred) {
+            write_done = true;
+            result.test_is_true("write does not report an error", !ec);
+            result.test_sz_eq("writes the correct amount of data", bytes_transferred, TEST_DATA_SIZE);
+         });
 
          net::async_read(ssl, net::buffer(data), [&](const error_code& ec, std::size_t bytes_transferred) {
             read_done = true;
@@ -1762,17 +1559,12 @@ class Asio_Stream_Tests final : public Test {
          result.test_is_true("[precondition] write is stalled", ssl.next_layer().write_pending());
          result.test_is_true("read completed without waiting for the write", read_done);
 
-         while(ssl.next_layer().write_pending()) {
-            ssl.next_layer().complete_write();
-            ioc.restart();
-            ioc.poll();
-         }
+         complete_writes(ioc, ssl);
 
          result.test_is_true("write completed", write_done);
 
-         std::vector<uint8_t> expected(TEST_DATA, TEST_DATA + TEST_DATA_SIZE);
          const auto reply = MockChannel::close_notify_record();
-         expected.insert(expected.end(), reply.begin(), reply.end());
+         const auto expected = Botan::concat(test_bytes(), reply);
          result.test_bin_eq("reply was sent by the write", received_by(remote), expected);
 
          results.push_back(result);
@@ -1782,9 +1574,8 @@ class Asio_Stream_Tests final : public Test {
          net::io_context ioc;
          TestStream remote{ioc};
 
-         const auto ctx = get_context();
-         DeferredWriteAsioStream<CoalescedMockChannel> ssl(ctx, channel<CoalescedMockChannel>(), ioc, test_data());
-         ssl.next_layer().inner().connect(remote);
+         DeferredWriteAsioStream ssl(ioc, remote, test_data());
+         ssl.use<CoalescedMockChannel>();
          ssl.next_layer().hold_writes();
          uint8_t data[TEST_DATA_SIZE]{};
 
@@ -1794,7 +1585,7 @@ class Asio_Stream_Tests final : public Test {
          bool first_read_done = false;
          bool second_read_done = false;
 
-         net::async_write(ssl, net::const_buffer(TEST_DATA, TEST_DATA_SIZE), [&](const error_code& ec, std::size_t) {
+         net::async_write(ssl, test_buffer(), [&](const error_code& ec, std::size_t) {
             write_done = true;
             result.test_is_true("write does not report an error", !ec);
          });
@@ -1811,13 +1602,11 @@ class Asio_Stream_Tests final : public Test {
 
          // The write completes and takes the reply into flight
          ssl.next_layer().complete_write();
-         ioc.restart();
-         ioc.poll();
+         poll(ioc);
          result.test_is_true("[precondition] reply is in flight", ssl.next_layer().write_pending());
 
-         std::vector<uint8_t> expected(TEST_DATA, TEST_DATA + TEST_DATA_SIZE);
          const auto reply = MockChannel::close_notify_record();
-         expected.insert(expected.end(), reply.begin(), reply.end());
+         const auto expected = Botan::concat(test_bytes(), reply);
 
          ssl.async_read_some(net::buffer(data), [&](const error_code& ec, std::size_t bytes_transferred) {
             second_read_done = true;
@@ -1826,13 +1615,11 @@ class Asio_Stream_Tests final : public Test {
             result.test_bin_eq("reply was written before reporting EOF", received_by(remote), expected);
          });
 
-         ioc.restart();
-         ioc.poll();
+         poll(ioc);
          result.test_is_false("second read did not complete while the reply is in flight", second_read_done);
 
          ssl.next_layer().complete_write();
-         ioc.restart();
-         ioc.poll();
+         poll(ioc);
 
          result.test_is_true("write completed", write_done);
          result.test_is_true("second read completed", second_read_done);
@@ -1844,9 +1631,8 @@ class Asio_Stream_Tests final : public Test {
          net::io_context ioc;
          TestStream remote{ioc};
 
-         const auto ctx = get_context();
-         DeferredWriteAsioStream<CoalescedMockChannel> ssl(ctx, channel<CoalescedMockChannel>(), ioc, test_data());
-         ssl.next_layer().inner().connect(remote);
+         DeferredWriteAsioStream ssl(ioc, remote, test_data());
+         ssl.use<CoalescedMockChannel>();
          ssl.next_layer().hold_writes();
          uint8_t data[TEST_DATA_SIZE]{};
 
@@ -1873,12 +1659,10 @@ class Asio_Stream_Tests final : public Test {
             result.test_sz_eq("next read didn't transfer anything", bytes_transferred, 0);
          });
 
-         ioc.restart();
-         ioc.poll();
+         poll(ioc);
          result.test_is_true("[precondition] reply is being sent", ssl.next_layer().write_pending());
          ssl.next_layer().complete_write(net::error::connection_reset);
-         ioc.restart();
-         ioc.poll();
+         poll(ioc);
          result.test_is_true("next read completed", next_read_done);
 
          // Once the next layer accepts it, the reply goes out and the peer's close_notify is reported
@@ -1888,12 +1672,10 @@ class Asio_Stream_Tests final : public Test {
             result.test_is_true("read after that reports EOF", ec == net::error::eof);
          });
 
-         ioc.restart();
-         ioc.poll();
+         poll(ioc);
          result.test_is_true("[precondition] reply is being sent again", ssl.next_layer().write_pending());
          ssl.next_layer().complete_write();
-         ioc.restart();
-         ioc.poll();
+         poll(ioc);
          result.test_is_true("last read completed", last_read_done);
          result.test_bin_eq("reply was written once", received_by(remote), MockChannel::close_notify_record());
 
@@ -1906,9 +1688,8 @@ class Asio_Stream_Tests final : public Test {
          FailCount fc{2, net::error::connection_reset};
          TestStream remote{ioc};
 
-         const auto ctx = get_context();
-         CoalescedAsioStream ssl(ctx, ioc, fc, test_data());
-         ssl.next_layer().connect(remote);
+         AsioStream ssl(ioc, remote, fc, test_data());
+         ssl.use<CoalescedMockChannel>();
 
          uint8_t buf[TEST_DATA_SIZE];
          error_code ec;
@@ -1933,9 +1714,7 @@ class Asio_Stream_Tests final : public Test {
          net::io_context ioc;
          TestStream remote{ioc};
 
-         const auto ctx = get_context();
-         DeferredWriteAsioStream<MockChannel> ssl(ctx, channel<MockChannel>(), ioc, test_data());
-         ssl.next_layer().inner().connect(remote);
+         DeferredWriteAsioStream ssl(ioc, remote, test_data());
          ssl.next_layer().hold_writes();
 
          Test::Result result("async write retries the records a failed write did not get through");
@@ -1943,13 +1722,11 @@ class Asio_Stream_Tests final : public Test {
          bool first_write_done = false;
          bool second_write_done = false;
 
-         net::async_write(ssl,
-                          net::const_buffer(TEST_DATA, TEST_DATA_SIZE),
-                          [&](const error_code& ec, std::size_t bytes_transferred) {
-                             first_write_done = true;
-                             result.test_is_true("first write reports the error", ec == net::error::connection_reset);
-                             result.test_sz_eq("first write processed its data", bytes_transferred, TEST_DATA_SIZE);
-                          });
+         net::async_write(ssl, test_buffer(), [&](const error_code& ec, std::size_t bytes_transferred) {
+            first_write_done = true;
+            result.test_is_true("first write reports the error", ec == net::error::connection_reset);
+            result.test_sz_eq("first write processed its data", bytes_transferred, TEST_DATA_SIZE);
+         });
 
          // The next layer accepts part of the records, then fails
          result.test_is_true("[precondition] write is stalled", ssl.next_layer().write_pending());
@@ -1957,29 +1734,21 @@ class Asio_Stream_Tests final : public Test {
          ioc.poll();
          result.test_is_true("[precondition] the rest is being written", ssl.next_layer().write_pending());
          ssl.next_layer().complete_write(net::error::connection_reset);
-         ioc.restart();
-         ioc.poll();
+         poll(ioc);
          result.test_is_true("first write completed", first_write_done);
          result.test_sz_eq("part of the records was written", received_by(remote).size(), TEST_DATA_SIZE / 3);
 
          // The second write sends the rest first, then its own records
-         net::async_write(ssl,
-                          net::const_buffer(TEST_DATA, TEST_DATA_SIZE),
-                          [&](const error_code& ec, std::size_t bytes_transferred) {
-                             second_write_done = true;
-                             result.test_is_true("second write does not report an error", !ec);
-                             result.test_sz_eq("second write processed its data", bytes_transferred, TEST_DATA_SIZE);
-                          });
+         net::async_write(ssl, test_buffer(), [&](const error_code& ec, std::size_t bytes_transferred) {
+            second_write_done = true;
+            result.test_is_true("second write does not report an error", !ec);
+            result.test_sz_eq("second write processed its data", bytes_transferred, TEST_DATA_SIZE);
+         });
 
-         while(ssl.next_layer().write_pending()) {
-            ssl.next_layer().complete_write();
-            ioc.restart();
-            ioc.poll();
-         }
+         complete_writes(ioc, ssl);
          result.test_is_true("second write completed", second_write_done);
 
-         std::vector<uint8_t> expected(TEST_DATA, TEST_DATA + TEST_DATA_SIZE);
-         expected.insert(expected.end(), TEST_DATA, TEST_DATA + TEST_DATA_SIZE);
+         const auto expected = Botan::concat(test_bytes(), test_bytes());
          result.test_bin_eq("records were written once and in order", received_by(remote), expected);
 
          results.push_back(result);
@@ -1989,9 +1758,7 @@ class Asio_Stream_Tests final : public Test {
          net::io_context ioc;
          TestStream remote{ioc};
 
-         const auto ctx = get_context();
-         DeferredWriteAsioStream<MockChannel> ssl(ctx, channel<MockChannel>(), ioc, test_data());
-         ssl.next_layer().inner().connect(remote);
+         DeferredWriteAsioStream ssl(ioc, remote, test_data());
          ssl.next_layer().hold_writes();
          uint8_t data[TEST_DATA_SIZE]{};
 
@@ -1999,13 +1766,11 @@ class Asio_Stream_Tests final : public Test {
 
          bool write_done = false;
 
-         net::async_write(ssl,
-                          net::const_buffer(TEST_DATA, TEST_DATA_SIZE),
-                          [&](const error_code& ec, std::size_t bytes_transferred) {
-                             write_done = true;
-                             result.test_is_true("write reports the error", ec == net::error::connection_reset);
-                             result.test_sz_eq("write processed its data", bytes_transferred, TEST_DATA_SIZE);
-                          });
+         net::async_write(ssl, test_buffer(), [&](const error_code& ec, std::size_t bytes_transferred) {
+            write_done = true;
+            result.test_is_true("write reports the error", ec == net::error::connection_reset);
+            result.test_sz_eq("write processed its data", bytes_transferred, TEST_DATA_SIZE);
+         });
 
          // The next layer accepts part of the records, then fails
          result.test_is_true("[precondition] write is stalled", ssl.next_layer().write_pending());
@@ -2013,8 +1778,7 @@ class Asio_Stream_Tests final : public Test {
          ioc.poll();
          result.test_is_true("[precondition] the rest is being written", ssl.next_layer().write_pending());
          ssl.next_layer().complete_write(net::error::connection_reset);
-         ioc.restart();
-         ioc.poll();
+         poll(ioc);
          result.test_is_true("write completed", write_done);
 
          // The read sends the rest before consuming input
@@ -2023,9 +1787,7 @@ class Asio_Stream_Tests final : public Test {
          result.test_is_true("read does not report an error", !ec);
          result.test_sz_eq("reads the correct amount of data", bytes_transferred, TEST_DATA_SIZE);
          result.test_is_true("reads the correct data", contains(data, TEST_DATA, TEST_DATA_SIZE));
-         result.test_bin_eq("records were written once and in order",
-                            received_by(remote),
-                            std::vector<uint8_t>(TEST_DATA, TEST_DATA + TEST_DATA_SIZE));
+         result.test_bin_eq("records were written once and in order", received_by(remote), test_bytes());
 
          results.push_back(result);
       }
@@ -2045,16 +1807,9 @@ class Asio_Stream_Tests final : public Test {
 
          net::io_context ioc;
          TestStream remote{ioc};
-         const auto ctx = get_context();
-         DeferredWriteAsioStream<NumberedMockChannel> ssl(
-            ctx,
-            [&rng](const std::shared_ptr<Botan::TLS::Callbacks>& core) {
-               return std::make_unique<NumberedMockChannel>(core, rng);
-            },
-            ioc);
-         ssl.next_layer().inner().connect(remote);
+         DeferredWriteAsioStream ssl(ioc, remote);
          ssl.next_layer().hold_writes();
-         const auto& channel = *ssl.native_handle();
+         const auto& channel = ssl.use<NumberedMockChannel>(rng);
 
          uint8_t read_buffer[64];
          const std::vector<uint8_t> plaintext(32, 'x');
@@ -2169,8 +1924,7 @@ class Asio_Stream_Tests final : public Test {
                   break;
             }
 
-            ioc.restart();
-            ioc.poll();
+            poll(ioc);
             check_invariants(when);
          }
 
@@ -2183,8 +1937,7 @@ class Asio_Stream_Tests final : public Test {
             if(read_outstanding) {
                feed_input();
             }
-            ioc.restart();
-            ioc.poll();
+            poll(ioc);
             check_invariants("while finishing");
          }
 
@@ -2212,9 +1965,8 @@ class Asio_Stream_Tests final : public Test {
          net::io_context ioc;
          TestStream remote{ioc};
 
-         const auto ctx = get_context();
-         LateMockAsioStream ssl(ctx, ioc, test_data());
-         ssl.next_layer().connect(remote);
+         AsioStream ssl(ioc, remote, test_data());
+         ssl.remove_channel();
          uint8_t buf[TEST_DATA_SIZE];
          error_code ec;
 
@@ -2224,7 +1976,7 @@ class Asio_Stream_Tests final : public Test {
          result.test_is_true("read_some is refused", ec == Botan::ErrorType::InvalidObjectState);
          result.test_sz_eq("read_some didn't transfer anything", read, 0);
 
-         const auto written = ssl.write_some(net::const_buffer(TEST_DATA, TEST_DATA_SIZE), ec);
+         const auto written = ssl.write_some(test_buffer(), ec);
          result.test_is_true("write_some is refused", ec == Botan::ErrorType::InvalidObjectState);
          result.test_sz_eq("write_some didn't transfer anything", written, 0);
 
@@ -2242,13 +1994,11 @@ class Asio_Stream_Tests final : public Test {
          });
 
          bool write_done = false;
-         ssl.async_write_some(net::const_buffer(TEST_DATA, TEST_DATA_SIZE),
-                              [&](const error_code& write_ec, std::size_t bytes_transferred) {
-                                 write_done = true;
-                                 result.test_is_true("async_write_some is refused",
-                                                     write_ec == Botan::ErrorType::InvalidObjectState);
-                                 result.test_sz_eq("async_write_some didn't transfer anything", bytes_transferred, 0);
-                              });
+         ssl.async_write_some(test_buffer(), [&](const error_code& write_ec, std::size_t bytes_transferred) {
+            write_done = true;
+            result.test_is_true("async_write_some is refused", write_ec == Botan::ErrorType::InvalidObjectState);
+            result.test_sz_eq("async_write_some didn't transfer anything", bytes_transferred, 0);
+         });
 
          bool shutdown_done = false;
          ssl.async_shutdown([&](const error_code& shutdown_ec) {
@@ -2263,7 +2013,7 @@ class Asio_Stream_Tests final : public Test {
          result.test_is_true("still nothing was written to the next layer", remote.str().empty());
 
          // None of that left anything behind: the handshake works and finds the input intact
-         ssl.create_native_handle();
+         ssl.use<MockChannel>();
          ssl.handshake(Botan::TLS::Connection_Side::Client, ec);
          result.test_is_true("handshake does not report an error", !ec);
          result.test_is_true("handshake feeds data into channel until active", ssl.native_handle()->is_active());
@@ -2280,9 +2030,8 @@ class Asio_Stream_Tests final : public Test {
          net::io_context ioc;
          TestStream remote{ioc};
 
-         const auto ctx = get_context();
-         PartialSendAsioStream ssl(ctx, ioc, test_data());
-         ssl.next_layer().connect(remote);
+         AsioStream ssl(ioc, remote, test_data());
+         ssl.use<PartialSendMockChannel>();
          ssl.handshake(Botan::TLS::Connection_Side::Client);
          error_code ec;
 
@@ -2290,12 +2039,12 @@ class Asio_Stream_Tests final : public Test {
             "sync write_some discards the records of a partially failed send and refuses further output");
          result.test_is_true("[precondition] connection is active", ssl.native_handle()->is_active());
 
-         const auto bytes_transferred = ssl.write_some(net::const_buffer(TEST_DATA, TEST_DATA_SIZE), ec);
+         const auto bytes_transferred = ssl.write_some(test_buffer(), ec);
          result.test_is_true("reports the error", ec == Botan::ErrorType::InternalError);
          result.test_sz_eq("didn't transfer anything", bytes_transferred, 0);
          result.test_is_true("nothing was written", remote.str().empty());
 
-         const auto again = ssl.write_some(net::const_buffer(TEST_DATA, TEST_DATA_SIZE), ec);
+         const auto again = ssl.write_some(test_buffer(), ec);
          result.test_is_true("another write reports the error again", ec == Botan::ErrorType::InternalError);
          result.test_sz_eq("another write didn't transfer anything", again, 0);
 
@@ -2315,25 +2064,23 @@ class Asio_Stream_Tests final : public Test {
          net::io_context ioc;
          TestStream remote{ioc};
 
-         const auto ctx = get_context();
-         InactiveSendAsioStream ssl(ctx, ioc, test_data());
-         ssl.next_layer().connect(remote);
+         AsioStream ssl(ioc, remote, test_data());
+         ssl.use<InactiveSendMockChannel>();
          error_code ec;
 
          Test::Result result("sync write_some refused before the handshake does not break the stream");
 
-         const auto refused = ssl.write_some(net::const_buffer(TEST_DATA, TEST_DATA_SIZE), ec);
+         const auto refused = ssl.write_some(test_buffer(), ec);
          result.test_is_true("write before the handshake is refused", ec == Botan::ErrorType::InvalidObjectState);
          result.test_sz_eq("write before the handshake didn't transfer anything", refused, 0);
 
          ssl.handshake(Botan::TLS::Connection_Side::Client, ec);
          result.test_is_true("handshake does not report an error", !ec);
 
-         const auto bytes_transferred = ssl.write_some(net::const_buffer(TEST_DATA, TEST_DATA_SIZE), ec);
+         const auto bytes_transferred = ssl.write_some(test_buffer(), ec);
          result.test_is_true("write after the handshake does not report an error", !ec);
          result.test_sz_eq("write after the handshake transfers the data", bytes_transferred, TEST_DATA_SIZE);
-         result.test_bin_eq(
-            "the data was written", received_by(remote), std::vector<uint8_t>(TEST_DATA, TEST_DATA + TEST_DATA_SIZE));
+         result.test_bin_eq("the data was written", received_by(remote), test_bytes());
 
          results.push_back(result);
       }
@@ -2342,9 +2089,8 @@ class Asio_Stream_Tests final : public Test {
          net::io_context ioc;
          TestStream remote{ioc};
 
-         const auto ctx = get_context();
-         PartialSendAsioStream ssl(ctx, ioc, test_data());
-         ssl.next_layer().connect(remote);
+         AsioStream ssl(ioc, remote, test_data());
+         ssl.use<PartialSendMockChannel>();
          ssl.handshake(Botan::TLS::Connection_Side::Client);
 
          Test::Result result("async write discards the records of a partially failed send and refuses further output");
@@ -2353,21 +2099,18 @@ class Asio_Stream_Tests final : public Test {
          bool write_done = false;
          bool shutdown_done = false;
 
-         net::async_write(ssl,
-                          net::const_buffer(TEST_DATA, TEST_DATA_SIZE),
-                          [&](const error_code& ec, std::size_t bytes_transferred) {
-                             write_done = true;
-                             result.test_is_true("reports the error", ec == Botan::ErrorType::InternalError);
-                             result.test_sz_eq("didn't transfer anything", bytes_transferred, 0);
-                             result.test_is_true("nothing was written", remote.str().empty());
+         net::async_write(ssl, test_buffer(), [&](const error_code& ec, std::size_t bytes_transferred) {
+            write_done = true;
+            result.test_is_true("reports the error", ec == Botan::ErrorType::InternalError);
+            result.test_sz_eq("didn't transfer anything", bytes_transferred, 0);
+            result.test_is_true("nothing was written", remote.str().empty());
 
-                             ssl.async_shutdown([&](const error_code& ec2) {
-                                shutdown_done = true;
-                                result.test_is_true("shutdown reports the error again",
-                                                    ec2 == Botan::ErrorType::InternalError);
-                                result.test_is_true("still nothing was written", remote.str().empty());
-                             });
-                          });
+            ssl.async_shutdown([&](const error_code& ec2) {
+               shutdown_done = true;
+               result.test_is_true("shutdown reports the error again", ec2 == Botan::ErrorType::InternalError);
+               result.test_is_true("still nothing was written", remote.str().empty());
+            });
+         });
 
          ioc.run();
          result.test_is_true("write completed", write_done);
@@ -2389,10 +2132,9 @@ class Asio_Stream_Tests final : public Test {
 
          {
             TestStream remote{ioc};
-            const auto ctx = get_context();
             const auto record = Botan::hex_decode("15030300020164");
-            DeferredWriteAsioStream<EmittingMockChannel> ssl(ctx, emitting(record), ioc, test_data());
-            ssl.next_layer().inner().connect(remote);
+            DeferredWriteAsioStream ssl(ioc, remote, test_data());
+            ssl.use<EmittingMockChannel>(record);
             ssl.next_layer().inner().append(test_data());
             ssl.next_layer().inner().read_size(TEST_DATA_SIZE);
 
@@ -2408,7 +2150,7 @@ class Asio_Stream_Tests final : public Test {
             net::post(ioc, [&] {
                net::async_write(
                   ssl,
-                  net::const_buffer(TEST_DATA, TEST_DATA_SIZE),
+                  test_buffer(),
                   net::bind_cancellation_slot(write_signal.slot(), [&](const error_code& ec, std::size_t) {
                      write_done = true;
                      result.test_is_true("write does not report an error", !ec);
@@ -2432,9 +2174,8 @@ class Asio_Stream_Tests final : public Test {
          net::io_context ioc;
          TestStream remote{ioc};
 
-         const auto ctx = get_context();
-         DeferredWriteAsioStream<CoalescedMockChannel> ssl(ctx, channel<CoalescedMockChannel>(), ioc, test_data());
-         ssl.next_layer().inner().connect(remote);
+         DeferredWriteAsioStream ssl(ioc, remote, test_data());
+         ssl.use<CoalescedMockChannel>();
          ssl.next_layer().hold_writes();
          uint8_t data[TEST_DATA_SIZE]{};
 
@@ -2467,9 +2208,8 @@ class Asio_Stream_Tests final : public Test {
          net::io_context ioc;
          TestStream remote{ioc};
 
-         const auto ctx = get_context();
-         DeferredWriteAsioStream<ClosingMockChannel> ssl(ctx, channel<ClosingMockChannel>(), ioc, test_data());
-         ssl.next_layer().inner().connect(remote);
+         DeferredWriteAsioStream ssl(ioc, remote, test_data());
+         ssl.use<ClosingMockChannel>();
          ssl.next_layer().hold_writes();
          uint8_t data[TEST_DATA_SIZE]{};
          net::cancellation_signal cancel;
@@ -2490,8 +2230,7 @@ class Asio_Stream_Tests final : public Test {
          result.test_is_true("[precondition] reply is being sent", ssl.next_layer().write_pending());
 
          cancel.emit(net::cancellation_type::terminal);
-         ioc.restart();
-         ioc.poll();
+         poll(ioc);
          result.test_is_true("read completed", read_done);
 
          // The reply stays queued: the next read sends it and then reports the peer's close_notify
@@ -2501,12 +2240,10 @@ class Asio_Stream_Tests final : public Test {
             result.test_is_true("next read reports EOF", ec == net::error::eof);
          });
 
-         ioc.restart();
-         ioc.poll();
+         poll(ioc);
          result.test_is_true("[precondition] reply is being sent again", ssl.next_layer().write_pending());
          ssl.next_layer().complete_write();
-         ioc.restart();
-         ioc.poll();
+         poll(ioc);
          result.test_is_true("next read completed", next_read_done);
          result.test_bin_eq("reply was written once", received_by(remote), MockChannel::close_notify_record());
 
@@ -2517,9 +2254,8 @@ class Asio_Stream_Tests final : public Test {
          net::io_context ioc;
          TestStream remote{ioc};
 
-         const auto ctx = get_context();
-         DeferredWriteAsioStream<ClosingMockChannel> ssl(ctx, channel<ClosingMockChannel>(), ioc, test_data());
-         ssl.next_layer().inner().connect(remote);
+         DeferredWriteAsioStream ssl(ioc, remote, test_data());
+         ssl.use<ClosingMockChannel>();
          ssl.next_layer().hold_writes();
          uint8_t data[TEST_DATA_SIZE]{};
          net::cancellation_signal cancel;
@@ -2531,7 +2267,7 @@ class Asio_Stream_Tests final : public Test {
 
          net::async_write(
             ssl,
-            net::const_buffer(TEST_DATA, TEST_DATA_SIZE),
+            test_buffer(),
             net::bind_cancellation_slot(cancel.slot(), [&](const error_code& ec, std::size_t bytes_transferred) {
                write_done = true;
                result.test_is_true("write was cancelled", ec == net::error::operation_aborted);
@@ -2548,27 +2284,23 @@ class Asio_Stream_Tests final : public Test {
 
          // The write's own data goes out, then the write sends the reply the read generated
          ssl.next_layer().complete_write();
-         ioc.restart();
-         ioc.poll();
+         poll(ioc);
          result.test_is_true("[precondition] write is sending the reply", ssl.next_layer().write_pending());
          result.test_is_false("write did not complete yet", write_done);
 
          cancel.emit(net::cancellation_type::terminal);
-         ioc.restart();
-         ioc.poll();
+         poll(ioc);
          result.test_is_true("write completed", write_done);
 
          // The read sends the reply itself before reporting EOF
          result.test_is_true("[precondition] read is sending the reply", ssl.next_layer().write_pending());
          result.test_is_false("read did not complete yet", read_done);
          ssl.next_layer().complete_write();
-         ioc.restart();
-         ioc.poll();
+         poll(ioc);
          result.test_is_true("read completed", read_done);
 
-         std::vector<uint8_t> expected(TEST_DATA, TEST_DATA + TEST_DATA_SIZE);
          const auto reply = MockChannel::close_notify_record();
-         expected.insert(expected.end(), reply.begin(), reply.end());
+         const auto expected = Botan::concat(test_bytes(), reply);
          result.test_bin_eq("records were written once and in order", received_by(remote), expected);
 
          results.push_back(result);
@@ -2578,9 +2310,8 @@ class Asio_Stream_Tests final : public Test {
          net::io_context ioc;
          TestStream remote{ioc};
 
-         const auto ctx = get_context();
-         DeferredWriteAsioStream<CoalescedMockChannel> ssl(ctx, channel<CoalescedMockChannel>(), ioc, test_data());
-         ssl.next_layer().inner().connect(remote);
+         DeferredWriteAsioStream ssl(ioc, remote, test_data());
+         ssl.use<CoalescedMockChannel>();
          ssl.next_layer().hold_writes();
          uint8_t data[TEST_DATA_SIZE]{};
 
@@ -2588,20 +2319,18 @@ class Asio_Stream_Tests final : public Test {
 
          bool write_done = false;
 
-         net::async_write(ssl,
-                          net::const_buffer(TEST_DATA, TEST_DATA_SIZE),
-                          [&](const error_code& ec, std::size_t bytes_transferred) {
-                             write_done = true;
-                             result.test_is_true("write does not report an error", !ec);
-                             result.test_sz_eq("writes the correct amount of data", bytes_transferred, TEST_DATA_SIZE);
-                          });
+         net::async_write(ssl, test_buffer(), [&](const error_code& ec, std::size_t bytes_transferred) {
+            write_done = true;
+            result.test_is_true("write does not report an error", !ec);
+            result.test_sz_eq("writes the correct amount of data", bytes_transferred, TEST_DATA_SIZE);
+         });
          result.test_is_true("[precondition] write is stalled", ssl.next_layer().write_pending());
 
          error_code ec;
          ssl.shutdown(ec);
          result.test_is_true("shutdown is refused", ec == net::error::already_started);
 
-         const auto written = ssl.write_some(net::const_buffer(TEST_DATA, TEST_DATA_SIZE), ec);
+         const auto written = ssl.write_some(test_buffer(), ec);
          result.test_is_true("write_some is refused", ec == net::error::already_started);
          result.test_sz_eq("write_some didn't transfer anything", written, 0);
 
@@ -2609,11 +2338,7 @@ class Asio_Stream_Tests final : public Test {
          result.test_is_true("read_some is refused", ec == net::error::already_started);
          result.test_sz_eq("read_some didn't transfer anything", refused, 0);
 
-         while(ssl.next_layer().write_pending()) {
-            ssl.next_layer().complete_write();
-            ioc.restart();
-            ioc.poll();
-         }
+         complete_writes(ioc, ssl);
          result.test_is_true("write completed", write_done);
 
          // With the write done, the sync read works again; its reply is left to the next read
@@ -2626,68 +2351,9 @@ class Asio_Stream_Tests final : public Test {
          result.test_is_true("next read_some reports EOF", ec == net::error::eof);
          result.test_sz_eq("next read_some didn't transfer anything", next, 0);
 
-         std::vector<uint8_t> expected(TEST_DATA, TEST_DATA + TEST_DATA_SIZE);
          const auto reply = MockChannel::close_notify_record();
-         expected.insert(expected.end(), reply.begin(), reply.end());
+         const auto expected = Botan::concat(test_bytes(), reply);
          result.test_bin_eq("the reply was sent after the write", received_by(remote), expected);
-
-         results.push_back(result);
-      }
-
-      void test_sync_read_after_output_failure(std::vector<Test::Result>& results) {
-         net::io_context ioc;
-         TestStream remote{ioc};
-
-         const auto ctx = get_context();
-         MockAsioStream<PartialSendClosingMockChannel> ssl(ctx, ioc, test_data());
-         ssl.next_layer().connect(remote);
-         activate(ssl);
-         // the next record makes the channel answer with a close_notify
-         ssl.next_layer().append(test_data());
-         uint8_t buf[TEST_DATA_SIZE];
-         error_code ec;
-
-         Test::Result result("sync read_some discards the reply after an output failure");
-
-         ssl.write_some(net::const_buffer(TEST_DATA, TEST_DATA_SIZE), ec);
-         result.test_is_true("[precondition] write fails", ec == Botan::ErrorType::InternalError);
-
-         const auto bytes_transferred = ssl.read_some(net::buffer(buf), ec);
-         result.test_is_true("read reports the close_notify", ec == net::error::eof);
-         result.test_sz_eq("read didn't transfer anything", bytes_transferred, 0);
-         result.test_is_true("nothing was written", remote.str().empty());
-
-         results.push_back(result);
-      }
-
-      void test_async_read_after_output_failure(std::vector<Test::Result>& results) {
-         net::io_context ioc;
-         TestStream remote{ioc};
-
-         const auto ctx = get_context();
-         MockAsioStream<PartialSendClosingMockChannel> ssl(ctx, ioc, test_data());
-         ssl.next_layer().connect(remote);
-         activate(ssl);
-         // the next record makes the channel answer with a close_notify
-         ssl.next_layer().append(test_data());
-         uint8_t buf[TEST_DATA_SIZE];
-         error_code ec;
-
-         Test::Result result("async read_some discards the reply after an output failure");
-
-         ssl.write_some(net::const_buffer(TEST_DATA, TEST_DATA_SIZE), ec);
-         result.test_is_true("[precondition] write fails", ec == Botan::ErrorType::InternalError);
-
-         bool read_done = false;
-         ssl.async_read_some(net::buffer(buf), [&](const error_code& read_ec, std::size_t bytes_transferred) {
-            read_done = true;
-            result.test_is_true("read reports the close_notify", read_ec == net::error::eof);
-            result.test_sz_eq("read didn't transfer anything", bytes_transferred, 0);
-            result.test_is_true("nothing was written", remote.str().empty());
-         });
-
-         ioc.run();
-         result.test_is_true("read completed", read_done);
 
          results.push_back(result);
       }
@@ -2696,9 +2362,8 @@ class Asio_Stream_Tests final : public Test {
          net::io_context ioc;
          TestStream remote{ioc};
 
-         const auto ctx = get_context();
-         MockAsioStream<FailingReceiveMockChannel> ssl(ctx, ioc, test_data());
-         ssl.next_layer().connect(remote);
+         AsioStream ssl(ioc, remote, test_data());
+         ssl.use<FailingReceiveMockChannel>();
          activate(ssl);
          ssl.next_layer().append(test_data());
          uint8_t buf[TEST_DATA_SIZE];
@@ -2711,61 +2376,10 @@ class Asio_Stream_Tests final : public Test {
          result.test_sz_eq("read didn't transfer anything", bytes_transferred, 0);
          result.test_is_true("[precondition] connection is still active", ssl.native_handle()->is_active());
 
-         const auto written = ssl.write_some(net::const_buffer(TEST_DATA, TEST_DATA_SIZE), ec);
+         const auto written = ssl.write_some(test_buffer(), ec);
          result.test_is_true("write reports the error again", ec == Botan::TLS::Alert::UnexpectedMessage);
          result.test_sz_eq("write didn't transfer anything", written, 0);
          result.test_is_true("nothing was written", remote.str().empty());
-
-         results.push_back(result);
-      }
-
-      void test_sync_write_zero_buffer(std::vector<Test::Result>& results) {
-         net::io_context ioc;
-         // any write to the next layer would fail right away
-         FailCount fc{0, net::error::no_recovery};
-         TestStream remote{ioc};
-
-         const auto ctx = get_context();
-         AsioStream ssl(ctx, ioc, fc);
-         ssl.next_layer().connect(remote);
-         // data waiting to be sent is not flushed by a zero-byte write either
-         ssl.native_handle()->send(TEST_DATA);
-         error_code ec;
-
-         const auto bytes_transferred = ssl.write_some(net::const_buffer(), ec);
-
-         Test::Result result("sync write_some from zero-size buffer");
-         result.test_sz_eq("writes the correct amount of data", bytes_transferred, 0);
-         result.test_is_true("does not report an error", !ec);
-         result.test_sz_eq("does not write to the next layer", ssl.next_layer().nwrite(), 0);
-
-         results.push_back(result);
-      }
-
-      void test_async_write_zero_buffer(std::vector<Test::Result>& results) {
-         net::io_context ioc;
-         // any write to the next layer would fail right away
-         FailCount fc{0, net::error::no_recovery};
-         TestStream remote{ioc};
-
-         const auto ctx = get_context();
-         AsioStream ssl(ctx, ioc, fc);
-         ssl.next_layer().connect(remote);
-         // data waiting to be sent is not flushed by a zero-byte write either
-         ssl.native_handle()->send(TEST_DATA);
-
-         Test::Result result("async write_some from zero-size buffer");
-         bool write_done = false;
-
-         ssl.async_write_some(net::const_buffer(), [&](const error_code& ec, std::size_t bytes_transferred) {
-            write_done = true;
-            result.test_sz_eq("writes the correct amount of data", bytes_transferred, 0);
-            result.test_is_true("does not report an error", !ec);
-            result.test_is_true("nothing was written", remote.str().empty());
-         });
-
-         ioc.run();
-         result.test_is_true("write completed", write_done);
 
          results.push_back(result);
       }
@@ -2774,9 +2388,7 @@ class Asio_Stream_Tests final : public Test {
          net::io_context ioc;
          TestStream remote{ioc};
 
-         const auto ctx = get_context();
-         AsioStream ssl(ctx, ioc, test_data());
-         ssl.next_layer().connect(remote);
+         AsioStream ssl(ioc, remote, test_data());
          ssl.handshake(Botan::TLS::Connection_Side::Client);
          error_code ec;
 
@@ -2788,11 +2400,10 @@ class Asio_Stream_Tests final : public Test {
          result.test_sz_eq("write didn't transfer anything", refused, 0);
          result.test_is_true("nothing was written", remote.str().empty());
 
-         const auto bytes_transferred = ssl.write_some(net::const_buffer(TEST_DATA, TEST_DATA_SIZE), ec);
+         const auto bytes_transferred = ssl.write_some(test_buffer(), ec);
          result.test_is_true("next write does not report an error", !ec);
          result.test_sz_eq("next write transfers the data", bytes_transferred, TEST_DATA_SIZE);
-         result.test_bin_eq(
-            "the data was written", received_by(remote), std::vector<uint8_t>(TEST_DATA, TEST_DATA + TEST_DATA_SIZE));
+         result.test_bin_eq("the data was written", received_by(remote), test_bytes());
 
          results.push_back(result);
       }
@@ -2801,9 +2412,8 @@ class Asio_Stream_Tests final : public Test {
          net::io_context ioc;
          TestStream remote{ioc};
 
-         const auto ctx = get_context();
-         MockAsioStream<SwallowingMockChannel> ssl(ctx, ioc, test_data());
-         ssl.next_layer().connect(remote);
+         AsioStream ssl(ioc, remote, test_data());
+         ssl.use<SwallowingMockChannel>();
          activate(ssl);
          // the channel answers the next record with an alert it cannot buffer
          ssl.next_layer().append(test_data());
@@ -2818,7 +2428,7 @@ class Asio_Stream_Tests final : public Test {
          result.test_is_true("[precondition] connection is still active", ssl.native_handle()->is_active());
          const auto read_ec = ec;
 
-         const auto written = ssl.write_some(net::const_buffer(TEST_DATA, TEST_DATA_SIZE), ec);
+         const auto written = ssl.write_some(test_buffer(), ec);
          result.test_is_true("write reports the failure again", ec == read_ec);
          result.test_sz_eq("write didn't transfer anything", written, 0);
          result.test_is_true("nothing was written", remote.str().empty());
@@ -2830,9 +2440,8 @@ class Asio_Stream_Tests final : public Test {
          net::io_context ioc;
          TestStream remote{ioc};
 
-         const auto ctx = get_context();
-         MockAsioStream<SwallowingMockChannel> ssl(ctx, ioc, test_data());
-         ssl.next_layer().connect(remote);
+         AsioStream ssl(ioc, remote, test_data());
+         ssl.use<SwallowingMockChannel>();
          activate(ssl);
          error_code ec;
 
@@ -2851,52 +2460,6 @@ class Asio_Stream_Tests final : public Test {
          results.push_back(result);
       }
 
-      void test_async_read_zero_buffer(std::vector<Test::Result>& results) {
-         net::io_context ioc;
-         // any read from or write to the next layer would fail right away
-         FailCount fc{0, net::error::no_recovery};
-         TestStream remote{ioc};
-
-         const auto ctx = get_context();
-         AsioStream ssl(ctx, ioc, fc);
-         ssl.next_layer().connect(remote);
-         // data waiting to be sent is not flushed by a zero-byte read either
-         ssl.native_handle()->send(TEST_DATA);
-         uint8_t data[TEST_DATA_SIZE];
-
-         Test::Result result("async read_some into zero-size buffer");
-
-         auto read_handler = [&](const error_code& ec, std::size_t bytes_transferred) {
-            result.test_sz_eq("reads the correct amount of data", bytes_transferred, 0);
-            result.test_is_true("does not report an error", !ec);
-            result.test_sz_eq("does not write to the next layer", ssl.next_layer().nwrite(), 0);
-         };
-
-         ssl.async_read_some(net::mutable_buffer(data, std::size_t(0)), read_handler);
-
-         ioc.run();
-         results.push_back(result);
-      }
-
-      void test_sync_write_some_success(std::vector<Test::Result>& results) {
-         net::io_context ioc;
-         TestStream remote{ioc};
-
-         const auto ctx = get_context();
-         AsioStream ssl(ctx, ioc);
-         ssl.next_layer().connect(remote);
-         error_code ec;
-
-         const auto bytes_transferred = net::write(ssl, net::const_buffer(TEST_DATA, TEST_DATA_SIZE), ec);
-
-         Test::Result result("sync write_some success");
-         result.test_is_true("writes the correct data", remote.str() == test_data());
-         result.test_sz_eq("writes the correct amount of data", bytes_transferred, TEST_DATA_SIZE);
-         result.test_is_true("does not report an error", !ec);
-
-         results.push_back(result);
-      }
-
       void test_sync_no_handshake(std::vector<Test::Result>& results) {
          net::io_context ioc;
          TestStream remote{ioc};
@@ -2906,7 +2469,7 @@ class Asio_Stream_Tests final : public Test {
          ssl.next_layer().connect(remote);
          error_code ec;
 
-         net::write(ssl, net::const_buffer(TEST_DATA, TEST_DATA_SIZE), ec);
+         net::write(ssl, test_buffer(), ec);
 
          Test::Result result("sync write_some without handshake fails gracefully");
          result.test_is_true("reports an error", ec.failed());
@@ -2914,219 +2477,35 @@ class Asio_Stream_Tests final : public Test {
          results.push_back(result);
       }
 
-      void test_sync_write_some_buffer_sequence(std::vector<Test::Result>& results) {
-         net::io_context ioc;
-         TestStream remote{ioc};
-
-         const auto ctx = get_context();
-         AsioStream ssl(ctx, ioc);
-         ssl.next_layer().connect(remote);
-         error_code ec;
-
-         // this should be Botan::TLS::MAX_PLAINTEXT_SIZE + 1024 + 1
-         std::array<uint8_t, 17 * 1024 + 1> random_data{};
-         random_data.fill('4');  // chosen by fair dice roll
-         random_data.back() = '5';
-
-         std::vector<net::const_buffer> data;
-         data.emplace_back(net::const_buffer(random_data.data(), 1));
-         for(std::size_t i = 1; i < random_data.size(); i += 1024) {
-            data.emplace_back(net::const_buffer(random_data.data() + i, 1024));
-         }
-
-         const auto bytes_transferred = net::write(ssl, data, ec);
-
-         Test::Result result("sync write_some buffer sequence");
-
-         result.test_is_true("[precondition] MAX_PLAINTEXT_SIZE is still smaller than random_data.size()",
-                             Botan::TLS::MAX_PLAINTEXT_SIZE < random_data.size());
-
-         result.test_is_true("writes the correct data",
-                             contains(remote.buffer().data().data(), random_data.data(), random_data.size()));
-         result.test_sz_eq("writes the correct amount of data", bytes_transferred, random_data.size());
-         result.test_sz_eq("correct number of writes", ssl.next_layer().nwrite(), 2);
-         result.test_is_true("does not report an error", !ec);
-
-         results.push_back(result);
-      }
-
-      void test_sync_write_some_error(std::vector<Test::Result>& results) {
-         net::io_context ioc;
-         // fail right away
-         FailCount fc{0, net::error::no_recovery};
-         TestStream remote{ioc};
-
-         const auto ctx = get_context();
-         AsioStream ssl(ctx, ioc, fc);
-         ssl.next_layer().connect(remote);
-
-         error_code ec;
-
-         const auto bytes_transferred = net::write(ssl, net::const_buffer(TEST_DATA, TEST_DATA_SIZE), ec);
-
-         Test::Result result("sync write_some error");
-         result.test_sz_eq("committed the data to the core", bytes_transferred, TEST_DATA_SIZE);
-         result.test_is_true("propagates error code", ec == net::error::no_recovery);
-
-         results.push_back(result);
-      }
-
-      void test_sync_write_some_throw(std::vector<Test::Result>& results) {
-         net::io_context ioc;
-         TestStream remote{ioc};
-
-         const auto ctx = get_context();
-         ThrowingAsioStream ssl(ctx, ioc);
-         ssl.next_layer().connect(remote);
-         error_code ec;
-
-         const auto bytes_transferred = net::write(ssl, net::const_buffer(TEST_DATA, TEST_DATA_SIZE), ec);
-
-         Test::Result result("sync write_some throw");
-         result.test_sz_eq("didn't transfer anything", bytes_transferred, 0);
-         result.test_is_true("propagates error code", ec == ThrowingMockChannel::expected_ec());
-
-         results.push_back(result);
-      }
-
-      void test_async_write_some_success(std::vector<Test::Result>& results) {
-         net::io_context ioc;
-         TestStream remote{ioc};
-
-         const auto ctx = get_context();
-         AsioStream ssl(ctx, ioc);
-         ssl.next_layer().connect(remote);
-
-         Test::Result result("async write_some success");
-
-         auto write_handler = [&](const error_code& ec, std::size_t bytes_transferred) {
-            result.test_is_true("writes the correct data", remote.str() == test_data());
-            result.test_sz_eq("writes the correct amount of data", bytes_transferred, TEST_DATA_SIZE);
-            result.test_is_true("does not report an error", !ec);
-         };
-
-         net::async_write(ssl, net::const_buffer(TEST_DATA, TEST_DATA_SIZE), write_handler);
-
-         ioc.run();
-         results.push_back(result);
-      }
-
-      void test_async_write_some_buffer_sequence(std::vector<Test::Result>& results) {
-         net::io_context ioc;
-         TestStream remote{ioc};
-
-         const auto ctx = get_context();
-         AsioStream ssl(ctx, ioc);
-         ssl.next_layer().connect(remote);
-
-         // this should be Botan::TLS::MAX_PLAINTEXT_SIZE + 1024 + 1
-         std::array<uint8_t, 17 * 1024 + 1> random_data{};
-         random_data.fill('4');  // chosen by fair dice roll
-         random_data.back() = '5';
-
-         std::vector<net::const_buffer> src;
-         src.emplace_back(net::const_buffer(random_data.data(), 1));
-         for(std::size_t i = 1; i < random_data.size(); i += 1024) {
-            src.emplace_back(net::const_buffer(random_data.data() + i, 1024));
-         }
-
-         Test::Result result("async write_some buffer sequence");
-
-         result.test_is_true("[precondition] MAX_PLAINTEXT_SIZE is still smaller than random_data.size()",
-                             Botan::TLS::MAX_PLAINTEXT_SIZE < random_data.size());
-
-         auto write_handler = [&](const error_code& ec, std::size_t bytes_transferred) {
-            result.test_is_true("writes the correct data",
-                                contains(remote.buffer().data().data(), random_data.data(), random_data.size()));
-            result.test_sz_eq("writes the correct amount of data", bytes_transferred, random_data.size());
-            result.test_sz_eq("correct number of writes", ssl.next_layer().nwrite(), 2);
-            result.test_is_true("does not report an error", !ec);
-         };
-
-         net::async_write(ssl, src, write_handler);
-
-         ioc.run();
-         results.push_back(result);
-      }
-
-      void test_async_write_some_error(std::vector<Test::Result>& results) {
-         net::io_context ioc;
-         // fail right away
-         FailCount fc{0, net::error::no_recovery};
-         TestStream remote{ioc};
-
-         const auto ctx = get_context();
-         AsioStream ssl(ctx, ioc, fc);
-         ssl.next_layer().connect(remote);
-
-         Test::Result result("async write_some error");
-
-         auto write_handler = [&](const error_code& ec, std::size_t bytes_transferred) {
-            result.test_sz_eq("committed some bytes to the core", bytes_transferred, TEST_DATA_SIZE);
-            result.test_is_true("propagates error code", ec == net::error::no_recovery);
-         };
-
-         net::async_write(ssl, net::const_buffer(TEST_DATA, TEST_DATA_SIZE), write_handler);
-
-         ioc.run();
-         results.push_back(result);
-      }
-
-      void test_async_write_throw(std::vector<Test::Result>& results) {
-         net::io_context ioc;
-         TestStream remote{ioc};
-
-         const auto ctx = get_context();
-         ThrowingAsioStream ssl(ctx, ioc);
-         ssl.next_layer().connect(remote);
-
-         Test::Result result("async write_some throw");
-
-         auto write_handler = [&](const error_code& ec, std::size_t bytes_transferred) {
-            result.test_sz_eq("didn't transfer anything", bytes_transferred, 0);
-            result.test_is_true("propagates error code", ec == ThrowingMockChannel::expected_ec());
-         };
-
-         net::async_write(ssl, net::const_buffer(TEST_DATA, TEST_DATA_SIZE), write_handler);
-
-         ioc.run();
-         results.push_back(result);
-      }
-
    public:
       std::vector<Test::Result> run() override {
          std::vector<Test::Result> results;
 
+         for(const auto mode : {Mode::Sync, Mode::Async}) {
+            test_handshake(results, mode);
+            test_handshake_error(results, mode);
+            test_handshake_cancellation(results, mode);
+            test_handshake_throw(results, mode);
+            test_read_some_success(results, mode);
+            test_read_some_buffer_sequence(results, mode);
+            test_read_some_error(results, mode);
+            test_read_some_throw(results, mode);
+            test_read_zero_buffer(results, mode);
+            test_read_some_sends_emitted_data(results, mode);
+            test_read_some_sends_alert(results, mode);
+            test_read_after_output_failure(results, mode);
+            test_write_some_success(results, mode);
+            test_write_some_buffer_sequence(results, mode);
+            test_write_some_error(results, mode);
+            test_write_some_throw(results, mode);
+            test_write_zero_buffer(results, mode);
+         }
+
          test_sync_no_handshake(results);
-
-         test_sync_handshake(results);
-         test_sync_handshake_error(results);
-         test_sync_handshake_cancellation(results);
-         test_sync_handshake_throw(results);
-
-         test_async_handshake(results);
-         test_async_handshake_error(results);
-         test_async_handshake_cancellation(results);
-         test_async_handshake_throw(results);
-
-         test_sync_read_some_success(results);
-         test_sync_read_some_buffer_sequence(results);
-         test_sync_read_some_error(results);
-         test_sync_read_some_throw(results);
-         test_sync_read_zero_buffer(results);
-         test_sync_read_some_sends_emitted_data(results);
-         test_sync_read_some_sends_alert(results);
          test_sync_stale_error_code(results);
          test_move_assignment(results);
          test_callbacks_reuse(results);
          test_null_arguments(results);
-
-         test_async_read_some_success(results);
-         test_async_read_some_buffer_sequence(results);
-         test_async_read_some_error(results);
-         test_async_read_some_throw(results);
-         test_async_read_some_sends_emitted_data(results);
-         test_async_read_some_sends_alert(results);
          test_async_read_write_overlap(results);
          test_async_write_waits_for_read_flush(results);
          test_async_write_cancellation(results);
@@ -3152,25 +2531,10 @@ class Asio_Stream_Tests final : public Test {
          test_async_read_cancelled_while_sending_reply(results);
          test_async_write_cancelled_while_sending_read_reply(results);
          test_sync_operations_while_async_write_in_flight(results);
-         test_sync_read_after_output_failure(results);
-         test_async_read_after_output_failure(results);
          test_write_after_failed_read_is_refused(results);
          test_sync_write_some_flatten_failure(results);
          test_swallowed_alert_emit_failure(results);
          test_sync_shutdown_swallowed_emit_failure(results);
-         test_async_read_zero_buffer(results);
-
-         test_sync_write_some_success(results);
-         test_sync_write_some_buffer_sequence(results);
-         test_sync_write_some_error(results);
-         test_sync_write_some_throw(results);
-         test_sync_write_zero_buffer(results);
-
-         test_async_write_some_success(results);
-         test_async_write_some_buffer_sequence(results);
-         test_async_write_some_error(results);
-         test_async_write_throw(results);
-         test_async_write_zero_buffer(results);
 
          return results;
       }
