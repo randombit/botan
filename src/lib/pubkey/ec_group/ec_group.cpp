@@ -653,7 +653,7 @@ EC_Group EC_Group::register_custom_group(const OID& oid,
       const auto x962_p239 = []() {
          BigInt p239;
          for(size_t i = 0; i != 239; ++i) {
-            if(i < 47 || ((i >= 94) && (i != 143))) {
+            if(i < 47 || ((i >= 95) && (i != 143))) {
                p239.set_bit(i);
             }
          }
