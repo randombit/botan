@@ -42,6 +42,7 @@ class SEED final : public Block_Cipher_Fixed_Params<16, 16> {
 #if defined(BOTAN_HAS_SEED_HWAES)
       void hwaes_encrypt(const uint8_t in[], uint8_t out[], size_t blocks) const;
       void hwaes_decrypt(const uint8_t in[], uint8_t out[], size_t blocks) const;
+      static uint32_t hwaes_g(uint32_t x);
 #endif
 
       secure_vector<uint32_t> m_K;

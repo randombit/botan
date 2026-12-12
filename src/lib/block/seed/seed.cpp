@@ -7,6 +7,7 @@
 
 #include <botan/internal/seed.h>
 
+#include <botan/internal/ct_utils.h>
 #include <botan/internal/loadstor.h>
 #include <botan/internal/prefetch.h>
 #include <botan/internal/rotate.h>
@@ -282,15 +283,12 @@ consteval std::array<uint32_t, 16> seed_round_constants() {
    return rc;
 }
 
-}  // namespace
-
 /*
 * SEED Key Schedule
 */
-void SEED::key_schedule(std::span<const uint8_t> key) {
+template <typename G>
+void seed_key_schedule(secure_vector<uint32_t>& K, std::span<const uint8_t> key, G g) {
    constexpr auto RC = seed_round_constants();
-
-   prefetch_arrays(SEED_S0, SEED_S1);
 
    secure_vector<uint32_t> WK(4);
 
@@ -298,23 +296,42 @@ void SEED::key_schedule(std::span<const uint8_t> key) {
       WK[i] = load_be<uint32_t>(key.data(), i);
    }
 
-   m_K.resize(32);
+   K.resize(32);
 
    for(size_t i = 0; i != 16; i += 2) {
-      m_K[2 * i] = SEED_G(WK[0] + WK[2] - RC[i]);
-      m_K[2 * i + 1] = SEED_G(WK[1] - WK[3] + RC[i]) ^ m_K[2 * i];
+      K[2 * i] = g(WK[0] + WK[2] - RC[i]);
+      K[2 * i + 1] = g(WK[1] - WK[3] + RC[i]) ^ K[2 * i];
 
       uint32_t T = (WK[0] & 0xFF) << 24;
       WK[0] = (WK[0] >> 8) | (get_byte<3>(WK[1]) << 24);
       WK[1] = (WK[1] >> 8) | T;
 
-      m_K[2 * i + 2] = SEED_G(WK[0] + WK[2] - RC[i + 1]);
-      m_K[2 * i + 3] = SEED_G(WK[1] - WK[3] + RC[i + 1]) ^ m_K[2 * i + 2];
+      K[2 * i + 2] = g(WK[0] + WK[2] - RC[i + 1]);
+      K[2 * i + 3] = g(WK[1] - WK[3] + RC[i + 1]) ^ K[2 * i + 2];
 
       T = get_byte<0>(WK[3]);
       WK[3] = (WK[3] << 8) | get_byte<0>(WK[2]);
       WK[2] = (WK[2] << 8) | T;
    }
+}
+
+}  // namespace
+
+void SEED::key_schedule(std::span<const uint8_t> key) {
+#if defined(BOTAN_HAS_SEED_HWAES)
+   // If hardware AES is available then encryption and decryption are constant
+   // time, so compute G without table lookups in the key schedule as well
+   if(CPUID::has(CPUID::Feature::HW_AES)) {
+      const auto scope = CT::scoped_poison(key);
+      seed_key_schedule(m_K, key, hwaes_g);
+      CT::unpoison(m_K);
+      return;
+   }
+#endif
+
+   prefetch_arrays(SEED_S0, SEED_S1);
+
+   seed_key_schedule(m_K, key, SEED_G);
 }
 
 void SEED::clear() {
