@@ -76,6 +76,7 @@ jobs:
             compiler: clangcl
 
     runs-on: ${{ matrix.host_os }}
+    timeout-minutes: 90
 
     steps:
       - uses: actions/checkout@v4
@@ -87,6 +88,7 @@ jobs:
 
       - name: Setup Build Agent
         uses: ./.github/actions/setup-build-agent
+        timeout-minutes: 20
         with:
           target: ${{ matrix.target }}
           compiler: msvc
@@ -118,6 +120,7 @@ jobs:
             host_os: ubuntu-24.04
 
     runs-on: ${{ matrix.host_os }}
+    timeout-minutes: 90
 
     steps:
       - uses: actions/checkout@v4
@@ -129,6 +132,7 @@ jobs:
 
       - name: Setup Build Agent
         uses: ./.github/actions/setup-build-agent
+        timeout-minutes: 20
         with:
           target: ${{ matrix.target }}
           compiler: ${{ matrix.compiler }}
@@ -159,6 +163,7 @@ jobs:
             arch: aarch64
 
     runs-on: ${{ matrix.host_os }}
+    timeout-minutes: 90
 
     steps:
       - uses: actions/checkout@v4
@@ -170,6 +175,7 @@ jobs:
 
       - name: Setup Build Agent
         uses: ./.github/actions/setup-build-agent
+        timeout-minutes: 20
         with:
           target: ${{ matrix.target }}
           compiler: ${{ matrix.compiler }}
@@ -182,6 +188,7 @@ jobs:
   acvp:
     name: "ACVP"
     runs-on: ubuntu-26.04
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
@@ -190,6 +197,7 @@ jobs:
         uses: ./.github/actions/read-repo-config
       - name: Setup Build Agent
         uses: ./.github/actions/setup-build-agent
+        timeout-minutes: 20
         with:
           target: acvp
           compiler: gcc
@@ -200,6 +208,7 @@ jobs:
   clang-tidy:
     name: "Clang Tidy"
     runs-on: ubuntu-24.04
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
@@ -210,6 +219,7 @@ jobs:
 
       - name: Setup Build Agent
         uses: ./.github/actions/setup-build-agent
+        timeout-minutes: 20
         with:
           target: clang-tidy
           compiler: clang
@@ -259,6 +269,7 @@ jobs:
             host_os: ubuntu-26.04
 
     runs-on: ${{ matrix.host_os }}
+    timeout-minutes: 120
 
     steps:
       - uses: actions/checkout@v4
@@ -289,6 +300,7 @@ jobs:
 
       - name: Setup Build Agent
         uses: ./source/.github/actions/setup-build-agent
+        timeout-minutes: 20
         with:
           target: ${{ matrix.target }}
           compiler: ${{ matrix.compiler }}
@@ -339,6 +351,7 @@ jobs:
             host_os: ubuntu-26.04
 
     runs-on: ${{ matrix.host_os }}
+    timeout-minutes: 90
 
     steps:
       - uses: actions/checkout@v4
@@ -360,6 +373,7 @@ jobs:
 
       - name: Setup Build Agent
         uses: ./source/.github/actions/setup-build-agent
+        timeout-minutes: 20
         with:
           target: ${{ matrix.target }}
           compiler: ${{ matrix.compiler }}
@@ -413,6 +427,7 @@ jobs:
             host_os: ubuntu-26.04
 
     runs-on: ${{ matrix.host_os }}
+    timeout-minutes: 90
 
     steps:
       - uses: actions/checkout@v4
@@ -424,6 +439,7 @@ jobs:
 
       - name: Setup Build Agent
         uses: ./.github/actions/setup-build-agent
+        timeout-minutes: 20
         with:
           target: ${{ matrix.target }}
           compiler: ${{ matrix.compiler }}
