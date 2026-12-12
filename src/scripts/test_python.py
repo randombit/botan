@@ -680,6 +680,36 @@ class BotanPythonTests(unittest.TestCase):
 
             self.assertEqual(decrypted, pt)
 
+    def test_cipher_final_output_size(self):
+        if not library_at_least(3, 5):
+            self.skipTest("botan_cipher_update cannot resume a final call before 3.5")
+
+        rng = botan.RandomNumberGenerator()
+        modes = ['AES-128/SIV', 'AES-128/CCM', 'CBC(AES-128,PKCS7)']
+        if library_at_least(3, 13):
+            modes.append('AES-128/GCM-SIV')
+        for mode in modes:
+            enc = botan.SymmetricCipher(mode, encrypt=True)
+            dec = botan.SymmetricCipher(mode, encrypt=False)
+            key = rng.get(enc.maximum_keylength())
+            nonce = rng.get(enc.default_nonce_length())
+            pt = rng.get(64)
+            for c in [enc, dec]:
+                c.set_key(key)
+                c.start(nonce)
+
+            ct = enc.update(pt[:32]) + enc.finish(pt[32:])
+            self.assertEqual(len(ct), len(pt) + 16)
+            self.assertEqual(dec.update(ct[:32]) + dec.finish(ct[32:]), pt)
+
+    def test_cipher_update_granularity_enforced(self):
+        rng = botan.RandomNumberGenerator()
+        cbc = botan.SymmetricCipher('AES-128/CBC/PKCS7', encrypt=True)
+        cbc.set_key(rng.get(16))
+        cbc.start(rng.get(16))
+        with self.assertRaises(botan.BotanException):
+            cbc.update(b'x')
+
 
     def test_mceliece(self):
         rng = botan.RandomNumberGenerator()

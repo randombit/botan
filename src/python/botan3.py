@@ -1660,12 +1660,27 @@ class SymmetricCipher(_NonCopyable):
         out_written = c_size_t(0)
         flags = c_uint32(1 if final else 0)
 
-        _DLL.botan_cipher_update(self.__obj, flags,
-                                 out, out_sz, byref(out_written),
-                                 bits, inp_sz, byref(inp_consumed))
+        rc = _DLL.botan_cipher_update(self.__obj, flags,
+                                      out, out_sz, byref(out_written),
+                                      bits, inp_sz, byref(inp_consumed))
 
         # buffering not supported yet
-        assert inp_consumed.value == inp_sz.value
+        if inp_consumed.value != inp_sz.value:
+            raise BotanException("Input to update() must be a multiple of update_granularity()")
+
+        if final and rc == -10:
+            # The final output was larger than estimated (eg data previously passed
+            # to update() in a mode that requires the entire message). The library
+            # retained it and reported the required size in out_written.
+            out = create_string_buffer(out_written.value)
+            out_sz = c_size_t(len(out))
+            rc = _DLL.botan_cipher_update(self.__obj, flags,
+                                          out, out_sz, byref(out_written),
+                                          None, c_size_t(0), byref(inp_consumed))
+
+        if rc != 0:
+            raise BotanException("botan_cipher_update failed", rc)
+
         return out.raw[0:int(out_written.value)]
 
     def update(self, txt: str | bytes):
