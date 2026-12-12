@@ -38,6 +38,7 @@ class Twofish final : public Block_Cipher_Fixed_Params<16, 16, 32, 8> {
 #if defined(BOTAN_HAS_TWOFISH_AVX512)
       void avx512_encrypt(const uint8_t in[], uint8_t out[], size_t blocks) const;
       void avx512_decrypt(const uint8_t in[], uint8_t out[], size_t blocks) const;
+      static void avx512_qperm_xor(std::span<uint8_t> x, std::span<const uint8_t, 256> Q, uint8_t k);
 #endif
 
       secure_vector<uint32_t> m_SB;
