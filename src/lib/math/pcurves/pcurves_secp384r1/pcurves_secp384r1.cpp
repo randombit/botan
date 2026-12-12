@@ -65,9 +65,11 @@ class Secp384r1Rep final {
          };
 
          // Y = (Hs << 64) - Hs, which is non-negative and less than 2^480
+         //
+         // The barrier hides that the first subtraction is from zero
          std::array<W, 8> y;  // NOLINT(*-member-init)
          W borrow = 0;
-         y[0] = word_sub(static_cast<W>(0), hs[0], &borrow);
+         y[0] = word_sub(CT::value_barrier<W>(0), hs[0], &borrow);
          for(size_t j = 1; j != 7; ++j) {
             y[j] = word_sub(hs[j - 1], hs[j], &borrow);
          }
