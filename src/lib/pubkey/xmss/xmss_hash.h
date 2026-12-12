@@ -171,12 +171,7 @@ class XMSS_Hash final {
       void f_batch(std::span<std::span<uint8_t>> outputs,
                    std::span<std::span<const uint8_t>> keys,
                    std::span<std::span<const uint8_t>> data) {
-         if(!m_f_engine) {
-            std::vector<uint8_t> prefix(m_zero_padding);
-            prefix.push_back(0x00);
-            m_f_engine = Hash_Engine::create_or_throw(m_hash->name(), prefix);
-         }
-         m_f_engine->batch_hash(outputs, keys, data);
+         f_engine().batch_hash(outputs, keys, data);
       }
 
       /**
@@ -193,9 +188,24 @@ class XMSS_Hash final {
          m_h_engine->batch_hash(outputs, keys, data);
       }
 
+      /**
+       * @return how many hashes the batched variants compute at once; a
+       * batch is best a multiple of this
+       **/
+      size_t batch_lanes() { return f_engine().lanes(); }
+
       size_t output_length() const { return m_hash->output_length(); }
 
    private:
+      Hash_Engine& f_engine() {
+         if(!m_f_engine) {
+            std::vector<uint8_t> prefix(m_zero_padding);
+            prefix.push_back(0x00);
+            m_f_engine = Hash_Engine::create_or_throw(m_hash->name(), prefix);
+         }
+         return *m_f_engine;
+      }
+
       /// A batch engine whose prefix bakes in the (usually fixed) key,
       /// making the prefix exactly one hash block for the n=32 parameter
       /// sets, which allows a precomputed midstate

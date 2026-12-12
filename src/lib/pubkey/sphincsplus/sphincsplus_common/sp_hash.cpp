@@ -27,7 +27,7 @@ namespace Botan {
 
 Sphincs_Hash_Functions::Sphincs_Hash_Functions(const Sphincs_Parameters& sphincs_params,
                                                const SphincsPublicSeed& pub_seed) :
-      m_sphincs_params(sphincs_params), m_pub_seed(pub_seed) {}
+      m_sphincs_params(sphincs_params), m_pub_seed(pub_seed), m_digest(64) {}
 
 void Sphincs_Hash_Functions::T_batch(std::span<std::span<uint8_t>> outputs,
                                      std::span<const Sphincs_Address> addresses,
@@ -40,16 +40,28 @@ void Sphincs_Hash_Functions::T_batch(std::span<std::span<uint8_t>> outputs,
 
    auto& engine = tweak_hash_engine(inputs[0].size());
 
+   const size_t count = addresses.size();
    const size_t adrs_len = address_encoding_len();
-   m_adrs_buf.resize(addresses.size() * adrs_len);
-   m_adrs_spans.resize(addresses.size());
 
-   encode_addresses(m_adrs_buf, addresses);
-   for(size_t i = 0; i != addresses.size(); ++i) {
-      m_adrs_spans[i] = std::span(m_adrs_buf).subspan(i * adrs_len, adrs_len);
+   // The encodings are always at the same place, unless the buffer moves.
+   // The spans are dropped first, so that none outlive the buffer they are
+   // of if growing either fails.
+   if(m_adrs_spans.size() < count) {
+      m_adrs_spans.clear();
+      m_adrs_buf.resize(count * adrs_len);
+      m_adrs_spans.resize(count);
+      for(size_t i = 0; i != count; ++i) {
+         m_adrs_spans[i] = std::span(m_adrs_buf).subspan(i * adrs_len, adrs_len);
+      }
    }
 
-   engine.batch_hash(outputs, m_adrs_spans, inputs);
+   encode_addresses(std::span(m_adrs_buf).first(count * adrs_len), addresses);
+
+   engine.batch_hash(outputs, std::span(m_adrs_spans).first(count), inputs);
+}
+
+size_t Sphincs_Hash_Functions::T_batch_lanes(size_t input_length) {
+   return tweak_hash_engine(input_length).lanes();
 }
 
 void Sphincs_Hash_Functions::PRF_batch(std::span<std::span<uint8_t>> outputs,

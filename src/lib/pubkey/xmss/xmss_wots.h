@@ -136,11 +136,11 @@ class XMSS_WOTS_PrivateKey : public XMSS_WOTS_Base {
 };
 
 /**
- * Algorithm 2: Chaining Function, applied to many WOTS+ chains in lock-step.
+ * Algorithm 2: Chaining Function, applied to many WOTS+ chains at once.
  *
  * For each chain i the hash addresses [from[i], to[i]) are applied to
- * the i'th n-byte node of nodes, batching the hash calls across all
- * chains active in each step.
+ * the i'th n-byte node of nodes, batching the hash calls across the
+ * chains.
  *
  * @param params The WOTS parameters to use
  * @param[in,out] nodes The chain nodes, transformed in place

@@ -14,6 +14,7 @@
 #include <botan/internal/xmss_wots.h>
 
 #include <botan/mem_ops.h>
+#include <botan/internal/hash_chain_rounds.h>
 #include <botan/internal/xmss_address.h>
 #include <botan/internal/xmss_hash.h>
 #include <botan/internal/xmss_tools.h>
@@ -122,9 +123,17 @@ void xmss_wots_chains(const XMSS_WOTS_Parameters& params,
    BOTAN_ASSERT_NOMSG(nodes.size() == count * n);
    BOTAN_ASSERT_NOMSG(from.size() == count && to.size() == count);
 
+   // The hash address each chain applies next, and how many it has to apply
+   std::vector<uint8_t> next(from.begin(), from.end());
+   std::vector<uint32_t> steps(count);
    for(size_t i = 0; i < count; ++i) {
       BOTAN_ASSERT_NOMSG(to[i] < params.wots_parameter());
+      steps[i] = (from[i] < to[i]) ? to[i] - from[i] : 0;
    }
+
+   // Each round takes one step of some of the chains, as many as fill the
+   // lanes of the hash engine
+   const Hash_Chain_Rounds schedule(steps, hash.batch_lanes());
 
    // Each step computes the bitmask and the key of every active chain
    // with a single PRF batch. The addresses differ only in the key/mask
@@ -156,27 +165,19 @@ void xmss_wots_chains(const XMSS_WOTS_Parameters& params,
       all_node_in[i] = all_node[i];
    }
 
-   std::vector<size_t> active;
    std::vector<std::span<uint8_t>> prf_out;
    std::vector<std::span<const uint8_t>> prf_in;
    std::vector<std::span<uint8_t>> node_out;
    std::vector<std::span<const uint8_t>> keys;
    std::vector<std::span<const uint8_t>> node_in;
 
-   for(size_t s = 0; s + 1 < params.wots_parameter(); ++s) {
-      active.clear();
-      for(size_t i = 0; i < count; ++i) {
-         if(from[i] <= s && s < to[i]) {
-            active.push_back(i);
-         }
-      }
-      if(active.empty()) {
-         continue;
-      }
+   for(size_t r = 0; r != schedule.rounds(); ++r) {
+      const auto active = schedule.round(r);
 
       for(const size_t i : active) {
-         addrs[i].set_hash_address(static_cast<uint32_t>(s));
-         mask_addrs[i].set_hash_address(static_cast<uint32_t>(s));
+         const uint32_t s = next[i]++;
+         addrs[i].set_hash_address(s);
+         mask_addrs[i].set_hash_address(s);
       }
 
       if(active.size() == count) {

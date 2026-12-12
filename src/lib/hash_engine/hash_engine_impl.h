@@ -55,8 +55,8 @@ inline void copy_short(uint8_t* out, const uint8_t* in, size_t n) {
 * input is read directly from the caller's buffer. All other blocks are
 * assembled in scratch, which has an area for each lane holding just those
 * blocks. Everything in them except the input bytes is the same for every
-* message, so is written once per batch. The last block always contains
-* padding and so is always assembled.
+* message, so is written only when the lengths of the inputs change. The
+* last block always contains padding and so is always assembled.
 */
 class Hash_Engine_Block_Plan final {
    public:
@@ -80,26 +80,50 @@ class Hash_Engine_Block_Plan final {
       * @param min_padding the least number of bytes the padding can take
       * @param rem the part of the common prefix to hash with each message,
       *        which must be shorter than a block
+      */
+      Hash_Engine_Block_Plan(size_t block_bytes, size_t min_padding, std::span<const uint8_t> rem) :
+            m_block_bytes(block_bytes), m_min_padding(min_padding), m_rem(rem) {
+         BOTAN_ASSERT_NOMSG(rem.size() < block_bytes && min_padding > 0);
+      }
+
+      /**
+      * Set the inputs of the next batch
+      *
       * @param inputs1 the first input of each message; must not be empty
       * @param inputs2 the second input of each message, or else empty
+      * @return false if the inputs are the same lengths as those of the
+      *         last batch, in which case scratch remains as init_scratch
+      *         left it, apart from the input bytes
       *
       * Throws Invalid_Argument if the padded length would overflow
       */
-      Hash_Engine_Block_Plan(
-         size_t block_bytes, size_t min_padding, std::span<const uint8_t> rem, Inputs inputs1, Inputs inputs2) :
-            m_block_bytes(block_bytes), m_rem(rem), m_inputs1(inputs1), m_inputs2(inputs2) {
-         BOTAN_ASSERT_NOMSG(!inputs1.empty() && rem.size() < block_bytes && min_padding > 0);
+      bool set_inputs(Inputs inputs1, Inputs inputs2) {
+         BOTAN_ASSERT_NOMSG(!inputs1.empty());
 
          const size_t len1 = inputs1[0].size();
          const size_t len2 = inputs2.empty() ? 0 : inputs2[0].size();
 
+         m_inputs1 = inputs1;
+         m_inputs2 = inputs2;
+
+         if(m_scratch != nullptr && len1 == m_len1 && len2 == m_len2) {
+            return false;
+         }
+
+         m_scratch = nullptr;
+         m_scratch_bytes = 0;
+         m_nsteps = 0;
+         m_ncopies = 0;
+
+         const size_t block_bytes = m_block_bytes;
+
          // Checked so that the padded length and the offsets derived from
          // it cannot wrap for huge inputs, which matters on 32-bit targets
-         const auto padded_end = checked_add(rem.size(), len1, len2, min_padding + (block_bytes - 1));
+         const auto padded_end = checked_add(m_rem.size(), len1, len2, m_min_padding + (block_bytes - 1));
          BOTAN_ARG_CHECK(padded_end.has_value(), "Hash_Engine::batch_hash inputs too long");
 
          // Where the inputs start in the stream
-         const size_t in1_lo = rem.size();
+         const size_t in1_lo = m_rem.size();
          const size_t in2_lo = in1_lo + len1;
 
          m_stream_len = in2_lo + len2;
@@ -137,6 +161,10 @@ class Hash_Engine_Block_Plan final {
 
             b = step.hi;
          }
+
+         m_len1 = len1;
+         m_len2 = len2;
+         return true;
       }
 
       /**
@@ -157,7 +185,8 @@ class Hash_Engine_Block_Plan final {
       /**
       * Size scratch for the given number of lanes and write everything in
       * it that does not vary between messages: rem, the padding, and
-      * zeros. This must be called before fill_scratch or block.
+      * zeros. This must be called before fill_scratch or block, whenever
+      * set_inputs returns true.
       *
       * The padding is pad_byte immediately following the message, zeros,
       * then trailer ending the last block. Since those may share a byte,
@@ -195,23 +224,31 @@ class Hash_Engine_Block_Plan final {
       }
 
       /**
-      * Copy the parts of message idx that are hashed from scratch into the
-      * scratch area of the given lane
+      * Copy the parts of the messages that are hashed from scratch into
+      * the scratch areas. Lane l is given message base + l, or the last
+      * message of the batch if there is no such message.
       */
-      void fill_scratch(size_t lane, size_t idx) const {
-         uint8_t* area = m_scratch + lane * m_scratch_bytes;
+      void fill_scratch(size_t lanes, size_t base) const {
+         const size_t last = m_inputs1.size() - 1;
+         const size_t scratch_bytes = m_scratch_bytes;
 
+         // One part at a time, so the copy can be specialized for its length
          for(size_t i = 0; i != m_ncopies; ++i) {
-            const Copy& copy = m_copies[i];
-            const auto& input = copy.second ? m_inputs2[idx] : m_inputs1[idx];
-            copy_short(area + copy.to, input.data() + copy.from, copy.len);
+            const Copy copy = m_copies[i];
+            const Inputs inputs = copy.second ? m_inputs2 : m_inputs1;
+            uint8_t* to = m_scratch + copy.to;
+
+            for(size_t lane = 0; lane != lanes; ++lane) {
+               const uint8_t* from = inputs[std::min(base + lane, last)].data() + copy.from;
+               copy_short(to + lane * scratch_bytes, from, copy.len);
+            }
          }
       }
 
       /**
       * @return block b, which must be within step, of message idx. If that
-      * is a scratch block, the message must be the last that fill_scratch
-      * copied to the given lane.
+      * is a scratch block, the message must be the one that fill_scratch
+      * last copied to the given lane.
       */
       const uint8_t* block(const Step& step, size_t b, size_t lane, size_t idx) const {
          const size_t offset = step.offset + m_block_bytes * (b - step.lo);
@@ -257,9 +294,12 @@ class Hash_Engine_Block_Plan final {
       }
 
       size_t m_block_bytes;
+      size_t m_min_padding;
       std::span<const uint8_t> m_rem;
       Inputs m_inputs1;
       Inputs m_inputs2;
+      size_t m_len1 = 0;
+      size_t m_len2 = 0;
       size_t m_stream_len = 0;
       size_t m_blocks = 0;
       size_t m_scratch_bytes = 0;

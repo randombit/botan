@@ -9,7 +9,10 @@
 #ifndef BOTAN_SP_HASH_H_
 #define BOTAN_SP_HASH_H_
 
+#include <botan/assert.h>
 #include <botan/hash.h>
+#include <botan/mem_ops.h>
+#include <botan/secmem.h>
 #include <botan/sp_parameters.h>
 #include <botan/internal/sp_address.h>
 #include <botan/internal/sp_types.h>
@@ -59,7 +62,11 @@ class BOTAN_TEST_API Sphincs_Hash_Functions /* NOLINT(*-special-member-functions
       void T(std::span<uint8_t> out, const Sphincs_Address& address, const BufferTs&... in) {
          auto& hash = tweak_hash(address, (in.size() + ...));
          (hash.update(in), ...);
-         hash.final(out);
+         // The hash is not necessarily truncated to the output length
+         const auto digest = std::span(m_digest).first(hash.output_length());
+         BOTAN_ASSERT_NOMSG(out.size() <= digest.size());
+         hash.final(digest);
+         copy_mem(out, digest.first(out.size()));
       }
 
       template <typename OutT = std::vector<uint8_t>, typename... BufferTs>
@@ -87,6 +94,12 @@ class BOTAN_TEST_API Sphincs_Hash_Functions /* NOLINT(*-special-member-functions
       void T_batch(std::span<std::span<uint8_t>> outputs,
                    std::span<const Sphincs_Address> addresses,
                    std::span<std::span<const uint8_t>> inputs);
+
+      /**
+      * @return how many hashes of inputs of the given length T_batch
+      * computes at once; a batch is best a multiple of this
+      */
+      size_t T_batch_lanes(size_t input_length);
 
       /**
       * Batched variant of PRF: outputs[i] = PRF(sk_seed, addresses[i])
@@ -139,6 +152,8 @@ class BOTAN_TEST_API Sphincs_Hash_Functions /* NOLINT(*-special-member-functions
       const SphincsPublicSeed& m_pub_seed;         // NOLINT(*non-private-member-variable*)
 
    private:
+      secure_vector<uint8_t> m_digest;
+
       // Scratch space for batched hashing
       std::vector<uint8_t> m_adrs_buf;
       std::vector<std::span<const uint8_t>> m_adrs_spans;

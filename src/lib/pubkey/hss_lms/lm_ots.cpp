@@ -14,6 +14,7 @@
 #include <botan/internal/buffer_slicer.h>
 #include <botan/internal/buffer_stuffer.h>
 #include <botan/internal/ct_utils.h>
+#include <botan/internal/hash_chain_rounds.h>
 #include <botan/internal/hash_engine.h>
 #include <botan/internal/hss_lms_utils.h>
 #include <botan/internal/int_utils.h>
@@ -41,12 +42,16 @@ class Batch_Chain_Generator {
             m_engine(engine),
             m_prefix_len(identifier.size() + sizeof(uint32_t) + sizeof(uint16_t) + sizeof(uint8_t)),
             m_prefixes(q_count * p * m_prefix_len) {
-         for(size_t lane = 0; lane != q_count * p; ++lane) {
-            BufferStuffer prefix(chain_prefix(lane));
-            prefix.append(identifier);
-            prefix.append(store_be(LMS_Tree_Node_Idx(first_q.get() + static_cast<uint32_t>(lane / p))));
-            prefix.append(store_be(static_cast<uint16_t>(lane % p)));
-            prefix.next(1)[0] = 0;
+         size_t lane = 0;
+         for(size_t k = 0; k != q_count; ++k) {
+            const auto q = store_be(LMS_Tree_Node_Idx(first_q.get() + static_cast<uint32_t>(k)));
+            for(uint16_t i = 0; i != p; ++i) {
+               BufferStuffer prefix(chain_prefix(lane++));
+               prefix.append(identifier);
+               prefix.append(q);
+               prefix.append(store_be(i));
+               prefix.next(1)[0] = 0;
+            }
          }
       }
 
@@ -66,6 +71,22 @@ class Batch_Chain_Generator {
          m_engine.batch_hash(outputs, m_prefix_spans, inputs);
       }
 
+      /**
+       * As above, with lane lanes[c] at position js[c] of its chain
+       */
+      void process(std::span<const uint16_t> lanes,
+                   std::span<const uint8_t> js,
+                   std::span<std::span<uint8_t>> outputs,
+                   std::span<std::span<const uint8_t>> inputs) {
+         m_prefix_spans.resize(lanes.size());
+         for(size_t c = 0; c != lanes.size(); ++c) {
+            const auto prefix = chain_prefix(lanes[c]);
+            prefix[m_prefix_len - 1] = js[c];
+            m_prefix_spans[c] = prefix;
+         }
+         m_engine.batch_hash(outputs, m_prefix_spans, inputs);
+      }
+
    private:
       std::span<uint8_t> chain_prefix(size_t lane) {
          return std::span(m_prefixes).subspan(lane * m_prefix_len, m_prefix_len);
@@ -76,6 +97,60 @@ class Batch_Chain_Generator {
       std::vector<uint8_t> m_prefixes;
       std::vector<std::span<const uint8_t>> m_prefix_spans;
 };
+
+/**
+ * Walks the chains of one LM-OTS instance in place, taking the n-byte
+ * node of chain i from position from[i] to position to[i]
+ */
+void walk_chains(Hash_Engine& engine,
+                 const LMS_Identifier& identifier,
+                 LMS_Tree_Node_Idx q,
+                 std::span<uint8_t> nodes,
+                 std::span<const uint8_t> from,
+                 std::span<const uint8_t> to) {
+   const size_t p = from.size();
+   BOTAN_ASSERT_NOMSG(p > 0 && p <= 0xFFFF && to.size() == p && nodes.size() % p == 0);
+   const size_t n = nodes.size() / p;
+
+   std::vector<uint32_t> steps(p);
+   for(size_t i = 0; i != p; ++i) {
+      BOTAN_ASSERT_NOMSG(from[i] <= to[i]);
+      steps[i] = to[i] - from[i];
+   }
+
+   // Each round takes one step of some of the chains, as many as fill the
+   // lanes of the hash engine
+   const Hash_Chain_Rounds schedule(steps, engine.lanes());
+
+   Batch_Chain_Generator chain_gen(engine, identifier, q, static_cast<uint16_t>(p));
+
+   // The position each chain is at
+   std::vector<uint8_t> at(from.begin(), from.end());
+
+   std::vector<uint16_t> chains(schedule.width());
+   std::vector<uint8_t> js(schedule.width());
+   std::vector<std::span<uint8_t>> outputs(schedule.width());
+   std::vector<std::span<const uint8_t>> inputs(schedule.width());
+
+   for(size_t r = 0; r != schedule.rounds(); ++r) {
+      const auto round = schedule.round(r);
+      const size_t count = round.size();
+
+      for(size_t c = 0; c != count; ++c) {
+         const uint32_t i = round[c];
+         chains[c] = static_cast<uint16_t>(i);
+         js[c] = at[i]++;
+         const auto node = nodes.subspan(i * n, n);
+         outputs[c] = node;
+         inputs[c] = node;
+      }
+
+      chain_gen.process(std::span(chains).first(count),
+                        std::span(js).first(count),
+                        std::span(outputs).first(count),
+                        std::span(inputs).first(count));
+   }
+}
 
 // RFC 8554 3.1.1
 uint8_t byte(std::span<const uint8_t> S, uint32_t i) {
@@ -348,33 +423,10 @@ void LMOTS_Private_Key::sign(StrongSpan<LMOTS_Signature_Bytes> out_sig, const LM
    }
 
    const auto engine = Hash_Engine::create_or_throw(params().hash_name());
-   Batch_Chain_Generator chain_gen(*engine, identifier(), q(), p);
 
-   std::vector<uint16_t> active;
-   std::vector<std::span<uint8_t>> outputs;
-   std::vector<std::span<const uint8_t>> inputs;
-   active.reserve(p);
-   outputs.reserve(p);
-   inputs.reserve(p);
-
-   // Chain i takes a[i] steps in total; step all unfinished chains together
-   for(uint8_t j = 0;; ++j) {
-      active.clear();
-      outputs.clear();
-      inputs.clear();
-      for(uint16_t i = 0; i < p; ++i) {
-         if(j < a[i]) {
-            active.push_back(i);
-            const auto node = y.subspan(i * n, n);
-            outputs.push_back(node);
-            inputs.push_back(node);
-         }
-      }
-      if(active.empty()) {
-         break;
-      }
-      chain_gen.process(active, j, outputs, inputs);
-   }
+   // Chain i takes a[i] steps in total
+   const std::vector<uint8_t> from(p, 0);
+   walk_chains(*engine, identifier(), q(), y, from, a);
 }
 
 void LMOTS_Private_Key::derive_random_C(std::span<uint8_t> out, HashFunction& hash) const {
@@ -395,23 +447,15 @@ LMOTS_Public_Key::LMOTS_Public_Key(const LMOTS_Private_Key& lmots_sk, Hash_Engin
    const uint16_t p = lmots_sk.params().p();
    const size_t n = lmots_sk.params().n();
 
-   // Walk all chains to the top in lock-step
+   // Walk all chains to the top
    secure_vector<uint8_t> nodes(p * n);
-   std::vector<uint16_t> chains(p);
-   std::vector<std::span<uint8_t>> outputs(p);
-   std::vector<std::span<const uint8_t>> inputs(p);
    for(uint16_t i = 0; i < p; ++i) {
-      chains[i] = i;
-      const auto node = std::span(nodes).subspan(i * n, n);
-      copy_mem(node, lmots_sk.chain_input(i));
-      outputs[i] = node;
-      inputs[i] = node;
+      copy_mem(std::span(nodes).subspan(i * n, n), lmots_sk.chain_input(i));
    }
 
-   Batch_Chain_Generator chain_gen(engine, lmots_sk.identifier(), lmots_sk.q(), p);
-   for(uint8_t j = 0; j < lmots_sk.params().coef_max(); ++j) {
-      chain_gen.process(chains, j, outputs, inputs);
-   }
+   const std::vector<uint8_t> from(p, 0);
+   const std::vector<uint8_t> to(p, lmots_sk.params().coef_max());
+   walk_chains(engine, lmots_sk.identifier(), lmots_sk.q(), nodes, from, to);
 
    const auto pk_hash = lmots_sk.params().hash();
    pk_hash->update(lmots_sk.identifier());
@@ -499,32 +543,10 @@ LMOTS_K lmots_compute_pubkey_from_sig(const LMOTS_Signature& sig,
    }
 
    const auto engine = Hash_Engine::create_or_throw(params.hash_name());
-   Batch_Chain_Generator chain_gen(*engine, identifier, q, p);
-
-   std::vector<uint16_t> active;
-   std::vector<std::span<uint8_t>> outputs;
-   std::vector<std::span<const uint8_t>> inputs;
-   active.reserve(p);
-   outputs.reserve(p);
-   inputs.reserve(p);
 
    // Chain i continues from position a[i] up to the top
-   for(uint8_t j = 0; j < params.coef_max(); ++j) {
-      active.clear();
-      outputs.clear();
-      inputs.clear();
-      for(uint16_t i = 0; i < p; ++i) {
-         if(a[i] <= j) {
-            active.push_back(i);
-            const auto node = std::span(nodes).subspan(i * n, n);
-            outputs.push_back(node);
-            inputs.push_back(node);
-         }
-      }
-      if(!active.empty()) {
-         chain_gen.process(active, j, outputs, inputs);
-      }
-   }
+   const std::vector<uint8_t> to(p, params.coef_max());
+   walk_chains(*engine, identifier, q, nodes, a, to);
 
    // Prefill the final hash object
    const auto pk_hash = params.hash();

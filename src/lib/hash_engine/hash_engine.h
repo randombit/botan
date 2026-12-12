@@ -40,6 +40,12 @@ class BOTAN_TEST_API Hash_Engine {
       virtual size_t parallelism() const = 0;
 
       /**
+      * @return how many hashes a single thread computes at once. A batch
+      * is hashed in groups of this size, so is best a multiple of it.
+      */
+      virtual size_t lanes() const { return parallelism(); }
+
+      /**
       * @return bytes of the common prefix hashed again for each message,
       * rather than being covered by a precomputed state
       */

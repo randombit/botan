@@ -120,6 +120,8 @@ class Threaded_Hash_Engine final : public Hash_Engine {
          return std::max<size_t>(m_pool.worker_count(), 1) * m_engines[0]->parallelism();
       }
 
+      size_t lanes() const override { return m_engines[0]->lanes(); }
+
       size_t uncached_prefix_bytes() const override { return m_engines[0]->uncached_prefix_bytes(); }
 
       void batch_hash(std::span<std::span<uint8_t>> outputs,
