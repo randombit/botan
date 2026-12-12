@@ -52,6 +52,23 @@ concept curve_supports_fe_sqrt = requires(const typename C::FieldElement& fe) {
 };
 
 /**
+* Return fe raised to the power (p+1)/4, for a curve where p == 3 (mod 4)
+*
+* If fe is a quadratic residue then the result is a square root of it.
+* Otherwise the result is a square root of its negation.
+*
+* Uses the specialized fe_sqrt if available
+*/
+template <typename C>
+inline constexpr typename C::FieldElement pow_p_plus_1_over_4(const typename C::FieldElement& fe) {
+   if constexpr(curve_supports_fe_sqrt<C>) {
+      return C::fe_sqrt(fe);
+   } else {
+      return fe.pow_p_plus_1_over_4();
+   }
+}
+
+/**
 * Field square root
 *
 * Uses the specialized fe_sqrt if available, or otherwise the standard

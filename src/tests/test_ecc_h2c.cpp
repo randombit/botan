@@ -7,8 +7,12 @@
 #include "tests.h"
 
 #if defined(BOTAN_HAS_ECC_GROUP)
+   #include <botan/bigint.h>
    #include <botan/ec_group.h>
+   #include <botan/numthry.h>
+   #include <botan/internal/ec_inner_data.h>
    #include <botan/internal/fmt.h>
+   #include <botan/internal/pcurves.h>
 #endif
 
 #if defined(BOTAN_HAS_XMD)
@@ -204,6 +208,61 @@ class ECC_H2C_Tests final : public Text_Based_Test {
 };
 
 BOTAN_REGISTER_TEST("ec_h2c", "ec_h2c_kat", ECC_H2C_Tests);
+
+std::vector<Test::Result> test_sswu_exceptional_inputs() {
+   std::vector<Test::Result> results;
+
+   for(const auto& group_name : Botan::EC_Group::known_named_groups()) {
+      const auto group = Botan::EC_Group::from_name(group_name);
+      if(group.engine() == Botan::EC_Group_Engine::Legacy) {
+         continue;
+      }
+
+      const auto& curve = group._data()->pcurve();
+      if(!curve.supports_hash_to_curve()) {
+         continue;
+      }
+
+      const auto name = "SSWU exceptional inputs " + group_name;
+      results.push_back(CHECK(name.c_str(), [&](Test::Result& result) {
+         const auto& p = group.get_p();
+         const auto& a = group.get_a();
+         const auto& b = group.get_b();
+
+         // Supply u directly to the map via the expand_message callback.
+         const auto map_x = [&](const BigInt& u, std::string_view label) {
+            const auto pt = curve.hash_to_curve_nu([&](std::span<uint8_t> out) { u.serialize_to(out); });
+            result.require(Botan::fmt("{} is not the identity", label), !curve.affine_point_is_identity(pt));
+
+            const size_t len = curve.field_element_bytes();
+            std::vector<uint8_t> encoded(1 + 2 * len);
+            curve.serialize_point(encoded, pt);
+            const auto x = BigInt::from_bytes(std::span{encoded}.subspan(1, len));
+            const auto y = BigInt::from_bytes(std::span{encoded}.last(len));
+            result.test_bn_eq(Botan::fmt("{} is on the curve", label), (y * y) % p, ((x * x + a) * x + b) % p);
+            result.test_bool_eq(Botan::fmt("{} sign of y", label), y.is_odd(), u.is_odd());
+            return x;
+         };
+
+         // RFC 9380 section 6.6.2 maps u = 0 to x0 = B/(Z*A). Recover
+         // d = -1/Z from x0. The other exceptional inputs satisfy u^2 = d.
+         const auto x0 = map_x(BigInt::zero(), "map(0)");
+         const auto d = ((p - a) * x0 * Botan::inverse_mod(b, p)) % p;
+         result.require("-1/Z is nonzero", !d.is_zero());
+         result.test_bn_ne("Z != -1", d, BigInt::one());
+
+         // Since p = 3 mod 4, d is a square exactly when Z is a nonsquare.
+         const auto r = Botan::power_mod(d, (p + 1) >> 2, p);
+         result.require("Z is a nonsquare", (r * r) % p == d);
+         result.test_bn_eq("x(r) == x(0)", map_x(r, "map(r)"), x0);
+         result.test_bn_eq("x(-r) == x(0)", map_x(p - r, "map(-r)"), x0);
+      }));
+   }
+
+   return results;
+}
+
+BOTAN_REGISTER_TEST_FN("ec_h2c", "ec_h2c_sswu_exceptional_inputs", test_sswu_exceptional_inputs);
 
 class ECC_H2C_Supported_Tests final : public Test {
    public:
