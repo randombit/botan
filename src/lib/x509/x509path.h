@@ -498,7 +498,9 @@ class BOTAN_PUBLIC_API(2, 0) Path_Validation_Result final {
 * examined: it may be weak, malformed, or of an unsupported algorithm.
 * Applications must check the key is suitable before using it.
 *
-* @param end_certs certificate chain to validate (with end entity certificate in end_certs[0])
+* @param end_certs the certificate to validate in end_certs[0], optionally followed
+*        by untrusted certificates which may be used as intermediates when building
+*        the path (these need not form a chain, be in any particular order, or be used)
 * @param restrictions path validation restrictions
 * @param trusted_roots list of certificate stores that contain trusted certificates
 * @param hostname if not empty, compared against the DNS name in end_certs[0]
@@ -564,7 +566,9 @@ Path_Validation_Result BOTAN_PUBLIC_API(2, 0)
 
 /**
 * PKIX Path Validation
-* @param end_certs certificate chain to validate
+* @param end_certs the certificate to validate in end_certs[0], optionally followed
+*        by untrusted certificates which may be used as intermediates when building
+*        the path (these need not form a chain, be in any particular order, or be used)
 * @param restrictions path validation restrictions
 * @param store store that contains trusted certificates
 * @param hostname if not empty, compared against the DNS name in end_certs[0]
