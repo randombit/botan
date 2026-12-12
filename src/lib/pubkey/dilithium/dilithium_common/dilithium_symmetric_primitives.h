@@ -77,6 +77,19 @@ class DilithiumMessageHash /* NOLINT(*-special-member-functions) */ {
 };
 
 /**
+* A batched XOF bound to a fixed seed and per-lane output length,
+* reusable across multiple batch calls within a single operation
+* (e.g. the iterations of the signing rejection loop).
+*/
+class DilithiumBatchXOF /* NOLINT(*-special-member-functions) */ {
+   public:
+      virtual ~DilithiumBatchXOF() = default;
+
+      /// Fills outputs[i] with the leading XOF output for nonces[i]
+      virtual void output(std::span<std::span<uint8_t>> outputs, std::span<const uint16_t> nonces) const = 0;
+};
+
+/**
 * Implemented by the derived classes to create the correct XOF instance. This is
 * a customization point to enable support for the AES variant of Dilithium. This
 * was not standardized in the FIPS 204; ML-DSA always uses SHAKE. Once we decide
@@ -88,6 +101,41 @@ class DilithiumXOF /* NOLINT(*-special-member-functions) */ {
 
       virtual std::unique_ptr<XOF> XOF128(std::span<const uint8_t> seed, uint16_t nonce) const = 0;
       virtual std::unique_ptr<XOF> XOF256(std::span<const uint8_t> seed, uint16_t nonce) const = 0;
+
+      /**
+      * Creates a reusable batched XOF256 bound to @p seed with
+      * @p output_bytes per lane. The default falls back to scalar
+      * XOF256 invocations.
+      */
+      virtual std::unique_ptr<DilithiumBatchXOF> XOF256_batch_context(std::span<const uint8_t> seed,
+                                                                      size_t output_bytes) const;
+
+      /**
+      * Batched variant of XOF128: fills outputs[i] with the leading XOF
+      * output of XOF128(seed, nonces[i]). All outputs must be equally sized.
+      */
+      virtual void XOF128_batch(std::span<std::span<uint8_t>> outputs,
+                                std::span<const uint8_t> seed,
+                                std::span<const uint16_t> nonces) const {
+         BOTAN_ASSERT_NOMSG(outputs.size() == nonces.size());
+         for(size_t i = 0; i < outputs.size(); ++i) {
+            BOTAN_DEBUG_ASSERT(outputs[i].size() == outputs[0].size());
+            XOF128(seed, nonces[i])->output(outputs[i]);
+         }
+      }
+
+      /**
+      * Batched variant of XOF256, as above
+      */
+      virtual void XOF256_batch(std::span<std::span<uint8_t>> outputs,
+                                std::span<const uint8_t> seed,
+                                std::span<const uint16_t> nonces) const {
+         BOTAN_ASSERT_NOMSG(outputs.size() == nonces.size());
+         for(size_t i = 0; i < outputs.size(); ++i) {
+            BOTAN_DEBUG_ASSERT(outputs[i].size() == outputs[0].size());
+            XOF256(seed, nonces[i])->output(outputs[i]);
+         }
+      }
 };
 
 /**
@@ -158,6 +206,27 @@ class Dilithium_Symmetric_Primitives_Base {
 
       std::unique_ptr<XOF> H(StrongSpan<const DilithiumSeedRhoPrime> seed, uint16_t nonce) const {
          return m_xof_adapter->XOF256(seed, nonce);
+      }
+
+      /// Batched variant of H(seed, nonce): outputs[i] receives the leading
+      /// XOF output for nonces[i]
+      void H_batch(std::span<std::span<uint8_t>> outputs,
+                   StrongSpan<const DilithiumSeedRho> seed,
+                   std::span<const uint16_t> nonces) const {
+         m_xof_adapter->XOF128_batch(outputs, seed, nonces);
+      }
+
+      void H_batch(std::span<std::span<uint8_t>> outputs,
+                   StrongSpan<const DilithiumSeedRhoPrime> seed,
+                   std::span<const uint16_t> nonces) const {
+         m_xof_adapter->XOF256_batch(outputs, seed, nonces);
+      }
+
+      /// Reusable batched variant of H(seed, nonce) bound to @p seed,
+      /// producing @p output_bytes per lane
+      std::unique_ptr<DilithiumBatchXOF> H_batch_context(StrongSpan<const DilithiumSeedRhoPrime> seed,
+                                                         size_t output_bytes) const {
+         return m_xof_adapter->XOF256_batch_context(seed, output_bytes);
       }
 
    protected:
