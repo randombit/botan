@@ -7,6 +7,7 @@
 
 #include <botan/internal/camellia.h>
 
+#include <botan/internal/ct_utils.h>
 #include <botan/internal/loadstor.h>
 #include <botan/internal/prefetch.h>
 #include <botan/internal/rotate.h>
@@ -260,9 +261,8 @@ inline uint64_t left_rot_lo(uint64_t h, uint64_t l, size_t shift) {
 /*
 * Camellia Key Schedule
 */
-void key_schedule(secure_vector<uint64_t>& SK, std::span<const uint8_t> key) {
-   prefetch_arrays(SBOX1);
-
+template <typename F>
+void key_schedule(secure_vector<uint64_t>& SK, std::span<const uint8_t> key, F f) {
    constexpr uint64_t Sigma1 = 0xA09E667F3BCC908B;
    constexpr uint64_t Sigma2 = 0xB67AE8584CAA73B2;
    constexpr uint64_t Sigma3 = 0xC6EF372FE94F82BE;
@@ -287,20 +287,20 @@ void key_schedule(secure_vector<uint64_t>& SK, std::span<const uint8_t> key) {
 
    uint64_t D1 = KL_H ^ KR_H;
    uint64_t D2 = KL_L ^ KR_L;
-   D2 ^= F_1tab(D1, Sigma1);
-   D1 ^= F_1tab(D2, Sigma2);
+   D2 ^= f(D1, Sigma1);
+   D1 ^= f(D2, Sigma2);
    D1 ^= KL_H;
    D2 ^= KL_L;
-   D2 ^= F_1tab(D1, Sigma3);
-   D1 ^= F_1tab(D2, Sigma4);
+   D2 ^= f(D1, Sigma3);
+   D1 ^= f(D2, Sigma4);
 
    const uint64_t KA_H = D1;
    const uint64_t KA_L = D2;
 
    D1 = KA_H ^ KR_H;
    D2 = KA_L ^ KR_L;
-   D2 ^= F_1tab(D1, Sigma5);
-   D1 ^= F_1tab(D2, Sigma6);
+   D2 ^= f(D1, Sigma5);
+   D1 ^= f(D2, Sigma6);
 
    const uint64_t KB_H = D1;
    const uint64_t KB_L = D2;
@@ -378,6 +378,21 @@ void key_schedule(secure_vector<uint64_t>& SK, std::span<const uint8_t> key) {
       SK[32] = left_rot_lo(KB_H, KB_L, 111);
       SK[33] = left_rot_hi(KB_H, KB_L, 111);
    }
+}
+
+void key_schedule(secure_vector<uint64_t>& SK, std::span<const uint8_t> key) {
+   prefetch_arrays(SBOX1);
+
+   key_schedule(SK, key, F_1tab);
+}
+
+// If hardware AES is available then encryption and decryption are constant
+// time, so the key schedule is also computed without table lookups
+template <typename F>
+void ct_key_schedule(secure_vector<uint64_t>& SK, std::span<const uint8_t> key, F f) {
+   const auto scope = CT::scoped_poison(key);
+   key_schedule(SK, key, f);
+   CT::unpoison(SK);
 }
 
 std::string provider() {
@@ -585,14 +600,32 @@ bool Camellia_256::has_keying_material() const {
 }
 
 void Camellia_128::key_schedule(std::span<const uint8_t> key) {
+#if defined(BOTAN_HAS_CAMELLIA_HWAES)
+   if(CPUID::has(CPUID::Feature::HW_AES)) {
+      return Camellia_F::ct_key_schedule(m_SK, key, hwaes_f);
+   }
+#endif
+
    Camellia_F::key_schedule(m_SK, key);
 }
 
 void Camellia_192::key_schedule(std::span<const uint8_t> key) {
+#if defined(BOTAN_HAS_CAMELLIA_HWAES)
+   if(CPUID::has(CPUID::Feature::HW_AES)) {
+      return Camellia_F::ct_key_schedule(m_SK, key, hwaes_f);
+   }
+#endif
+
    Camellia_F::key_schedule(m_SK, key);
 }
 
 void Camellia_256::key_schedule(std::span<const uint8_t> key) {
+#if defined(BOTAN_HAS_CAMELLIA_HWAES)
+   if(CPUID::has(CPUID::Feature::HW_AES)) {
+      return Camellia_F::ct_key_schedule(m_SK, key, hwaes_f);
+   }
+#endif
+
    Camellia_F::key_schedule(m_SK, key);
 }
 

@@ -48,6 +48,7 @@ class Camellia_128 final : public Block_Cipher_Fixed_Params<16, 16> {
 #if defined(BOTAN_HAS_CAMELLIA_HWAES)
       static void hwaes_encrypt(const uint8_t in[], uint8_t out[], size_t blocks, std::span<const uint64_t> SK);
       static void hwaes_decrypt(const uint8_t in[], uint8_t out[], size_t blocks, std::span<const uint64_t> SK);
+      static uint64_t hwaes_f(uint64_t v, uint64_t K);
 #endif
 
       secure_vector<uint64_t> m_SK;
@@ -88,6 +89,7 @@ class Camellia_192 final : public Block_Cipher_Fixed_Params<16, 24> {
 #if defined(BOTAN_HAS_CAMELLIA_HWAES)
       static void hwaes_encrypt(const uint8_t in[], uint8_t out[], size_t blocks, std::span<const uint64_t> SK);
       static void hwaes_decrypt(const uint8_t in[], uint8_t out[], size_t blocks, std::span<const uint64_t> SK);
+      static uint64_t hwaes_f(uint64_t v, uint64_t K);
 #endif
 
       secure_vector<uint64_t> m_SK;
@@ -128,6 +130,7 @@ class Camellia_256 final : public Block_Cipher_Fixed_Params<16, 32> {
 #if defined(BOTAN_HAS_CAMELLIA_HWAES)
       static void hwaes_encrypt(const uint8_t in[], uint8_t out[], size_t blocks, std::span<const uint64_t> SK);
       static void hwaes_decrypt(const uint8_t in[], uint8_t out[], size_t blocks, std::span<const uint64_t> SK);
+      static uint64_t hwaes_f(uint64_t v, uint64_t K);
 #endif
 
       secure_vector<uint64_t> m_SK;

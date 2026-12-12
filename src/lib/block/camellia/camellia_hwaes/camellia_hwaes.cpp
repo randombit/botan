@@ -304,9 +304,29 @@ BOTAN_FN_ISA_HWAES void camellia_decrypt_x2_24r(const uint8_t in[], uint8_t out[
    interleave_and_store(out, L, R);
 }
 
+BOTAN_FN_ISA_HWAES uint64_t camellia_f_x1(uint64_t v, uint64_t K) {
+   const auto fx = camellia_f(splat64(v ^ K));
+   return (static_cast<uint64_t>(fx.extract_word<1>()) << 32) | fx.extract_word<0>();
+}
+
 }  // namespace
 
 }  // namespace Camellia_HWAES
+
+// static
+uint64_t BOTAN_FN_ISA_HWAES Camellia_128::hwaes_f(uint64_t v, uint64_t K) {
+   return Camellia_HWAES::camellia_f_x1(v, K);
+}
+
+// static
+uint64_t BOTAN_FN_ISA_HWAES Camellia_192::hwaes_f(uint64_t v, uint64_t K) {
+   return Camellia_HWAES::camellia_f_x1(v, K);
+}
+
+// static
+uint64_t BOTAN_FN_ISA_HWAES Camellia_256::hwaes_f(uint64_t v, uint64_t K) {
+   return Camellia_HWAES::camellia_f_x1(v, K);
+}
 
 // static
 void BOTAN_FN_ISA_HWAES Camellia_128::hwaes_encrypt(const uint8_t in[],
