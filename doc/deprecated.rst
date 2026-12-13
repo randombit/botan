@@ -232,6 +232,9 @@ Deprecated modules include
 
 - ``filters``: inefficient and sometimes difficult to use safely
 
+- ``commoncrypto``: if there is any algorithm that is actually faster in
+  CommonCrypto than it is implemented by Botan on the same hardware, open an issue.
+
 Other Deprecated Functionality
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
