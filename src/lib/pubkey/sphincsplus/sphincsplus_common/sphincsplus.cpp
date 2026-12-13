@@ -189,6 +189,33 @@ std::unique_ptr<Private_Key> SphincsPlus_PublicKey::generate_another(RandomNumbe
 
 namespace {
 
+/// FIPS 205, Algorithm 20
+bool slh_verify_internal(const SphincsPlus_PublicKeyInternal& public_key,
+                         Sphincs_Hash_Functions& hashes,
+                         const SphincsMessageInternal& msg,
+                         std::span<const uint8_t> sig) {
+   const auto& p = public_key.parameters();
+   if(sig.size() != p.sphincs_signature_bytes()) {
+      return false;
+   }
+
+   BufferSlicer s(sig);
+   // Compute leaf and tree index from R
+   const auto msg_random_s = s.take<SphincsMessageRandomness>(p.n());
+   auto [mhash, tree_idx, leaf_idx] = hashes.H_msg(msg_random_s, public_key.root(), msg);
+
+   // Reconstruct the FORS tree
+   Sphincs_Address fors_addr(Sphincs_Address_Type::ForsTree);
+   fors_addr.set_tree_address(tree_idx).set_keypair_address(leaf_idx);
+   const auto fors_sig_s = s.take<ForsSignature>(p.fors_signature_bytes());
+   const auto fors_root = fors_public_key_from_signature(mhash, fors_sig_s, fors_addr, p, hashes);
+
+   // Verify the hypertree signature
+   const auto ht_sig_s = s.take<SphincsHypertreeSignature>(p.ht_signature_bytes());
+   BOTAN_ASSERT_NOMSG(s.empty());
+   return ht_verify(fors_root, ht_sig_s, public_key.root(), tree_idx, leaf_idx, p, hashes);
+}
+
 class SphincsPlus_Verification_Operation final : public PK_Ops::Verification {
    public:
       explicit SphincsPlus_Verification_Operation(std::shared_ptr<const SphincsPlus_PublicKeyInternal> pub_key) :
@@ -216,36 +243,12 @@ class SphincsPlus_Verification_Operation final : public PK_Ops::Verification {
        */
       bool is_valid_signature(std::span<const uint8_t> sig) override {
          const auto internal_msg = prepare_message(std::exchange(m_msg_buffer, {}), m_public->parameters(), m_context);
-         return slh_verify_internal(internal_msg, sig);
+         return slh_verify_internal(*m_public, *m_hashes, internal_msg, sig);
       }
 
       std::string hash_function() const override { return m_hashes->msg_hash_function_name(); }
 
    private:
-      /// FIPS 205, Algorithm 20
-      bool slh_verify_internal(const SphincsMessageInternal& msg, std::span<const uint8_t> sig) {
-         const auto& p = m_public->parameters();
-         if(sig.size() != p.sphincs_signature_bytes()) {
-            return false;
-         }
-
-         BufferSlicer s(sig);
-         // Compute leaf and tree index from R
-         const auto msg_random_s = s.take<SphincsMessageRandomness>(p.n());
-         auto [mhash, tree_idx, leaf_idx] = m_hashes->H_msg(msg_random_s, m_public->root(), msg);
-
-         // Reconstruct the FORS tree
-         Sphincs_Address fors_addr(Sphincs_Address_Type::ForsTree);
-         fors_addr.set_tree_address(tree_idx).set_keypair_address(leaf_idx);
-         const auto fors_sig_s = s.take<ForsSignature>(p.fors_signature_bytes());
-         const auto fors_root = fors_public_key_from_signature(mhash, fors_sig_s, fors_addr, p, *m_hashes);
-
-         // Verify the hypertree signature
-         const auto ht_sig_s = s.take<SphincsHypertreeSignature>(p.ht_signature_bytes());
-         BOTAN_ASSERT_NOMSG(s.empty());
-         return ht_verify(fors_root, ht_sig_s, m_public->root(), tree_idx, leaf_idx, p, *m_hashes);
-      }
-
       std::shared_ptr<const SphincsPlus_PublicKeyInternal> m_public;
       std::unique_ptr<Sphincs_Hash_Functions> m_hashes;
       SphincsInputMessage m_msg_buffer;
@@ -402,7 +405,15 @@ class SphincsPlus_Signature_Operation final : public PK_Ops::Signature {
          }
          const auto internal_msg = prepare_message(std::exchange(m_msg_buffer, {}), m_public->parameters(), m_context);
 
-         return slh_sign_internal(internal_msg, addrnd);
+         auto sig = slh_sign_internal(internal_msg, addrnd);
+
+         // Verification is cheap relative to signing. This fails if the key is
+         // inconsistent, or if an error occurred while computing the signature.
+         if(!slh_verify_internal(*m_public, *m_hashes, internal_msg, sig)) {
+            throw Internal_Error(m_public->parameters().to_string() + " signature failed verification");
+         }
+
+         return sig;
       }
 
       size_t signature_length() const override { return m_public->parameters().sphincs_signature_bytes(); }
