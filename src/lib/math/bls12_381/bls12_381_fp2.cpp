@@ -260,25 +260,8 @@ CT::Choice FieldElement2::_is_lexicographically_largest() const {
 CT::Option<FieldElement2> FieldElement2::sqrt() const {
    // Algorithm 9 of https://eprint.iacr.org/2012/685.pdf for q == 3 (mod 4)
 
-   constexpr auto FP2_P = hex_to_words<word>(
-      "1a0111ea397fe69a4b1ba7b6434bacd764774b84f38512bf6730d2a0f6b0f6241eabfffeb153ffffb9feffffffffaaab");
-
-   // (p-3)/4; since p == 3 (mod 4) this is p >> 2
-   constexpr auto FP2_SQRT_EXP = [FP2_P] {
-      auto x = FP2_P;
-      shift_right<2>(x);
-      return x;
-   }();
-
-   // (p-1)/2, ie p >> 1
-   constexpr auto FP2_P_HALF = [FP2_P] {
-      auto x = FP2_P;
-      shift_right<1>(x);
-      return x;
-   }();
-
    // a1 = x^((p-3)/4)
-   const auto a1 = pow_msb(*this, FP2_SQRT_EXP);
+   const auto a1 = pow_p_minus_3_over_4(*this);
 
    // alpha = a1^2 * x = x^((p-1)/2)
    const auto alpha = a1.square() * (*this);
@@ -287,9 +270,11 @@ CT::Option<FieldElement2> FieldElement2::sqrt() const {
    const auto x0 = a1 * (*this);
 
    // If alpha == -1 the square root is x0 * u; otherwise it is
-   // (1 + alpha)^((p-1)/2) * x0. In the first case 1 + alpha == 0 so the
-   // generic computation yields zero and is overridden in constant time.
-   auto candidate = pow_msb(alpha + FieldElement2::one(), FP2_P_HALF) * x0;
+   // (1 + alpha)^((p-1)/2) * x0, using (p-1)/2 = 2 * ((p-3)/4) + 1.
+   // In the first case 1 + alpha == 0 so the generic computation yields
+   // zero and is overridden in constant time.
+   const auto alpha_plus_one = alpha + FieldElement2::one();
+   auto candidate = (pow_p_minus_3_over_4(alpha_plus_one).square() * alpha_plus_one) * x0;
 
    const auto x0_u = FieldElement2(x0.c1().negate(), x0.c0());
    const auto alpha_is_neg_one = (alpha == FieldElement2::one().negate());
