@@ -171,6 +171,72 @@ class Curve final : public EllipticCurve<Params, Secp192r1Rep> {
          z.square_n(2);
          return z;
       }
+
+      static constexpr Scalar scalar_invert(const Scalar& x) {
+         // Addition chain for n - 2 with 191 squarings and 28 multiplications
+         // from https://github.com/verifyhash/ecc-addition-chains-sm2-nist-bls381
+         // (doi:10.5281/zenodo.25151653)
+
+         auto t0 = x;
+         t0.square_n(3);
+         t0 *= x;
+         auto t1 = t0.square();
+         auto t2 = t0 * t1;
+         t1 *= x;
+         auto t3 = t2.square();
+         t3 *= t0;
+         auto t4 = t3;
+         t4.square_n(6);
+         t4 *= t3;
+         auto t5 = t4;
+         t5.square_n(12);
+         t5 *= t4;
+         t5.square_n(12);
+         t5 *= t4;
+         t5.square_n(12);
+         t5 *= t4;
+         t5.square_n(12);
+         t5 *= t4;
+         t5.square_n(12);
+         t5 *= t4;
+         t5.square_n(12);
+         t5 *= t4;
+         t5.square_n(12);
+         t5 *= t4;
+         t5.square_n(5);
+         t5 *= t1;
+         t5.square_n(6);
+         t5 *= t0;
+         t5.square_n(5);
+         t5 *= t3;
+         t5.square_n(5);
+         t5 *= t4;
+         t5.square_n(10);
+         t5 *= t2;
+         t5.square_n(5);
+         t5 *= x;
+         t5.square_n(10);
+         t5 *= t2;
+         t5.square_n(4);
+         t5 *= t4;
+         t5.square_n(3);
+         t5 *= x;
+         t5.square_n(7);
+         t5 *= t2;
+         t5.square_n(8);
+         t5 *= t2;
+         t5.square_n(6);
+         t5 *= t1;
+         t5.square_n(5);
+         t5 *= t0;
+         t5.square_n(7);
+         t5 *= t0;
+         t5.square_n(6);
+         t5 *= t3;
+         t5.square_n(4);
+         t5 *= t3;
+         return t5;
+      }
 };
 
 }  // namespace secp192r1
