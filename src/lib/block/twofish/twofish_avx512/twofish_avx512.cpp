@@ -9,6 +9,7 @@
 #include <botan/mem_ops.h>
 #include <botan/internal/isa_extn.h>
 #include <botan/internal/simd_avx512.h>
+#include <algorithm>
 #include <immintrin.h>
 
 namespace Botan {
@@ -19,26 +20,29 @@ namespace Twofish_AVX512 {
 
 // NOLINTBEGIN(portability-simd-intrinsics)
 
+// Parallel lookup in a 256 byte table using permutations + blend
+BOTAN_FN_ISA_AVX512_GFNI BOTAN_FORCE_INLINE __m512i lookup_table(const uint8_t* T, __m512i idx) {
+   const auto t0 = _mm512_loadu_si512(T);
+   const auto t1 = _mm512_loadu_si512(T + 64);
+   const auto t2 = _mm512_loadu_si512(T + 128);
+   const auto t3 = _mm512_loadu_si512(T + 192);
+
+   // Select on both T[0-128] and T[128-256] using the low 7 bits
+   const __m512i lo = _mm512_permutex2var_epi8(t0, idx, t1);
+   const __m512i hi = _mm512_permutex2var_epi8(t2, idx, t3);
+
+   // Then select between those results using the top bit
+   return _mm512_mask_blend_epi8(_mm512_movepi8_mask(idx), lo, hi);
+}
+
 template <size_t N>
 BOTAN_FN_ISA_AVX512_GFNI BOTAN_FORCE_INLINE __m512i lookup_sbox(const SIMD_16x32 W, const uint8_t* QS) {
    static_assert(N < 4);
 
-   // Parallel sbox lookup using permutations + blend
-
-   const auto q0 = _mm512_loadu_si512(QS);
-   const auto q1 = _mm512_loadu_si512(QS + 64);
-   const auto q2 = _mm512_loadu_si512(QS + 128);
-   const auto q3 = _mm512_loadu_si512(QS + 192);
-
    const auto bytemask = _mm512_set1_epi32(0xFF);
    const auto idx = _mm512_and_si512(_mm512_srli_epi32(W.raw(), N * 8), bytemask);
 
-   // Select on both Q[0-128] and Q[128-256] using the low 7 bits
-   const __m512i lo = _mm512_permutex2var_epi8(q0, idx, q1);
-   const __m512i hi = _mm512_permutex2var_epi8(q2, idx, q3);
-
-   // Then select between those results using the top bit
-   return _mm512_mask_blend_epi8(_mm512_movepi8_mask(idx), lo, hi);
+   return lookup_table(QS, idx);
 }
 
 BOTAN_FN_ISA_AVX512_GFNI
@@ -184,6 +188,29 @@ void decrypt_16(const uint8_t in[16 * 16], uint8_t out[16 * 16], std::span<const
 }  // namespace Twofish_AVX512
 
 }  // namespace
+
+// NOLINTBEGIN(portability-simd-intrinsics)
+
+// Sets x[i] = Q[x[i]] ^ k for each byte of x
+void BOTAN_FN_ISA_AVX512_GFNI Twofish::avx512_qperm_xor(std::span<uint8_t> x,
+                                                        std::span<const uint8_t, 256> Q,
+                                                        uint8_t k) {
+   const auto K = _mm512_set1_epi8(static_cast<char>(k));
+
+   for(size_t i = 0; i < x.size(); i += 64) {
+      // Mask off the bytes past the end of x in the final (possibly partial) block
+      const size_t n = std::min<size_t>(x.size() - i, 64);
+      const __mmask64 mask = ~static_cast<uint64_t>(0) >> (64 - n);
+
+      const auto idx = _mm512_maskz_loadu_epi8(mask, x.data() + i);
+      const auto q = Twofish_AVX512::lookup_table(Q.data(), idx);
+      _mm512_mask_storeu_epi8(x.data() + i, mask, _mm512_xor_si512(q, K));
+   }
+
+   SIMD_16x32::zero_registers();
+}
+
+// NOLINTEND(portability-simd-intrinsics)
 
 void BOTAN_FN_ISA_AVX512_GFNI Twofish::avx512_encrypt(const uint8_t in[], uint8_t out[], size_t blocks) const {
    using namespace Twofish_AVX512;

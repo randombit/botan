@@ -133,6 +133,102 @@ inline uint32_t gf_mul_rs32(uint32_t rs, uint8_t k) {
    return r;
 }
 
+// Sets x[i] = Q[x[i]] ^ k for each byte of x
+void table_qperm_xor(std::span<uint8_t> x, std::span<const uint8_t, 256> Q, uint8_t k) {
+   for(auto& b : x) {
+      b = Q[b] ^ k;
+   }
+}
+
+/*
+* Compute the round keys RK and the key dependent sboxes QS (without the MDS applied)
+*
+* qperm_xor(x, Q, k) must set x[i] = Q[x[i]] ^ k for each byte of x
+*/
+template <typename F>
+void key_schedule(secure_vector<uint32_t>& RK, secure_vector<uint8_t>& QS, std::span<const uint8_t> key, F qperm_xor) {
+   // Reed-Solomon matrix for key schedule (Twofish paper Section 4.3)
+   // in column-major form
+
+   // clang-format off
+   constexpr uint32_t RS32[8] = {
+      0x01A402A4,
+      0xA456A155,
+      0x5582FC87,
+      0x87F3C15A,
+      0x5A1E4758,
+      0x58C6AEDB,
+      0xDB683D9E,
+      0x9EE51903
+   };
+   // clang-format on
+
+   secure_vector<uint8_t> S(16);
+
+   for(size_t i = 0; i != key.size(); ++i) {
+      const uint8_t ki = key[i];
+      const size_t s_off = 4 * (i / 8);
+
+      const uint32_t p = gf_mul_rs32(RS32[i % 8], ki);
+
+      S[s_off + 0] ^= get_byte<0>(p);
+      S[s_off + 1] ^= get_byte<1>(p);
+      S[s_off + 2] ^= get_byte<2>(p);
+      S[s_off + 3] ^= get_byte<3>(p);
+   }
+
+   // Which of Q0 and Q1 is applied to each byte in each step of the h
+   // function, starting with the last step (Twofish paper Section 4.3.2)
+   constexpr uint8_t H_QBOX[5][4] = {{1, 0, 1, 0}, {0, 0, 1, 1}, {0, 1, 0, 1}, {1, 1, 0, 0}, {1, 0, 0, 1}};
+
+   const size_t k = key.size() / 8;
+
+   // Applies h (omitting the MDS) with the key bytes l(0) ... l(k-1) to byte c of each input
+   const auto h_qperm = [&](std::span<uint8_t> x, size_t c, auto l) {
+      for(size_t i = k; i != 0; --i) {
+         qperm_xor(x, H_QBOX[i][c] == 0 ? Q0 : Q1, l(i - 1));
+      }
+      qperm_xor(x, H_QBOX[0][c] == 0 ? Q0 : Q1, 0);
+   };
+
+   QS.resize(1024);
+
+   // The inputs of h for the round keys: 0, 2, ..., 38 followed by 1, 3, ..., 39
+   secure_vector<uint8_t> H(4 * 40);
+
+   for(size_t c = 0; c != 4; ++c) {
+      const auto qs = std::span{QS}.subspan(256 * c, 256);
+      const auto h_even = std::span{H}.subspan(40 * c, 20);
+      const auto h_odd = std::span{H}.subspan(40 * c + 20, 20);
+
+      for(size_t i = 0; i != 256; ++i) {
+         qs[i] = static_cast<uint8_t>(i);
+      }
+
+      for(size_t i = 0; i != 20; ++i) {
+         h_even[i] = static_cast<uint8_t>(2 * i);
+         h_odd[i] = static_cast<uint8_t>(2 * i + 1);
+      }
+
+      h_qperm(qs, c, [&](size_t j) { return S[4 * (k - 1 - j) + c]; });
+      h_qperm(h_even, c, [&](size_t j) { return key[8 * j + c]; });
+      h_qperm(h_odd, c, [&](size_t j) { return key[8 * j + 4 + c]; });
+   }
+
+   RK.resize(40);
+
+   for(size_t i = 0; i != 20; ++i) {
+      uint32_t X = mds0(H[i]) ^ mds1(H[40 + i]) ^ mds2(H[80 + i]) ^ mds3(H[120 + i]);
+      uint32_t Y = mds0(H[20 + i]) ^ mds1(H[60 + i]) ^ mds2(H[100 + i]) ^ mds3(H[140 + i]);
+      Y = rotl<8>(Y);
+      X += Y;
+      Y += X;
+
+      RK[2 * i] = X;
+      RK[2 * i + 1] = rotl<9>(Y);
+   }
+}
+
 }  // namespace Twofish_KS
 
 inline void TF_E(
@@ -363,118 +459,25 @@ size_t Twofish::parallelism() const {
 void Twofish::key_schedule(std::span<const uint8_t> key) {
    using namespace Twofish_KS;
 
-   // Reed-Solomon matrix for key schedule (Twofish paper Section 4.3)
-   // in column-major form
-
-   // clang-format off
-   constexpr uint32_t RS32[8] = {
-      0x01A402A4,
-      0xA456A155,
-      0x5582FC87,
-      0x87F3C15A,
-      0x5A1E4758,
-      0x58C6AEDB,
-      0xDB683D9E,
-      0x9EE51903
-   };
-   // clang-format on
-
-   m_RK.resize(40);
-
-   secure_vector<uint8_t> S(16);
-
-   for(size_t i = 0; i != key.size(); ++i) {
-      const uint8_t ki = key[i];
-      const size_t s_off = 4 * (i / 8);
-
-      const uint32_t p = gf_mul_rs32(RS32[i % 8], ki);
-
-      S[s_off + 0] ^= get_byte<0>(p);
-      S[s_off + 1] ^= get_byte<1>(p);
-      S[s_off + 2] ^= get_byte<2>(p);
-      S[s_off + 3] ^= get_byte<3>(p);
-   }
-
-   secure_vector<uint8_t> QS(1024);
-
-   if(key.size() == 16) {
-      for(size_t i = 0; i != 256; ++i) {
-         QS[i] = Q1[Q0[Q0[i] ^ S[0]] ^ S[4]];
-         QS[256 + i] = Q0[Q0[Q1[i] ^ S[1]] ^ S[5]];
-         QS[512 + i] = Q1[Q1[Q0[i] ^ S[2]] ^ S[6]];
-         QS[768 + i] = Q0[Q1[Q1[i] ^ S[3]] ^ S[7]];
-      }
-
-      for(size_t i = 0; i < 40; i += 2) {
-         uint32_t X = mds0(Q1[Q0[Q0[i] ^ key[8]] ^ key[0]]) ^ mds1(Q0[Q0[Q1[i] ^ key[9]] ^ key[1]]) ^
-                      mds2(Q1[Q1[Q0[i] ^ key[10]] ^ key[2]]) ^ mds3(Q0[Q1[Q1[i] ^ key[11]] ^ key[3]]);
-         uint32_t Y = mds0(Q1[Q0[Q0[i + 1] ^ key[12]] ^ key[4]]) ^ mds1(Q0[Q0[Q1[i + 1] ^ key[13]] ^ key[5]]) ^
-                      mds2(Q1[Q1[Q0[i + 1] ^ key[14]] ^ key[6]]) ^ mds3(Q0[Q1[Q1[i + 1] ^ key[15]] ^ key[7]]);
-         Y = rotl<8>(Y);
-         X += Y;
-         Y += X;
-
-         m_RK[i] = X;
-         m_RK[i + 1] = rotl<9>(Y);
-      }
-   } else if(key.size() == 24) {
-      for(size_t i = 0; i != 256; ++i) {
-         QS[i] = Q1[Q0[Q0[Q1[i] ^ S[0]] ^ S[4]] ^ S[8]];
-         QS[256 + i] = Q0[Q0[Q1[Q1[i] ^ S[1]] ^ S[5]] ^ S[9]];
-         QS[512 + i] = Q1[Q1[Q0[Q0[i] ^ S[2]] ^ S[6]] ^ S[10]];
-         QS[768 + i] = Q0[Q1[Q1[Q0[i] ^ S[3]] ^ S[7]] ^ S[11]];
-      }
-
-      for(size_t i = 0; i < 40; i += 2) {
-         uint32_t X =
-            mds0(Q1[Q0[Q0[Q1[i] ^ key[16]] ^ key[8]] ^ key[0]]) ^ mds1(Q0[Q0[Q1[Q1[i] ^ key[17]] ^ key[9]] ^ key[1]]) ^
-            mds2(Q1[Q1[Q0[Q0[i] ^ key[18]] ^ key[10]] ^ key[2]]) ^ mds3(Q0[Q1[Q1[Q0[i] ^ key[19]] ^ key[11]] ^ key[3]]);
-         uint32_t Y = mds0(Q1[Q0[Q0[Q1[i + 1] ^ key[20]] ^ key[12]] ^ key[4]]) ^
-                      mds1(Q0[Q0[Q1[Q1[i + 1] ^ key[21]] ^ key[13]] ^ key[5]]) ^
-                      mds2(Q1[Q1[Q0[Q0[i + 1] ^ key[22]] ^ key[14]] ^ key[6]]) ^
-                      mds3(Q0[Q1[Q1[Q0[i + 1] ^ key[23]] ^ key[15]] ^ key[7]]);
-         Y = rotl<8>(Y);
-         X += Y;
-         Y += X;
-
-         m_RK[i] = X;
-         m_RK[i + 1] = rotl<9>(Y);
-      }
-   } else if(key.size() == 32) {
-      for(size_t i = 0; i != 256; ++i) {
-         QS[i] = Q1[Q0[Q0[Q1[Q1[i] ^ S[0]] ^ S[4]] ^ S[8]] ^ S[12]];
-         QS[256 + i] = Q0[Q0[Q1[Q1[Q0[i] ^ S[1]] ^ S[5]] ^ S[9]] ^ S[13]];
-         QS[512 + i] = Q1[Q1[Q0[Q0[Q0[i] ^ S[2]] ^ S[6]] ^ S[10]] ^ S[14]];
-         QS[768 + i] = Q0[Q1[Q1[Q0[Q1[i] ^ S[3]] ^ S[7]] ^ S[11]] ^ S[15]];
-      }
-
-      for(size_t i = 0; i < 40; i += 2) {
-         uint32_t X = mds0(Q1[Q0[Q0[Q1[Q1[i] ^ key[24]] ^ key[16]] ^ key[8]] ^ key[0]]) ^
-                      mds1(Q0[Q0[Q1[Q1[Q0[i] ^ key[25]] ^ key[17]] ^ key[9]] ^ key[1]]) ^
-                      mds2(Q1[Q1[Q0[Q0[Q0[i] ^ key[26]] ^ key[18]] ^ key[10]] ^ key[2]]) ^
-                      mds3(Q0[Q1[Q1[Q0[Q1[i] ^ key[27]] ^ key[19]] ^ key[11]] ^ key[3]]);
-         uint32_t Y = mds0(Q1[Q0[Q0[Q1[Q1[i + 1] ^ key[28]] ^ key[20]] ^ key[12]] ^ key[4]]) ^
-                      mds1(Q0[Q0[Q1[Q1[Q0[i + 1] ^ key[29]] ^ key[21]] ^ key[13]] ^ key[5]]) ^
-                      mds2(Q1[Q1[Q0[Q0[Q0[i + 1] ^ key[30]] ^ key[22]] ^ key[14]] ^ key[6]]) ^
-                      mds3(Q0[Q1[Q1[Q0[Q1[i + 1] ^ key[31]] ^ key[23]] ^ key[15]] ^ key[7]]);
-         Y = rotl<8>(Y);
-         X += Y;
-         Y += X;
-
-         m_RK[i] = X;
-         m_RK[i + 1] = rotl<9>(Y);
-      }
-   }
-
 #if defined(BOTAN_HAS_TWOFISH_AVX512)
    if(CPUID::has(CPUID::Feature::AVX512, CPUID::Feature::GFNI)) {
-      m_QS = std::move(QS);
+      /*
+      * The AVX-512 implementation is constant time, so for it also avoid
+      * indexing Q0 and Q1 with key dependent values in the key schedule
+      */
+      const auto scope = CT::scoped_poison(key);
+
       // AVX512 needs QS but not the expanded sbox values in SB
+      Twofish_KS::key_schedule(m_RK, m_QS, key, avx512_qperm_xor);
+
+      CT::unpoison_all(m_RK, m_QS);
       return;
    }
 #endif
 
-   // m_SB is unused in the AVX-512 path so don't bother computing it
+   secure_vector<uint8_t> QS;
+   Twofish_KS::key_schedule(m_RK, QS, key, table_qperm_xor);
+
    m_SB.resize(1024);
    for(size_t i = 0; i != 256; ++i) {
       m_SB[i] = mds0(QS[i]);

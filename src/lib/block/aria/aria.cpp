@@ -19,6 +19,7 @@
 #include <botan/internal/aria.h>
 
 #include <botan/internal/bswap.h>
+#include <botan/internal/ct_utils.h>
 #include <botan/internal/loadstor.h>
 #include <botan/internal/prefetch.h>
 #include <botan/internal/rotate.h>
@@ -257,9 +258,9 @@ void aria_ks_dk_transform(uint32_t& K0, uint32_t& K1, uint32_t& K2, uint32_t& K3
 /*
 * ARIA Key Schedule
 */
-void key_schedule(secure_vector<uint32_t>& ERK, secure_vector<uint32_t>& DRK, std::span<const uint8_t> key) {
-   prefetch_arrays(S1, S2, X1, X2);
-
+template <typename FO, typename FE>
+void key_schedule(
+   secure_vector<uint32_t>& ERK, secure_vector<uint32_t>& DRK, std::span<const uint8_t> key, FO fo_f, FE fe_f) {
    const uint32_t KRK[3][4] = {{0x517cc1b7, 0x27220a94, 0xfe13abe8, 0xfa9a6ee0},
                                {0x6db14acc, 0x9e21c820, 0xff28b1d5, 0xef5de2b0},
                                {0xdb92371d, 0x2126e970, 0x03249775, 0x04e8c90e}};
@@ -283,7 +284,7 @@ void key_schedule(secure_vector<uint32_t>& ERK, secure_vector<uint32_t>& DRK, st
    w1[2] = w0[2] ^ KRK[CK0][2];
    w1[3] = w0[3] ^ KRK[CK0][3];
 
-   ARIA_FO(w1[0], w1[1], w1[2], w1[3]);
+   fo_f(w1[0], w1[1], w1[2], w1[3]);
 
    if(key.size() == 24 || key.size() == 32) {
       w1[0] ^= load_be<uint32_t>(key.data(), 4);
@@ -299,7 +300,7 @@ void key_schedule(secure_vector<uint32_t>& ERK, secure_vector<uint32_t>& DRK, st
    w2[2] = w1[2] ^ KRK[CK1][2];
    w2[3] = w1[3] ^ KRK[CK1][3];
 
-   ARIA_FE(w2[0], w2[1], w2[2], w2[3]);
+   fe_f(w2[0], w2[1], w2[2], w2[3]);
 
    w2[0] ^= w0[0];
    w2[1] ^= w0[1];
@@ -311,7 +312,7 @@ void key_schedule(secure_vector<uint32_t>& ERK, secure_vector<uint32_t>& DRK, st
    w3[2] = w2[2] ^ KRK[CK2][2];
    w3[3] = w2[3] ^ KRK[CK2][3];
 
-   ARIA_FO(w3[0], w3[1], w3[2], w3[3]);
+   fo_f(w3[0], w3[1], w3[2], w3[3]);
 
    w3[0] ^= w1[0];
    w3[1] ^= w1[1];
@@ -363,6 +364,22 @@ void key_schedule(secure_vector<uint32_t>& ERK, secure_vector<uint32_t>& DRK, st
    for(size_t i = 4; i != DRK.size() - 4; i += 4) {
       aria_ks_dk_transform(DRK[i + 0], DRK[i + 1], DRK[i + 2], DRK[i + 3]);
    }
+}
+
+void key_schedule(secure_vector<uint32_t>& ERK, secure_vector<uint32_t>& DRK, std::span<const uint8_t> key) {
+   prefetch_arrays(S1, S2, X1, X2);
+
+   key_schedule(ERK, DRK, key, ARIA_FO, ARIA_FE);
+}
+
+// If hardware AES is available then encryption and decryption are constant
+// time, so the key schedule is also computed without table lookups
+template <typename FO, typename FE>
+void ct_key_schedule(
+   secure_vector<uint32_t>& ERK, secure_vector<uint32_t>& DRK, std::span<const uint8_t> key, FO fo_f, FE fe_f) {
+   const auto scope = CT::scoped_poison(key);
+   key_schedule(ERK, DRK, key, fo_f, fe_f);
+   CT::unpoison_all(ERK, DRK);
 }
 
 }  // namespace ARIA_F
@@ -550,14 +567,32 @@ std::string ARIA_256::provider() const {
 }
 
 void ARIA_128::key_schedule(std::span<const uint8_t> key) {
+#if defined(BOTAN_HAS_ARIA_HWAES)
+   if(CPUID::has(CPUID::Feature::HW_AES)) {
+      return ARIA_F::ct_key_schedule(m_ERK, m_DRK, key, aria_hwaes_fo, aria_hwaes_fe);
+   }
+#endif
+
    ARIA_F::key_schedule(m_ERK, m_DRK, key);
 }
 
 void ARIA_192::key_schedule(std::span<const uint8_t> key) {
+#if defined(BOTAN_HAS_ARIA_HWAES)
+   if(CPUID::has(CPUID::Feature::HW_AES)) {
+      return ARIA_F::ct_key_schedule(m_ERK, m_DRK, key, aria_hwaes_fo, aria_hwaes_fe);
+   }
+#endif
+
    ARIA_F::key_schedule(m_ERK, m_DRK, key);
 }
 
 void ARIA_256::key_schedule(std::span<const uint8_t> key) {
+#if defined(BOTAN_HAS_ARIA_HWAES)
+   if(CPUID::has(CPUID::Feature::HW_AES)) {
+      return ARIA_F::ct_key_schedule(m_ERK, m_DRK, key, aria_hwaes_fo, aria_hwaes_fe);
+   }
+#endif
+
    ARIA_F::key_schedule(m_ERK, m_DRK, key);
 }
 

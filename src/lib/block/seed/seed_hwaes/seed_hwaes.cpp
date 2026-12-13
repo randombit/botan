@@ -159,6 +159,11 @@ BOTAN_FN_ISA_HWAES void decrypt_4(const uint8_t ctext[4 * 16], uint8_t ptext[4 *
 
 }  // namespace SEED_HWAES
 
+uint32_t BOTAN_FN_ISA_HWAES SEED::hwaes_g(uint32_t x) {
+   const auto gx = SEED_HWAES::seed_g(SIMD_4x32::splat(x));
+   return gx.extract_word<0>();
+}
+
 void BOTAN_FN_ISA_HWAES SEED::hwaes_encrypt(const uint8_t ptext[], uint8_t ctext[], size_t blocks) const {
    while(blocks >= 4) {
       SEED_HWAES::encrypt_4(ptext, ctext, m_K);

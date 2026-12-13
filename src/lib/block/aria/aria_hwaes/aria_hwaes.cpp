@@ -217,6 +217,34 @@ void BOTAN_FN_ISA_HWAES aria_transform(const uint8_t in[], uint8_t out[], size_t
    }
 }
 
+BOTAN_FN_ISA_HWAES void aria_fo_x1(uint32_t& T0, uint32_t& T1, uint32_t& T2, uint32_t& T3) {
+   auto B0 = SIMD_4x32::splat(T0);
+   auto B1 = SIMD_4x32::splat(T1);
+   auto B2 = SIMD_4x32::splat(T2);
+   auto B3 = SIMD_4x32::splat(T3);
+
+   aria_fo(B0, B1, B2, B3);
+
+   T0 = B0.extract_word<0>();
+   T1 = B1.extract_word<0>();
+   T2 = B2.extract_word<0>();
+   T3 = B3.extract_word<0>();
+}
+
+BOTAN_FN_ISA_HWAES void aria_fe_x1(uint32_t& T0, uint32_t& T1, uint32_t& T2, uint32_t& T3) {
+   auto B0 = SIMD_4x32::splat(T0);
+   auto B1 = SIMD_4x32::splat(T1);
+   auto B2 = SIMD_4x32::splat(T2);
+   auto B3 = SIMD_4x32::splat(T3);
+
+   aria_fe(B0, B1, B2, B3);
+
+   T0 = B0.extract_word<0>();
+   T1 = B1.extract_word<0>();
+   T2 = B2.extract_word<0>();
+   T3 = B3.extract_word<0>();
+}
+
 }  // namespace
 
 }  // namespace ARIA_HWAES
@@ -243,6 +271,30 @@ void BOTAN_FN_ISA_HWAES ARIA_256::aria_hwaes_encrypt(const uint8_t in[], uint8_t
 
 void BOTAN_FN_ISA_HWAES ARIA_256::aria_hwaes_decrypt(const uint8_t in[], uint8_t out[], size_t blocks) const {
    ARIA_HWAES::aria_transform(in, out, blocks, m_DRK);
+}
+
+void BOTAN_FN_ISA_HWAES ARIA_128::aria_hwaes_fo(uint32_t& T0, uint32_t& T1, uint32_t& T2, uint32_t& T3) {
+   ARIA_HWAES::aria_fo_x1(T0, T1, T2, T3);
+}
+
+void BOTAN_FN_ISA_HWAES ARIA_128::aria_hwaes_fe(uint32_t& T0, uint32_t& T1, uint32_t& T2, uint32_t& T3) {
+   ARIA_HWAES::aria_fe_x1(T0, T1, T2, T3);
+}
+
+void BOTAN_FN_ISA_HWAES ARIA_192::aria_hwaes_fo(uint32_t& T0, uint32_t& T1, uint32_t& T2, uint32_t& T3) {
+   ARIA_HWAES::aria_fo_x1(T0, T1, T2, T3);
+}
+
+void BOTAN_FN_ISA_HWAES ARIA_192::aria_hwaes_fe(uint32_t& T0, uint32_t& T1, uint32_t& T2, uint32_t& T3) {
+   ARIA_HWAES::aria_fe_x1(T0, T1, T2, T3);
+}
+
+void BOTAN_FN_ISA_HWAES ARIA_256::aria_hwaes_fo(uint32_t& T0, uint32_t& T1, uint32_t& T2, uint32_t& T3) {
+   ARIA_HWAES::aria_fo_x1(T0, T1, T2, T3);
+}
+
+void BOTAN_FN_ISA_HWAES ARIA_256::aria_hwaes_fe(uint32_t& T0, uint32_t& T1, uint32_t& T2, uint32_t& T3) {
+   ARIA_HWAES::aria_fe_x1(T0, T1, T2, T3);
 }
 
 }  // namespace Botan
