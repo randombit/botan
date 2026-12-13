@@ -8,6 +8,10 @@
 
 #include "tests.h"
 
+#if defined(BOTAN_HAS_AEAD_CCM)
+   #include <botan/aead.h>
+#endif
+
 #if defined(BOTAN_HAS_CIPHER_MODES)
    #include <botan/cipher_mode.h>
    #include <botan/exceptn.h>
@@ -176,10 +180,8 @@ class Cipher_Mode_Tests final : public Text_Based_Test {
          mode.start(mutate_vec(nonce, rng));
          mode.reset();
 
-         if(!is_ctr) {
-            result.test_throws<Botan::Invalid_State>("Cannot process data until nonce is set (after start/reset)",
-                                                     [&]() { mode.update(garbage); });
-         }
+         result.test_throws<Botan::Invalid_State>("Cannot process data until nonce is set (after start/reset)",
+                                                  [&]() { mode.update(garbage); });
 
          mode.start(mutate_vec(nonce, rng));
          mode.update(garbage);
@@ -195,6 +197,11 @@ class Cipher_Mode_Tests final : public Text_Based_Test {
          buf.assign(input.begin(), input.end());
          mode.finish(buf);
          result.test_bin_eq(direction + " all-in-one", buf, expected);
+
+         if(algo.ends_with("/CBC/CTS") || algo.ends_with("/XTS")) {
+            result.test_throws<Botan::Invalid_State>("second finish requires a new start", [&] { mode.finish(buf); });
+            result.test_bin_eq("rejected second finish preserves the buffer", buf, expected);
+         }
 
          // Test finish() with non-zero offset
          {
@@ -520,31 +527,51 @@ class CCM_Max_Length_Test final : public Test {
 
    #if defined(BOTAN_HAS_AEAD_CCM) && defined(BOTAN_HAS_AES)
          // With L=2 the longest allowed message is 2^16-1 bytes
-         auto enc = Botan::Cipher_Mode::create_or_throw("AES-128/CCM(16,2)", Botan::Cipher_Dir::Encryption);
-         auto dec = Botan::Cipher_Mode::create_or_throw("AES-128/CCM(16,2)", Botan::Cipher_Dir::Decryption);
+         auto enc = Botan::AEAD_Mode::create_or_throw("AES-128/CCM(16,2)", Botan::Cipher_Dir::Encryption);
+         auto dec = Botan::AEAD_Mode::create_or_throw("AES-128/CCM(16,2)", Botan::Cipher_Dir::Decryption);
 
          const std::vector<uint8_t> key(16, 0xAB);
          const std::vector<uint8_t> nonce(13, 0xCD);
+         const std::vector<uint8_t> ad(13, 0xEF);
          const Botan::secure_vector<uint8_t> ptext(65535, 0x42);
 
          Botan::secure_vector<uint8_t> ctext = ptext;
          enc->set_key(key);
+         enc->set_associated_data(ad);
          enc->start(nonce);
          enc->finish(ctext);
 
          // The decryptor also buffers the tag, which must not count against the limit
          dec->set_key(key);
+         dec->set_associated_data(ad);
          dec->start(nonce);
-         result.test_no_throw("update accepts ciphertext plus tag", [&]() { dec->update(ctext); });
+         auto buf = ctext;
+         result.test_no_throw("update accepts ciphertext plus tag", [&]() { dec->update(buf); });
 
          Botan::secure_vector<uint8_t> recovered;
          result.test_no_throw("finish accepts ciphertext plus tag", [&]() { dec->finish(recovered); });
          result.test_bin_eq("plaintext recovered", recovered, ptext);
 
-         // One byte more than that is still rejected
-         Botan::secure_vector<uint8_t> too_long(65536 + 16);
-         dec->start(nonce);
-         result.test_throws<Botan::Invalid_State>("update rejects too long input", [&]() { dec->update(too_long); });
+         // With one byte already buffered, passing the whole input again would
+         // exceed the limit by one byte. Retry with just the remaining bytes.
+         const auto retry = [&](Botan::AEAD_Mode& mode, const auto& input, const auto& expected) {
+            result.test_throws<Botan::Invalid_Argument>(
+               "reject oversized CCM AD", [&] { mode.set_associated_data(std::vector<uint8_t>(0xFF00)); });
+            mode.start(nonce);
+            Botan::secure_vector<uint8_t> first{input.front()};
+            mode.update(first);
+            auto extra = input;
+            result.test_throws<Botan::Invalid_State>("reject oversized update", [&] { mode.update(extra); });
+            result.test_is_true("rejected update leaves input intact", extra == input);
+            result.test_throws<Botan::Encoding_Error>("reject oversized finish", [&] { mode.finish(extra); });
+            result.test_is_true("rejected finish leaves input intact", extra == input);
+            Botan::secure_vector<uint8_t> tail(input.begin() + 1, input.end());
+            if(result.test_no_throw("finish after rejected calls", [&] { mode.finish(tail); })) {
+               result.test_bin_eq("CCM retained AD and buffered input", tail, expected);
+            }
+         };
+         retry(*enc, ptext, ctext);
+         retry(*dec, ctext, ptext);
    #endif
 
          return {result};

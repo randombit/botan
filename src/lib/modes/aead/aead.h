@@ -20,6 +20,11 @@ namespace Botan {
 * authentication, and can authenticate additional per-message data
 * which is not included in the ciphertext (for instance a sequence
 * number).
+*
+* Calls rejected for invalid arguments, invalid state or message length
+* limits leave the object and the caller's buffer unchanged. A failed
+* authentication check ends the message as if reset() had been called.
+* Discard all output from that message, including earlier update() results.
 */
 class BOTAN_PUBLIC_API(2, 0) AEAD_Mode : public Cipher_Mode {
    public:
@@ -47,8 +52,8 @@ class BOTAN_PUBLIC_API(2, 0) AEAD_Mode : public Cipher_Mode {
 
       /**
       * Set associated data that is not included in the ciphertext but that
-      * should be authenticated. Must be called after set_key() and before
-      * start().
+      * should be authenticated. Set it before starting a message. If
+      * associated_data_requires_key() is true, set it after set_key().
       *
       * Unless reset by another call, the associated data is kept between
       * messages. Thus, if the AD does not change, calling once (after
@@ -60,8 +65,7 @@ class BOTAN_PUBLIC_API(2, 0) AEAD_Mode : public Cipher_Mode {
 
       /**
       * Set associated data that is not included in the ciphertext but
-      * that should be authenticated. Must be called after set_key() and
-      * before start().
+      * that should be authenticated. See set_associated_data().
       *
       * @param ad the associated data
       * @param ad_len length of ad in bytes
@@ -70,8 +74,8 @@ class BOTAN_PUBLIC_API(2, 0) AEAD_Mode : public Cipher_Mode {
 
       /**
       * Set associated data that is not included in the ciphertext but
-      * that should be authenticated. Must be called after set_key() and
-      * before start().
+      * that should be authenticated. The same timing rules apply as for
+      * set_associated_data().
       *
       * Unless reset by another call, the associated data is kept
       * between messages. Thus, if the AD does not change, calling
@@ -81,9 +85,7 @@ class BOTAN_PUBLIC_API(2, 0) AEAD_Mode : public Cipher_Mode {
       * all other modes only nominal AD input 0 is supported; all
       * other values of idx will cause an exception.
       *
-      * Derived AEADs must implement this. For AEADs where
-      * `maximum_associated_data_inputs()` returns 1 (the default), the
-      * @p idx must simply be ignored.
+      * @p idx must be less than maximum_associated_data_inputs().
       *
       * @param idx which associated data to set
       * @param ad the associated data
@@ -99,16 +101,14 @@ class BOTAN_PUBLIC_API(2, 0) AEAD_Mode : public Cipher_Mode {
       virtual size_t maximum_associated_data_inputs() const { return 1; }
 
       /**
-      * Most AEADs require the key to be set prior to setting the AD
-      * A few allow the AD to be set even before the cipher is keyed.
-      * Such ciphers would return false from this function.
+      * If true, set_key() must precede setting AD and discards previously
+      * set AD. If false, AD may be set before keying and survives set_key().
       */
       virtual bool associated_data_requires_key() const { return true; }
 
       /**
       * Set associated data that is not included in the ciphertext but
-      * that should be authenticated. Must be called after set_key() and
-      * before start().
+      * that should be authenticated.
       *
       * See @ref set_associated_data().
       *
@@ -122,8 +122,7 @@ class BOTAN_PUBLIC_API(2, 0) AEAD_Mode : public Cipher_Mode {
 
       /**
       * Set associated data that is not included in the ciphertext but
-      * that should be authenticated. Must be called after set_key() and
-      * before start().
+      * that should be authenticated.
       *
       * See @ref set_associated_data().
       *

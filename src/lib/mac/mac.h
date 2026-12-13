@@ -50,16 +50,12 @@ class BOTAN_PUBLIC_API(2, 0) MessageAuthenticationCode : public Buffered_Computa
       static std::vector<std::string> providers(std::string_view algo_spec);
 
       /**
-      * Prepare for processing a message under the specified nonce
-      * Calling start() abandons any partial message and begins a new one.
+      * Set the key first. A successful start() abandons any partial message
+      * and replaces the previous nonce or customization string.
       *
-      * Most MACs neither require nor support a nonce; for these algorithms
-      * calling start() is optional and calling it with anything other than
-      * an empty string is an error. One MAC which *requires* a per-message
-      * nonce be specified is GMAC.
-      *
-      * Default implementation simply rejects all non-empty nonces
-      * since most hash/MAC algorithms do not support randomization
+      * GMAC requires a fresh nonce for each message. KMAC uses this parameter
+      * as an optional customization string for the current message. For other
+      * MACs, start() is optional and accepts only an empty nonce.
       *
       * @param nonce the message nonce bytes
       */
@@ -78,7 +74,8 @@ class BOTAN_PUBLIC_API(2, 0) MessageAuthenticationCode : public Buffered_Computa
       void start() { return start_msg({}); }
 
       /**
-      * Verify a MAC.
+      * Finalize the message and verify its MAC. Even a failed verification
+      * has the same effect on the message and key as final().
       * @param in the MAC to verify as a byte array
       * @param length the length of param in
       * @return true if the MAC is valid, false otherwise
@@ -86,7 +83,8 @@ class BOTAN_PUBLIC_API(2, 0) MessageAuthenticationCode : public Buffered_Computa
       bool verify_mac(const uint8_t in[], size_t length) { return verify_mac_result({in, length}); }
 
       /**
-      * Verify a MAC.
+      * Finalize the message and verify its MAC. Even a failed verification
+      * has the same effect on the message and key as final().
       * @param in the MAC to verify as a byte array
       * @return true if the MAC is valid, false otherwise
       */

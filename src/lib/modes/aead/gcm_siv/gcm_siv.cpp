@@ -155,9 +155,8 @@ void GCM_SIV_Mode::start_msg(const uint8_t nonce[], size_t nonce_len) {
 size_t GCM_SIV_Mode::process_msg(uint8_t buf[], size_t sz) {
    BOTAN_STATE_CHECK(m_in_msg);
 
-   // Early rejection to bound buffering; the exact (per-direction) limits
-   // are checked in finish. The tag is included to allow decryption inputs.
-   if(sz > MAX_INPUT_LEN + BS - m_msg_buf.size()) {
+   // Only decryption inputs may include the tag.
+   if(sz > MAX_INPUT_LEN + minimum_final_size() - m_msg_buf.size()) {
       throw Invalid_State("GCM-SIV message length limit exceeded");
    }
 
@@ -232,11 +231,11 @@ void GCM_SIV_Encryption::finish_msg(secure_vector<uint8_t>& buffer, size_t offse
    BOTAN_STATE_CHECK(in_msg());
    BOTAN_ARG_CHECK(offset <= buffer.size(), "Invalid offset");
 
+   const size_t ptext_len = add_or_throw(msg_buf().size(), buffer.size() - offset, "GCM-SIV input too large");
+   BOTAN_ARG_CHECK(static_cast<uint64_t>(ptext_len) <= MAX_INPUT_LEN, "GCM-SIV plaintext too large");
    buffer.insert(buffer.begin() + offset, msg_buf().begin(), msg_buf().end());
    msg_buf().clear();
 
-   const size_t ptext_len = buffer.size() - offset;
-   BOTAN_ARG_CHECK(static_cast<uint64_t>(ptext_len) <= MAX_INPUT_LEN, "GCM-SIV plaintext too large");
    uint8_t* buf = buffer.data() + offset;
 
    const auto tag = compute_tag({buf, ptext_len});
@@ -255,16 +254,16 @@ void GCM_SIV_Decryption::finish_msg(secure_vector<uint8_t>& buffer, size_t offse
    BOTAN_STATE_CHECK(in_msg());
    BOTAN_ARG_CHECK(offset <= buffer.size(), "Invalid offset");
 
+   const size_t sz = add_or_throw(msg_buf().size(), buffer.size() - offset, "GCM-SIV input too large");
+   BOTAN_ARG_CHECK(sz >= tag_size(), "input did not include the tag");
+   const size_t ctext_len = sz - tag_size();
+   BOTAN_ARG_CHECK(static_cast<uint64_t>(ctext_len) <= MAX_INPUT_LEN, "GCM-SIV ciphertext too large");
+
    if(!msg_buf().empty()) {
       buffer.insert(buffer.begin() + offset, msg_buf().begin(), msg_buf().end());
       msg_buf().clear();
    }
 
-   const size_t sz = buffer.size() - offset;
-   BOTAN_ARG_CHECK(sz >= tag_size(), "input did not include the tag");
-
-   const size_t ctext_len = sz - tag_size();
-   BOTAN_ARG_CHECK(static_cast<uint64_t>(ctext_len) <= MAX_INPUT_LEN, "GCM-SIV ciphertext too large");
    uint8_t* buf = buffer.data() + offset;
 
    std::array<uint8_t, 16> included_tag{};

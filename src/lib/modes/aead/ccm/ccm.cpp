@@ -92,13 +92,12 @@ void CCM_Mode::key_schedule(std::span<const uint8_t> key) {
 void CCM_Mode::set_associated_data_n(size_t idx, std::span<const uint8_t> ad) {
    BOTAN_ARG_CHECK(idx == 0, "CCM: cannot handle non-zero index in set_associated_data_n");
    BOTAN_STATE_CHECK(m_nonce.empty());
+   // FIXME: support larger AD using length encoding rules
+   BOTAN_ARG_CHECK(ad.size() < 0xFF00, "Supported CCM AD length");
 
    m_ad_buf.clear();
 
    if(!ad.empty()) {
-      // FIXME: support larger AD using length encoding rules
-      BOTAN_ARG_CHECK(ad.size() < (0xFFFF - 0xFF), "Supported CCM AD length");
-
       m_ad_buf.push_back(get_byte<0>(static_cast<uint16_t>(ad.size())));
       m_ad_buf.push_back(get_byte<1>(static_cast<uint16_t>(ad.size())));
       m_ad_buf.insert(m_ad_buf.end(), ad.begin(), ad.end());
@@ -109,6 +108,7 @@ void CCM_Mode::set_associated_data_n(size_t idx, std::span<const uint8_t> ad) {
 }
 
 void CCM_Mode::start_msg(const uint8_t nonce[], size_t nonce_len) {
+   assert_key_material_set();
    BOTAN_STATE_CHECK(m_nonce.empty());
 
    if(!valid_nonce_length(nonce_len)) {
@@ -120,17 +120,18 @@ void CCM_Mode::start_msg(const uint8_t nonce[], size_t nonce_len) {
 }
 
 size_t CCM_Mode::process_msg(uint8_t buf[], size_t sz) {
+   assert_key_material_set();
    BOTAN_STATE_CHECK(!m_nonce.empty());
-   m_msg_buf.insert(m_msg_buf.end(), buf, buf + sz);
 
    // CCM message length is limited to 2^(8*L) - 1 bytes, plus the tag when decrypting
    if(L() < 8) {
       const uint64_t max_msg_len = (static_cast<uint64_t>(1) << (8 * L())) - 1;
-      if(m_msg_buf.size() > max_msg_len + minimum_final_size()) {
+      if(sz > max_msg_len + minimum_final_size() - m_msg_buf.size()) {
          throw Invalid_State("CCM message length exceeds the limit for L");
       }
    }
 
+   m_msg_buf.insert(m_msg_buf.end(), buf, buf + sz);
    return 0;  // no output until finished
 }
 
@@ -195,9 +196,10 @@ size_t CCM_Encryption::output_length(size_t input_length) const {
 void CCM_Encryption::finish_msg(secure_vector<uint8_t>& buffer, size_t offset) {
    BOTAN_ARG_CHECK(buffer.size() >= offset, "Offset is out of range");
 
+   // Formatting B0 validates the nonce and the total message length.
+   const size_t sz = add_or_throw(msg_buf().size(), buffer.size() - offset, "CCM input too large");
+   const auto B0 = format_b0(sz);
    buffer.insert(buffer.begin() + offset, msg_buf().begin(), msg_buf().end());
-
-   const size_t sz = buffer.size() - offset;
    uint8_t* buf = buffer.data() + offset;
 
    const secure_vector<uint8_t>& ad = ad_buf();
@@ -206,7 +208,7 @@ void CCM_Encryption::finish_msg(secure_vector<uint8_t>& buffer, size_t offset) {
    const BlockCipher& E = cipher();
 
    secure_vector<uint8_t> T(CCM_BS);
-   E.encrypt(format_b0(sz), T);
+   E.encrypt(B0, T);
 
    for(size_t i = 0; i != ad.size(); i += CCM_BS) {
       xor_buf(T.data(), &ad[i], CCM_BS);
@@ -250,12 +252,11 @@ size_t CCM_Decryption::output_length(size_t input_length) const {
 void CCM_Decryption::finish_msg(secure_vector<uint8_t>& buffer, size_t offset) {
    BOTAN_ARG_CHECK(buffer.size() >= offset, "Offset is out of range");
 
-   buffer.insert(buffer.begin() + offset, msg_buf().begin(), msg_buf().end());
-
-   const size_t sz = buffer.size() - offset;
-   uint8_t* buf = buffer.data() + offset;
-
+   const size_t sz = add_or_throw(msg_buf().size(), buffer.size() - offset, "CCM input too large");
    BOTAN_ARG_CHECK(sz >= tag_size(), "input did not include the tag");
+   const auto B0 = format_b0(sz - tag_size());
+   buffer.insert(buffer.begin() + offset, msg_buf().begin(), msg_buf().end());
+   uint8_t* buf = buffer.data() + offset;
 
    const secure_vector<uint8_t>& ad = ad_buf();
    BOTAN_ARG_CHECK(ad.size() % CCM_BS == 0, "AD is block size multiple");
@@ -263,7 +264,7 @@ void CCM_Decryption::finish_msg(secure_vector<uint8_t>& buffer, size_t offset) {
    const BlockCipher& E = cipher();
 
    secure_vector<uint8_t> T(CCM_BS);
-   E.encrypt(format_b0(sz - tag_size()), T);
+   E.encrypt(B0, T);
 
    for(size_t i = 0; i != ad.size(); i += CCM_BS) {
       xor_buf(T.data(), &ad[i], CCM_BS);

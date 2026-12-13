@@ -9,6 +9,7 @@
 #define BOTAN_CIPHER_MODE_H_
 
 #include <botan/concepts.h>
+#include <botan/exceptn.h>
 #include <botan/secmem.h>
 #include <botan/sym_algo.h>
 #include <memory>
@@ -153,6 +154,9 @@ class BOTAN_PUBLIC_API(2, 0) Cipher_Mode : public SymmetricAlgorithm {
       */
       template <concepts::resizable_byte_buffer T>
       void update(T& buffer, size_t offset = 0) {
+         if(offset > buffer.size()) {
+            throw Invalid_Argument("Offset is out of range");
+         }
          const size_t written = process(std::span(buffer).subspan(offset));
          buffer.resize(offset + written);
       }
@@ -165,6 +169,9 @@ class BOTAN_PUBLIC_API(2, 0) Cipher_Mode : public SymmetricAlgorithm {
       *
       * When using an AEAD_Mode, if the supplied authentication tag does not
       * validate, this will throw an instance of Invalid_Authentication_Tag.
+      * Before throwing, finish() zeroes any plaintext it wrote to @p final_block,
+      * including plaintext from buffered input. Bytes before @p offset are
+      * unchanged.
       *
       * If this occurs, all plaintext previously output via calls to update must
       * be destroyed and not used in any way that an attacker could observe the
@@ -188,7 +195,8 @@ class BOTAN_PUBLIC_API(2, 0) Cipher_Mode : public SymmetricAlgorithm {
       * Complete procession of a message.
       *
       * Note: Using this overload with anything but a Botan::secure_vector<>
-      *       is copying the bytes in the in/out buffer.
+      *       is copying the bytes in the in/out buffer. On authentication
+      *       failure the original buffer is unchanged.
       *
       * @param final_block in/out parameter which must be at least
       *        minimum_final_size() bytes, and will be set to any final output
@@ -258,7 +266,10 @@ class BOTAN_PUBLIC_API(2, 0) Cipher_Mode : public SymmetricAlgorithm {
       virtual bool valid_nonce_length(size_t nonce_len) const = 0;
 
       /**
-      * Resets just the message specific state and allows encrypting again under the existing key
+      * Abandon the current message and retain the key.
+      * For stream ciphers that support IVs, call start() with a non-empty
+      * IV before processing more data under this key. For stream ciphers
+      * without IVs, reset() leaves the stream position unchanged.
       */
       virtual void reset() = 0;
 

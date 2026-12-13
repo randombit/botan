@@ -116,6 +116,16 @@ class SIV_Noncontiguous_AD_Tests final : public Test {
          result.test_throws<Botan::Invalid_Argument>("SIV rejects a nonce when all AD slots are used",
                                                      [&]() { full->start(rng().random_vec(16)); });
 
+         // The rejected start must leave all AD slots intact for a nonce-less retry.
+         enc->set_key(key);
+         enc->set_associated_data_n(enc->maximum_associated_data_inputs() - 1, {});
+         Botan::secure_vector<uint8_t> ciphertext = input;
+         enc->start();
+         enc->finish(ciphertext);
+         full->start();
+         full->finish(ciphertext);
+         result.test_bin_eq("SIV retains AD after rejecting the nonce", ciphertext, input);
+
          return {result};
       }
 };

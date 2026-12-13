@@ -105,6 +105,7 @@ void GCM_Mode::start_msg(const uint8_t nonce[], size_t nonce_len) {
       throw Invalid_IV_Length(name(), nonce_len);
    }
 
+   assert_key_material_set();
    std::array<uint8_t, GCM_BS> y0 = {};
 
    if(nonce_len == 12) {
@@ -131,6 +132,7 @@ size_t GCM_Encryption::output_length(size_t input_length) const {
 size_t GCM_Encryption::process_msg(uint8_t buf[], size_t sz) {
    BOTAN_STATE_CHECK(m_in_msg);
    BOTAN_ARG_CHECK(sz % update_granularity() == 0, "Invalid buffer size");
+   m_ghash->check_message_length(sz);
    m_ctr->cipher(buf, buf, sz);
    m_ghash->update({buf, sz});
    return sz;
@@ -139,11 +141,7 @@ size_t GCM_Encryption::process_msg(uint8_t buf[], size_t sz) {
 void GCM_Encryption::finish_msg(secure_vector<uint8_t>& buffer, size_t offset) {
    BOTAN_STATE_CHECK(m_in_msg);
    BOTAN_ARG_CHECK(offset <= buffer.size(), "Invalid offset");
-   const size_t sz = buffer.size() - offset;
-   uint8_t* buf = buffer.data() + offset;
-
-   m_ctr->cipher(buf, buf, sz);
-   m_ghash->update({buf, sz});
+   process_msg(buffer.data() + offset, buffer.size() - offset);
 
    std::array<uint8_t, 16> mac = {0};
    m_ghash->final(std::span(mac).first(tag_size()));

@@ -2711,7 +2711,16 @@ class FFI_StreamCipher_Test final : public FFI_Test {
             size_t input_consumed = 0;
             size_t output_written = 0;
 
+            size_t nonce_length = 0;
+            TEST_FFI_OK(botan_cipher_get_default_nonce_length, (ctr, &nonce_length));
+            result.test_sz_eq("AES-128/CTR default IV length", nonce_length, 16);
+
             TEST_FFI_OK(botan_cipher_set_key, (ctr, key.data(), key.size()));
+            TEST_FFI_OK(botan_cipher_reset, (ctr));
+            TEST_FFI_RC(BOTAN_FFI_ERROR_INVALID_OBJECT_STATE, botan_cipher_start, (ctr, nullptr, 0));
+            TEST_FFI_RC(BOTAN_FFI_ERROR_INVALID_OBJECT_STATE,
+                        botan_cipher_update,
+                        (ctr, 0, ct.data(), ct.size(), &output_written, pt.data(), 5, &input_consumed));
             TEST_FFI_OK(botan_cipher_start, (ctr, nonce.data(), nonce.size()));
 
             // Test partial updates...

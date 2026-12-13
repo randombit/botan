@@ -83,6 +83,16 @@ Security and Hardening
 Behavior Changes
 ----------------------------------------
 
+* CBC-CTS and XTS now require a new ``start`` after a successful ``finish``.
+  Previously both modes accepted more input with chaining state that
+  depended on whether the previous message ended on a block boundary.
+
+* When using a stream cipher through ``Cipher_Mode``, ``reset()`` now requires
+  a subsequent ``start`` with a non-empty IV before processing more data under
+  the same key. Previously the stream continued at its current position.
+  ``default_nonce_length()`` now returns the stream cipher's preferred IV
+  length. For ciphers without IVs, ``reset()`` remains a no-op.
+
 * The default TLS policy now prefers the ML-KEM hybrid groups over all classical
   EC groups, with classical groups ordered by size with X25519 and P-256 last. The
   256-bit brainpool curves are no longer enabled by default. A TLS 1.3 client now
@@ -198,6 +208,10 @@ Optimizations
 
 Bug Fixes
 ----------------------------------------
+
+* GMAC now rejects ``update`` immediately if called after ``final`` or
+  ``verify_mac`` without a new ``start``. Previously it accepted the input
+  and reported the missing nonce only at finalization.
 
 * Fix ``sqrt_modulo_prime``, which returned -1 for primes where every integer
   less than 257 is a quadratic residue. (GH #6128)

@@ -1620,8 +1620,12 @@ class SymmetricCipher(_NonCopyable):
         return rc == 1
 
     def reset(self):
-        """Reset the nonce and any state associated with the message processed so far,
-        retaining the key. Equivalent to ``clear()`` followed by setting the same key again."""
+        """Abandon the current message and retain the key.
+
+        For stream ciphers that support IVs, call ``start`` with a non-empty IV
+        before processing more data under this key. For stream ciphers without
+        IVs, the stream position is unchanged.
+        """
         _DLL.botan_cipher_reset(self.__obj)
 
     def clear(self):

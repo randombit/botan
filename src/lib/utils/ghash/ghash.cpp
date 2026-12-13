@@ -200,17 +200,20 @@ void GHASH::update_associated_data(std::span<const uint8_t> ad) {
    m_ad_len += ad.size();
 }
 
+void GHASH::check_message_length(size_t additional_bytes) const {
+   // NIST SP 800-38D limits plaintext/ciphertext to 2^39 - 256 bits
+   constexpr uint64_t GHASH_MAX_BYTES = (((static_cast<uint64_t>(1) << 39)) - 256) / 8;
+   if(additional_bytes > GHASH_MAX_BYTES - m_text_len) {
+      throw Invalid_State("GCM message length limit exceeded");
+   }
+}
+
 void GHASH::update(std::span<const uint8_t> input) {
    assert_key_material_set();
    BOTAN_STATE_CHECK(m_nonce);
+   check_message_length(input.size());
    ghash_update(m_ghash, input);
    m_text_len += input.size();
-
-   // NIST SP 800-38D limits plaintext/ciphertext to 2^39 - 256 bits
-   constexpr uint64_t GHASH_MAX_BYTES = (((static_cast<uint64_t>(1) << 39)) - 256) / 8;
-   if(m_text_len > GHASH_MAX_BYTES) {
-      throw Invalid_State("GCM message length limit exceeded");
-   }
 }
 
 void GHASH::final(std::span<uint8_t> mac) {
