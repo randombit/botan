@@ -140,12 +140,31 @@ class CMCE_Utility_Tests final : public Test {
       Test::Result gf_inv_test() {
          Test::Result result("GF inv test");
 
-         const auto params =
-            Botan::Classic_McEliece_Parameters::create(Botan::Classic_McEliece_Parameter_Set::ClassicMcEliece_348864);
+         for(const auto param_set : {Botan::Classic_McEliece_Parameter_Set::ClassicMcEliece_348864,
+                                     Botan::Classic_McEliece_Parameter_Set::ClassicMcEliece_460896}) {
+            const auto params = Botan::Classic_McEliece_Parameters::create(param_set);
+            const uint16_t field_size = static_cast<uint16_t>(size_t(1) << params.m());
 
-         const auto v = params.gf(Botan::CmceGfElem(42));
-         const auto v_inv = v.inv();
-         test_arb_eq(result, "Control bits creation", (v * v_inv).elem(), Botan::CmceGfElem(1));
+            const auto zero = params.gf(Botan::CmceGfElem(0));
+            result.test_is_true("0.square() == 0", zero.square().is_zero());
+            result.test_is_true("0.inv() == 0", zero.inv().is_zero());
+
+            bool sq_ok = true;
+            bool inv_ok = true;
+            for(uint16_t x = 1; x < field_size; ++x) {
+               const auto v = params.gf(Botan::CmceGfElem(x));
+               if(!(v.square() == v * v)) {
+                  sq_ok = false;
+                  break;
+               }
+               if(!(v * v.inv() == params.gf(Botan::CmceGfElem(1)))) {
+                  inv_ok = false;
+                  break;
+               }
+            }
+            result.test_is_true("Exhaustive GF square matches mul", sq_ok);
+            result.test_is_true("Exhaustive GF inv satisfies a * a^-1 == 1", inv_ok);
+         }
 
          return result;
       }
