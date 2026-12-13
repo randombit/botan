@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <chrono>
 #include <iterator>
+#include <optional>
 #include <set>
 #include <span>
 #include <sstream>
@@ -346,6 +347,21 @@ CertificatePathStatusCodes PKIX::check_chain(const std::vector<X509_Certificate>
                                              std::string_view hostname,
                                              Usage_Type usage,
                                              const Path_Validation_Restrictions& restrictions) {
+   return check_chain(
+      cert_path,
+      ref_time,
+      hostname,
+      usage,
+      restrictions,
+      Path_Validation_Options{});
+}
+
+CertificatePathStatusCodes PKIX::check_chain(const std::vector<X509_Certificate>& cert_path,
+                                             std::chrono::system_clock::time_point ref_time,
+                                             std::string_view hostname,
+                                             Usage_Type usage,
+                                             const Path_Validation_Restrictions& restrictions,
+                                             const Path_Validation_Options& options) {
    if(cert_path.empty()) {
       throw Invalid_Argument("PKIX::check_chain cert_path empty");
    }
@@ -422,6 +438,100 @@ CertificatePathStatusCodes PKIX::check_chain(const std::vector<X509_Certificate>
 
    if(!hostname.empty() && !cert_path[0].matches_dns_name(hostname)) {
       cert_status[0].insert(Certificate_Status_Code::CERT_NAME_NOMATCH);
+   }
+
+   // Optionally enforce Extended Key Usage restrictions across the
+   // certification path. The trust anchor is deliberately excluded.
+   if(options.check_eku_chaining) {
+      const auto any_eku = OID::from_name("X509v3.AnyExtendedKeyUsage");
+      BOTAN_ASSERT_NOMSG(any_eku.has_value());
+
+      std::set<OID> inherited_eku;
+      bool has_inherited_eku = false;
+
+      // Process intermediate certificates from the trust anchor towards
+      // the leaf. cert_path.back() is the trust anchor.
+      for(size_t i = cert_path.size() - 1; i > 1;) {
+         --i;
+         const auto& eku = cert_path[i].extended_key_usage();
+
+         // An absent EKU extension adds no restriction.
+         if(eku.empty()) {
+            continue;
+         }
+
+         const std::set<OID> current_eku(eku.begin(), eku.end());
+
+         // AnyExtendedKeyUsage cannot widen an inherited finite restriction.
+         if(current_eku.contains(*any_eku)) {
+            if(has_inherited_eku) {
+               cert_status[i].insert(Certificate_Status_Code::INVALID_USAGE);
+            }
+            continue;
+         }
+
+         if(!has_inherited_eku) {
+            inherited_eku = current_eku;
+            has_inherited_eku = true;
+            continue;
+         }
+
+         // A descendant's EKU set must be a subset of its ancestor's set.
+         const bool is_subset =
+            std::includes(inherited_eku.begin(),
+                          inherited_eku.end(),
+                          current_eku.begin(),
+                          current_eku.end());
+
+         if(!is_subset) {
+            cert_status[i].insert(Certificate_Status_Code::INVALID_USAGE);
+         } else {
+            inherited_eku = current_eku;
+         }
+      }
+
+      if(has_inherited_eku) {
+         const auto& leaf_eku = cert_path[0].extended_key_usage();
+
+         if(!leaf_eku.empty()) {
+            const std::set<OID> leaf_eku_set(leaf_eku.begin(), leaf_eku.end());
+
+            if(leaf_eku_set.contains(*any_eku) ||
+               !std::includes(inherited_eku.begin(),
+                              inherited_eku.end(),
+                              leaf_eku_set.begin(),
+                              leaf_eku_set.end())) {
+               cert_status[0].insert(Certificate_Status_Code::INVALID_USAGE);
+            }
+         } else {
+            // Preserve the existing behavior for leaves without EKU,
+            // while enforcing the inherited restriction for known purposes.
+            std::optional<OID> required_eku;
+
+            switch(usage) {
+               case Usage_Type::TLS_SERVER_AUTH:
+                  required_eku = OID::from_name("PKIX.ServerAuth");
+                  break;
+
+               case Usage_Type::TLS_CLIENT_AUTH:
+                  required_eku = OID::from_name("PKIX.ClientAuth");
+                  break;
+
+               case Usage_Type::OCSP_RESPONDER:
+                  required_eku = OID::from_name("PKIX.OCSPSigning");
+                  break;
+
+               case Usage_Type::UNSPECIFIED:
+               case Usage_Type::CERTIFICATE_AUTHORITY:
+               case Usage_Type::ENCRYPTION:
+                  break;
+            }
+
+            if(required_eku && !inherited_eku.contains(*required_eku)) {
+               cert_status[0].insert(Certificate_Status_Code::INVALID_USAGE);
+            }
+         }
+      }
    }
 
    if(!cert_path[0].allowed_usage(usage)) {
@@ -653,7 +763,6 @@ Certificate_Status_Code verify_ocsp_signing_cert(const X509_Certificate& signing
                                    restrictions.ignore_trusted_root_time_range(),
                                    restrictions.require_self_signed_trust_anchors(),
                                    restrictions.accept_ocsp_softfail());
-
    const auto validation_result = x509_path_validate(concat(std::vector{signing_cert}, extra_certs),
                                                      relaxed_restrictions,
                                                      certstores,
@@ -1203,6 +1312,27 @@ Path_Validation_Result x509_path_validate(const std::vector<X509_Certificate>& e
                                           std::chrono::system_clock::time_point ref_time,
                                           std::chrono::milliseconds ocsp_timeout,
                                           const std::vector<std::optional<OCSP::Response>>& ocsp_resp) {
+                                                return x509_path_validate(
+                                                   end_certs,
+                                                   restrictions,
+                                                   trusted_roots,
+                                                   hostname,
+                                                   usage,
+                                                   ref_time,
+                                                   ocsp_timeout,
+                                                   ocsp_resp,
+                                                   Path_Validation_Options{});
+}
+
+Path_Validation_Result x509_path_validate(const std::vector<X509_Certificate>& end_certs,
+                                          const Path_Validation_Restrictions& restrictions,
+                                          const std::vector<Certificate_Store*>& trusted_roots,
+                                          std::string_view hostname,
+                                          Usage_Type usage,
+                                          std::chrono::system_clock::time_point ref_time,
+                                          std::chrono::milliseconds ocsp_timeout,
+                                          const std::vector<std::optional<OCSP::Response>>& ocsp_resp,
+                                          const Path_Validation_Options& options) {
    if(end_certs.empty()) {
       throw Invalid_Argument("x509_path_validate called with no subjects");
    }
@@ -1233,7 +1363,8 @@ Path_Validation_Result x509_path_validate(const std::vector<X509_Certificate>& e
          break;
       }
 
-      CertificatePathStatusCodes status = PKIX::check_chain(*cert_path, ref_time, hostname, usage, restrictions);
+      CertificatePathStatusCodes status =
+         PKIX::check_chain(*cert_path, ref_time, hostname, usage, restrictions, options);
 
       // Skip revocation checks if the chain already has fatal errors.
       if(PKIX::overall_status(status) < Certificate_Status_Code::FIRST_ERROR_STATUS_TO_SKIP_REVOCATION) {
@@ -1324,7 +1455,9 @@ Path_Validation_Result x509_path_validate(const X509_Certificate& end_cert,
                                           const std::vector<std::optional<OCSP::Response>>& ocsp_resp) {
    std::vector<X509_Certificate> certs;
    certs.push_back(end_cert);
-   return x509_path_validate(certs, restrictions, trusted_roots, hostname, usage, when, ocsp_timeout, ocsp_resp);
+   return x509_path_validate(
+      certs, restrictions, trusted_roots, hostname, usage, when, ocsp_timeout, ocsp_resp,
+      Path_Validation_Options{});
 }
 
 Path_Validation_Result x509_path_validate(const std::vector<X509_Certificate>& end_certs,
@@ -1338,7 +1471,9 @@ Path_Validation_Result x509_path_validate(const std::vector<X509_Certificate>& e
    std::vector<Certificate_Store*> trusted_roots;
    trusted_roots.push_back(const_cast<Certificate_Store*>(&store));
 
-   return x509_path_validate(end_certs, restrictions, trusted_roots, hostname, usage, when, ocsp_timeout, ocsp_resp);
+   return x509_path_validate(
+      end_certs, restrictions, trusted_roots, hostname, usage, when, ocsp_timeout, ocsp_resp,
+      Path_Validation_Options{});
 }
 
 Path_Validation_Result x509_path_validate(const X509_Certificate& end_cert,
@@ -1354,8 +1489,60 @@ Path_Validation_Result x509_path_validate(const X509_Certificate& end_cert,
 
    std::vector<Certificate_Store*> trusted_roots;
    trusted_roots.push_back(const_cast<Certificate_Store*>(&store));
+   return x509_path_validate(
+      certs, restrictions, trusted_roots, hostname, usage, when, ocsp_timeout, ocsp_resp,
+      Path_Validation_Options{});
+}
 
-   return x509_path_validate(certs, restrictions, trusted_roots, hostname, usage, when, ocsp_timeout, ocsp_resp);
+Path_Validation_Result x509_path_validate(const X509_Certificate& end_cert,
+                                          const Path_Validation_Restrictions& restrictions,
+                                          const std::vector<Certificate_Store*>& trusted_roots,
+                                          std::string_view hostname,
+                                          Usage_Type usage,
+                                          std::chrono::system_clock::time_point when,
+                                          std::chrono::milliseconds ocsp_timeout,
+                                          const std::vector<std::optional<OCSP::Response>>& ocsp_resp,
+                                          const Path_Validation_Options& options) {
+   std::vector<X509_Certificate> certs;
+   certs.push_back(end_cert);
+
+   return x509_path_validate(
+      certs, restrictions, trusted_roots, hostname, usage, when, ocsp_timeout, ocsp_resp, options);
+}
+
+Path_Validation_Result x509_path_validate(const std::vector<X509_Certificate>& end_certs,
+                                          const Path_Validation_Restrictions& restrictions,
+                                          const Certificate_Store& store,
+                                          std::string_view hostname,
+                                          Usage_Type usage,
+                                          std::chrono::system_clock::time_point when,
+                                          std::chrono::milliseconds ocsp_timeout,
+                                          const std::vector<std::optional<OCSP::Response>>& ocsp_resp,
+                                          const Path_Validation_Options& options) {
+   std::vector<Certificate_Store*> trusted_roots;
+   trusted_roots.push_back(const_cast<Certificate_Store*>(&store));
+
+   return x509_path_validate(
+      end_certs, restrictions, trusted_roots, hostname, usage, when, ocsp_timeout, ocsp_resp, options);
+}
+
+Path_Validation_Result x509_path_validate(const X509_Certificate& end_cert,
+                                          const Path_Validation_Restrictions& restrictions,
+                                          const Certificate_Store& store,
+                                          std::string_view hostname,
+                                          Usage_Type usage,
+                                          std::chrono::system_clock::time_point when,
+                                          std::chrono::milliseconds ocsp_timeout,
+                                          const std::vector<std::optional<OCSP::Response>>& ocsp_resp,
+                                          const Path_Validation_Options& options) {
+   std::vector<X509_Certificate> certs;
+   certs.push_back(end_cert);
+
+   std::vector<Certificate_Store*> trusted_roots;
+   trusted_roots.push_back(const_cast<Certificate_Store*>(&store));
+
+   return x509_path_validate(
+      certs, restrictions, trusted_roots, hostname, usage, when, ocsp_timeout, ocsp_resp, options);
 }
 
 Path_Validation_Restrictions::Path_Validation_Restrictions(bool require_rev,

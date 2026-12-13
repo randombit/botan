@@ -61,7 +61,7 @@ class BOTAN_PUBLIC_API(2, 0) Path_Validation_Restrictions final {
       *        responder URL, or the library being built without HTTP support)
       *        will be accepted as satisfying revocation requirements.
       *        Not recommended.
-      */
+            */
       BOTAN_FUTURE_EXPLICIT Path_Validation_Restrictions(
          bool require_rev = false,
          size_t minimum_key_strength = 110,
@@ -71,8 +71,7 @@ class BOTAN_PUBLIC_API(2, 0) Path_Validation_Restrictions final {
          bool ignore_trusted_root_time_range = false,
          bool require_self_signed_trust_anchors = true,
          bool accept_ocsp_softfail = false);
-
-      /**
+     /**
       * @param require_rev if true, revocation information is required
       * @param minimum_key_strength is the minimum strength (in terms of
       *        operations, eg 80 means 2^80) of a signature. Signatures
@@ -98,7 +97,8 @@ class BOTAN_PUBLIC_API(2, 0) Path_Validation_Restrictions final {
       *        will be accepted as satisfying revocation requirements.
       *        Not recommended.
       */
-      Path_Validation_Restrictions(bool require_rev,
+      BOTAN_FUTURE_EXPLICIT Path_Validation_Restrictions(
+                                   bool require_rev,
                                    size_t minimum_key_strength,
                                    bool ocsp_all_intermediates,
                                    const std::set<std::string>& trusted_hashes,
@@ -107,6 +107,7 @@ class BOTAN_PUBLIC_API(2, 0) Path_Validation_Restrictions final {
                                    bool ignore_trusted_root_time_range = false,
                                    bool require_self_signed_trust_anchors = true,
                                    bool accept_ocsp_softfail = false) :
+
             m_require_revocation_information(require_rev),
             m_ocsp_all_intermediates(ocsp_all_intermediates),
             m_trusted_hashes(trusted_hashes),
@@ -116,6 +117,7 @@ class BOTAN_PUBLIC_API(2, 0) Path_Validation_Restrictions final {
             m_ignore_trusted_root_time_range(ignore_trusted_root_time_range),
             m_require_self_signed_trust_anchors(require_self_signed_trust_anchors),
             m_accept_ocsp_softfail(accept_ocsp_softfail) {}
+
 
       /**
       * @return whether revocation information is required
@@ -182,6 +184,9 @@ class BOTAN_PUBLIC_API(2, 0) Path_Validation_Restrictions final {
        */
       bool accept_ocsp_softfail() const { return m_accept_ocsp_softfail; }
 
+
+
+
    private:
       bool m_require_revocation_information;
       bool m_ocsp_all_intermediates;
@@ -192,6 +197,19 @@ class BOTAN_PUBLIC_API(2, 0) Path_Validation_Restrictions final {
       bool m_ignore_trusted_root_time_range;
       bool m_require_self_signed_trust_anchors;
       bool m_accept_ocsp_softfail;
+
+};
+/**
+ * Specifies additional options for PKIX path validation.
+ */
+struct BOTAN_PUBLIC_API(3, 15) Path_Validation_Options final {
+   /**
+    * If true, enforce Extended Key Usage restrictions across the
+    * certification path. Trust anchor EKU extensions are not considered.
+    *
+    * Disabled by default to preserve existing validation behavior.
+    */
+   bool check_eku_chaining = false;
 };
 
 /**
@@ -295,6 +313,19 @@ Path_Validation_Result BOTAN_PUBLIC_API(2, 0)
                       std::chrono::system_clock::time_point validation_time = std::chrono::system_clock::now(),
                       std::chrono::milliseconds ocsp_timeout = std::chrono::milliseconds(0),
                       const std::vector<std::optional<OCSP::Response>>& ocsp_resp = {});
+/**
+ * PKIX Path Validation with additional validation options.
+ */
+Path_Validation_Result BOTAN_PUBLIC_API(3, 15)
+   x509_path_validate(const std::vector<X509_Certificate>& end_certs,
+                      const Path_Validation_Restrictions& restrictions,
+                      const std::vector<Certificate_Store*>& trusted_roots,
+                      std::string_view hostname,
+                      Usage_Type usage,
+                      std::chrono::system_clock::time_point validation_time,
+                      std::chrono::milliseconds ocsp_timeout,
+                      const std::vector<std::optional<OCSP::Response>>& ocsp_resp,
+                      const Path_Validation_Options& options);
 
 /**
 * PKIX Path Validation
@@ -318,6 +349,17 @@ Path_Validation_Result BOTAN_PUBLIC_API(2, 0)
                       std::chrono::milliseconds ocsp_timeout = std::chrono::milliseconds(0),
                       const std::vector<std::optional<OCSP::Response>>& ocsp_resp = {});
 
+Path_Validation_Result BOTAN_PUBLIC_API(3, 15)
+   x509_path_validate(const X509_Certificate& end_cert,
+                      const Path_Validation_Restrictions& restrictions,
+                      const std::vector<Certificate_Store*>& trusted_roots,
+                      std::string_view hostname,
+                      Usage_Type usage,
+                      std::chrono::system_clock::time_point validation_time,
+                      std::chrono::milliseconds ocsp_timeout,
+                      const std::vector<std::optional<OCSP::Response>>& ocsp_resp,
+                      const Path_Validation_Options& options);
+
 /**
 * PKIX Path Validation
 * @param end_cert certificate to validate
@@ -340,6 +382,17 @@ Path_Validation_Result BOTAN_PUBLIC_API(2, 0)
                       std::chrono::milliseconds ocsp_timeout = std::chrono::milliseconds(0),
                       const std::vector<std::optional<OCSP::Response>>& ocsp_resp = {});
 
+Path_Validation_Result BOTAN_PUBLIC_API(3, 15)
+   x509_path_validate(const X509_Certificate& end_cert,
+                      const Path_Validation_Restrictions& restrictions,
+                      const Certificate_Store& store,
+                      std::string_view hostname,
+                      Usage_Type usage,
+                      std::chrono::system_clock::time_point validation_time,
+                      std::chrono::milliseconds ocsp_timeout,
+                      const std::vector<std::optional<OCSP::Response>>& ocsp_resp,
+                      const Path_Validation_Options& options);
+
 /**
 * PKIX Path Validation
 * @param end_certs certificate chain to validate
@@ -361,6 +414,17 @@ Path_Validation_Result BOTAN_PUBLIC_API(2, 0)
                       std::chrono::system_clock::time_point validation_time = std::chrono::system_clock::now(),
                       std::chrono::milliseconds ocsp_timeout = std::chrono::milliseconds(0),
                       const std::vector<std::optional<OCSP::Response>>& ocsp_resp = {});
+
+Path_Validation_Result BOTAN_PUBLIC_API(3, 15)
+   x509_path_validate(const std::vector<X509_Certificate>& end_certs,
+                      const Path_Validation_Restrictions& restrictions,
+                      const Certificate_Store& store,
+                      std::string_view hostname,
+                      Usage_Type usage,
+                      std::chrono::system_clock::time_point validation_time,
+                      std::chrono::milliseconds ocsp_timeout,
+                      const std::vector<std::optional<OCSP::Response>>& ocsp_resp,
+                      const Path_Validation_Options& options);
 
 /**
 * namespace PKIX holds the building blocks that are called by x509_path_validate.
@@ -455,6 +519,21 @@ CertificatePathStatusCodes BOTAN_PUBLIC_API(3, 0)
               const std::vector<Certificate_Store*>& certstores,
               std::chrono::system_clock::time_point ref_time,
               const Path_Validation_Restrictions& restrictions);
+
+CertificatePathStatusCodes BOTAN_PUBLIC_API(2, 0) check_chain(
+   const std::vector<X509_Certificate>& cert_path,
+   std::chrono::system_clock::time_point ref_time,
+   std::string_view hostname,
+   Usage_Type usage,
+   const Path_Validation_Restrictions& restrictions);
+
+CertificatePathStatusCodes BOTAN_PUBLIC_API(3, 15) check_chain(
+   const std::vector<X509_Certificate>& cert_path,
+   std::chrono::system_clock::time_point ref_time,
+   std::string_view hostname,
+   Usage_Type usage,
+   const Path_Validation_Restrictions& restrictions,
+   const Path_Validation_Options& options);
 
 /**
 * Check CRLs for revocation information

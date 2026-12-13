@@ -18,6 +18,9 @@
    #include <botan/x509_crl.h>
    #include <botan/x509_ext.h>
    #include <botan/x509path.h>
+   #include <botan/rsa.h>
+   #include <botan/x509_ca.h>
+   #include <botan/x509self.h>
    #include <botan/internal/calendar.h>
    #include <botan/internal/filesystem.h>
    #include <botan/internal/fmt.h>
@@ -2317,6 +2320,150 @@ BOTAN_REGISTER_TEST("x509", "x509_path_trust_anchor_sig_not_verified", Trust_Anc
 
 #endif
 
-}  // namespace
+}
+
+#if defined(BOTAN_HAS_X509_CERTIFICATES) && defined(BOTAN_HAS_RSA) && defined(BOTAN_HAS_EMSA_PKCS1)
+
+class X509_EKU_Chaining_Tests final : public Test {
+   public:
+      std::vector<Test::Result> run() override {
+         Test::Result result("X509 EKU chaining");
+
+         auto rng = Test::new_rng(__func__);
+
+         const auto make_key = [&]() {
+            return std::make_unique<Botan::RSA_PrivateKey>(*rng, 2048);
+         };
+
+         const auto root_key = make_key();
+
+         Botan::X509_Cert_Options root_opts("EKU test root");
+         root_opts.CA_key(2);
+
+         const auto root_cert =
+            Botan::X509::create_self_signed_cert(root_opts, *root_key, "SHA-256", *rng);
+
+         Botan::X509_CA root_ca(root_cert, *root_key, "SHA-256", *rng);
+         Botan::Certificate_Store_In_Memory trusted(root_cert);
+
+         const auto validation_time = std::chrono::system_clock::now();
+
+         const auto run_case = [&](std::string_view name,
+                                   const std::vector<std::string_view>& intermediate_ekus,
+                                   const std::vector<std::string_view>& leaf_ekus,
+                                   Botan::Usage_Type usage,
+                                   bool chaining_enabled,
+                                   bool expected_success) {
+            const auto intermediate_key = make_key();
+
+            Botan::X509_Cert_Options intermediate_opts("EKU test intermediate");
+            intermediate_opts.CA_key(1);
+
+            for(const auto eku : intermediate_ekus) {
+               intermediate_opts.add_ex_constraint(eku);
+            }
+
+            const auto intermediate_request =
+               Botan::X509::create_cert_req(intermediate_opts, *intermediate_key, "SHA-256", *rng);
+
+            const auto intermediate_cert =
+               root_ca.sign_request(intermediate_request, *rng,
+                                    Botan::X509_Time("20200101000000Z"),
+                                    Botan::X509_Time("20350101000000Z"));
+
+            Botan::X509_CA intermediate_ca(intermediate_cert, *intermediate_key, "SHA-256", *rng);
+
+            const auto leaf_key = make_key();
+
+            Botan::X509_Cert_Options leaf_opts("EKU test leaf");
+
+            for(const auto eku : leaf_ekus) {
+               leaf_opts.add_ex_constraint(eku);
+            }
+
+            const auto leaf_request =
+               Botan::X509::create_cert_req(leaf_opts, *leaf_key, "SHA-256", *rng);
+
+            const auto leaf_cert =
+               intermediate_ca.sign_request(leaf_request, *rng,
+                                            Botan::X509_Time("20200101000000Z"),
+                                            Botan::X509_Time("20350101000000Z"));
+
+            const std::vector<Botan::X509_Certificate> chain = {
+               leaf_cert, intermediate_cert
+            };
+
+            const Botan::Path_Validation_Restrictions restrictions(
+               false, 110, false,
+               std::chrono::hours(24 * 7),
+               nullptr, false, true, false);
+
+            Botan::Path_Validation_Options options;
+            options.check_eku_chaining = chaining_enabled;
+
+            const auto validation =
+               Botan::x509_path_validate(
+                  chain, restrictions, trusted, "", usage, validation_time,
+                  std::chrono::milliseconds(0), {}, options);
+
+            result.test_bool_eq(
+               std::string(name) + ": " + validation.result_string(),
+               validation.successful_validation(),
+               expected_success);
+         };
+
+         // 1. Basic propagation.
+         run_case("ServerAuth -> ServerAuth",
+                  {"PKIX.ServerAuth"}, {"PKIX.ServerAuth"},
+                  Botan::Usage_Type::TLS_SERVER_AUTH, true, true);
+
+         // 2. Leaf EKU incompatible with the inherited restriction.
+         run_case("ServerAuth -> ClientAuth",
+                  {"PKIX.ServerAuth"}, {"PKIX.ClientAuth"},
+                  Botan::Usage_Type::UNSPECIFIED, true, false);
+
+         // 3. Descendant narrows the permitted set.
+         run_case("ServerAuth + ClientAuth -> ServerAuth",
+                  {"PKIX.ServerAuth", "PKIX.ClientAuth"}, {"PKIX.ServerAuth"},
+                  Botan::Usage_Type::TLS_SERVER_AUTH, true, true);
+
+         // 4. Descendant attempts to widen the permitted set.
+         run_case("ServerAuth -> ServerAuth + ClientAuth",
+                  {"PKIX.ServerAuth"}, {"PKIX.ServerAuth", "PKIX.ClientAuth"},
+                  Botan::Usage_Type::UNSPECIFIED, true, false);
+
+         // 5. Intermediate without EKU adds no restriction.
+         run_case("No intermediate EKU -> ServerAuth",
+                  {}, {"PKIX.ServerAuth"},
+                  Botan::Usage_Type::TLS_SERVER_AUTH, true, true);
+
+         // 6. Leaf without EKU under an inherited ServerAuth restriction.
+         run_case("ServerAuth -> no leaf EKU",
+                  {"PKIX.ServerAuth"}, {},
+                  Botan::Usage_Type::TLS_SERVER_AUTH, true, true);
+
+         // 7. AnyExtendedKeyUsage on the intermediate permits a finite leaf EKU.
+         run_case("AnyEKU -> ServerAuth",
+                  {"X509v3.AnyExtendedKeyUsage"}, {"PKIX.ServerAuth"},
+                  Botan::Usage_Type::TLS_SERVER_AUTH, true, true);
+
+         // 8. AnyExtendedKeyUsage must not widen a finite ancestor restriction.
+         run_case("ServerAuth -> AnyEKU",
+                  {"PKIX.ServerAuth"}, {"X509v3.AnyExtendedKeyUsage"},
+                  Botan::Usage_Type::UNSPECIFIED, true, false);
+
+         // 9. Disabled chaining preserves existing behavior.
+         run_case("Disabled chaining: ServerAuth -> ClientAuth",
+                  {"PKIX.ServerAuth"}, {"PKIX.ClientAuth"},
+                  Botan::Usage_Type::TLS_CLIENT_AUTH, false, true);
+
+         return {result};
+      }
+};
+
+BOTAN_REGISTER_TEST("x509", "x509_path_eku_chaining", X509_EKU_Chaining_Tests);
+
+#endif
+
 
 }  // namespace Botan_Tests
