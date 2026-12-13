@@ -85,21 +85,21 @@ Fp6 Fp6::mul_by_01(const FieldElement2& b0, const FieldElement2& b1) const {
 }
 
 Fp6 Fp6::frobenius_map() const {
-   // (u+1)^((p-1)/3)
-   constexpr auto FP6_FROBENIUS_C1 = FieldElement2::_unchecked_from_words(
-      hex_to_words<word>(
-         "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"),
-      hex_to_words<word>(
-         "18f020655463874103f97d6e83d050d28eb60ebe01bacb9e587042afd3851b955dab22461fcda5d2cd03c9e48671f071"));
+   // (u+1)^((p-1)/3) = c1_im * u (purely imaginary)
+   constexpr auto FP6_FROBENIUS_C1_IM = FieldElement::_unchecked_from_words(hex_to_words<word>(
+      "18f020655463874103f97d6e83d050d28eb60ebe01bacb9e587042afd3851b955dab22461fcda5d2cd03c9e48671f071"));
 
-   // (u+1)^((2p-2)/3)
-   constexpr auto FP6_FROBENIUS_C2 = FieldElement2::_unchecked_from_words(
-      hex_to_words<word>(
-         "14e56d3f1564853a14e4f04fe2db9068a20d1b8c7e88102450880866309b7e2c2af322533285a5d5890dc9e4867545c3"),
-      hex_to_words<word>(
-         "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"));
+   // (u+1)^((2p-2)/3) = c2_re (purely real)
+   constexpr auto FP6_FROBENIUS_C2_RE = FieldElement::_unchecked_from_words(hex_to_words<word>(
+      "14e56d3f1564853a14e4f04fe2db9068a20d1b8c7e88102450880866309b7e2c2af322533285a5d5890dc9e4867545c3"));
 
-   return Fp6(m_c0.conjugate(), m_c1.conjugate() * FP6_FROBENIUS_C1, m_c2.conjugate() * FP6_FROBENIUS_C2);
+   // (a - b*u) * (c1_im * u) = (b * c1_im) + (a * c1_im)*u
+   const FieldElement2 c1(m_c1.c1() * FP6_FROBENIUS_C1_IM, m_c1.c0() * FP6_FROBENIUS_C1_IM);
+
+   // (a - b*u) * c2_re = (a * c2_re) - (b * c2_re)*u
+   const FieldElement2 c2(m_c2.c0() * FP6_FROBENIUS_C2_RE, (m_c2.c1() * FP6_FROBENIUS_C2_RE).negate());
+
+   return Fp6(m_c0.conjugate(), c1, c2);
 }
 
 CT::Choice Fp6::operator==(const Fp6& other) const {

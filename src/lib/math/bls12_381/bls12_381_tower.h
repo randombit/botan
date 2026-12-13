@@ -163,6 +163,16 @@ class BOTAN_TEST_API Fp12 final {
       Fp12 frobenius_map() const;
 
       /**
+      * The squared Frobenius endomorphism x -> x^(p^2)
+      */
+      Fp12 frobenius_map_2() const;
+
+      /**
+      * The cubed Frobenius endomorphism x -> x^(p^3)
+      */
+      Fp12 frobenius_map_3() const;
+
+      /**
       * Squaring specialized for elements of the cyclotomic subgroup
       */
       Fp12 cyclotomic_square() const;
