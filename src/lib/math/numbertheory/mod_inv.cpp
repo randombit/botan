@@ -178,7 +178,7 @@ std::optional<BigInt> inverse_mod_general(const BigInt& x, const BigInt& mod) {
    BOTAN_ARG_CHECK(x < mod, "x must be less than m");
 
    // Easy case where gcd > 1 so no inverse exists
-   if(x.is_even() && mod.is_even()) {
+   if(mod.is_even() && x.is_even()) {
       return std::nullopt;
    }
 
