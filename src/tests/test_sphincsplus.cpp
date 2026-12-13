@@ -16,6 +16,7 @@
    #include <botan/secmem.h>
    #include <botan/sp_parameters.h>
    #include <botan/sphincsplus.h>
+   #include <botan/internal/fmt.h>
 
    #if defined(BOTAN_HAS_X509_CERTIFICATES) && defined(BOTAN_TARGET_OS_HAS_FILESYSTEM)
       #include <botan/certstor.h>
@@ -296,6 +297,54 @@ class Generic_SlhDsa_Verification_Tests final : public PK_Signature_Verification
       }
 };
 
+class SLH_DSA_Inconsistent_Key_Tests final : public Test {
+   public:
+      std::vector<Test::Result> run() override {
+         std::vector<Test::Result> results;
+         for(const std::string param : {"SLH-DSA-SHA2-128f", "SLH-DSA-SHAKE-128f"}) {
+            const auto params = Botan::Sphincs_Parameters::create(param);
+            if(params.is_available()) {
+               results.push_back(test_inconsistent_key(params));
+            }
+         }
+         return results;
+      }
+
+   private:
+      Test::Result test_inconsistent_key(const Botan::Sphincs_Parameters& params) {
+         Test::Result result(params.to_string() + " signing with an inconsistent key");
+
+         const std::vector<uint8_t> msg = {'m', 's', 'g'};
+
+         const Botan::SphincsPlus_PrivateKey valid_key(this->rng(), params);
+         const auto key_bits = valid_key.private_key_bits();
+
+         // The private key is SK.seed || SK.prf || PK.seed || PK.root
+         const std::vector<std::pair<std::string, size_t>> fields = {
+            {"SK.seed", 0},
+            {"PK.seed", 2 * params.n()},
+            {"PK.root", 3 * params.n()},
+         };
+
+         for(const auto& [field, offset] : fields) {
+            auto bad_bits = key_bits;
+            bad_bits.at(offset) ^= 0x01;
+            const Botan::SphincsPlus_PrivateKey bad_key(bad_bits, params);
+
+            result.test_is_false("check_key rejects modified " + field, bad_key.check_key(this->rng(), true));
+
+            for(const std::string padding : {"Randomized", "Deterministic"}) {
+               Botan::PK_Signer signer(bad_key, this->rng(), padding);
+               result.test_throws<Botan::Internal_Error>(
+                  Botan::fmt("{} signing failed with modified {}", padding, field),
+                  [&] { signer.sign_message(msg, this->rng()); });
+            }
+         }
+
+         return result;
+      }
+};
+
    #if defined(BOTAN_HAS_X509_CERTIFICATES) && defined(BOTAN_TARGET_OS_HAS_FILESYSTEM)
 class SLH_DSA_X509_Tests : public Test {
    public:
@@ -352,6 +401,7 @@ BOTAN_REGISTER_TEST("pubkey", "slh_dsa", SLH_DSA_Test);
 BOTAN_REGISTER_TEST("pubkey", "slh_dsa_keygen", SPHINCS_Plus_Keygen_Tests);
 BOTAN_REGISTER_TEST("pubkey", "slh_dsa_sign_generic", Generic_SlhDsa_Signature_Tests);
 BOTAN_REGISTER_TEST("pubkey", "slh_dsa_verify_generic", Generic_SlhDsa_Verification_Tests);
+BOTAN_REGISTER_TEST("pubkey", "slh_dsa_inconsistent_key", SLH_DSA_Inconsistent_Key_Tests);
 
    #if defined(BOTAN_HAS_X509_CERTIFICATES) && defined(BOTAN_TARGET_OS_HAS_FILESYSTEM)
 BOTAN_REGISTER_TEST("pubkey", "slh_dsa_x509", SLH_DSA_X509_Tests);
