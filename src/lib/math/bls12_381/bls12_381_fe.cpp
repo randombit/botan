@@ -38,15 +38,6 @@ constexpr auto FE_P_HALF = [] {
    return x;
 }();
 
-// (p+1)/4; since p == 3 (mod 4) this is (p >> 2) + 1, and the increment
-// cannot overflow
-constexpr auto FE_SQRT_EXP = [] {
-   auto x = FE_P;
-   shift_right<2>(x);
-   x[0] += 1;
-   return x;
-}();
-
 std::array<word, FieldElement::N> fe_redc(const std::array<word, 2 * FieldElement::N>& v) {
    std::array<word, FieldElement::N> r{};
    std::array<word, FieldElement::N> ws{};
@@ -198,9 +189,132 @@ void FieldElement::conditional_assign(CT::Choice cnd, const FieldElement& other)
 }
 
 CT::Option<FieldElement> FieldElement::sqrt() const {
-   // Since p == 3 (mod 4) any square root must be x^((p+1)/4)
-   const auto r = pow_msb(*this, FE_SQRT_EXP);
-   return CT::Option<FieldElement>(r, r.square() == (*this));
+   // Since p == 3 (mod 4) any square root must be x^((p+1)/4).
+   // Addition chain with 375 squarings and 62 multiplications from
+   // https://github.com/verifyhash/bls12-381-addition-chains (doi:10.5281/zenodo.25039706)
+   const auto& x = *this;
+
+   auto t0 = x.square();
+   t0 *= x;
+   auto t1 = t0.square();
+   auto t2 = x * t1;
+   auto t3 = t2.square();
+   t3 *= t2;
+   auto t4 = t3.square();
+   auto t5 = x * t4;
+   auto t6 = t4 * t5;
+   auto t7 = t6.square();
+   auto t8 = t7 * t6;
+   t1 *= t8;
+   auto t9 = t1.square();
+   t9 *= t1;
+   auto t10 = t9.square();
+   auto t11 = t10.square();
+   t11 *= t3;
+   auto t12 = t11 * t7;
+   t4 *= t9;
+   t0 *= t7;
+   t10 *= t1;
+   t7 = t12;
+   t7.square_n(5);
+   t7 *= t0;
+   t7.square_n(6);
+   t7 *= t1;
+   t7.square_n(5);
+   t7 *= t6;
+   t7.square_n(14);
+   t7 *= t10;
+   t7.square_n(6);
+   t7 *= t4;
+   t7.square_n(9);
+   t7 *= t11;
+   t7.square_n(7);
+   t7 *= t11;
+   t7.square_n(4);
+   t7 *= t3;
+   t7.square_n(9);
+   t7 *= t8;
+   t7.square_n(6);
+   t7 *= t10;
+   t7.square_n(9);
+   t7 *= t11;
+   t7.square_n(3);
+   t7 *= t11;
+   t7.square_n(16);
+   t7 *= t11;
+   t7.square_n(4);
+   t7 *= t11;
+   t7.square_n(3);
+   t7 *= t11;
+   t7.square_n(8);
+   t7 *= t0;
+   t7.square_n(10);
+   t7 *= t10;
+   t7.square_n(7);
+   t7 *= t6;
+   t7.square_n(5);
+   t7 *= t1;
+   t7.square_n(7);
+   t7 *= t6;
+   t7.square_n(6);
+   t7 *= t9;
+   t7.square_n(8);
+   t7 *= t2;
+   t7.square_n(6);
+   t7 *= t11;
+   t7.square_n(10);
+   t7 *= t12;
+   t7.square_n(4);
+   t7 *= t9;
+   t7.square_n(11);
+   t7 *= t4;
+   t7.square_n(9);
+   t7 *= t1;
+   t7.square_n(5);
+   t7 *= t1;
+   t7.square_n(10);
+   t7 *= t1;
+   t7.square_n(6);
+   t7 *= t0;
+   t7.square_n(11);
+   t7 *= t9;
+   t7.square_n(11);
+   t7 *= t9;
+   t7.square_n(8);
+   t7 *= t9;
+   t7.square_n(6);
+   t7 *= t3;
+   t7.square_n(9);
+   t7 *= t8;
+   t7.square_n(8);
+   t7 *= t8;
+   t7.square_n(6);
+   t7 *= t5;
+   t7.square_n(8);
+   t7 *= t3;
+   t7.square_n(10);
+   t7 *= t8;
+   t7.square_n(3);
+   t7 *= t2;
+   t7.square_n(8);
+   t7 *= t8;
+   t7.square_n(4);
+   t7 *= t2;
+   t7.square_n(10);
+   t7 *= t8;
+   t7.square_n(9);
+   t7 *= t8;
+   t7.square_n(8);
+   t7 *= t8;
+   t7.square_n(8);
+   t7 *= t8;
+   t7.square_n(8);
+   t7 *= t8;
+   t7.square_n(7);
+   t7 *= t6;
+   t7.square_n(7);
+   t7 *= t5;
+   return CT::Option<FieldElement>(t7, t7.square() == x);
 }
 
 FieldElement FieldElement::invert() const {
