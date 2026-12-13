@@ -5,6 +5,7 @@ COMMONCRYPTO -> 20180903
 <module_info>
 name -> "CommonCrypto"
 brief -> "Helpers and Utilities for calling CommonCrypto"
+lifecycle -> "Deprecated"
 </module_info>
 
 load_on vendor
