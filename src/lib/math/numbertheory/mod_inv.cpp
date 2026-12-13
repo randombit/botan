@@ -395,7 +395,7 @@ BigInt inverse_mod(const BigInt& n, const BigInt& mod) {
    BOTAN_ARG_CHECK(mod.signum() > 0, "Modulus must be positive");
    BOTAN_ARG_CHECK(n.signum() >= 0, "Value cannot be negative");
 
-   if(n.is_zero() || (n.is_even() && mod.is_even())) {
+   if(n.is_zero() || (mod.is_even() && n.is_even())) {
       return BigInt::zero();
    }
 
