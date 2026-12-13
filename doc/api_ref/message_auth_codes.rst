@@ -22,7 +22,7 @@ The Botan MAC computation is split into five stages.
 
 #. Instantiate the MAC algorithm.
 #. Set the secret key.
-#. Process IV.
+#. Call ``start`` if the algorithm requires a nonce or you want to customize KMAC.
 #. Process data.
 #. Finalize the MAC computation.
 
@@ -34,7 +34,7 @@ The Botan MAC computation is split into five stages.
 
   .. cpp:function:: void clear()
 
-     Clear the key.
+     Discard the key and any message in progress.
 
   .. cpp:function:: std::unique_ptr<MessageAuthenticationCode> new_object() const
 
@@ -43,7 +43,8 @@ The Botan MAC computation is split into five stages.
 
   .. cpp:function:: void set_key(const uint8_t* key, size_t length)
 
-    Set the shared MAC key for the calculation. This function has to be called before the data is processed.
+    Set the key before starting a message or processing data.
+    Setting a key discards any message in progress.
 
   .. cpp:function:: bool valid_keylength(size_t length) const
 
@@ -62,10 +63,14 @@ The Botan MAC computation is split into five stages.
 
   .. cpp:function:: void start(const uint8_t* nonce, size_t nonce_len)
 
-    Set the IV for the MAC calculation. Note that not all MAC algorithms require an IV.
-    If an IV is required, the function has to be called before the data is processed.
-    For algorithms that don't require it, the call can be omitted, or else called
-    with ``nonce_len`` of zero.
+    Begin a message under the current key. A successful ``start`` discards
+    all input from a previous unfinished message, including its nonce or
+    customization string. A rejected nonce leaves the current message intact.
+
+    * GMAC requires a non-empty nonce for each message.
+    * KMAC uses this argument as an optional customization string. Omitting
+      ``start`` selects the empty string.
+    * For other MACs, ``start`` is optional and accepts only an empty argument.
 
   .. cpp:function:: void update(const uint8_t* input, size_t length)
 
@@ -89,9 +94,14 @@ The Botan MAC computation is split into five stages.
 
   .. cpp:function:: bool verify_mac(const uint8_t* mac, size_t length)
 
-    Finalize the current MAC computation and compare the result to the passed
-    ``mac``. Returns ``true``, if the verification is successful and false
-    otherwise.
+    Finalize the current MAC computation and compare the result to ``mac``.
+    A mismatch, including a tag of the wrong length, returns ``false`` and
+    still ends the message.
+
+After ``final()`` or ``verify_mac()``, most MACs can immediately process
+another message with the same key. KMAC reverts to the empty customization
+string. GMAC retains the key but requires a new ``start(nonce)`` before
+processing any more data. Poly1305 discards the key and requires a fresh one.
 
 .. _mac_example:
 
@@ -200,7 +210,7 @@ message, or all security is lost.
 Available if ``BOTAN_HAS_POLY1305`` is defined.
 
 .. warning::
-   Due to the nonce requirement, Poly1305 is exceptionally fragile. Avoid it unless
+   Due to the one-time key requirement, Poly1305 is exceptionally fragile. Avoid it unless
    absolutely required.
 
 Algorithm specification name: ``Poly1305``

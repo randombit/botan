@@ -591,6 +591,13 @@ Symmetric Ciphers
 
 .. cpp:function:: int botan_cipher_clear(botan_cipher_t hash)
 
+.. cpp:function:: int botan_cipher_reset(botan_cipher_t cipher)
+
+   Abandon the current message and retain the key. For stream ciphers that
+   support IVs, call :cpp:func:`botan_cipher_start` with a non-empty IV before
+   processing more data under this key. For stream ciphers without IVs,
+   the stream position is unchanged.
+
 .. cpp:function:: int botan_cipher_set_key(botan_cipher_t cipher, \
                   const uint8_t* key, size_t key_len)
 

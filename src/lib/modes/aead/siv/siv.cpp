@@ -92,6 +92,7 @@ void SIV_Mode::set_associated_data_n(size_t n, std::span<const uint8_t> ad) {
    if(n >= max_ads) {
       throw Invalid_Argument(name() + " allows no more than " + std::to_string(max_ads) + " ADs");
    }
+   assert_key_material_set();
 
    if(n > m_ad_macs.size()) {
       // If we are potentially skipping over AD elements in a way that will
@@ -106,6 +107,7 @@ void SIV_Mode::set_associated_data_n(size_t n, std::span<const uint8_t> ad) {
 }
 
 void SIV_Mode::start_msg(const uint8_t nonce[], size_t nonce_len) {
+   assert_key_material_set();
    BOTAN_STATE_CHECK(!m_in_msg);
 
    if(!valid_nonce_length(nonce_len)) {
@@ -130,6 +132,8 @@ void SIV_Mode::start_msg(const uint8_t nonce[], size_t nonce_len) {
 }
 
 size_t SIV_Mode::process_msg(uint8_t buf[], size_t sz) {
+   assert_key_material_set();
+
    // all output is saved for processing in finish
    m_msg_buf.insert(m_msg_buf.end(), buf, buf + sz);
    // SIV supports a "no start_msg" mode (deterministic, nonce-less): the
@@ -180,6 +184,7 @@ size_t SIV_Encryption::output_length(size_t input_length) const {
 
 void SIV_Encryption::finish_msg(secure_vector<uint8_t>& buffer, size_t offset) {
    BOTAN_ARG_CHECK(buffer.size() >= offset, "Offset is out of range");
+   assert_key_material_set();
 
    buffer.insert(buffer.begin() + offset, msg_buf().begin(), msg_buf().end());
 
@@ -206,15 +211,14 @@ size_t SIV_Decryption::output_length(size_t input_length) const {
 
 void SIV_Decryption::finish_msg(secure_vector<uint8_t>& buffer, size_t offset) {
    BOTAN_ARG_CHECK(buffer.size() >= offset, "Offset is out of range");
+   const size_t sz = add_or_throw(msg_buf().size(), buffer.size() - offset, "SIV input too large");
+   BOTAN_ARG_CHECK(sz >= tag_size(), "input did not include the tag");
+   assert_key_material_set();
 
    if(!msg_buf().empty()) {
       buffer.insert(buffer.begin() + offset, msg_buf().begin(), msg_buf().end());
       msg_buf().clear();
    }
-
-   const size_t sz = buffer.size() - offset;
-
-   BOTAN_ARG_CHECK(sz >= tag_size(), "input did not include the tag");
 
    secure_vector<uint8_t> V(buffer.data() + offset, buffer.data() + offset + block_size());
 

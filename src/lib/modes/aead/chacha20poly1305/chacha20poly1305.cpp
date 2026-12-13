@@ -79,6 +79,7 @@ void ChaCha20Poly1305_Mode::start_msg(const uint8_t nonce[], size_t nonce_len) {
       throw Invalid_IV_Length(name(), nonce_len);
    }
 
+   assert_key_material_set();
    m_ctext_len = 0;
    m_nonce_len = nonce_len;
 
@@ -103,21 +104,25 @@ void ChaCha20Poly1305_Mode::start_msg(const uint8_t nonce[], size_t nonce_len) {
    }
 }
 
+void ChaCha20Poly1305_Mode::check_update(size_t sz) const {
+   BOTAN_STATE_CHECK(m_nonce_len > 0);
+
+   // RFC 8439 limits messages to 2^38-64 bytes
+   constexpr uint64_t MAX_CHACHA20POLY1305_INPUT = (static_cast<uint64_t>(1) << 38) - 64;
+   if(cfrg_version() && sz > MAX_CHACHA20POLY1305_INPUT - m_ctext_len) {
+      throw Invalid_State("ChaCha20Poly1305 message length limit exceeded");
+   }
+}
+
 size_t ChaCha20Poly1305_Encryption::output_length(size_t input_length) const {
    return add_or_throw(input_length, tag_size(), "ChaCha20Poly1305 input too large");
 }
 
 size_t ChaCha20Poly1305_Encryption::process_msg(uint8_t buf[], size_t sz) {
-   BOTAN_STATE_CHECK(m_nonce_len > 0);
+   check_update(sz);
    m_chacha->cipher1(buf, sz);
    m_poly1305->update(buf, sz);  // poly1305 of ciphertext
    m_ctext_len += sz;
-
-   // RFC 8439 limits messages to 2^38-64 bytes
-   constexpr uint64_t MAX_CHACHA20POLY1305_INPUT = (static_cast<uint64_t>(1) << 38) - 64;
-   if(cfrg_version() && m_ctext_len > MAX_CHACHA20POLY1305_INPUT) {
-      throw Invalid_State("ChaCha20Poly1305 message length limit exceeded");
-   }
 
    return sz;
 }
@@ -125,6 +130,10 @@ size_t ChaCha20Poly1305_Encryption::process_msg(uint8_t buf[], size_t sz) {
 void ChaCha20Poly1305_Encryption::finish_msg(secure_vector<uint8_t>& buffer, size_t offset) {
    BOTAN_STATE_CHECK(m_nonce_len > 0);
    BOTAN_ARG_CHECK(buffer.size() >= offset, "Offset is out of range");
+   const auto new_size = checked_add(buffer.size(), tag_size());
+   if(!new_size.has_value()) {
+      throw Invalid_State("ChaCha20Poly1305 message length limit exceeded");
+   }
    update(buffer, offset);
    if(cfrg_version()) {
       if(m_ctext_len % 16 != 0) {
@@ -136,10 +145,6 @@ void ChaCha20Poly1305_Encryption::finish_msg(secure_vector<uint8_t>& buffer, siz
    }
    update_len(m_ctext_len);
 
-   const auto new_size = checked_add(buffer.size(), tag_size());
-   if(!new_size.has_value()) {
-      throw Invalid_State("ChaCha20Poly1305 message length limit exceeded");
-   }
    buffer.resize(new_size.value());
    m_poly1305->final(&buffer[buffer.size() - tag_size()]);
    m_ctext_len = 0;
@@ -152,15 +157,10 @@ size_t ChaCha20Poly1305_Decryption::output_length(size_t input_length) const {
 }
 
 size_t ChaCha20Poly1305_Decryption::process_msg(uint8_t buf[], size_t sz) {
-   BOTAN_STATE_CHECK(m_nonce_len > 0);
+   check_update(sz);
    m_poly1305->update(buf, sz);  // poly1305 of ciphertext
    m_chacha->cipher1(buf, sz);
    m_ctext_len += sz;
-
-   constexpr uint64_t MAX_CHACHA20POLY1305_INPUT = (static_cast<uint64_t>(1) << 38) - 64;
-   if(cfrg_version() && m_ctext_len > MAX_CHACHA20POLY1305_INPUT) {
-      throw Invalid_State("ChaCha20Poly1305 message length limit exceeded");
-   }
 
    return sz;
 }

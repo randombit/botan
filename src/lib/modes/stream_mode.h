@@ -13,6 +13,7 @@
 #include <botan/assert.h>
 
 #if defined(BOTAN_HAS_STREAM_CIPHER)
+   #include <botan/exceptn.h>
    #include <botan/stream_cipher.h>
 #endif
 
@@ -42,7 +43,7 @@ class Stream_Cipher_Mode final : public Cipher_Mode {
 
       size_t minimum_final_size() const override { return 0; }
 
-      size_t default_nonce_length() const override { return 0; }
+      size_t default_nonce_length() const override { return m_cipher->default_iv_length(); }
 
       bool valid_nonce_length(size_t nonce_len) const override { return m_cipher->valid_iv_length(nonce_len); }
 
@@ -52,31 +53,57 @@ class Stream_Cipher_Mode final : public Cipher_Mode {
 
       void clear() override {
          m_cipher->clear();
-         reset();
+         m_requires_iv = false;
       }
 
-      void reset() override { /* no msg state */
+      void reset() override {
+         // Ciphers without an IV have a single continuous stream per key.
+         if(has_keying_material() && default_nonce_length() > 0) {
+            // Drop the old stream state, but never expose the default stream
+            // as a result of reset(). Require an explicit IV to resume.
+            m_requires_iv = true;
+            m_cipher->set_iv({});
+         }
       }
 
       bool has_keying_material() const override { return m_cipher->has_keying_material(); }
 
    private:
+      void check_iv() const {
+         if(m_requires_iv) {
+            throw Invalid_State(name() + " requires a non-empty IV after reset");
+         }
+      }
+
       void start_msg(const uint8_t nonce[], size_t nonce_len) override {
-         if(nonce_len > 0) {
+         if(!valid_nonce_length(nonce_len)) {
+            throw Invalid_IV_Length(name(), nonce_len);
+         }
+
+         assert_key_material_set();
+         if(nonce_len == 0) {
+            check_iv();
+         } else {
             m_cipher->set_iv(nonce, nonce_len);
+            m_requires_iv = false;
          }
       }
 
       size_t process_msg(uint8_t buf[], size_t sz) override {
+         check_iv();
          m_cipher->cipher1(buf, sz);
          return sz;
       }
 
       void finish_msg(secure_vector<uint8_t>& buf, size_t offset) override { return update(buf, offset); }
 
-      void key_schedule(std::span<const uint8_t> key) override { m_cipher->set_key(key); }
+      void key_schedule(std::span<const uint8_t> key) override {
+         m_cipher->set_key(key);
+         m_requires_iv = false;
+      }
 
       std::unique_ptr<StreamCipher> m_cipher;
+      bool m_requires_iv = false;
 };
 
 #endif

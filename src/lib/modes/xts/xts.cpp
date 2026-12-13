@@ -94,6 +94,7 @@ void XTS_Mode::start_msg(const uint8_t nonce[], size_t nonce_len) {
       throw Invalid_IV_Length(name(), nonce_len);
    }
 
+   assert_key_material_set();
    m_tweak.resize(m_cipher_parallelism);
    clear_mem(m_tweak.data(), m_tweak.size());
    copy_mem(m_tweak.data(), nonce, nonce_len);
@@ -209,6 +210,8 @@ void XTS_Encryption::finish_msg(secure_vector<uint8_t>& buffer, size_t offset) {
 
       buffer += last;
    }
+
+   reset();
 }
 
 size_t XTS_Decryption::output_length(size_t input_length) const {
@@ -279,6 +282,8 @@ void XTS_Decryption::finish_msg(secure_vector<uint8_t>& buffer, size_t offset) {
 
       buffer += last;
    }
+
+   reset();
 }
 
 }  // namespace Botan

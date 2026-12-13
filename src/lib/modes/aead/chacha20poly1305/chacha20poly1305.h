@@ -59,6 +59,7 @@ class ChaCha20Poly1305_Mode : public AEAD_Mode {
 
       bool cfrg_version() const { return m_nonce_len == 12 || m_nonce_len == 24; }
 
+      void check_update(size_t sz) const;
       void update_len(uint64_t len);
 
    private:

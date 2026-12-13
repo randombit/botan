@@ -75,11 +75,19 @@ All cipher mode implementations are are derived from the base class
 
   .. cpp:function:: void reset()
 
-    Reset all message state. For example if you called :cpp:func:`start_msg`,
-    then :cpp:func:`process` to process some ciphertext, but then encounter an
-    IO error and must abandon the current message, you can call `reset`. The
-    object will retain the key (unlike calling :cpp:func:`clear` which also
-    resets the key) but the nonce and current message state will be erased.
+    Abandon the current message and retain the key. For example, call
+    ``reset()`` if an I/O error interrupts decryption. To discard the key
+    as well, call :cpp:func:`clear`.
+
+    For stream ciphers that support IVs, such as CTR, OFB, ChaCha20 and
+    Salsa20, call ``start`` with a non-empty IV to resume under the existing
+    key. Until then, an empty ``start()``, ``process``, ``update`` and ``finish``
+    throw ``Invalid_State``. Use ``default_nonce_length()`` to obtain the
+    underlying cipher's preferred IV length.
+
+    Stream ciphers without IVs, such as RC4 and the SHAKE stream ciphers,
+    produce one continuous stream per key. For these ciphers ``reset()``
+    has no effect. The next operation continues at the current position.
 
   .. cpp:function:: void start_msg(const uint8_t* nonce, size_t nonce_len)
 
@@ -163,9 +171,29 @@ Available Unauthenticated Cipher Modes
    As noted above these modes are insecure if used without an authentication code.
    Prefer using an AEAD.
 
-.. note::
-   CTR and OFB modes are also implemented, but these are treated as
-   :cpp:class:`StreamCipher`\s instead.
+Set the key before calling ``start``, ``update``, ``process``, or ``finish``.
+Calling ``set_key`` again discards any message in progress. For independent
+messages, call ``start`` with an explicit IV or tweak for each message.
+
+For CBC with ciphertext stealing (CTS) and XTS, a successful ``finish()``
+discards the IV or tweak and retains the key. Calling ``update``, ``process``
+or ``finish`` again before ``start`` throws ``Invalid_State``. This applies
+even when the message ends on a block boundary.
+
+Some protocols carry state across message boundaries. In the ``base``
+provider, the meaning of ``start()`` without an IV depends on the mode.
+
+* CBC retains the last ciphertext block as the next IV. Immediately after
+  ``set_key`` or ``reset``, an empty ``start()`` selects an all-zero IV.
+  CBC-CTS always requires a full-block IV.
+* CFB requires a full-block IV after ``set_key`` or ``reset``. Subsequent
+  calls to ``start()`` continue at the current position, even partway
+  through a feedback segment.
+* XTS appends zeros to short tweaks to fill a block. An empty ``start()``
+  therefore selects an all-zero tweak.
+* Stream ciphers (including CTR and OFB) continue at the current stream
+  position across ``finish()`` and an empty ``start()``. After ``reset()``,
+  ciphers that support IVs require a non-empty IV.
 
 CBC
 ~~~~~~~~~~~~
@@ -189,6 +217,12 @@ OneAndZeros (ISO/IEC 7816-4)
   The first padding byte is set to 0x80, the remaining padding bytes are set to 0x00.
 ESP (RFC 4303)
   The first padding byte is set to 0x01, the next ones to 0x02, 0x03, ... (monotonically increasing sequence).
+
+If CBC decryption detects invalid padding, ``finish`` resets the message
+state and throws ``Decoding_Error``. The key is retained, but the last
+ciphertext block is discarded. Discard any plaintext returned by earlier
+calls to ``update`` and call ``start`` with the next message's IV before
+resuming decryption.
 
 Ciphertext stealing (CTS) is also implemented. This scheme allows the
 ciphertext to have the same length as the plaintext, however using CTS
@@ -258,9 +292,22 @@ header). It is a subclass of :cpp:class:`Cipher_Mode`.
 
 .. cpp:class:: AEAD_Mode
 
+  If a call is rejected because of an invalid argument, an invalid call
+  sequence, or a message length limit, the object and the caller's buffer
+  are unchanged. You can correct the call and retry it, including after
+  earlier calls to ``update`` have buffered input.
+
+  A failed authentication check ends the message. After
+  ``Invalid_Authentication_Tag``, discard all output from that message.
+  The object is ready for a new message with the same key and associated
+  data, as after ``reset()``.
+
   .. cpp:function:: void set_key(const SymmetricKey& key)
 
-       Set the key
+       Set the key before calling ``start``, ``update``, ``process``, or ``finish``.
+       This also applies to nonce-less SIV, where ``start`` is optional.
+       Calling ``set_key`` again discards any message in progress, including
+       buffered input.
 
   .. cpp:function:: Key_Length_Specification key_spec() const
 
@@ -275,6 +322,10 @@ header). It is a subclass of :cpp:class:`Cipher_Mode`.
        If the associated data does not change, it is not necessary to call this
        function more than once, even across multiple calls to :cpp:func:`start`
        and :cpp:func:`finish`.
+
+       Modes for which ``associated_data_requires_key()`` returns false also
+       accept associated data before keying and retain it across calls to
+       ``set_key``. Other modes discard associated data on each ``set_key``.
 
   .. cpp:function:: void start(const uint8_t nonce[], size_t nonce_len)
 
@@ -317,7 +368,14 @@ header). It is a subclass of :cpp:class:`Cipher_Mode`.
           (aka Integrity_Failure, which was the name for this exception in
           versions before 2.10, a typedef is included for compatibility).
 
-          If this occurs, all plaintext previously output via calls to update
+          Before throwing, ``finish`` zeroes any plaintext it wrote to the
+          ``secure_vector``, including plaintext from input buffered by earlier
+          calls to ``update``. Bytes before *offset* are unchanged. The buffer
+          may still contain ciphertext or tag bytes. The overload taking a
+          ``std::vector<uint8_t>`` works on a copy and leaves the original
+          buffer unchanged on authentication failure.
+
+          All plaintext previously output via calls to ``update`` or ``process``
           must be destroyed and not used in any way that an attacker could
           observe the effects of. This could be anything from echoing the
           plaintext back (perhaps in an error message), or by making an external

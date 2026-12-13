@@ -26,6 +26,9 @@ class GHASH final : public SymmetricAlgorithm {
 
       void start(std::span<const uint8_t> nonce);
 
+      /// Check the GCM message limit before encrypting in place.
+      void check_message_length(size_t additional_bytes) const;
+
       void update(std::span<const uint8_t> in);
 
       /// Monolithic setting of associated data usid in the GCM use-case

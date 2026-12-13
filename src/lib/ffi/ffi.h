@@ -815,12 +815,10 @@ int botan_cipher_get_keyspec(botan_cipher_t cipher, size_t* min_keylen, size_t* 
 BOTAN_FFI_EXPORT(2, 0) int botan_cipher_set_key(botan_cipher_t cipher, const uint8_t* key, size_t key_len);
 
 /**
-* Reset the message specific state for this cipher.
-* Without resetting the keys, this resets the nonce, and any state
-* associated with any message bits that have been processed so far.
-*
-* It is conceptually equivalent to calling botan_cipher_clear followed
-* by botan_cipher_set_key with the original key.
+* Abandon the current message and retain the key.
+* For stream ciphers that support IVs, call botan_cipher_start with a
+* non-empty IV before processing more data under this key. For stream
+* ciphers without IVs, the stream position is unchanged.
 */
 BOTAN_FFI_EXPORT(2, 8) int botan_cipher_reset(botan_cipher_t cipher);
 

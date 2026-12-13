@@ -75,6 +75,8 @@ void CBC_Mode::start_msg(const uint8_t nonce[], size_t nonce_len) {
       throw Invalid_IV_Length(name(), nonce_len);
    }
 
+   assert_key_material_set();
+
    /*
    * A nonce of zero length means carry the last ciphertext value over
    * as the new IV, as unfortunately some protocols require this. If
@@ -189,6 +191,8 @@ void CTS_Encryption::finish_msg(secure_vector<uint8_t>& buffer, size_t offset) {
 
       buffer += last;
    }
+
+   reset();
 }
 
 size_t CBC_Decryption::output_length(size_t input_length) const {
@@ -242,6 +246,8 @@ void CBC_Decryption::finish_msg(secure_vector<uint8_t>& buffer, size_t offset) {
    buffer.resize(buffer.size() - pad_bytes);  // remove padding
    if(pad_bytes == 0 && padding().name() != "NoPadding") {
       clear_mem(std::span{buffer}.subspan(offset));
+      // Don't carry the last ciphertext block of a failed message into the next one.
+      reset();
       throw Decoding_Error("Invalid CBC padding");
    }
 }
@@ -301,6 +307,8 @@ void CTS_Decryption::finish_msg(secure_vector<uint8_t>& buffer, size_t offset) {
 
       buffer += last;
    }
+
+   reset();
 }
 
 }  // namespace Botan

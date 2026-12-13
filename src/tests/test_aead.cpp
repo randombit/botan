@@ -44,14 +44,14 @@ class AEAD_Tests final : public Text_Based_Test {
 
          auto get_garbage = [&] { return rng.random_vec(enc->update_granularity()); };
 
-         if(!is_siv) {
-            result.test_throws<Botan::Invalid_State>("Unkeyed object throws for encrypt", [&]() {
-               auto garbage = get_garbage();
-               enc->update(garbage);
-            });
-         }
+         result.test_throws<Botan::Invalid_State>("Unkeyed encryptor rejects start", [&]() { enc->start(nonce); });
 
-         result.test_throws<Botan::Invalid_State>("Unkeyed object throws for encrypt", [&]() {
+         result.test_throws<Botan::Invalid_State>("Unkeyed encryptor rejects update", [&]() {
+            auto garbage = get_garbage();
+            enc->update(garbage);
+         });
+
+         result.test_throws<Botan::Invalid_State>("Unkeyed encryptor rejects finish", [&]() {
             auto garbage = get_garbage();
             enc->finish(garbage);
          });
@@ -328,14 +328,14 @@ class AEAD_Tests final : public Text_Based_Test {
          auto get_garbage = [&] { return rng.random_vec(dec->update_granularity()); };
          auto get_ultimate_garbage = [&] { return rng.random_vec(dec->minimum_final_size()); };
 
-         if(!is_siv) {
-            result.test_throws<Botan::Invalid_State>("Unkeyed object throws for decrypt", [&]() {
-               auto garbage = get_garbage();
-               dec->update(garbage);
-            });
-         }
+         result.test_throws<Botan::Invalid_State>("Unkeyed decryptor rejects start", [&]() { dec->start(nonce); });
 
-         result.test_throws<Botan::Invalid_State>("Unkeyed object throws for decrypt", [&]() {
+         result.test_throws<Botan::Invalid_State>("Unkeyed decryptor rejects update", [&]() {
+            auto garbage = get_garbage();
+            dec->update(garbage);
+         });
+
+         result.test_throws<Botan::Invalid_State>("Unkeyed decryptor rejects finish", [&]() {
             auto garbage = get_ultimate_garbage();
             dec->finish(garbage);
          });
@@ -507,6 +507,45 @@ class AEAD_Tests final : public Text_Based_Test {
             check_plaintext_cleared("plaintext zeroed after rejecting modified message", buf, mutated_input.size());
          } catch(std::exception& e) {
             result.test_failure("unexpected error while rejecting modified message", e.what());
+         }
+
+         // The copying overload must never copy unauthenticated output back.
+         auto copied_input = mutated_input;
+         dec->start(nonce);
+         result.test_throws<Botan::Invalid_Authentication_Tag>("reject modified message in std::vector",
+                                                               [&]() { dec->finish(copied_input); });
+         result.test_bin_eq("failed finish leaves std::vector unchanged", copied_input, mutated_input);
+
+         if(dec->requires_entire_message()) {
+            // Even an empty final buffer can receive the entire plaintext.
+            dec->start(nonce);
+            buf.assign(mutated_input.begin(), mutated_input.end());
+            dec->update(buf);
+            result.test_is_true("buffered decryption produced no update output", buf.empty());
+            result.test_throws<Botan::Invalid_Authentication_Tag>("reject fully buffered modified message",
+                                                                  [&]() { dec->finish(buf); });
+            check_plaintext_cleared("fully buffered plaintext zeroed on tag failure", buf, mutated_input.size());
+         }
+
+         if(dec->requires_entire_message() && dec->update_granularity() == 1 && dec->tag_size() > 1 &&
+            input.size() >= dec->tag_size()) {
+            // The bad tag ended the message. A premature finish on the next
+            // message must instead preserve the bytes already buffered. Retry
+            // with the rest of the known ciphertext in the same caller buffer.
+            dec->start(nonce);
+            buf.assign(input.begin(), input.begin() + 1);
+            dec->update(buf);
+            const auto split = input.begin() + (dec->tag_size() - 1);
+            buf.assign(input.begin() + 1, split);
+            const auto truncated = buf;
+            result.test_throws<Botan::Invalid_Argument>("reject incomplete buffered ciphertext",
+                                                        [&] { dec->finish(buf); });
+            result.test_bin_eq("premature finish preserves ciphertext", buf, truncated);
+            buf.insert(buf.end(), split, input.end());
+            dec->update(buf);
+            result.test_is_true("retry buffers all remaining input", buf.empty());
+            dec->finish(buf);
+            result.test_bin_eq("decrypt after bad tag and premature finish", buf, expected);
          }
 
          // test decryption with modified nonce
