@@ -6,6 +6,14 @@
 
 #include "tests.h"
 
+#if defined(BOTAN_HAS_ED25519)
+   #include <botan/ber_dec.h>
+   #include <botan/der_enc.h>
+   #include <botan/hex.h>
+   #include <botan/pk_algs.h>
+   #include <botan/pkcs8.h>
+#endif
+
 #if defined(BOTAN_HAS_PKCS5_PBES2) && defined(BOTAN_HAS_AES) && defined(BOTAN_HAS_ED25519)
    #include <botan/ber_dec.h>
    #include <botan/pk_algs.h>
@@ -214,6 +222,66 @@ class PKCS8_PBES2_MAC_Tests final : public Test {
 };
 
 BOTAN_REGISTER_TEST("pubkey", "pkcs8_pbes2_mac", PKCS8_PBES2_MAC_Tests);
+
+}  // namespace
+
+#endif
+
+#if defined(BOTAN_HAS_ED25519)
+
+namespace {
+
+/*
+* Re-encode a PrivateKeyInfo with extra bytes appended inside its SEQUENCE
+*/
+std::vector<uint8_t> private_key_info_with(const Botan::Private_Key& key, std::string_view extra_hex) {
+   const auto pki = key.private_key_info();
+   const auto seq = Botan::BER_Decoder(pki).get_next_object();
+
+   std::vector<uint8_t> body(seq.bits(), seq.bits() + seq.length());
+   const auto extra = Botan::hex_decode(extra_hex);
+   body.insert(body.end(), extra.begin(), extra.end());
+
+   std::vector<uint8_t> out;
+   Botan::DER_Encoder(out).add_object(Botan::ASN1_Type::Sequence, Botan::ASN1_Class::Constructed, body);
+   return out;
+}
+
+class PKCS8_Trailing_Field_Tests final : public Test {
+   public:
+      std::vector<Test::Result> run() override {
+         Test::Result result("PKCS #8 PrivateKeyInfo trailing fields");
+
+         const auto key = Botan::create_private_key("Ed25519", rng());
+
+         const auto loads = [](std::span<const uint8_t> data) {
+            try {
+               Botan::PKCS8::load_key(data);
+               return true;
+            } catch(std::exception&) {
+               return false;
+            }
+         };
+
+         result.test_is_true("Plain key loads", loads(key->private_key_info()));
+
+         // [0] IMPLICIT Attributes containing one attribute (OID 1.2.3, empty SET)
+         result.test_is_true("Key with attributes loads", loads(private_key_info_with(*key, "A008300606022A033100")));
+         // empty [0] IMPLICIT Attributes
+         result.test_is_true("Key with empty attributes loads", loads(private_key_info_with(*key, "A000")));
+
+         result.test_is_true("Trailing INTEGER rejected", !loads(private_key_info_with(*key, "020100")));
+         result.test_is_true("Trailing OCTET STRING rejected", !loads(private_key_info_with(*key, "0401FF")));
+         result.test_is_true("[1] publicKey in a v0 key rejected", !loads(private_key_info_with(*key, "810100")));
+         result.test_is_true("Truncated trailing element rejected", !loads(private_key_info_with(*key, "307FDEAD")));
+         result.test_is_true("Element after attributes rejected", !loads(private_key_info_with(*key, "A000020100")));
+         result.test_is_true("Repeated attributes rejected", !loads(private_key_info_with(*key, "A000A000")));
+
+         return {result};
+      }
+};
+
+BOTAN_REGISTER_TEST("pubkey", "pkcs8_trailing_fields", PKCS8_Trailing_Field_Tests);
 
 }  // namespace
 

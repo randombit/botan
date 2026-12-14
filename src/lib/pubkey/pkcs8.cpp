@@ -107,7 +107,9 @@ secure_vector<uint8_t> PKCS8_decode(DataSource& source,
          .decode_and_check<size_t>(0, "Unknown PKCS #8 version number")
          .decode(pk_alg_id)
          .decode(key, ASN1_Type::OctetString)
-         .discard_remaining()
+         // attributes [0] IMPLICIT Attributes OPTIONAL (contents not used)
+         .decode_optional_field(
+            0, ASN1_Class::ContextSpecific | ASN1_Class::Constructed, [](BER_Decoder& dec) { dec.get_next_object(); })
          .end_cons()
          .verify_end();
    } catch(std::exception& e) {

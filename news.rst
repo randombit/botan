@@ -230,6 +230,11 @@ Bug Fixes
 * ``TLS::Text_Policy`` lists may now be separated by tabs or runs of
   whitespace, and a trailing space no longer causes an exception. (GH #6174)
 
+* ``PKCS8::load_key`` now rejects a ``PrivateKeyInfo`` with anything other than
+  the optional ``[0]`` attributes after the private key. Previously any trailing
+  bytes inside the ``SEQUENCE``, including malformed ones, were ignored.
+  (GH #6200)
+
 Deprecations and Cleanups
 ----------------------------------------
 
