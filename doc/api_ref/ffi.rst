@@ -1557,6 +1557,94 @@ Public Key Encryption/Decryption
                                   uint8_t out[], size_t* out_len, \
                                   uint8_t ciphertext[], size_t ciphertext_len)
 
+Signature Options
+----------------------------------------
+
+.. versionadded:: 3.15.0
+
+.. cpp:type:: opaque* botan_pk_signature_options_t
+
+   An opaque data type holding options for signature generation and
+   verification, corresponding to ``Botan::PK_Signature_Options``. Every option
+   may be set at most once; setting an option twice or combining mutually
+   exclusive options returns ``BOTAN_FFI_ERROR_INVALID_OBJECT_STATE``. Options
+   not supported by the chosen key algorithm are rejected when creating the
+   sign or verify operation.
+
+.. cpp:function:: int botan_pk_signature_options_init(botan_pk_signature_options_t* opts)
+
+   Create an empty signature options object.
+
+.. cpp:function:: int botan_pk_signature_options_destroy(botan_pk_signature_options_t opts)
+
+   Destroy an object created by :cpp:func:`botan_pk_signature_options_init`.
+
+.. cpp:function:: int botan_pk_signature_options_view_string(botan_pk_signature_options_t opts, \
+                                                             botan_view_ctx ctx, \
+                                                             botan_view_str_fn view)
+
+   View a human-readable representation of the configured options.
+
+.. cpp:function:: int botan_pk_signature_options_set_hash(botan_pk_signature_options_t opts, \
+                                                          const char* hash)
+
+   Specify the hash function to use (e.g. ``"SHA-256"``).
+
+.. cpp:function:: int botan_pk_signature_options_set_padding(botan_pk_signature_options_t opts, \
+                                                             const char* padding)
+
+   Specify the padding scheme to use (e.g. ``"PSS"`` or ``"PKCS1v15"``).
+
+.. cpp:function:: int botan_pk_signature_options_set_prehash(botan_pk_signature_options_t opts, \
+                                                             const char* prehash)
+
+   Request that the library prehash the message. Pass ``NULL`` to select the
+   algorithm-specific default prehash function. Cannot be combined with
+   :cpp:func:`botan_pk_signature_options_set_externally_computed_prehash`.
+
+.. cpp:function:: int botan_pk_signature_options_set_externally_computed_prehash( \
+   botan_pk_signature_options_t opts, const char* hash)
+
+   Specify that the caller provides an already-hashed digest rather than the
+   raw message. Pass ``NULL`` if the hash function is unspecified. Cannot be
+   combined with :cpp:func:`botan_pk_signature_options_set_prehash`.
+
+.. cpp:function:: int botan_pk_signature_options_set_context(botan_pk_signature_options_t opts, \
+                                                             const uint8_t context[], \
+                                                             size_t context_len)
+
+   Specify a binary context string for the signature (for example a FIPS 204
+   ML-DSA context up to 255 bytes or an SM2 user identifier). ``context`` may
+   be ``NULL`` only when ``context_len`` is ``0``.
+
+.. cpp:function:: int botan_pk_signature_options_set_salt_size(botan_pk_signature_options_t opts, \
+                                                               size_t salt_size)
+
+   Specify the salt length in bytes (for example for RSA-PSS).
+
+.. cpp:function:: int botan_pk_signature_options_set_deterministic(botan_pk_signature_options_t opts, \
+                                                                   int deterministic)
+
+   Request deterministic signature generation when ``deterministic`` is
+   non-zero. Ignored for signature verification.
+
+.. cpp:function:: int botan_pk_signature_options_set_der_encoded(botan_pk_signature_options_t opts, \
+                                                                 int der_encoded)
+
+   Request producing or expecting a DER encoded signature (e.g. for ECDSA) when
+   ``der_encoded`` is non-zero.
+
+.. cpp:function:: int botan_pk_signature_options_set_explicit_trailer(botan_pk_signature_options_t opts, \
+                                                                      int explicit_trailer)
+
+   Request producing or expecting an explicit trailer field (e.g. for ISO-9796)
+   when ``explicit_trailer`` is non-zero.
+
+.. cpp:function:: int botan_pk_signature_options_set_provider(botan_pk_signature_options_t opts, \
+                                                              const char* provider)
+
+   Specify the provider implementation to use.
+
 Signature Generation
 ----------------------------------------
 
@@ -1575,9 +1663,25 @@ Signature Generation
    Generally speaking only RSA has special padding modes; for other algorithms
    like ECDSA one just names the hash.
 
+.. cpp:function:: int botan_pk_op_sign_create_with_options(botan_pk_op_sign_t* op, \
+                                                           botan_privkey_t key, \
+                                                           botan_rng_t rng, \
+                                                           botan_pk_signature_options_t opts)
+
+   .. versionadded:: 3.15.0
+
+   Create a signature operator for the provided key using a
+   :cpp:type:`botan_pk_signature_options_t` object. ``rng`` must be a valid RNG
+   handle and is used for operation setup and internal blinding; the operation
+   retains shared ownership of ``rng`` so the caller may destroy its handle
+   after this call (see :cpp:func:`botan_is_shared`). ``opts`` may be ``NULL``
+   to use default options; it is not consumed and may be reused across multiple
+   operations.
+
 .. cpp:function:: int botan_pk_op_sign_destroy(botan_pk_op_sign_t op)
 
-   Destroy an object created by :cpp:func:`botan_pk_op_sign_create`.
+   Destroy an object created by :cpp:func:`botan_pk_op_sign_create` or
+   :cpp:func:`botan_pk_op_sign_create_with_options`.
 
 .. cpp:function:: int botan_pk_op_sign_output_length(botan_pk_op_sign_t op, size_t* sig_len)
 
@@ -1612,6 +1716,17 @@ Signature Verification
                                         botan_pubkey_t key, \
                                         const char* hash_and_padding, \
                                         uint32_t flags)
+
+.. cpp:function:: int botan_pk_op_verify_create_with_options(botan_pk_op_verify_t* op, \
+                                                             botan_pubkey_t key, \
+                                                             botan_pk_signature_options_t opts)
+
+   .. versionadded:: 3.15.0
+
+   Create a signature verification operator for the provided key using a
+   :cpp:type:`botan_pk_signature_options_t` object. ``opts`` may be ``NULL`` to
+   use default options; it is not consumed and may be reused across multiple
+   operations.
 
 .. cpp:function:: int botan_pk_op_verify_destroy(botan_pk_op_verify_t op)
 
