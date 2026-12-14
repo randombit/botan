@@ -19,7 +19,8 @@ namespace Botan {
 XMSS_Hash::XMSS_Hash(const XMSS_Hash& hash) :
       m_hash(hash.m_hash->new_object()),
       m_msg_hash(hash.m_msg_hash->new_object()),
-      m_zero_padding(hash.m_zero_padding) {}
+      m_zero_padding(hash.m_zero_padding),
+      m_single_threaded(hash.m_single_threaded) {}
 
 XMSS_Hash::XMSS_Hash(const XMSS_Parameters& params) : XMSS_Hash(params.hash_function_name(), params.hash_id_size()) {}
 

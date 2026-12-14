@@ -45,9 +45,9 @@ class XMSS_Tree_Builder final {
       /**
       * The tree of height @p height at @p adrs
       *
-      * The result refers to @p hash and to the seeds this object refers to.
+      * The result refers to the seeds this object refers to.
       */
-      Merkle_Tree_Builder merkle_tree(size_t height, const XMSS_Address& adrs, XMSS_Hash& hash) const;
+      Merkle_Tree_Builder merkle_tree(size_t height, const XMSS_Address& adrs, const XMSS_Hash& hash) const;
 
       XMSS_WOTS_PrivateKey wots_private_key_for(const XMSS_Address& adrs, XMSS_Hash& hash) const;
 
