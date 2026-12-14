@@ -127,6 +127,11 @@ BOTAN_DIAGNOSTIC_IGNORE_INHERITED_VIA_DOMINANCE
  * HSS_Identifier, are also accepted. Raw key bytes, which carry no OID, are
  * taken to be in the legacy format if nothing follows HSS_Identifier.
  *
+ * Since the legacy format does not include T[1], loading such a key requires
+ * computing the top LMS tree. Legacy keys for which HSS_LMS_PrivateKey::tree_hash_count
+ * exceeds 10^10 are rejected; this includes any with a tree of height 25. They can be
+ * converted to the current format using src/scripts/convert_hss_lms_key.py
+ *
  * The HSS/LMS instance to use for creating new keys is defined using an algorithm parameter sting,
  * i.e. to define which hash function (hash), LMS tree height (h)
  * and OTS Winternitz coefficient widths (w) to use. The syntax is the following:
@@ -189,6 +194,18 @@ class BOTAN_PUBLIC_API(3, 5) HSS_LMS_PrivateKey final : public virtual HSS_LMS_P
        * Retrieves the number of remaining signatures for this private key.
        */
       std::optional<uint64_t> remaining_operations() const override;
+
+      /**
+       * The number of hash computations needed to build one LMS tree at every
+       * level of this key, which depends only on its parameters.
+       *
+       * This is the approximate cost of the first signature with a key which does
+       * not have any trees cached, and an upper bound for a strong check_key. An
+       * application accepting private keys from untrusted sources can use it to
+       * reject keys which are too expensive to use. Note that a key in the legacy
+       * format already requires computing the top tree when it is loaded.
+       */
+      uint64_t tree_hash_count() const;
 
       std::unique_ptr<Private_Key> generate_another(RandomNumberGenerator& rng) const override;
 

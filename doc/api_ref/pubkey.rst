@@ -350,6 +350,20 @@ the whole scheme becomes insecure, and signatures can be forged.
     environment carefully designed to maintain consistent state. Prefer
     the stateless SLH-DSA in new designs.
 
+Depending on the parameters and hardware, computing the trees of an HSS-LMS key can
+take anywhere from milliseconds to days. ``HSS_LMS_PrivateKey::tree_hash_count``
+returns the number of hash computations needed to build one tree at each level.
+Applications which accept private keys from untrusted sources should check this
+before using the key, since the first signature generated may have to compute all of
+these trees.
+
+Private keys written by versions before 3.15 do not include the root of the top tree,
+which must then be recomputed each time the key is loaded; for the largest such keys
+which are accepted this can take over an hour. Keys are rejected if they would
+require more than 10\ :sup:`10` hash computations, which includes any key using a
+tree of height 25. Given the matching public key, ``src/scripts/convert_hss_lms_key.py``
+converts such keys to the current format without computing any trees.
+
 SLH-DSA (FIPS 205)
 ~~~~~~~~~~~~~~~~~~
 
