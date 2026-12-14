@@ -589,12 +589,27 @@ def _set_prototypes(dll):
     ffi_api(dll.botan_pk_op_decrypt_output_length, [c_void_p, c_size_t, POINTER(c_size_t)])
     ffi_api(dll.botan_pk_op_decrypt,
             [c_void_p, c_char_p, POINTER(c_size_t), c_char_p, c_size_t])
+    ffi_api(dll.botan_pk_signature_options_init, [c_void_p])
+    ffi_api(dll.botan_pk_signature_options_destroy, [c_void_p])
+    ffi_api(dll.botan_pk_signature_options_view_string, [c_void_p, c_void_p, _VIEW_STR_CALLBACK])
+    ffi_api(dll.botan_pk_signature_options_set_hash, [c_void_p, c_char_p])
+    ffi_api(dll.botan_pk_signature_options_set_padding, [c_void_p, c_char_p])
+    ffi_api(dll.botan_pk_signature_options_set_prehash, [c_void_p, c_char_p])
+    ffi_api(dll.botan_pk_signature_options_set_externally_computed_prehash, [c_void_p, c_char_p])
+    ffi_api(dll.botan_pk_signature_options_set_context, [c_void_p, c_char_p, c_size_t])
+    ffi_api(dll.botan_pk_signature_options_set_salt_size, [c_void_p, c_size_t])
+    ffi_api(dll.botan_pk_signature_options_set_deterministic, [c_void_p, c_int])
+    ffi_api(dll.botan_pk_signature_options_set_der_encoded, [c_void_p, c_int])
+    ffi_api(dll.botan_pk_signature_options_set_explicit_trailer, [c_void_p, c_int])
+    ffi_api(dll.botan_pk_signature_options_set_provider, [c_void_p, c_char_p])
     ffi_api(dll.botan_pk_op_sign_create, [c_void_p, c_void_p, c_char_p, c_uint32])
+    ffi_api(dll.botan_pk_op_sign_create_with_options, [c_void_p, c_void_p, c_void_p, c_void_p])
     ffi_api(dll.botan_pk_op_sign_destroy, [c_void_p])
     ffi_api(dll.botan_pk_op_sign_output_length, [c_void_p, POINTER(c_size_t)])
     ffi_api(dll.botan_pk_op_sign_update, [c_void_p, c_char_p, c_size_t])
     ffi_api(dll.botan_pk_op_sign_finish, [c_void_p, c_void_p, c_char_p, POINTER(c_size_t)])
     ffi_api(dll.botan_pk_op_verify_create, [c_void_p, c_void_p, c_char_p, c_uint32])
+    ffi_api(dll.botan_pk_op_verify_create_with_options, [c_void_p, c_void_p, c_void_p])
     ffi_api(dll.botan_pk_op_verify_destroy, [c_void_p])
     ffi_api(dll.botan_pk_op_verify_update, [c_void_p, c_char_p, c_size_t])
     ffi_api(dll.botan_pk_op_verify_finish, [c_void_p, c_char_p, c_size_t])
@@ -2408,18 +2423,157 @@ class PKDecrypt(_NonCopyable):
         _DLL.botan_pk_op_decrypt(self.__obj, outbuf, byref(outbuf_sz), bits, len(bits))
         return outbuf.raw[0:int(outbuf_sz.value)]
 
+class PKSignatureOptions(_NonCopyable): # pylint: disable=invalid-name
+    """Options controlling public key signature generation and verification."""
+
+    def __init__(self,
+                 *,
+                 hash_fn: str | None = None,
+                 padding: str | None = None,
+                 prehash: bool | str = False,
+                 externally_computed_prehash: bool | str = False,
+                 context: str | bytes | None = None,
+                 salt_size: int | None = None,
+                 deterministic: bool | None = None,
+                 der_encoded: bool | None = None,
+                 explicit_trailer: bool | None = None,
+                 provider: str | None = None):
+        """Create a signature options object, optionally initializing any subset of options."""
+        self.__obj = c_void_p(0)
+        _DLL.botan_pk_signature_options_init(byref(self.__obj))
+
+        if hash_fn is not None:
+            self.set_hash(hash_fn)
+        if padding is not None:
+            self.set_padding(padding)
+        if prehash is True:
+            self.set_prehash(None)
+        elif isinstance(prehash, str):
+            self.set_prehash(prehash)
+        elif prehash is not False:
+            raise TypeError("prehash must be a bool or str")
+        if externally_computed_prehash is True:
+            self.set_externally_computed_prehash(None)
+        elif isinstance(externally_computed_prehash, str):
+            self.set_externally_computed_prehash(externally_computed_prehash)
+        elif externally_computed_prehash is not False:
+            raise TypeError("externally_computed_prehash must be a bool or str")
+        if context is not None:
+            self.set_context(context)
+        if salt_size is not None:
+            self.set_salt_size(salt_size)
+        if deterministic is not None:
+            self.set_deterministic(deterministic)
+        if der_encoded is not None:
+            self.set_der_encoded(der_encoded)
+        if explicit_trailer is not None:
+            self.set_explicit_trailer(explicit_trailer)
+        if provider is not None:
+            self.set_provider(provider)
+
+    def __del__(self):
+        obj = getattr(self, '_PKSignatureOptions__obj', None)
+        self.__obj = c_void_p(0)
+        if obj:
+            _DLL.botan_pk_signature_options_destroy(obj)
+
+    def _handle(self):
+        return self.__obj
+
+    def __str__(self) -> str:
+        """Format the options as a human-readable string."""
+        return _call_fn_viewing_str(
+            lambda vc, vfn: _DLL.botan_pk_signature_options_view_string(self.__obj, vc, vfn))
+
+    def set_hash(self, hash_fn: str) -> PKSignatureOptions:
+        """Specify the hash function name (eg "SHA-256")."""
+        _DLL.botan_pk_signature_options_set_hash(self.__obj, _ctype_str(hash_fn))
+        return self
+
+    def set_padding(self, padding: str) -> PKSignatureOptions:
+        """Specify the padding scheme name (eg "PSS" or "PKCS1v15")."""
+        _DLL.botan_pk_signature_options_set_padding(self.__obj, _ctype_str(padding))
+        return self
+
+    def set_prehash(self, prehash: str | None = None) -> PKSignatureOptions:
+        """Request that the library prehash the message, optionally naming the hash function."""
+        _DLL.botan_pk_signature_options_set_prehash(self.__obj, _ctype_str(prehash))
+        return self
+
+    def set_externally_computed_prehash(self, hash_fn: str | None = None) -> PKSignatureOptions:
+        """Specify that the caller has already hashed the message, optionally naming the hash."""
+        _DLL.botan_pk_signature_options_set_externally_computed_prehash(self.__obj, _ctype_str(hash_fn))
+        return self
+
+    def set_context(self, context: str | bytes) -> PKSignatureOptions:
+        """Specify a context string or byte sequence (eg ML-DSA context or SM2 user ID)."""
+        bits = _ctype_bits(context)
+        _DLL.botan_pk_signature_options_set_context(self.__obj, bits, len(bits))
+        return self
+
+    def set_salt_size(self, salt_size: int) -> PKSignatureOptions:
+        """Specify the salt size in bytes (eg for RSA-PSS)."""
+        _DLL.botan_pk_signature_options_set_salt_size(self.__obj, c_size_t(salt_size))
+        return self
+
+    def set_deterministic(self, deterministic: bool = True) -> PKSignatureOptions:
+        """Request producing a deterministic signature (ignored for verification)."""
+        _DLL.botan_pk_signature_options_set_deterministic(self.__obj, c_int(1 if deterministic else 0))
+        return self
+
+    def set_der_encoded(self, der_encoded: bool = True) -> PKSignatureOptions:
+        """Specify producing or expecting a DER encoded signature."""
+        _DLL.botan_pk_signature_options_set_der_encoded(self.__obj, c_int(1 if der_encoded else 0))
+        return self
+
+    def set_explicit_trailer(self, explicit_trailer: bool = True) -> PKSignatureOptions:
+        """Specify producing or expecting an explicit trailer field."""
+        _DLL.botan_pk_signature_options_set_explicit_trailer(self.__obj, c_int(1 if explicit_trailer else 0))
+        return self
+
+    def set_provider(self, provider: str) -> PKSignatureOptions:
+        """Specify the provider implementation to use."""
+        _DLL.botan_pk_signature_options_set_provider(self.__obj, _ctype_str(provider))
+        return self
+
 class PKSign(_NonCopyable): # pylint: disable=invalid-name
     """Previously ``pk_op_sign``"""
 
-    def __init__(self, key: PrivateKey, padding: str, der: bool = False):
+    def __init__(self, key: PrivateKey | c_void_p, padding: str | None = None, der: bool = False):
         """Create a signature operation using ``key`` and the named padding, eg "PSS(SHA-256)".
         If ``der`` is True then the signature is DER encoded."""
         self.__obj = c_void_p(0)
-        flags = c_uint32(1) if der else c_uint32(0)
-        _DLL.botan_pk_op_sign_create(byref(self.__obj), key._handle(), _ctype_str(padding), flags)
+        if isinstance(key, c_void_p):
+            if not key:
+                raise ValueError("PKSign requires a non-null handle")
+            self.__obj = key
+        else:
+            if padding is None:
+                raise TypeError("PKSign requires a padding string (or use PKSign.with_options)")
+            flags = c_uint32(1) if der else c_uint32(0)
+            _DLL.botan_pk_op_sign_create(byref(self.__obj), key._handle(), _ctype_str(padding), flags)
+
+    @classmethod
+    def with_options(cls,
+                     key: PrivateKey,
+                     options: PKSignatureOptions | None = None,
+                     rng: RandomNumberGenerator | None = None) -> PKSign:
+        """Create a signature operation using ``key`` and a :class:`PKSignatureOptions`
+        instance (or ``None`` for default options). If ``rng`` is ``None``, a system RNG
+        is used for operation setup."""
+        if rng is None:
+            rng = RandomNumberGenerator('system')
+        obj = c_void_p(0)
+        opts_handle = options._handle() if options is not None else c_void_p(0)
+        _DLL.botan_pk_op_sign_create_with_options(
+            byref(obj), key._handle(), rng._handle(), opts_handle)
+        return cls(obj)
 
     def __del__(self):
-        _DLL.botan_pk_op_sign_destroy(self.__obj)
+        obj = getattr(self, '_PKSign__obj', None)
+        self.__obj = c_void_p(0)
+        if obj:
+            _DLL.botan_pk_op_sign_destroy(obj)
 
     def update(self, msg: str | bytes):
         """Add more data to be signed"""
@@ -2437,15 +2591,37 @@ class PKSign(_NonCopyable): # pylint: disable=invalid-name
 class PKVerify(_NonCopyable):
     """Previously ``pk_op_verify``"""
 
-    def __init__(self, key: PublicKey, padding: str, der: bool = False):
+    def __init__(self, key: PublicKey | c_void_p, padding: str | None = None, der: bool = False):
         """Create a verification operation using ``key`` and the named padding, eg "PSS(SHA-256)".
         If ``der`` is True then the signature is expected to be DER encoded."""
         self.__obj = c_void_p(0)
-        flags = c_uint32(1) if der else c_uint32(0)
-        _DLL.botan_pk_op_verify_create(byref(self.__obj), key._handle(), _ctype_str(padding), flags)
+        if isinstance(key, c_void_p):
+            if not key:
+                raise ValueError("PKVerify requires a non-null handle")
+            self.__obj = key
+        else:
+            if padding is None:
+                raise TypeError("PKVerify requires a padding string (or use PKVerify.with_options)")
+            flags = c_uint32(1) if der else c_uint32(0)
+            _DLL.botan_pk_op_verify_create(byref(self.__obj), key._handle(), _ctype_str(padding), flags)
+
+    @classmethod
+    def with_options(cls,
+                     key: PublicKey,
+                     options: PKSignatureOptions | None = None) -> PKVerify:
+        """Create a verification operation using ``key`` and a :class:`PKSignatureOptions`
+        instance (or ``None`` for default options)."""
+        obj = c_void_p(0)
+        opts_handle = options._handle() if options is not None else c_void_p(0)
+        _DLL.botan_pk_op_verify_create_with_options(
+            byref(obj), key._handle(), opts_handle)
+        return cls(obj)
 
     def __del__(self):
-        _DLL.botan_pk_op_verify_destroy(self.__obj)
+        obj = getattr(self, '_PKVerify__obj', None)
+        self.__obj = c_void_p(0)
+        if obj:
+            _DLL.botan_pk_op_verify_destroy(obj)
 
     def update(self, msg: str | bytes):
         """Add more data to be verified"""
