@@ -1878,6 +1878,60 @@ iWtHjIcunpiq6+IiB8IVu7Ncu6uPKoFS/mWzTvjgdNusmgNle9p3OAbE
         self.assertEqual(sk_read.to_raw(), sk_bits)
         self.assertEqual(pk_read.to_raw(), pk_bits)
 
+    def test_hqc(self):
+        rng = botan.RandomNumberGenerator("user")
+
+        # (parameter set, public key length, ciphertext length)
+        for (hqc_mode, pk_len, ct_len) in [("HQCr4-1", 2241, 4433), ("HQCr4-3", 4514, 8978), ("HQCr4-5", 7237, 14421)]:
+            try:
+                sk = botan.PrivateKey.create("HQCr4", hqc_mode, rng)
+            except botan.BotanException as e:
+                # The module hqc is not part of a default build
+                if e.error_code() == -40:
+                    self.skipTest("No HQC support in this build")
+                raise
+            pk = sk.get_public_key()
+
+            self.assertEqual(sk.algo_name(), "HQCr4")
+            self.assertEqual(pk.algo_name(), "HQCr4")
+
+            # The private key is the 32 byte seed
+            sk_bits = sk.to_raw()
+            pk_bits = pk.to_raw()
+            self.assertEqual(len(sk_bits), 32)
+            self.assertEqual(len(pk_bits), pk_len)
+
+            sk_read = botan.PrivateKey.load_hqc(hqc_mode, sk_bits)
+            pk_read = botan.PublicKey.load_hqc(hqc_mode, pk_bits)
+
+            self.assertEqual(sk_read.to_raw(), sk_bits)
+            self.assertEqual(pk_read.to_raw(), pk_bits)
+            self.assertEqual(sk_read.get_public_key().to_raw(), pk_bits)
+
+            # Encapsulate with the loaded public key, decapsulate with both private keys
+            salt = rng.get(16)
+            kem_e = botan.KemEncrypt(pk_read, 'KDF2(SHA-256)')
+            (shared_key, encap_key) = kem_e.create_shared_key(rng, salt, 32)
+            self.assertEqual(len(shared_key), 32)
+            self.assertEqual(len(encap_key), ct_len)
+
+            for priv in [sk, sk_read]:
+                kem_d = botan.KemDecrypt(priv, 'KDF2(SHA-256)')
+                self.assertEqual(kem_d.decrypt_shared_key(salt, 32, encap_key), shared_key)
+
+            # Implicit rejection: a manipulated ciphertext yields a different secret, not an error
+            bad_encap_key = bytes([encap_key[0] ^ 1]) + encap_key[1:]
+            kem_d = botan.KemDecrypt(sk, 'KDF2(SHA-256)')
+            self.assertNotEqual(kem_d.decrypt_shared_key(salt, 32, bad_encap_key), shared_key)
+
+            # Malformed keys are rejected
+            with self.assertRaises(botan.BotanException):
+                botan.PublicKey.load_hqc(hqc_mode, pk_bits[:-1])
+            with self.assertRaises(botan.BotanException):
+                botan.PrivateKey.load_hqc(hqc_mode, sk_bits[:-1])
+            with self.assertRaises(botan.BotanException):
+                botan.PublicKey.load_hqc("HQCr4-2", pk_bits)
+
     def test_classic_mceliece_raw_keys(self):
         cmce_mode = "348864f"
         sk = botan.PrivateKey.create("ClassicMcEliece", cmce_mode, botan.RandomNumberGenerator("user"))

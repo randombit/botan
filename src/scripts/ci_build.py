@@ -13,6 +13,7 @@ import multiprocessing
 import optparse  # pylint: disable=deprecated-module
 import os
 import platform
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -251,6 +252,14 @@ def determine_flags(target, target_os, target_cpu, target_cc, cc_bin, ccache,
 
     if target in ['minimized']:
         flags += ['--minimized-build', '--enable-modules=system_rng,sha2*,aes']
+
+    # HQC is opt-in, as its core is a Rust crate compiled by rustc, and its
+    # build integration is restricted to native GNU/Linux. Cover it in the
+    # analysis targets wherever a Rust compiler is installed.
+    hqc_targets = ['sanitizer', 'valgrind', 'valgrind-full', 'valgrind-ct', 'valgrind-ct-full']
+    hqc_buildable = target_os == 'linux' and not is_cross_target and target_cpu is None
+    if target in hqc_targets and hqc_buildable and shutil.which('rustc') is not None:
+        flags += ['--enable-modules=hqc']
 
     if target in ['no_pcurves']:
         flags += ['--disable-modules=pcurves_impl']
