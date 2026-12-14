@@ -12,6 +12,7 @@
 #include <botan/internal/fmt.h>
 #include <botan/internal/int_utils.h>
 #include <cstdlib>
+#include <span>
 
 namespace Botan {
 
@@ -111,8 +112,8 @@ void Stream_Compression::process(secure_vector<uint8_t>& buf, size_t offset, uin
       m_buffer.resize(32);
    }
 
-   m_stream->next_in(buf.data() + offset, buf.size() - offset);
-   m_stream->next_out(m_buffer.data() + offset, m_buffer.size() - offset);
+   m_stream->next_in(std::span{buf}.subspan(offset));
+   m_stream->next_out(std::span{m_buffer}.subspan(offset));
 
    while(true) {
       const bool stream_end = m_stream->run(flags);
@@ -125,14 +126,14 @@ void Stream_Compression::process(secure_vector<uint8_t>& buf, size_t offset, uin
          const size_t added = add_or_throw<size_t>(m_buffer.size(), 8, "Compression output too large");
          const size_t new_size = add_or_throw(m_buffer.size(), added, "Compression output too large");
          m_buffer.resize(new_size);
-         m_stream->next_out(m_buffer.data() + m_buffer.size() - added, added);
+         m_stream->next_out(std::span{m_buffer}.last(added));
       } else if(m_stream->avail_in() == 0) {
          m_buffer.resize(m_buffer.size() - m_stream->avail_out());
          break;
       }
    }
 
-   copy_mem(m_buffer.data(), buf.data(), offset);
+   copy_mem(std::span{m_buffer}.first(offset), std::span{buf}.first(offset));
    buf.swap(m_buffer);
 }
 
@@ -164,8 +165,9 @@ void Stream_Decompression::process(secure_vector<uint8_t>& buf, size_t offset, u
       m_buffer.resize(buffer_needed);
    }
 
-   m_stream->next_in(buf.data() + offset, buf.size() - offset);
-   m_stream->next_out(m_buffer.data() + offset, m_buffer.size() - offset);
+   const auto input = std::span{buf}.subspan(offset);
+   m_stream->next_in(input);
+   m_stream->next_out(std::span{m_buffer}.subspan(offset));
 
    while(true) {
       const bool stream_end = m_stream->run(flags);
@@ -182,23 +184,23 @@ void Stream_Decompression::process(secure_vector<uint8_t>& buf, size_t offset, u
          // Remove stream1's unused output space so stream2's output
          // is placed immediately after stream1's data with no gap.
          m_buffer.resize(m_buffer.size() - m_stream->avail_out());
-         const size_t read = (buf.size() - offset) - m_stream->avail_in();
+         const auto remaining = input.last(m_stream->avail_in());
          start();
-         m_stream->next_in(buf.data() + offset + read, buf.size() - offset - read);
+         m_stream->next_in(remaining);
       }
 
       if(m_stream->avail_out() == 0) {
          const size_t added = add_or_throw<size_t>(m_buffer.size(), 8, "Compression output too large");
          const size_t new_size = add_or_throw(m_buffer.size(), added, "Compression output too large");
          m_buffer.resize(new_size);
-         m_stream->next_out(m_buffer.data() + m_buffer.size() - added, added);
+         m_stream->next_out(std::span{m_buffer}.last(added));
       } else if(m_stream->avail_in() == 0) {
          m_buffer.resize(m_buffer.size() - m_stream->avail_out());
          break;
       }
    }
 
-   copy_mem(m_buffer.data(), buf.data(), offset);
+   copy_mem(std::span{m_buffer}.first(offset), std::span{buf}.first(offset));
    buf.swap(m_buffer);
 }
 
