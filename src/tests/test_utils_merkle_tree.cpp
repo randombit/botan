@@ -10,6 +10,7 @@
 #if defined(BOTAN_HAS_SHA2_32) && (defined(BOTAN_HAS_HSS_LMS) || defined(BOTAN_HAS_XMSS_RFC8391))
    #include <botan/exceptn.h>
    #include <botan/hash.h>
+   #include <botan/mutex.h>
    #include <botan/internal/fmt.h>
    #include <botan/internal/merkle_tree.h>
    #include <algorithm>
@@ -32,6 +33,11 @@ class Merkle_Tree_Test final : public Test {
                  test_tree(10, 32),
                  test_tree(4, 32),
                  test_tree(0, 1),
+                 test_threads(13, 8),
+                 test_threads(9, 8),
+                 test_threads(4, 8),
+                 test_threads(3, 8),
+                 test_thread_failure(),
                  test_mismatching_data(),
                  test_argument_checks()};
       }
@@ -210,6 +216,74 @@ class Merkle_Tree_Test final : public Test {
                check_auth_path(result, ref, other, from_row, nullptr);
             }
          }
+
+         return result;
+      }
+
+      static Test::Result test_threads(uint32_t h, uint32_t leaf_batch) {
+         Test::Result result(Botan::fmt("Merkle tree of height {} with per thread functions", h));
+
+         const auto ref = reference_tree(h, 1);
+         const uint32_t k = Botan::Merkle_Treetop::subtree_height(h);
+         const uint32_t leaves = uint32_t(1) << h;
+
+         // Not std::atomic, which is not available on some baremetal targets
+         Botan::mutex_type mutex;
+         uint32_t leaves_computed = 0;
+         const auto counting_leaf_fn = [&]() -> Botan::Merkle_Leaf_Fn {
+            return [&, fn = leaf_fn(1)](std::span<uint8_t> out, uint32_t first_leaf, uint32_t count) {
+               {
+                  const Botan::lock_guard_type<Botan::mutex_type> lock(mutex);
+                  leaves_computed += count;
+               }
+               fn(out, first_leaf, count);
+            };
+         };
+
+         const Botan::Merkle_Tree_Builder tree(h, N, leaf_batch, counting_leaf_fn(), node_fn(), [&] {
+            return std::make_pair(counting_leaf_fn(), node_fn());
+         });
+
+         result.test_bin_eq("root", tree.root(), ref[h][0]);
+         result.test_u32_eq("every leaf is computed once", leaves_computed, leaves);
+
+         for(const uint32_t q : {uint32_t(0), leaves / 3, leaves - 1}) {
+            const auto [treetop, subtree] = tree.build(q);
+            for(uint32_t j = k; j <= h; ++j) {
+               for(uint32_t t = 0; t != (uint32_t(1) << (h - j)); ++t) {
+                  if(!std::ranges::equal(treetop.node(j, t), ref[j][t])) {
+                     result.test_failure(Botan::fmt("treetop node ({}, {})", j, t));
+                  }
+               }
+            }
+            check_subtree(result, ref, k, subtree);
+
+            leaves_computed = 0;
+            const auto rebuilt = tree.build_subtree(treetop, q);
+            result.require("subtree is rebuilt", rebuilt.has_value());
+            result.test_u32_eq("only the subtree is computed", leaves_computed, uint32_t(1) << k);
+            check_subtree(result, ref, k, rebuilt.value());
+         }
+
+         return result;
+      }
+
+      static Test::Result test_thread_failure() {
+         Test::Result result("Merkle tree with failing leaf function");
+
+         const uint32_t h = 10;
+         const auto failing_leaf_fn = []() -> Botan::Merkle_Leaf_Fn {
+            return [fn = leaf_fn(1)](std::span<uint8_t> out, uint32_t first_leaf, uint32_t count) {
+               if(first_leaf == 512) {
+                  throw Botan::Invalid_State("leaf failure");
+               }
+               fn(out, first_leaf, count);
+            };
+         };
+         const Botan::Merkle_Tree_Builder tree(
+            h, N, 8, failing_leaf_fn(), node_fn(), [&] { return std::make_pair(failing_leaf_fn(), node_fn()); });
+
+         result.test_throws<Botan::Invalid_State>("failure is reported", [&] { tree.root(); });
 
          return result;
       }

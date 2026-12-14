@@ -13,6 +13,11 @@
 #include <botan/internal/ct_utils.h>
 #include <algorithm>
 
+#if defined(BOTAN_HAS_THREAD_UTILS)
+   #include <botan/internal/thread_pool.h>
+   #include <atomic>
+#endif
+
 namespace Botan {
 
 uint32_t Merkle_Treetop::subtree_height(uint32_t h) {
@@ -90,9 +95,18 @@ std::span<const uint8_t> Merkle_Subtree::node(uint32_t j, uint32_t t) const {
    return std::span(m_nodes).subspan(pos * m_n, m_n);
 }
 
-Merkle_Tree_Builder::Merkle_Tree_Builder(
-   uint32_t h, size_t n, uint32_t leaf_batch, Merkle_Leaf_Fn leaf_fn, Merkle_Node_Fn node_fn) :
-      m_h(h), m_n(n), m_leaf_batch(leaf_batch), m_leaf_fn(std::move(leaf_fn)), m_node_fn(std::move(node_fn)) {
+Merkle_Tree_Builder::Merkle_Tree_Builder(uint32_t h,
+                                         size_t n,
+                                         uint32_t leaf_batch,
+                                         Merkle_Leaf_Fn leaf_fn,
+                                         Merkle_Node_Fn node_fn,
+                                         Merkle_Thread_Fns thread_fns) :
+      m_h(h),
+      m_n(n),
+      m_leaf_batch(leaf_batch),
+      m_leaf_fn(std::move(leaf_fn)),
+      m_node_fn(std::move(node_fn)),
+      m_thread_fns(std::move(thread_fns)) {
    BOTAN_ARG_CHECK(h < 32, "Invalid Merkle tree height");
    BOTAN_ARG_CHECK(n > 0, "Invalid Merkle tree node size");
    BOTAN_ARG_CHECK(leaf_batch > 0 && (leaf_batch & (leaf_batch - 1)) == 0, "Leaf batch must be a power of two");
@@ -101,9 +115,77 @@ Merkle_Tree_Builder::Merkle_Tree_Builder(
 /**
  * Compute every node of the subtree of height @p height whose leftmost leaf is
  * @p first_leaf, calling on_node(j, t, node) for each node
+ *
+ * The calls may come from different threads, though never for the same node
  */
 template <typename F>
-void Merkle_Tree_Builder::walk(uint32_t first_leaf, uint32_t height, F on_node) const {
+void Merkle_Tree_Builder::walk(uint32_t first_leaf, uint32_t height, const F& on_node) const {
+#if defined(BOTAN_HAS_THREAD_UTILS)
+   // Up to this many subtrees, far more than threads so that they all finish
+   // at about the same time
+   constexpr uint32_t max_split = 8;
+
+   const auto batch_height = static_cast<uint32_t>(ctz(m_leaf_batch));
+
+   if(m_thread_fns && height > batch_height) {
+      auto& pool = Thread_Pool::global_instance();
+
+      const uint32_t split = std::min(height - batch_height, max_split);
+      const uint32_t subtree_height = height - split;
+      const uint32_t subtrees = uint32_t(1) << split;
+      const size_t threads = std::min<size_t>(pool.worker_count(), subtrees);
+
+      if(threads > 1) {
+         const size_t n = m_n;
+         std::vector<uint8_t> layer(subtrees * n);
+         std::atomic<uint32_t> next = 0;
+
+         pool.fork_join(threads, [&](size_t /*thread*/) {
+            const auto [leaf_fn, node_fn] = m_thread_fns();
+
+            for(uint32_t i = next.fetch_add(1); i < subtrees; i = next.fetch_add(1)) {
+               walk_subtree(leaf_fn,
+                            node_fn,
+                            first_leaf + (i << subtree_height),
+                            subtree_height,
+                            [&](uint32_t j, uint32_t t, std::span<const uint8_t> node) {
+                               if(j == subtree_height) {
+                                  copy_mem(std::span(layer).subspan(i * n, n), node);
+                               }
+                               on_node(j, t, node);
+                            });
+            }
+         });
+
+         // The tree above the subtrees, one layer at a time
+         std::vector<uint8_t> parents(subtrees / 2 * n);
+         for(uint32_t j = subtree_height + 1; j <= height; ++j) {
+            const uint32_t count = uint32_t(1) << (height - j);
+            const uint32_t first_t = first_leaf >> j;
+            const auto out = std::span(parents).first(count * n);
+            m_node_fn(out, j, first_t, count, std::span<const uint8_t>(layer).first(2 * count * n));
+            for(uint32_t i = 0; i != count; ++i) {
+               on_node(j, first_t + i, std::span<const uint8_t>(out).subspan(i * n, n));
+            }
+            copy_mem(std::span(layer).first(count * n), std::span<const uint8_t>(out));
+         }
+         return;
+      }
+   }
+#endif
+
+   walk_subtree(m_leaf_fn, m_node_fn, first_leaf, height, on_node);
+}
+
+/**
+ * As walk, computing everything in the calling thread with the functions given
+ */
+template <typename F>
+void Merkle_Tree_Builder::walk_subtree(const Merkle_Leaf_Fn& leaf_fn,
+                                       const Merkle_Node_Fn& node_fn,
+                                       uint32_t first_leaf,
+                                       uint32_t height,
+                                       const F& on_node) const {
    BOTAN_ASSERT_NOMSG(height <= m_h);
    BOTAN_ASSERT_NOMSG(first_leaf % (uint32_t(1) << height) == 0 && first_leaf < (uint32_t(1) << m_h));
 
@@ -122,7 +204,7 @@ void Merkle_Tree_Builder::walk(uint32_t first_leaf, uint32_t height, F on_node) 
    const auto right = std::span(pair).last(n);
 
    for(uint32_t b = 0; b != leaf_count; b += leaves_per_batch) {
-      m_leaf_fn(layer, first_leaf + b, leaves_per_batch);
+      leaf_fn(layer, first_leaf + b, leaves_per_batch);
 
       // The subtree above the batch, one layer at a time
       uint32_t t = first_leaf + b;
@@ -136,7 +218,7 @@ void Merkle_Tree_Builder::walk(uint32_t first_leaf, uint32_t height, F on_node) 
          count /= 2;
          t /= 2;
          const auto out = std::span(parents).first(count * n);
-         m_node_fn(out, j + 1, t, count, std::span<const uint8_t>(layer).first(2 * count * n));
+         node_fn(out, j + 1, t, count, std::span<const uint8_t>(layer).first(2 * count * n));
          copy_mem(std::span(layer).first(count * n), std::span<const uint8_t>(out));
       }
 
@@ -151,7 +233,7 @@ void Merkle_Tree_Builder::walk(uint32_t first_leaf, uint32_t height, F on_node) 
          }
          t /= 2;
          copy_mem(std::span(pair).first(n), std::span<const uint8_t>(left));
-         m_node_fn(std::span(layer).first(n), j + 1, t, 1, pair);
+         node_fn(std::span(layer).first(n), j + 1, t, 1, pair);
          copy_mem(right, std::span<const uint8_t>(layer).first(n));
          on_node(j + 1, t, std::span<const uint8_t>(right));
       }

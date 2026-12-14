@@ -269,6 +269,15 @@ std::unique_ptr<Hash_Engine> Hash_Engine::create_or_throw(std::string_view hash_
    }
 }
 
+std::unique_ptr<Hash_Engine> Hash_Engine::create_single_threaded(std::string_view hash_fn,
+                                                                 std::span<const uint8_t> common_prefix) {
+   if(auto engine = make_base_engine(hash_fn, common_prefix, "")) {
+      return engine;
+   } else {
+      throw Lookup_Error("Hash_Engine", hash_fn, "");
+   }
+}
+
 std::vector<std::string> Hash_Engine::possible_providers(std::string_view hash_fn) {
    BOTAN_UNUSED(hash_fn);
    return {"base", "threads", "armv8sha2", "armv8sha2_512", "armv8sha3", "avx2", "avx512", "power_crypto"};

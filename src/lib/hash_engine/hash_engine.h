@@ -111,6 +111,15 @@ class BOTAN_TEST_API Hash_Engine {
                                                          std::string_view provider = "");
 
       /**
+      * Create a new Hash_Engine which never uses the global Thread_Pool, for
+      * callers which split their work over threads themselves
+      *
+      * Throws Lookup_Error if the hash function is not available
+      */
+      static std::unique_ptr<Hash_Engine> create_single_threaded(std::string_view hash_fn,
+                                                                 std::span<const uint8_t> common_prefix = {});
+
+      /**
       * Return a list of possible providers for this hash function
       */
       static std::vector<std::string> possible_providers(std::string_view hash_fn);

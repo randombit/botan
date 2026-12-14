@@ -86,10 +86,9 @@ void lms_gen_leaf(StrongSpan<LMS_Tree_Node> out,
    hash.final(out);
 }
 
-Merkle_Leaf_Fn lms_gen_leaves_func(const LMS_PrivateKey& lms_sk) {
-   // The hash engine is created once here and reused for all leaves
-   return [engine = std::shared_ptr<Hash_Engine>(Hash_Engine::create_or_throw(lms_sk.lmots_params().hash_name())),
-           lms_sk](std::span<uint8_t> out, uint32_t first_idx, uint32_t count) {
+Merkle_Leaf_Fn lms_gen_leaves_func(const LMS_PrivateKey& lms_sk, std::shared_ptr<Hash_Engine> hash_engine) {
+   // The hash engine is reused for all leaves
+   return [engine = std::move(hash_engine), lms_sk](std::span<uint8_t> out, uint32_t first_idx, uint32_t count) {
       const size_t m = lms_sk.lms_params().m();
       const auto& identifier = lms_sk.identifier();
 
@@ -123,39 +122,49 @@ Merkle_Leaf_Fn lms_gen_leaves_func(const LMS_PrivateKey& lms_sk) {
  * Interior node hash: H(I || u32str(r) || u16str(D_INTR) || left || right)
  *
  * The node at height j with index t has node number r = 2^(h-j) + t
+ *
+ * The common prefix of hash_engine must be I
  */
-Merkle_Node_Fn lms_node_func(const LMS_Params& lms_params, const LMS_Identifier& identifier) {
-   return
-      [engine = std::shared_ptr<Hash_Engine>(Hash_Engine::create_or_throw(lms_params.hash_name(), identifier.get())),
-       h = lms_params.h(),
-       m = lms_params.m()](
-         std::span<uint8_t> out, uint32_t j, uint32_t first_t, uint32_t count, std::span<const uint8_t> children) {
-         constexpr size_t prefix_len = sizeof(uint32_t) + sizeof(uint16_t);
-         std::vector<uint8_t> prefixes(count * prefix_len);
-         std::vector<std::span<uint8_t>> outs(count);
-         std::vector<std::span<const uint8_t>> prefix_spans(count);
-         std::vector<std::span<const uint8_t>> child_spans(count);
-         for(size_t i = 0; i != count; ++i) {
-            const uint32_t r = (uint32_t(1) << (h - j)) + first_t + static_cast<uint32_t>(i);
-            const auto prefix_span = std::span(prefixes).subspan(i * prefix_len, prefix_len);
-            BufferStuffer prefix(prefix_span);
-            prefix.append(store_be(r));
-            prefix.append(store_be(D_INTR));
-            prefix_spans[i] = prefix_span;
-            outs[i] = out.subspan(i * m, m);
-            child_spans[i] = children.subspan(2 * i * m, 2 * m);
-         }
-         engine->batch_hash(outs, prefix_spans, child_spans);
-      };
+Merkle_Node_Fn lms_node_func(const LMS_Params& lms_params, std::shared_ptr<Hash_Engine> hash_engine) {
+   return [engine = std::move(hash_engine), h = lms_params.h(), m = lms_params.m()](
+             std::span<uint8_t> out, uint32_t j, uint32_t first_t, uint32_t count, std::span<const uint8_t> children) {
+      constexpr size_t prefix_len = sizeof(uint32_t) + sizeof(uint16_t);
+      std::vector<uint8_t> prefixes(count * prefix_len);
+      std::vector<std::span<uint8_t>> outs(count);
+      std::vector<std::span<const uint8_t>> prefix_spans(count);
+      std::vector<std::span<const uint8_t>> child_spans(count);
+      for(size_t i = 0; i != count; ++i) {
+         const uint32_t r = (uint32_t(1) << (h - j)) + first_t + static_cast<uint32_t>(i);
+         const auto prefix_span = std::span(prefixes).subspan(i * prefix_len, prefix_len);
+         BufferStuffer prefix(prefix_span);
+         prefix.append(store_be(r));
+         prefix.append(store_be(D_INTR));
+         prefix_spans[i] = prefix_span;
+         outs[i] = out.subspan(i * m, m);
+         child_spans[i] = children.subspan(2 * i * m, 2 * m);
+      }
+      engine->batch_hash(outs, prefix_spans, child_spans);
+   };
 }
 
 Merkle_Tree_Builder lms_merkle_tree(const LMS_PrivateKey& sk) {
-   constexpr uint32_t leaf_batch = 32;
-   return Merkle_Tree_Builder(sk.lms_params().h(),
-                              sk.lms_params().m(),
-                              leaf_batch,
-                              lms_gen_leaves_func(sk),
-                              lms_node_func(sk.lms_params(), sk.identifier()));
+   constexpr uint32_t leaf_batch = 16;
+   const auto& hash_name = sk.lms_params().hash_name();
+
+   auto thread_fns = [sk] {
+      const auto& hash = sk.lms_params().hash_name();
+      return std::make_pair(
+         lms_gen_leaves_func(sk, Hash_Engine::create_single_threaded(hash)),
+         lms_node_func(sk.lms_params(), Hash_Engine::create_single_threaded(hash, sk.identifier().get())));
+   };
+
+   return Merkle_Tree_Builder(
+      sk.lms_params().h(),
+      sk.lms_params().m(),
+      leaf_batch,
+      lms_gen_leaves_func(sk, Hash_Engine::create_or_throw(hash_name)),
+      lms_node_func(sk.lms_params(), Hash_Engine::create_or_throw(hash_name, sk.identifier().get())),
+      std::move(thread_fns));
 }
 
 }  // namespace
@@ -163,7 +172,11 @@ Merkle_Tree_Builder lms_merkle_tree(const LMS_PrivateKey& sk) {
 Merkle_Treetop lms_treetop_from_row(const LMS_Params& lms_params,
                                     const LMS_Identifier& identifier,
                                     std::span<const uint8_t> row) {
-   return Merkle_Treetop::from_row(lms_params.h(), lms_params.m(), row, lms_node_func(lms_params, identifier));
+   return Merkle_Treetop::from_row(
+      lms_params.h(),
+      lms_params.m(),
+      row,
+      lms_node_func(lms_params, Hash_Engine::create_or_throw(lms_params.hash_name(), identifier.get())));
 }
 
 std::unique_ptr<HashFunction> LMS_Params::hash() const {
