@@ -27,7 +27,6 @@
    #include <botan/internal/bit_ops.h>
    #include <botan/internal/thread_pool.h>
    #include <atomic>
-   #include <exception>
 #endif
 
 namespace Botan {
@@ -195,7 +194,9 @@ class Threaded_Hash_Engine final : public Hash_Engine {
 
          std::atomic<size_t> next = 0;
 
-         const auto claim_chunks = [&](size_t t) {
+         // The calling thread works through chunks as well, using the
+         // last engine, rather than just waiting on the pool
+         m_pool.fork_join(threads, [&](size_t t) {
             for(;;) {
                const size_t offset = next.fetch_add(chunk);
                if(offset >= count) {
@@ -203,41 +204,7 @@ class Threaded_Hash_Engine final : public Hash_Engine {
                }
                work_fn(t, offset, std::min(chunk, count - offset));
             }
-         };
-
-         // The calling thread works through chunks as well, using the
-         // last engine, rather than just waiting on the pool
-         std::vector<Joining_Future<void>> futures;
-         futures.reserve(threads - 1);
-
-         for(size_t t = 0; t != threads - 1; ++t) {
-            futures.push_back(m_pool.run(claim_chunks, t));
-         }
-
-         // The workers reference this frame, so whatever happens every
-         // one of them must have finished before returning or unwinding
-         std::exception_ptr error;
-
-         try {
-            // Hash the last chunk in the current thread:
-            claim_chunks(threads - 1);
-         } catch(...) {
-            error = std::current_exception();
-         }
-
-         for(auto& f : futures) {
-            try {
-               f.get();
-            } catch(...) {
-               if(!error) {
-                  error = std::current_exception();
-               }
-            }
-         }
-
-         if(error) {
-            std::rethrow_exception(error);
-         }
+         });
       }
 
       std::string m_hash_fn;
