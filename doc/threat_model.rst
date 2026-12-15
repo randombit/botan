@@ -51,6 +51,10 @@ compiled binary on a specific hardware platform.
 Out Of Scope
 -----------------
 
+* Attacks based on Apple's Load Value Predictor or similar uarch features. Any software
+  running on Apple hardware that processes secret information must set DIT using
+  the relevant Apple interfaces.
+
 * Speculative execution attacks such as Spectre are out of scope since countermeasures are
   incredibly costly, and there is currently no way to verify that any such countermeasures,
   once applied, are effective.
