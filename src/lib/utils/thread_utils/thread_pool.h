@@ -7,8 +7,10 @@
 #ifndef BOTAN_THREAD_POOL_H_
 #define BOTAN_THREAD_POOL_H_
 
+#include <botan/assert.h>
 #include <botan/types.h>
 #include <botan/work_executor.h>
+#include <exception>
 #include <functional>
 #include <future>
 #include <memory>
@@ -16,6 +18,7 @@
 #include <optional>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 namespace Botan {
 
@@ -144,6 +147,48 @@ class BOTAN_TEST_API Thread_Pool final {
          // Wrapped only once queued; otherwise unwinding would wait on a task
          // still owned by this frame
          return Joining_Future<return_type>(std::move(future_result));
+      }
+
+      /**
+      * Call work_fn(0), ..., work_fn(threads - 1) concurrently, the last of
+      * them in the calling thread, and wait for all of them to finish
+      *
+      * If any of the calls throws, one of the exceptions is rethrown here.
+      */
+      template <typename F>
+      void fork_join(size_t threads, const F& work_fn) {
+         BOTAN_ASSERT_NOMSG(threads > 0);
+
+         std::vector<Joining_Future<void>> futures;
+         futures.reserve(threads - 1);
+
+         for(size_t t = 0; t != threads - 1; ++t) {
+            futures.push_back(run([&work_fn, t]() { work_fn(t); }));
+         }
+
+         // The workers reference the caller's frame, so whatever happens every
+         // one of them must have finished before returning or unwinding
+         std::exception_ptr error;
+
+         try {
+            work_fn(threads - 1);
+         } catch(...) {
+            error = std::current_exception();
+         }
+
+         for(auto& f : futures) {
+            try {
+               f.get();
+            } catch(...) {
+               if(!error) {
+                  error = std::current_exception();
+               }
+            }
+         }
+
+         if(error) {
+            std::rethrow_exception(error);
+         }
       }
 
    private:

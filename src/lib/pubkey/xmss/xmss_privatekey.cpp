@@ -275,7 +275,7 @@ class XMSS_PrivateKey_Internal final {
          auto prf = rng.random_vec(n);
          auto private_seed = rng.random_vec(n);
 
-         XMSS_Hash hash(params);
+         const XMSS_Hash hash(params);
          const XMSS_Tree_Builder builder(params.wots_parameters(), wots_derivation_method, public_seed, private_seed);
          auto [treetop, subtree] = builder.merkle_tree(params.tree_height(), XMSS_Address(), hash).build(0);
          const auto root_bytes = treetop.root();
@@ -366,7 +366,7 @@ class XMSS_PrivateKey_Internal final {
       }
 
       bool root_matches_seed() const {
-         XMSS_Hash hash(m_xmss_params);
+         const XMSS_Hash hash(m_xmss_params);
          return std::ranges::equal(merkle_tree(hash).root(), m_root);
       }
 
@@ -462,7 +462,7 @@ class XMSS_PrivateKey_Internal final {
          return static_cast<size_t>(idx.value());
       }
 
-      Merkle_Tree_Builder merkle_tree(XMSS_Hash& hash) const {
+      Merkle_Tree_Builder merkle_tree(const XMSS_Hash& hash) const {
          return XMSS_Tree_Builder(m_wots_params, m_wots_derivation_method, m_public_seed, m_private_seed)
             .merkle_tree(m_xmss_params.tree_height(), XMSS_Address(), hash);
       }
@@ -471,7 +471,7 @@ class XMSS_PrivateKey_Internal final {
        * Keep the treetop read from an encoding if it matches the root
        */
       void adopt_encoded_row(std::span<const uint8_t> row) {
-         XMSS_Hash hash(m_xmss_params);
+         const XMSS_Hash hash(m_xmss_params);
          auto treetop = merkle_tree(hash).treetop_from_row(row);
          if(std::ranges::equal(treetop.root(), m_root)) {
             m_nodes.treetop = std::make_shared<const Merkle_Treetop>(std::move(treetop));

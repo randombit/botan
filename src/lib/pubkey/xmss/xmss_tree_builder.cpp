@@ -13,6 +13,8 @@
 #include <botan/mem_ops.h>
 #include <botan/internal/xmss_common_ops.h>
 #include <botan/internal/xmss_hash.h>
+#include <memory>
+#include <utility>
 
 namespace Botan {
 
@@ -22,37 +24,48 @@ namespace {
 * Number of leaves whose WOTS+ keys and L-trees are computed at once,
 * so that the hash calls of each step are batched across all of them
 */
-constexpr uint32_t LEAF_BATCH = 128;
+constexpr uint32_t LEAF_BATCH = 16;
 
 }  // namespace
 
-Merkle_Tree_Builder XMSS_Tree_Builder::merkle_tree(size_t height, const XMSS_Address& adrs, XMSS_Hash& hash) const {
+Merkle_Tree_Builder XMSS_Tree_Builder::merkle_tree(size_t height,
+                                                   const XMSS_Address& adrs,
+                                                   const XMSS_Hash& hash) const {
    BOTAN_ASSERT_NOMSG(height <= 30);
 
    const size_t n = m_wots_params.element_size();
 
-   auto leaf_fn = [builder = *this, adrs, &hash](std::span<uint8_t> out, uint32_t first_leaf, uint32_t count) {
-      builder.compute_leaves(out, first_leaf, count, adrs, hash);
-   };
-
-   // Algorithm 9: "treeHash", which addresses a node by the height of its
-   // children and its own index
-   auto node_fn =
-      [builder = *this, adrs, &hash, n](
-         std::span<uint8_t> out, uint32_t j, uint32_t first_t, uint32_t count, std::span<const uint8_t> children) {
-         XMSS_Address node_adrs(adrs);
-         node_adrs.set_type(XMSS_Address::Type::Hash_Tree_Address);
-         node_adrs.set_tree_height(j - 1);
-
-         std::vector<XMSS_Address> node_addrs(count, node_adrs);
-         for(uint32_t i = 0; i != count; ++i) {
-            node_addrs[i].set_tree_index(first_t + i);
-         }
-
-         XMSS_Common_Ops::randomize_tree_hashes(out, children, node_addrs, builder.public_seed(), hash, n);
+   const auto tree_fns = [builder = *this, adrs, n](const std::shared_ptr<XMSS_Hash>& h) {
+      Merkle_Leaf_Fn leaf_fn = [builder, adrs, h](std::span<uint8_t> out, uint32_t first_leaf, uint32_t count) {
+         builder.compute_leaves(out, first_leaf, count, adrs, *h);
       };
 
-   return Merkle_Tree_Builder(static_cast<uint32_t>(height), n, LEAF_BATCH, std::move(leaf_fn), std::move(node_fn));
+      // Algorithm 9: "treeHash", which addresses a node by the height of its
+      // children and its own index
+      Merkle_Node_Fn node_fn =
+         [builder, adrs, h, n](
+            std::span<uint8_t> out, uint32_t j, uint32_t first_t, uint32_t count, std::span<const uint8_t> children) {
+            XMSS_Address node_adrs(adrs);
+            node_adrs.set_type(XMSS_Address::Type::Hash_Tree_Address);
+            node_adrs.set_tree_height(j - 1);
+
+            std::vector<XMSS_Address> node_addrs(count, node_adrs);
+            for(uint32_t i = 0; i != count; ++i) {
+               node_addrs[i].set_tree_index(first_t + i);
+            }
+
+            XMSS_Common_Ops::randomize_tree_hashes(out, children, node_addrs, builder.public_seed(), *h, n);
+         };
+
+      return std::make_pair(std::move(leaf_fn), std::move(node_fn));
+   };
+
+   auto [leaf_fn, node_fn] = tree_fns(std::make_shared<XMSS_Hash>(hash));
+
+   auto thread_fns = [tree_fns, hash] { return tree_fns(std::make_shared<XMSS_Hash>(hash.single_threaded_copy())); };
+
+   return Merkle_Tree_Builder(
+      static_cast<uint32_t>(height), n, LEAF_BATCH, std::move(leaf_fn), std::move(node_fn), std::move(thread_fns));
 }
 
 void XMSS_Tree_Builder::compute_leaves(

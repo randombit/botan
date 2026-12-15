@@ -36,6 +36,12 @@ using Merkle_Leaf_Fn = std::function<void(std::span<uint8_t> out, uint32_t first
 using Merkle_Node_Fn = std::function<void(
    std::span<uint8_t> out, uint32_t j, uint32_t first_t, uint32_t count, std::span<const uint8_t> children)>;
 
+/**
+ * Creates leaf and node functions for use by one thread, while other threads
+ * use the ones created for them
+ */
+using Merkle_Thread_Fns = std::function<std::pair<Merkle_Leaf_Fn, Merkle_Node_Fn>()>;
+
 class Merkle_Subtree;
 
 /**
@@ -143,8 +149,16 @@ class BOTAN_TEST_API Merkle_Tree_Builder final {
        *                   once, a power of two
        * @param leaf_fn Computes the leaves
        * @param node_fn Computes the interior nodes
+       * @param thread_fns If set, trees of more than one batch are split into
+       *                   subtrees computed by the threads of the global
+       *                   Thread_Pool, each using its own functions
        */
-      Merkle_Tree_Builder(uint32_t h, size_t n, uint32_t leaf_batch, Merkle_Leaf_Fn leaf_fn, Merkle_Node_Fn node_fn);
+      Merkle_Tree_Builder(uint32_t h,
+                          size_t n,
+                          uint32_t leaf_batch,
+                          Merkle_Leaf_Fn leaf_fn,
+                          Merkle_Node_Fn node_fn,
+                          Merkle_Thread_Fns thread_fns = {});
 
       /**
        * Compute the root of the tree
@@ -178,13 +192,21 @@ class BOTAN_TEST_API Merkle_Tree_Builder final {
 
    private:
       template <typename F>
-      void walk(uint32_t first_leaf, uint32_t height, F on_node) const;
+      void walk(uint32_t first_leaf, uint32_t height, const F& on_node) const;
+
+      template <typename F>
+      void walk_subtree(const Merkle_Leaf_Fn& leaf_fn,
+                        const Merkle_Node_Fn& node_fn,
+                        uint32_t first_leaf,
+                        uint32_t height,
+                        const F& on_node) const;
 
       uint32_t m_h;
       size_t m_n;
       uint32_t m_leaf_batch;
       Merkle_Leaf_Fn m_leaf_fn;
       Merkle_Node_Fn m_node_fn;
+      Merkle_Thread_Fns m_thread_fns;
 };
 
 }  // namespace Botan

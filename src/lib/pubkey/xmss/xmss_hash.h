@@ -36,6 +36,16 @@ class XMSS_Hash final {
 
       std::string hash_function() const { return m_hash->name(); }
 
+      /**
+       * @return a copy which never uses the global Thread_Pool, for callers
+       * which split their work over threads themselves
+       **/
+      XMSS_Hash single_threaded_copy() const {
+         XMSS_Hash copy(*this);
+         copy.m_single_threaded = true;
+         return copy;
+      }
+
    private:
       inline void calculate_hash(const uint8_t hash_id,
                                  secure_vector<uint8_t>& result,
@@ -183,7 +193,7 @@ class XMSS_Hash final {
          if(!m_h_engine) {
             std::vector<uint8_t> prefix(m_zero_padding);
             prefix.push_back(0x01);
-            m_h_engine = Hash_Engine::create_or_throw(m_hash->name(), prefix);
+            m_h_engine = create_engine(prefix);
          }
          m_h_engine->batch_hash(outputs, keys, data);
       }
@@ -197,11 +207,16 @@ class XMSS_Hash final {
       size_t output_length() const { return m_hash->output_length(); }
 
    private:
+      std::unique_ptr<Hash_Engine> create_engine(std::span<const uint8_t> prefix) const {
+         return m_single_threaded ? Hash_Engine::create_single_threaded(m_hash->name(), prefix)
+                                  : Hash_Engine::create_or_throw(m_hash->name(), prefix);
+      }
+
       Hash_Engine& f_engine() {
          if(!m_f_engine) {
             std::vector<uint8_t> prefix(m_zero_padding);
             prefix.push_back(0x00);
-            m_f_engine = Hash_Engine::create_or_throw(m_hash->name(), prefix);
+            m_f_engine = create_engine(prefix);
          }
          return *m_f_engine;
       }
@@ -220,7 +235,7 @@ class XMSS_Hash final {
             prefix.push_back(hash_id);
             prefix.insert(prefix.end(), key.begin(), key.end());
             slot.key.assign(key.begin(), key.end());
-            slot.engine = Hash_Engine::create_or_throw(m_hash->name(), prefix);
+            slot.engine = create_engine(prefix);
          }
          return *slot.engine;
       }
@@ -240,6 +255,8 @@ class XMSS_Hash final {
       /// definition of the `toByte` function in RFC 8391 and truncated hash
       /// parameter sets in NIST SP-800-208.
       std::vector<uint8_t> m_zero_padding;
+
+      bool m_single_threaded = false;
 };
 
 }  // namespace Botan
