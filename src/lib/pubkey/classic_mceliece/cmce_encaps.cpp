@@ -73,13 +73,19 @@ std::optional<CmceErrorVector> Classic_McEliece_Encryptor::fixed_weight_vector_g
    }
 
    for(size_t i = 0; i < params.n() / 8; ++i) {
+      // Accumulate in a local, as on some CPUs the timing of repeatedly loading
+      // and storing e_bytes[i] would depend on its value
+      uint8_t e_byte = 0;
+
       for(size_t j = 0; j < a_values.size(); ++j) {
          // If the current byte is the one that is represented by the current bit index in a_values
          // then set the bit in e_bytes (in-byte position prepared above)
          const auto mask =
             CT::Mask<uint16_t>::is_equal(static_cast<uint16_t>(i), static_cast<uint16_t>(a_values[j] >> 3));
-         e_bytes[i] |= mask.if_set_return(a_value_byte[j]);
+         e_byte |= mask.if_set_return(a_value_byte[j]);
       }
+
+      e_bytes[i] = e_byte;
    }
 
    return CmceErrorVector(secure_bitvector(e_bytes, params.n()));

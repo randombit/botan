@@ -7,7 +7,6 @@
 #include <botan/internal/point_mul.h>
 
 #include <botan/exceptn.h>
-#include <botan/mem_ops.h>
 #include <botan/rng.h>
 #include <botan/internal/barrett.h>
 #include <botan/internal/bit_ops.h>
@@ -174,6 +173,43 @@ EC_Point EC_Point_Base_Point_Precompute::mul(const BigInt& k,
    return R;
 }
 
+namespace {
+
+/*
+* Set e to the projective point table[w], or to all zeros if w is zero
+*
+* The partial results are kept in registers, since on some CPUs the timing of
+* repeatedly loading and storing them would depend on the value, and so on w.
+*/
+void const_time_lookup(secure_vector<word>& e, const secure_vector<word>& table, size_t p_words, size_t w) {
+   const size_t elem_size = 3 * p_words;
+
+   BOTAN_ASSERT_NOMSG(e.size() == elem_size && table.size() % elem_size == 0);
+
+   const size_t elems = table.size() / elem_size;
+
+   for(size_t j = 0; j != p_words; ++j) {
+      word x = 0;
+      word y = 0;
+      word z = 0;
+
+      for(size_t i = 1; i != elems; ++i) {
+         const auto wmask = CT::Mask<word>::is_equal(w, i);
+         const word* pt = &table[i * elem_size + j];
+
+         x |= wmask.if_set_return(pt[0]);
+         y |= wmask.if_set_return(pt[p_words]);
+         z |= wmask.if_set_return(pt[2 * p_words]);
+      }
+
+      e[j] = x;
+      e[p_words + j] = y;
+      e[2 * p_words + j] = z;
+   }
+}
+
+}  // namespace
+
 EC_Point_Var_Point_Precompute::EC_Point_Var_Point_Precompute(const EC_Point& ipoint,
                                                              RandomNumberGenerator& rng,
                                                              std::vector<BigInt>& ws) :
@@ -227,26 +263,16 @@ EC_Point EC_Point_Var_Point_Precompute::mul(const BigInt& k,
    // Choose a small mask m and use k' = k + m*order (Coron's 1st countermeasure)
    const BigInt scalar = k + group_order * blinding_mask(group_order, rng);
 
-   const size_t elem_size = 3 * m_p_words;
-   const size_t window_elems = static_cast<size_t>(1) << WindowBits;
-
    size_t windows = ceil_division(scalar.bits(), WindowBits);
    EC_Point R(m_curve);
-   secure_vector<word> e(elem_size);
+   secure_vector<word> e(3 * m_p_words);
 
    if(windows > 0) {
       windows--;
 
       const uint32_t w = scalar.get_substring(windows * WindowBits, WindowBits);
 
-      clear_mem(e.data(), e.size());
-      for(size_t i = 1; i != window_elems; ++i) {
-         const auto wmask = CT::Mask<word>::is_equal(w, i);
-
-         for(size_t j = 0; j != elem_size; ++j) {
-            e[j] |= wmask.if_set_return(m_T[i * elem_size + j]);
-         }
-      }
+      const_time_lookup(e, m_T, m_p_words, w);
 
       R.add(e.data(), m_p_words, &e[m_p_words], m_p_words, &e[2 * m_p_words], m_p_words, ws);
 
@@ -263,14 +289,7 @@ EC_Point EC_Point_Var_Point_Precompute::mul(const BigInt& k,
 
       const uint32_t w = scalar.get_substring((windows - 1) * WindowBits, WindowBits);
 
-      clear_mem(e.data(), e.size());
-      for(size_t i = 1; i != window_elems; ++i) {
-         const auto wmask = CT::Mask<word>::is_equal(w, i);
-
-         for(size_t j = 0; j != elem_size; ++j) {
-            e[j] |= wmask.if_set_return(m_T[i * elem_size + j]);
-         }
-      }
+      const_time_lookup(e, m_T, m_p_words, w);
 
       R.add(e.data(), m_p_words, &e[m_p_words], m_p_words, &e[2 * m_p_words], m_p_words, ws);
 
