@@ -867,7 +867,29 @@ class Policy_Information final : public ASN1_Object {
       void encode_into(DER_Encoder& codec) const override { codec.start_sequence().encode(m_oid).end_cons(); }
 
       void decode_from(BER_Decoder& codec) override {
-         codec.start_sequence().decode(m_oid).discard_remaining().end_cons();
+         BER_Decoder info = codec.start_sequence();
+         info.decode(m_oid);
+
+         // The qualifiers are not used, but must be well formed
+         if(info.more_items()) {
+            BER_Decoder qualifiers = info.start_sequence();
+            // OpenSSL accepts empty, but the RFC states the size is in 1..MAX
+            if(!qualifiers.more_items()) {
+               throw Decoding_Error("PolicyInformation has empty policyQualifiers");
+            }
+            while(qualifiers.more_items()) {
+               OID qualifier_id;
+               BER_Decoder qualifier = qualifiers.start_sequence();
+               qualifier.decode(qualifier_id);
+               if(!qualifier.get_next_object().is_set()) {
+                  throw Decoding_Error("PolicyQualifierInfo is missing the qualifier");
+               }
+               qualifier.end_cons();
+            }
+            qualifiers.end_cons();
+         }
+
+         info.end_cons();
       }
 
    private:

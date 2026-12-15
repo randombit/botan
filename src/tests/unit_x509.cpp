@@ -325,6 +325,60 @@ Test::Result test_x509_extension_decode_duplicate() {
    return result;
 }
 
+Test::Result test_x509_certificate_policies_decode() {
+   Test::Result result("X509 CertificatePolicies decoding");
+
+   const auto decode = [](std::string_view extn_value_hex) {
+      std::vector<uint8_t> der;
+      Botan::DER_Encoder(der)
+         .start_sequence()
+         .start_sequence()
+         .encode(Botan::Cert_Extension::Certificate_Policies::static_oid())
+         .encode(Botan::hex_decode(extn_value_hex), Botan::ASN1_Type::OctetString)
+         .end_cons()
+         .end_cons();
+
+      Botan::Extensions extns;
+      Botan::BER_Decoder dec(der);
+      extns.decode_from(dec);
+      return extns;
+   };
+
+   const std::vector<std::pair<std::string, std::string>> valid = {
+      {"No qualifiers", "300830060604551D2000"},
+      {"CPS qualifier", "302A30280604551D20003020301E06082B060105050702011612687474703A2F2F6370732E6578616D706C65"},
+      {"User notice, CPS and unknown qualifiers",
+       "304930470604551D2000303F301406082B0601050507020230080C066E6F74696365301E06082B06010505070201161268747470"
+       "3A2F2F6370732E6578616D706C65300706032A03040500"},
+   };
+
+   const std::vector<std::pair<std::string, std::string>> invalid = {
+      {"Trailing data after qualifiers",
+       "302C302A0604551D20003020301E06082B060105050702011612687474703A2F2F6370732E6578616D706C650500"},
+      {"Qualifiers is not a SEQUENCE", "300A30080604551D20000500"},
+      {"Empty qualifiers", "300A30080604551D20003000"},
+      {"Qualifier without a value", "301630140604551D2000300C300A06082B06010505070201"},
+      {"Qualifier with two values", "301C301A0604551D20003012301006082B06010505070201160161160162"},
+      {"Qualifier is not a SEQUENCE", "301430120604551D2000300A06082B06010505070201"},
+   };
+
+   for(const auto& [what, hex] : valid) {
+      const auto extns = decode(hex);
+      const auto* policies = extns.get_extension_object_as<Botan::Cert_Extension::Certificate_Policies>();
+      if(result.test_not_null(what, policies)) {
+         result.test_sz_eq(what, policies->get_policy_oids().size(), 1);
+      }
+   }
+
+   for(const auto& [what, hex] : invalid) {
+      const auto extns = decode(hex);
+      result.test_is_true(what,
+                          extns.get_extension_object_as<Botan::Cert_Extension::Certificate_Policies>() == nullptr);
+   }
+
+   return result;
+}
+
 Test::Result test_x509_dates() {
    Test::Result result("X509 Time");
 
@@ -2735,6 +2789,7 @@ class X509_Cert_Unit_Tests final : public Test {
          results.push_back(test_x509_cert_options_string());
          results.push_back(test_x509_extension());
          results.push_back(test_x509_extension_decode_duplicate());
+         results.push_back(test_x509_certificate_policies_decode());
          results.push_back(test_x509_wrong_context_certificate_extensions());
          results.push_back(test_x509_wrong_context_crl_extensions());
          results.push_back(test_x509_dates());

@@ -165,6 +165,8 @@ void parse_bag_attributes(BER_Decoder& decoder, std::string& friendly_name, std:
       BER_Decoder attr_seq = attrs.start_sequence();
       attr_seq.decode(attr_oid);
 
+      // FriendlyName and LocalKeyId are both defined with SINGLE VALUE TRUE (RFC 2985);
+      // OpenSSL accepts multiple entries for both fields
       BER_Decoder values = attr_seq.start_set();
       if(attr_oid == friendly_name_oid) {
          ASN1_String str;
@@ -172,10 +174,13 @@ void parse_bag_attributes(BER_Decoder& decoder, std::string& friendly_name, std:
          friendly_name = str.value();
       } else if(attr_oid == local_key_id_oid) {
          values.decode(local_key_id, ASN1_Type::OctetString);
+      } else {
+         // Something we don't know about; just eat it
+         while(values.more_items()) {
+            values.get_next_object();
+         }
       }
-      values.discard_remaining();
       values.end_cons();
-      attr_seq.discard_remaining();
       attr_seq.end_cons();
    }
    attrs.end_cons();
@@ -234,7 +239,12 @@ void parse_safe_contents(BER_Decoder& decoder,
             cert_entries.push_back({X509_Certificate(cert_data), {}, {}});
             pushed_cert = true;
          } else {
-            cert_bag.discard_remaining();
+            // Other certificate types are skipped, but certValue must still be present
+            BER_Decoder cert_value = cert_bag.start_context_specific(0);
+            if(!cert_value.get_next_object().is_set()) {
+               throw Decoding_Error("PKCS#12: CertBag certValue is empty");
+            }
+            cert_value.verify_end();
          }
          cert_bag.end_cons();
          bag_value.verify_end();
@@ -266,7 +276,10 @@ void parse_safe_contents(BER_Decoder& decoder,
          bag_value.verify_end();
       } else {
          unknown_bag_types.push_back(bag_type);
-         bag_value.discard_remaining();
+         if(!bag_value.get_next_object().is_set()) {
+            throw Decoding_Error("PKCS#12: SafeBag bagValue is empty");
+         }
+         bag_value.verify_end();
       }
 
       bag_value.end_cons();
