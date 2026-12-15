@@ -839,23 +839,14 @@ constexpr inline CT::Mask<T> all_zeros(const T elem[], size_t len) {
 */
 template <typename T>
 constexpr inline CT::Mask<T> is_equal(const T x[], const T y[], size_t len) {
-   if(std::is_constant_evaluated()) {
-      T difference = 0;
+   // Not volatile, as on some processors memory access time depends on the value
+   T difference = 0;
 
-      for(size_t i = 0; i != len; ++i) {
-         difference = difference | (x[i] ^ y[i]);
-      }
-
-      return CT::Mask<T>::is_zero(difference);
-   } else {
-      volatile T difference = 0;
-
-      for(size_t i = 0; i != len; ++i) {
-         difference = difference | (x[i] ^ y[i]);
-      }
-
-      return CT::Mask<T>::is_zero(difference);
+   for(size_t i = 0; i != len; ++i) {
+      difference |= x[i] ^ y[i];
    }
+
+   return CT::Mask<T>::is_zero(difference);
 }
 
 /**
