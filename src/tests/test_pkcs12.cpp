@@ -1244,6 +1244,32 @@ class PKCS12_Tests final : public Test {
 
 BOTAN_REGISTER_TEST("pkcs12", "pkcs12_format", PKCS12_Tests);
 
+class PKCS12_Bag_Structure_Tests final : public Text_Based_Test {
+   public:
+      PKCS12_Bag_Structure_Tests() : Text_Based_Test("pkcs12/bag_structure.vec", "PFX") {}
+
+      Test::Result run_one_test(const std::string& header, const VarMap& vars) override {
+         Test::Result result("PKCS12 SafeBag structure");
+
+         const auto pfx = vars.get_req_bin("PFX");
+
+         if(header == "Valid") {
+            try {
+               const Botan::PKCS12 parsed(pfx, "");
+               result.test_sz_eq("No certificates", parsed.certificates().size(), 0);
+            } catch(std::exception& e) {
+               result.test_failure("Parsing valid PFX failed", e.what());
+            }
+         } else {
+            result.test_throws<Botan::Decoding_Error>("Rejected", [&] { const Botan::PKCS12 parsed(pfx, ""); });
+         }
+
+         return result;
+      }
+};
+
+BOTAN_REGISTER_TEST("pkcs12", "pkcs12_bag_structure", PKCS12_Bag_Structure_Tests);
+
 }  // namespace
 
 }  // namespace Botan_Tests

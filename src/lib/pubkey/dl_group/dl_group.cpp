@@ -207,15 +207,36 @@ std::shared_ptr<DL_Group_Data> DL_Group::DER_decode_DL_group(const std::span<con
       BigInt p;
       BigInt g;
       BigInt q;
-      inner.decode(p).decode(g).decode(q).discard_remaining();
-      return DL_Group_Data::create(p, q, g, source);
+      std::optional<BigInt> j;
+      inner.decode(p).decode(g).decode(q).decode_optional(j, ASN1_Type::Integer, ASN1_Class::Universal);
+
+      // ValidationParms ::= SEQUENCE { seed BIT STRING, pgenCounter INTEGER }
+      if(inner.more_items()) {
+         ASN1_BitString seed;
+         BigInt pgen_counter;
+         inner.start_sequence().decode_bitstring(seed).decode(pgen_counter).end_cons();
+      }
+
+      inner.verify_end();
+
+      // Bounds the sizes of p and q, which keeps the check of j below cheap
+      auto group = DL_Group_Data::create(p, q, g, source);
+
+      // RFC 3279 2.3.3: "j optionally specifies the value that satisfies the equation p=jq+1"
+      if(j.has_value() && (j->bits() > p.bits() || *j * q + 1 != p)) {
+         throw Decoding_Error("Invalid X9.42 DH parameters: p != jq+1");
+      }
+
+      return group;
    } else if(format == DL_Group_Format::PKCS_3) {
       /*
       This format is p, g followed by optional privateValueLength (recommended exponent size)
       */
       BigInt p;
       BigInt g;
-      inner.decode(p).decode(g).discard_remaining();
+      std::optional<BigInt> private_value_length;
+      inner.decode(p).decode(g).decode_optional(private_value_length, ASN1_Type::Integer, ASN1_Class::Universal);
+      inner.verify_end();
       return DL_Group_Data::create(p, g, source);
    } else {
       throw Invalid_Argument("Unknown DL_Group encoding");

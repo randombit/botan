@@ -47,6 +47,9 @@ ACI = "ACI"
 countr_zero = "countr_zero"
 Tru64 = "Tru64"
 
+validationParms = "validationParms"
+ValidationParms = "ValidationParms"
+
 # ARIA "FO" rounds makes typos upset
 ARIA_FO = "ARIA_FO"
 FO = "FO"

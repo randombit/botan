@@ -6,18 +6,52 @@
 
 #include "tests.h"
 
+#if defined(BOTAN_HAS_ED25519)
+   #include <botan/pk_keys.h>
+   #include <botan/pkcs8.h>
+#endif
+
 #if defined(BOTAN_HAS_PKCS5_PBES2) && defined(BOTAN_HAS_AES) && defined(BOTAN_HAS_ED25519)
    #include <botan/ber_dec.h>
    #include <botan/pk_algs.h>
-   #include <botan/pkcs8.h>
    #include <botan/internal/pbes2.h>
 #endif
 
 namespace Botan_Tests {
 
-#if defined(BOTAN_HAS_PKCS5_PBES2) && defined(BOTAN_HAS_AES) && defined(BOTAN_HAS_ED25519)
-
 namespace {
+
+#if defined(BOTAN_HAS_ED25519)
+
+class PKCS8_Structure_Tests final : public Text_Based_Test {
+   public:
+      PKCS8_Structure_Tests() : Text_Based_Test("pubkey/pkcs8_structure.vec", "Key") {}
+
+      Test::Result run_one_test(const std::string& header, const VarMap& vars) override {
+         Test::Result result("PKCS #8 PrivateKeyInfo structure");
+
+         const auto encoding = vars.get_req_bin("Key");
+
+         if(header == "Valid") {
+            try {
+               const auto key = Botan::PKCS8::load_key(encoding);
+               result.test_str_eq("Algorithm", key->algo_name(), "Ed25519");
+            } catch(std::exception& e) {
+               result.test_failure("Loading valid key failed", e.what());
+            }
+         } else {
+            result.test_throws<Botan::Decoding_Error>("Rejected", [&] { Botan::PKCS8::load_key(encoding); });
+         }
+
+         return result;
+      }
+};
+
+BOTAN_REGISTER_TEST("pubkey", "pkcs8_structure", PKCS8_Structure_Tests);
+
+#endif
+
+#if defined(BOTAN_HAS_PKCS5_PBES2) && defined(BOTAN_HAS_AES) && defined(BOTAN_HAS_ED25519)
 
 constexpr std::string_view PBES2_MAC_Failure = "PBES2: Incorrect password or the ciphertext was modified";
 
@@ -215,8 +249,8 @@ class PKCS8_PBES2_MAC_Tests final : public Test {
 
 BOTAN_REGISTER_TEST("pubkey", "pkcs8_pbes2_mac", PKCS8_PBES2_MAC_Tests);
 
-}  // namespace
-
 #endif
+
+}  // namespace
 
 }  // namespace Botan_Tests

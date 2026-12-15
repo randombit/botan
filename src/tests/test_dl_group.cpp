@@ -113,6 +113,31 @@ class DL_Group_Tests final : public Test {
 
 BOTAN_REGISTER_TEST("pubkey", "dl_group", DL_Group_Tests);
 
+class DL_Group_Encoding_Tests final : public Text_Based_Test {
+   public:
+      DL_Group_Encoding_Tests() : Text_Based_Test("pubkey/dl_group_encoding.vec", "Format,Params") {}
+
+      Test::Result run_one_test(const std::string& header, const VarMap& vars) override {
+         const auto format_name = vars.get_req_str("Format");
+         const auto params = vars.get_req_bin("Params");
+
+         Test::Result result("DL_Group " + format_name + " decoding");
+
+         const auto format =
+            (format_name == "X9.42") ? Botan::DL_Group_Format::ANSI_X9_42 : Botan::DL_Group_Format::PKCS_3;
+
+         if(header == "Valid") {
+            result.test_no_throw("Accepted", [&] { const Botan::DL_Group group(params, format); });
+         } else {
+            result.test_throws<Botan::Decoding_Error>("Rejected", [&] { const Botan::DL_Group group(params, format); });
+         }
+
+         return result;
+      }
+};
+
+BOTAN_REGISTER_TEST("pubkey", "dl_group_encoding", DL_Group_Encoding_Tests);
+
 class DL_Element_Tests final : public Test {
    public:
       std::vector<Test::Result> run() override {

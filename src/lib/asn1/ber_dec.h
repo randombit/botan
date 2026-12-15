@@ -259,6 +259,13 @@ class BOTAN_PUBLIC_API(2, 0) BER_Decoder final {
 
       /**
       * Discard any data that remains unread
+      *
+      * @warning it is usually better, even if you do not need the data that may
+      * follow in the structure, to completely decode it to ensure it matches
+      * the layout you are expecting. Using discard_remaining means even parsing
+      * completely invalid data (random junk, truncated, different structure
+      * than expected, etc) will not be diagnosed.
+      *
       * Returns (*this)
       */
       BER_Decoder& discard_remaining();

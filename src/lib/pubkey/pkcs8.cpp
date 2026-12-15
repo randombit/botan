@@ -44,6 +44,26 @@ secure_vector<uint8_t> PKCS8_extract(DataSource& source, AlgorithmIdentifier& pb
 }
 
 /*
+* Check the structure of the PrivateKeyInfo attributes; their values are not used
+*/
+void decode_attributes(BER_Decoder& dec) {
+   // attributes [0] IMPLICIT SET OF SEQUENCE { type OID, values SET OF ANY }
+   BER_Decoder attributes = dec.start_context_specific(0);
+   while(attributes.more_items()) {
+      OID type;
+      BER_Decoder attribute = attributes.start_sequence();
+      attribute.decode(type);
+      BER_Decoder values = attribute.start_set();
+      while(values.more_items()) {
+         values.get_next_object();
+      }
+      values.end_cons();
+      attribute.end_cons();
+   }
+   attributes.end_cons();
+}
+
+/*
 * PEM decode and/or decrypt a private key
 */
 secure_vector<uint8_t> PKCS8_decode(DataSource& source,
@@ -107,7 +127,7 @@ secure_vector<uint8_t> PKCS8_decode(DataSource& source,
          .decode_and_check<size_t>(0, "Unknown PKCS #8 version number")
          .decode(pk_alg_id)
          .decode(key, ASN1_Type::OctetString)
-         .discard_remaining()
+         .decode_optional_field(0, ASN1_Class::ExplicitContextSpecific, decode_attributes)
          .end_cons()
          .verify_end();
    } catch(std::exception& e) {
