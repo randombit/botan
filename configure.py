@@ -3215,13 +3215,26 @@ def python_platform_identifier():
         return 'cygwin'
     return system_from_python
 
+def split_compiler_binary(cc_bin):
+    if os.path.isfile(cc_bin):
+        return [cc_bin]
+
+    lexer = shlex.shlex(cc_bin, posix=True)
+    lexer.whitespace_split = True
+    lexer.escape = '' # keep Windows backslashes
+    lexer.commenters = ''
+    try:
+        return list(lexer)
+    except ValueError:
+        return cc_bin.split(' ')
+
 def run_compiler(options, ccinfo, default_return, flags=None):
     if flags is None:
         flags = []
 
     cc_bin = options.compiler_binary or ccinfo.binary_name
 
-    cmd = cc_bin.split(' ') + flags
+    cmd = split_compiler_binary(cc_bin) + flags
 
     try:
         logging.debug("Running '%s'", ' '.join(cmd))
