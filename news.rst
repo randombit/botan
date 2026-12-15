@@ -80,18 +80,36 @@ Security and Hardening
   request. This provides protection against VM rollback which does not depend
   on the guest kernel being notified. (GH #6092)
 
+* SLH-DSA now verifies each signature before releasing it, to detect faults
+  during signature generation. This adds about 1% to the cost of signing.
+  (GH #6226)
+
+* The key schedules of ARIA, Camellia, and SEED are now constant time if hardware
+  AES support is available, as is the Twofish key schedule if AVX-512 is
+  available. Previously only encryption and decryption were constant time in
+  these configurations. (GH #6220)
+
+* Fix a side channel in ``inverse_mod``, which if the modulus was odd leaked the
+  low bit of the value being inverted. This function is not used by any
+  algorithm within the library.
+
 Behavior Changes
 ----------------------------------------
 
 * CBC-CTS and XTS now require a new ``start`` after a successful ``finish``.
   Previously both modes accepted more input with chaining state that
   depended on whether the previous message ended on a block boundary.
+  (GH #6225)
 
 * When using a stream cipher through ``Cipher_Mode``, ``reset()`` now requires
   a subsequent ``start`` with a non-empty IV before processing more data under
   the same key. Previously the stream continued at its current position.
   ``default_nonce_length()`` now returns the stream cipher's preferred IV
-  length. For ciphers without IVs, ``reset()`` remains a no-op.
+  length. For ciphers without IVs, ``reset()`` remains a no-op. (GH #6225)
+
+* SIV and CCM now require the key be set before a message is started or
+  processed, the same as other AEADs. Previously input was accepted without a
+  key, and the missing key was only reported by ``finish``. (GH #6225)
 
 * The default TLS policy now prefers the ML-KEM hybrid groups over all classical
   EC groups, with classical groups ordered by size with X25519 and P-256 last. The
@@ -124,6 +142,11 @@ Behavior Changes
 * In the string form of ``X509_Cert_Options``, an empty field now leaves that
   name unset. Previously empty fields were skipped, so for example ``CN//Org``
   set the country to ``Org``. (GH #6174)
+
+* When decoding PKCS #8 private keys, PKCS #12 files, PKCS #3 and X9.42
+  Diffie-Hellman parameters, and the X.509 certificate policies extension, fields
+  which are not otherwise used are now checked to have the expected structure.
+  Previously arbitrary trailing data was accepted. (GH #6233)
 
 * ``random_safe_prime``, and thus the generation of a strong prime ``DL_Group``,
   now always produces a prime p == 7 (mod 8), so the generator of such a group
@@ -181,8 +204,32 @@ Optimizations
   the overhead of batch hashing, which improves signing by a further 5-20%.
   (GH #6167 #6184)
 
+* Further optimize hash based signatures by making better use of batch hashing.
+  SLH-DSA verification improves by 25-115%, SLH-DSA signing and key generation
+  by 4-20%, XMSS by 4-20%, and HSS-LMS by 3-15%. (GH #6204)
+
+* XMSS and HSS-LMS key generation now computes entire subtrees in each thread,
+  rather than splitting up each batch of hashes. On a 4 core processor, HSS-LMS
+  key generation is 2-3x faster and XMSS key generation is 1.3-2x faster.
+  (GH #6228)
+
 * Optimizations improving Ed448 and X448, including ADX/BMI2 optimizations.
   (GH #6161 #6175)
+
+* Avoid store forwarding stalls in elliptic curve arithmetic when compiled with
+  GCC. On x86-64 this improves most curves by 2-12%, and secp521r1 by up to 20%.
+  (GH #6209)
+
+* Add a faster reduction for secp384r1 on 64-bit processors, which improves ECDSA
+  verification, ECDH, and key generation by 15%, and ECDSA signing by 8%.
+  (GH #6212)
+
+* Optimize the SSWU map, improving hash to curve by 50-60% on most curves.
+  (GH #6218)
+
+* Use shorter addition chains for scalar inversion with secp256r1, secp256k1, and
+  secp384r1, and improve table lookups during point multiplication.
+  (GH #6213 #6215 #6217)
 
 * Optimize the basecase multiplication and squaring routines. (GH #6177)
 
@@ -194,6 +241,10 @@ Optimizations
 * ML-KEM key generation retains the sampled matrix, so KEM operations using that
   key immediately (notably, in ephemeral TLS key exchange) do not need to compute
   it again. (GH #6123)
+
+* ML-DSA now uses batch hashing when expanding the matrix and sampling secrets.
+  With AVX-512, key generation and verification using a newly created
+  ``PK_Verifier`` are 2-3x faster, and signing is 10-60% faster. (GH #6195)
 
 * Avoid redundant work in several places, including validation of ``EC_Group``
   parameters, decoding the public keys of the local certificate chain in TLS
@@ -211,7 +262,27 @@ Bug Fixes
 
 * GMAC now rejects ``update`` immediately if called after ``final`` or
   ``verify_mac`` without a new ``start``. Previously it accepted the input
-  and reported the missing nonce only at finalization.
+  and reported the missing nonce only at finalization. (GH #6225)
+
+* AEAD modes now check for invalid arguments, including exceeding the message
+  length limit, before modifying anything, so a rejected call can be corrected
+  and retried. Previously the object, and in some cases the caller's buffer,
+  could be left in an indeterminate state. (GH #6225)
+
+* After CBC decryption fails due to invalid padding, the last ciphertext block is
+  no longer carried over as the IV of the next message. (GH #6225)
+
+* Using SIV with both a nonce and the maximum number of associated data inputs
+  exceeds a limit of the algorithm, but during decryption this was detected only
+  after the ciphertext had been decrypted in place. Now it is rejected by
+  ``start``. (GH #5905 #6118)
+
+* Fix ``EC_Group::register_custom_group`` rejecting curves which use the 239-bit
+  X9.62 prime, such as x962_p239v1. (GH #6219)
+
+* Fix a regression in 3.14.0 where creating a random ``BigInt`` with a bit length
+  very close to the maximum ``size_t`` would crash instead of throwing an
+  exception. (GH #6206)
 
 * Fix ``sqrt_modulo_prime``, which returned -1 for primes where every integer
   less than 257 is a quadratic residue. (GH #6128)
@@ -253,6 +324,13 @@ Deprecations and Cleanups
 * Deprecate generating RSA keys with a public exponent other than 3, 17, or
   65537. (GH #6178)
 
+* Deprecate the header ``kyber.h`` and the types ``KyberMode``,
+  ``Kyber_PublicKey``, and ``Kyber_PrivateKey``. Use ``ML_KEM_Mode``,
+  ``ML_KEM_PublicKey``, and ``ML_KEM_PrivateKey`` from ``ml_kem.h``, which are
+  the same types. (GH #6197)
+
+* Deprecate the ``commoncrypto`` module. (GH #6227)
+
 * ``TLS::Channel::next_retransmission_timeout`` is no longer deprecated.
   (GH #6166)
 
@@ -282,6 +360,13 @@ Build and Infrastructure
   which cannot use inline asm at all must now explicitly request
   ``--ct-value-barrier-type=none`` (or ``volatile``). (GH #6134)
 
+* The ``kyber_common`` module has been merged into ``ml_kem``, which is now
+  required by the Kyber round 3 modules. The ``kyber_avx2`` module has been
+  renamed to ``ml_kem_avx2_ntt``. (GH #6197)
+
+* Support platforms, such as z/OS, which have threads but not the
+  ``thread_local`` keyword, by using the equivalent POSIX functions. (GH #6199)
+
 * Fix various build issues, including missing module dependencies found when
   testing minimized configurations, a workaround for a bug in MSVC 19.52,
   making the sodium compat layer available when SipHash is disabled, and
@@ -296,9 +381,14 @@ Build and Infrastructure
 
 * Fix various bugs in the fuzzers. (GH #6145)
 
+* Fix a bug in the test suite, introduced in 3.13.0, which disabled nearly all of
+  the DTLS handshake tests. (GH #6201)
+
 * CI fixes including working around a false positive in the MSVC ASan build,
-  disabling the thread pool in the sh4 build to avoid a hang on exit, and
-  tolerating the expired root certificate of the OQS test server. (GH #6140)
+  disabling the thread pool in the sh4 build to avoid a hang on exit,
+  tolerating the expired root certificate of the OQS test server, and reducing
+  the x86 macOS builds since Homebrew no longer provides binaries for them.
+  (GH #6140 #6207)
 
 Version 3.14.1, 2026-11-06
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
