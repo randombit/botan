@@ -27,6 +27,34 @@
 
 namespace Botan {
 
+namespace {
+
+class Scalar_Batch_XOF final : public DilithiumBatchXOF {
+   public:
+      Scalar_Batch_XOF(const DilithiumXOF& xof, std::span<const uint8_t> seed) :
+            m_xof(xof), m_seed(seed.begin(), seed.end()) {}
+
+      void output(std::span<std::span<uint8_t>> outputs, std::span<const uint16_t> nonces) const override {
+         BOTAN_ASSERT_NOMSG(outputs.size() == nonces.size());
+         for(size_t i = 0; i < outputs.size(); ++i) {
+            BOTAN_DEBUG_ASSERT(outputs[i].size() == outputs[0].size());
+            m_xof.XOF256(m_seed, nonces[i])->output(outputs[i]);
+         }
+      }
+
+   private:
+      const DilithiumXOF& m_xof;
+      secure_vector<uint8_t> m_seed;
+};
+
+}  // namespace
+
+std::unique_ptr<DilithiumBatchXOF> DilithiumXOF::XOF256_batch_context(std::span<const uint8_t> seed,
+                                                                      size_t output_bytes) const {
+   BOTAN_UNUSED(output_bytes);
+   return std::make_unique<Scalar_Batch_XOF>(*this, seed);
+}
+
 DilithiumMessageHash::DilithiumMessageHash(DilithiumHashedPublicKey tr, std::span<const uint8_t> user_context) :
       m_tr(std::move(tr)),
       m_user_context(user_context.begin(), user_context.end()),

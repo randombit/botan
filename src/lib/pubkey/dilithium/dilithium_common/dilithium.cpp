@@ -218,8 +218,10 @@ class Dilithium_Signature_Operation final : public PK_Ops::Signature {
          const auto rhoprime = sympri.H_maybe_randomized(m_keypair.second->signing_seed(), mu, maybe(rng));
          CT::poison(rhoprime);
 
+         Dilithium_Algos::Mask_Expander y_xof(rhoprime, mode);
+
          for(uint16_t nonce = 0, n = 0; n <= DilithiumConstants::SIGNING_LOOP_BOUND; ++n, nonce += mode.l()) {
-            const auto y = Dilithium_Algos::expand_mask(rhoprime, nonce, mode);
+            const auto y = y_xof.expand_mask(nonce, mode);
 
             auto w_ntt = m_A * ntt(y.clone());
             w_ntt.reduce();

@@ -8,6 +8,8 @@ type -> "Internal"
 </module_info>
 
 <requires>
+hash_engine
+shake
 shake_xof
 </requires>
 

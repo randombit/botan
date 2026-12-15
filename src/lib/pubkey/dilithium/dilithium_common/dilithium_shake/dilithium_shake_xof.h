@@ -32,10 +32,30 @@ class DilithiumShakeXOF final : public DilithiumXOF {
          return createXOF("SHAKE-256", seed, nonce);
       }
 
+      void XOF128_batch(std::span<std::span<uint8_t>> outputs,
+                        std::span<const uint8_t> seed,
+                        std::span<const uint16_t> nonces) const override {
+         xof_batch("SHAKE-128", outputs, seed, nonces);
+      }
+
+      void XOF256_batch(std::span<std::span<uint8_t>> outputs,
+                        std::span<const uint8_t> seed,
+                        std::span<const uint16_t> nonces) const override {
+         xof_batch("SHAKE-256", outputs, seed, nonces);
+      }
+
+      std::unique_ptr<DilithiumBatchXOF> XOF256_batch_context(std::span<const uint8_t> seed,
+                                                              size_t output_bytes) const override;
+
    private:
       static std::unique_ptr<Botan::XOF> createXOF(std::string_view name,
                                                    std::span<const uint8_t> seed,
                                                    uint16_t nonce);
+
+      static void xof_batch(std::string_view name,
+                            std::span<std::span<uint8_t>> outputs,
+                            std::span<const uint8_t> seed,
+                            std::span<const uint16_t> nonces);
 };
 
 }  // namespace Botan

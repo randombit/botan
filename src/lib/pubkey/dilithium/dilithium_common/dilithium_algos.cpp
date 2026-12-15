@@ -575,6 +575,31 @@ void sample_ntt_uniform(StrongSpan<const DilithiumSeedRho> rho,
 }
 
 /**
+ * As above, but sampling from a pre-squeezed XOF output buffer. Returns
+ * false if the buffer did not contain enough accepted candidates.
+ */
+bool sample_ntt_uniform_from_buffer(DilithiumPolyNTT& p, std::span<const uint8_t> buf) {
+   size_t pos = 0;
+
+   for(auto& coeff : p) {
+      while(true) {
+         if(pos + 3 > buf.size()) {
+            return false;
+         }
+         const uint32_t z = make_uint32(0, buf[pos + 2], buf[pos + 1], buf[pos]) & 0x7FFFFF;
+         pos += 3;
+         if(z < DilithiumConstants::Q) {
+            coeff = static_cast<int32_t>(z);
+            break;
+         }
+      }
+   }
+
+   BOTAN_DEBUG_ASSERT(p.ct_validate_value_range(0, DilithiumConstants::Q - 1));
+   return true;
+}
+
+/**
  * NIST FIPS 204, Algorithm 15 (CoeffFromHalfByte)
  *
  * Magic numbers for (b mod 5) are taken from the reference implementation.
@@ -627,6 +652,44 @@ void sample_uniform_eta(DilithiumPoly& p, Botan::XOF& xof) {
    for(auto& coeff : p) {
       coeff = next_coeff();
    }
+}
+
+/**
+ * As above, but sampling from a pre-squeezed XOF output buffer. Returns
+ * false if the buffer did not contain enough accepted candidates.
+ */
+template <DilithiumConstants::DilithiumEta eta>
+bool sample_uniform_eta_from_buffer(DilithiumPoly& p, std::span<const uint8_t> buf) {
+   size_t pos = 0;
+   std::optional<int32_t> stashed_coeff;
+
+   for(auto& coeff : p) {
+      if(auto stashed = std::exchange(stashed_coeff, std::nullopt)) {
+         coeff = *stashed;
+         continue;
+      }
+
+      while(true) {
+         if(pos == buf.size()) {
+            return false;
+         }
+         const auto b = buf[pos++];
+         const auto z0 = coeff_from_halfbyte<eta>(b & 0x0F);
+         const auto z1 = coeff_from_halfbyte<eta>(b >> 4);
+
+         if(z0.has_value()) {
+            stashed_coeff = z1;  // keep candidate z1 for the next coefficient
+            coeff = *z0;
+            break;
+         } else if(z1.has_value()) {
+            // z0 was invalid, z1 is valid, nothing to stash
+            coeff = *z1;
+            break;
+         }
+      }
+   }
+
+   return true;
 }
 
 /**
@@ -697,11 +760,38 @@ DilithiumInternalKeypair expand_keypair(DilithiumSeedRandomness xi, DilithiumCon
  */
 DilithiumPolyMatNTT expand_A(StrongSpan<const DilithiumSeedRho> rho, const DilithiumConstants& mode) {
    DilithiumPolyMatNTT A(mode.k(), mode.l());
+
+   // Pre-squeeze the XOFs of all matrix entries at once, sized so that the
+   // rejection sampling loop practically never needs more (280 candidates
+   // for 256 coefficients, each accepted with probability Q/2^23 ~ 0.999).
+   // Lanes that do run out fall back to the incremental sampling above.
+   constexpr size_t buffered_bytes = 5 * 168;  // 5 SHAKE-128 blocks
+
+   const size_t lanes = static_cast<size_t>(mode.k()) * mode.l();
+   std::vector<uint8_t> buffer(lanes * buffered_bytes);
+   std::vector<uint16_t> nonces;
+   std::vector<std::span<uint8_t>> outputs;
+   nonces.reserve(lanes);
+   outputs.reserve(lanes);
+
    for(uint8_t r = 0; r < mode.k(); ++r) {
       for(uint8_t s = 0; s < mode.l(); ++s) {
-         sample_ntt_uniform(rho, A[r][s], load_le(std::array{s, r}), mode);
+         nonces.push_back(load_le(std::array{s, r}));
+         outputs.push_back(std::span(buffer).subspan(outputs.size() * buffered_bytes, buffered_bytes));
       }
    }
+
+   mode.symmetric_primitives().H_batch(outputs, rho, nonces);
+
+   size_t lane = 0;
+   for(uint8_t r = 0; r < mode.k(); ++r) {
+      for(uint8_t s = 0; s < mode.l(); ++s, ++lane) {
+         if(!sample_ntt_uniform_from_buffer(A[r][s], outputs[lane])) {
+            sample_ntt_uniform(rho, A[r][s], nonces[lane], mode);
+         }
+      }
+   }
+
    return A;
 }
 
@@ -710,31 +800,103 @@ DilithiumPolyMatNTT expand_A(StrongSpan<const DilithiumSeedRho> rho, const Dilit
  */
 std::pair<DilithiumPolyVec, DilithiumPolyVec> expand_s(StrongSpan<const DilithiumSeedRhoPrime> rhoprime,
                                                        const DilithiumConstants& mode) {
+   using Eta = DilithiumConstants::DilithiumEta;
+
    auto result = std::make_pair(DilithiumPolyVec(mode.l()), DilithiumPolyVec(mode.k()));
    auto& [s1, s2] = result;
 
+   // Pre-squeeze the XOFs of all polynomials at once, sized so that the
+   // rejection sampling loop practically never needs more. The 544 half-byte
+   // candidates are accepted with probability 15/16 for eta = 2 and 9/16 for
+   // eta = 4, so 256 coefficients are exceeded by 4 sigma even for eta = 4.
+   // Lanes that do run out fall back to incremental sampling.
+   constexpr size_t buffered_bytes = 2 * 136;  // SHAKE-256 blocks
+
+   const size_t lanes = static_cast<size_t>(mode.l()) + mode.k();
+   secure_vector<uint8_t> buffer(lanes * buffered_bytes);
+   std::vector<uint16_t> nonces(lanes);
+   std::vector<std::span<uint8_t>> outputs(lanes);
+
+   for(size_t i = 0; i < lanes; ++i) {
+      nonces[i] = static_cast<uint16_t>(i);
+      outputs[i] = std::span(buffer).subspan(i * buffered_bytes, buffered_bytes);
+   }
+
+   mode.symmetric_primitives().H_batch(outputs, rhoprime, nonces);
+
    uint16_t nonce = 0;
+   auto sample = [&](DilithiumPoly& p) {
+      const bool sampled = [&] {
+         switch(mode.eta()) {
+            case Eta::_2:
+               return sample_uniform_eta_from_buffer<Eta::_2>(p, outputs[nonce]);
+            case Eta::_4:
+               return sample_uniform_eta_from_buffer<Eta::_4>(p, outputs[nonce]);
+         }
+         BOTAN_ASSERT_UNREACHABLE();
+      }();
+
+      if(sampled) {
+         // Rejection sampling is done. Secret polynomial can be repoisoned.
+         CT::poison(p);
+         BOTAN_DEBUG_ASSERT(p.ct_validate_value_range(-static_cast<int32_t>(mode.eta()), mode.eta()));
+      } else {
+         sample_uniform_eta(rhoprime, p, nonce, mode);
+      }
+
+      ++nonce;
+   };
+
    for(auto& p : s1) {
-      sample_uniform_eta(rhoprime, p, nonce++, mode);
+      sample(p);
    }
 
    for(auto& p : s2) {
-      sample_uniform_eta(rhoprime, p, nonce++, mode);
+      sample(p);
    }
 
    return result;
 }
 
-/**
- * NIST FIPS 204, Algorithm 34 (ExpandMask)
- */
-DilithiumPolyVec expand_mask(StrongSpan<const DilithiumSeedRhoPrime> rhoprime,
-                             uint16_t nonce,
-                             const DilithiumConstants& mode) {
+namespace {
+
+size_t expand_mask_poly_bytes(const DilithiumConstants& mode) {
+   using Gamma1 = DilithiumConstants::DilithiumGamma1;
+
+   // Unlike the expansions of A and s1/s2 this does not use rejection
+   // sampling, so the XOF output length per polynomial is fixed
+   return (mode.gamma1() == Gamma1::ToThe17th) ? (32 * 18) : (32 * 20);
+}
+
+}  // namespace
+
+Mask_Expander::Mask_Expander(StrongSpan<const DilithiumSeedRhoPrime> rhoprime, const DilithiumConstants& mode) :
+      m_xof(mode.symmetric_primitives().H_batch_context(rhoprime, expand_mask_poly_bytes(mode))),
+      m_buffer(mode.l() * expand_mask_poly_bytes(mode)),
+      m_nonces(mode.l()),
+      m_outputs(mode.l()) {
+   const size_t poly_bytes = expand_mask_poly_bytes(mode);
+   for(size_t i = 0; i < m_outputs.size(); ++i) {
+      m_outputs[i] = std::span(m_buffer).subspan(i * poly_bytes, poly_bytes);
+   }
+}
+
+Mask_Expander::~Mask_Expander() = default;
+
+DilithiumPolyVec Mask_Expander::expand_mask(uint16_t nonce, const DilithiumConstants& mode) {
    DilithiumPolyVec s(mode.l());
+   BOTAN_ASSERT_NOMSG(s.size() == m_outputs.size());
+
+   for(size_t i = 0; i < m_nonces.size(); ++i) {
+      m_nonces[i] = static_cast<uint16_t>(nonce + i);
+   }
+
+   m_xof->output(m_outputs, m_nonces);
+
+   size_t lane = 0;
    for(auto& p : s) {
-      auto xof = mode.symmetric_primitives().H(rhoprime, nonce++);
-      poly_unpack_gamma1(p, *xof, mode);
+      BufferSlicer slicer(m_outputs[lane++]);
+      poly_unpack_gamma1(p, slicer, mode);
    }
    return s;
 }

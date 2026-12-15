@@ -14,6 +14,14 @@
 
 #include <botan/internal/dilithium_types.h>
 
+#include <memory>
+
+namespace Botan {
+
+class DilithiumBatchXOF;
+
+}
+
 namespace Botan::Dilithium_Algos {
 
 DilithiumInternalKeypair expand_keypair(DilithiumSeedRandomness xi, DilithiumConstants mode);
@@ -23,9 +31,31 @@ DilithiumPolyMatNTT expand_A(StrongSpan<const DilithiumSeedRho> rho, const Dilit
 std::pair<DilithiumPolyVec, DilithiumPolyVec> expand_s(StrongSpan<const DilithiumSeedRhoPrime> rhoprime,
                                                        const DilithiumConstants& mode);
 
-DilithiumPolyVec expand_mask(StrongSpan<const DilithiumSeedRhoPrime> rhoprime,
-                             uint16_t nonce,
-                             const DilithiumConstants& mode);
+/**
+ * NIST FIPS 204, Algorithm 34 (ExpandMask)
+ *
+ * Bound to @p rhoprime on construction; created once per signing
+ * operation, with the batched XOF and the scratch buffers reused
+ * across the rejection loop's iterations.
+ */
+class Mask_Expander final {
+   public:
+      Mask_Expander(StrongSpan<const DilithiumSeedRhoPrime> rhoprime, const DilithiumConstants& mode);
+      ~Mask_Expander();
+
+      Mask_Expander(const Mask_Expander&) = delete;
+      Mask_Expander& operator=(const Mask_Expander&) = delete;
+      Mask_Expander(Mask_Expander&&) = delete;
+      Mask_Expander& operator=(Mask_Expander&&) = delete;
+
+      DilithiumPolyVec expand_mask(uint16_t nonce, const DilithiumConstants& mode);
+
+   private:
+      std::unique_ptr<DilithiumBatchXOF> m_xof;
+      secure_vector<uint8_t> m_buffer;
+      std::vector<uint16_t> m_nonces;
+      std::vector<std::span<uint8_t>> m_outputs;
+};
 
 DilithiumSerializedCommitment encode_commitment(const DilithiumPolyVec& w1, const DilithiumConstants& mode);
 
