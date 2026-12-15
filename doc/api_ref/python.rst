@@ -149,6 +149,9 @@ Public Key Operations
 .. autoclass:: PKDecrypt
    :members:
 
+.. autoclass:: PKSignatureOptions
+   :members:
+
 .. autoclass:: PKSign
    :members:
 

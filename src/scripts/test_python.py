@@ -1850,6 +1850,94 @@ iWtHjIcunpiq6+IiB8IVu7Ncu6uPKoFS/mWzTvjgdNusmgNle9p3OAbE
         self.assertEqual(sk_read.to_raw(), sk_bits)
         self.assertEqual(pk_read.to_raw(), pk_bits)
 
+    def test_pk_signature_options(self):
+        rng = botan.RandomNumberGenerator("user")
+        msg = b"PKSignatureOptions FFI mapping test"
+
+        # Verify all options map through PKSignatureOptions and format via __str__
+        opts = botan.PKSignatureOptions(
+            hash_fn="SHA-256",
+            padding="PSS",
+            prehash=True,
+            context=b"\x01\x00\x02",
+            salt_size=32,
+            deterministic=True,
+            der_encoded=True,
+            explicit_trailer=True,
+            provider="base",
+        )
+        opts_str = str(opts)
+        for expected in (
+            "Hash='SHA-256'",
+            "Padding='PSS'",
+            "Provider='base'",
+            "Prehash=default",
+            "Context=010002",
+            "SaltLen=32",
+            "DerSignature",
+            "Deterministic",
+            "ExplicitTrailer",
+        ):
+            self.assertIn(expected, opts_str)
+
+        ext_opts = botan.PKSignatureOptions(externally_computed_prehash="SHA-256", context=b"")
+        self.assertIn("ExternalPrehash=SHA-256", str(ext_opts))
+        self.assertIn("Prehash=SHA-256", str(botan.PKSignatureOptions(prehash="SHA-256")))
+        self.assertIn("ExternalPrehash=unspecified", str(botan.PKSignatureOptions(externally_computed_prehash=True)))
+
+        # Duplicate option setting propagates BotanException
+        with self.assertRaises(botan.BotanException):
+            opts.set_hash("SHA-384")
+
+        # End-to-end ML-DSA sign/verify with default (None), binary context, and unsupported option
+        sk = botan.PrivateKey.create("ML-DSA", "ML-DSA-4x4", rng)
+        pk = sk.get_public_key()
+
+        signer = botan.PKSign.with_options(sk, rng=rng)
+        signer.update(msg)
+        default_sig = signer.finish(rng)
+
+        verifier = botan.PKVerify.with_options(pk)
+        verifier.update(msg)
+        self.assertTrue(verifier.check_signature(default_sig))
+
+        ctx_opts = botan.PKSignatureOptions().set_context(b"composite\x00domain\xffseparator")
+        ctx_signer = botan.PKSign.with_options(sk, ctx_opts, rng=rng)
+        ctx_signer.update(msg)
+        ctx_sig = ctx_signer.finish(rng)
+
+        ctx_verifier = botan.PKVerify.with_options(pk, ctx_opts)
+        ctx_verifier.update(msg)
+        self.assertTrue(ctx_verifier.check_signature(ctx_sig))
+
+        verifier_empty = botan.PKVerify.with_options(pk)
+        verifier_empty.update(msg)
+        self.assertFalse(verifier_empty.check_signature(ctx_sig))
+
+        with self.assertRaises(botan.BotanException):
+            botan.PKSign.with_options(sk, botan.PKSignatureOptions(der_encoded=True), rng=rng)
+
+        with self.assertRaises(TypeError):
+            botan.PKSignatureOptions(prehash=123)
+        with self.assertRaises(TypeError):
+            botan.PKSignatureOptions(externally_computed_prehash=123)
+        with self.assertRaises(TypeError):
+            botan.PKSign(sk)
+        with self.assertRaises(TypeError):
+            botan.PKVerify(pk)
+
+        # RSA with default rng=None exercises temporary RNG lifetime safety across GC
+        rsa_sk = botan.PrivateKey.create("RSA", "1024", rng)
+        rsa_pk = rsa_sk.get_public_key()
+        rsa_opts = botan.PKSignatureOptions(padding="PSS", hash_fn="SHA-256")
+        rsa_signer = botan.PKSign.with_options(rsa_sk, rsa_opts)
+        rsa_signer.update(msg)
+        rsa_sig = rsa_signer.finish(rng)
+
+        rsa_verifier = botan.PKVerify.with_options(rsa_pk, rsa_opts)
+        rsa_verifier.update(msg)
+        self.assertTrue(rsa_verifier.check_signature(rsa_sig))
+
     def test_slh_dsa_raw_keys(self):
         slhdsa_mode = "SLH-DSA-SHAKE-128f"
         sk = botan.PrivateKey.create("SLH-DSA", slhdsa_mode, botan.RandomNumberGenerator("user"))
