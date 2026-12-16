@@ -102,7 +102,8 @@ Public Key Cryptography
     - For RSA *params* specifies the bit length of the RSA modulus. It defaults to 3072.
     - For DH *params* specifies the DH parameters. It defaults to modp/ietf/2048.
     - For DSA *params* specifies the DSA parameters. It defaults to dsa/botan/2048.
-    - For EC algorithms *params* specifies the elliptic curve. It defaults to secp256r1.
+    - For EC algorithms *params* specifies the elliptic curve. It defaults to secp384r1,
+      except for ECGDSA (brainpool384r1), GOST-34.10 (gost_512A) and SM2 (sm2p256v1).
 
 ``pkcs8 --pass-in= --pub-out --der-out --pass-out= --cipher= --pbkdf= --pbkdf-ms=300 key``
 

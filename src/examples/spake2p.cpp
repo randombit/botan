@@ -9,7 +9,7 @@ int main() {
 
    // Both peers must agree on the system parameters, the identities, and
    // the context string
-   const auto params = Botan::SPAKE2p::SystemParameters::rfc9383_p256_sha256();
+   const auto params = Botan::SPAKE2p::SystemParameters::rfc9383_p384_sha256();
    const auto prover_id = as_span("client");
    const auto verifier_id = as_span("server");
    const auto context = as_span("botan spake2+ example");

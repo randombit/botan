@@ -20,7 +20,7 @@ class BOTAN_PUBLIC_API(2, 0) X25519_PublicKey : public virtual Public_Key {
    public:
       std::string algo_name() const override { return "X25519"; }
 
-      size_t estimated_strength() const override { return 128; }
+      size_t estimated_strength() const override;
 
       size_t key_length() const override { return 255; }
 

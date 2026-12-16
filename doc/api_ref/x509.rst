@@ -623,6 +623,17 @@ and override just the decisions it wants to change.
      consulted for the key of the end entity certificate. The default
      accepts any key with an estimated strength of at least 110 bits.
 
+  .. cpp:function:: virtual bool certificate_signature_is_acceptable( \
+                       const AlgorithmIdentifier& signature_algorithm, \
+                       const Public_Key& issuer_key) const
+
+     Return true if the signature on a certificate, made by `issuer_key`
+     using `signature_algorithm`, is accepted, otherwise the error case
+     `SIGNATURE_METHOD_TOO_WEAK` results. This is consulted for each
+     certificate in the path except the trust anchor, whose own signature
+     is not checked. It is not consulted for signatures on CRLs or OCSP
+     responses. The default accepts any signature algorithm.
+
   .. cpp:function:: virtual bool require_revocation_information() const
 
      If true, then any path without revocation information (CRL or
@@ -731,6 +742,14 @@ described above. For example
   .. cpp:function:: Path_Validation_Options with_forbidden_key_algorithm(std::string_view algo) const
 
      Reject all keys of the named algorithm.
+
+  .. cpp:function:: Path_Validation_Options with_minimum_ec_key_length(size_t minimum_key_bits) const
+
+     Reject elliptic curve keys (ECDSA, ECGDSA, ECKCDSA, SM2, GOST 34.10,
+     Ed25519 and Ed448) of a CA or OCSP responder which are shorter than
+     `minimum_key_bits`, as returned by ``Public_Key::key_length``. This
+     applies in addition to the minimum key strength, and to any setting
+     made for the algorithm with ``with_accepted_key_algorithm``.
 
   .. cpp:function:: Path_Validation_Options with_trusted_hash(std::string_view hash_name) const
 

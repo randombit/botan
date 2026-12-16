@@ -17,6 +17,7 @@
 #include <botan/internal/ed448_internal.h>
 #include <botan/internal/pk_ops_impl.h>
 #include <botan/internal/pk_options_impl.h>
+#include <botan/internal/workfactor.h>
 
 #include <utility>
 
@@ -45,6 +46,10 @@ class Ed448_PrivateKey_Data final {
 secure_vector<uint8_t> Ed448_PrivateKey::raw_private_key_bits() const {
    const auto& sk = m_private->key();
    return {sk.begin(), sk.end()};
+}
+
+size_t Ed448_PublicKey::estimated_strength() const {
+   return ecp_work_factor(key_length());
 }
 
 AlgorithmIdentifier Ed448_PublicKey::algorithm_identifier() const {

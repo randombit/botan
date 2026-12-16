@@ -14,6 +14,7 @@
 #include <botan/internal/fmt.h>
 #include <botan/internal/pk_ops_impl.h>
 #include <botan/internal/pk_options_impl.h>
+#include <botan/internal/workfactor.h>
 #include <botan/internal/x25519_internal.h>
 #include <array>
 
@@ -99,6 +100,10 @@ void load_x25519_keypair(secure_vector<uint8_t> secret,
 }
 
 }  // namespace
+
+size_t X25519_PublicKey::estimated_strength() const {
+   return ecp_work_factor(key_length());
+}
 
 AlgorithmIdentifier X25519_PublicKey::algorithm_identifier() const {
    return AlgorithmIdentifier(object_identifier(), AlgorithmIdentifier::USE_EMPTY_PARAM);

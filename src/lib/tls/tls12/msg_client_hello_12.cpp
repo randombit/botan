@@ -102,7 +102,7 @@ void Client_Hello_12::add_tls12_supported_groups_extensions(const Policy& policy
    //
    // We don't support hybrid key exchange in TLS 1.2
    auto supported_groups = std::make_unique<Supported_Groups>(
-      groups_usable_in_version(policy.key_exchange_groups(), Protocol_Version::TLS_V12));
+      groups_usable_in_version(acceptable_key_exchange_groups(policy), Protocol_Version::TLS_V12));
 
    if(!supported_groups->ec_groups().empty()) {
       // NOLINTNEXTLINE(*-owning-memory)

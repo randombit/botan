@@ -10,15 +10,15 @@
 #include <string>
 
 int main() {
-   const std::string curve_name = "secp256r1";
-   const auto private_scalar_bytes =
-      Botan::hex_decode_locked("D2AC61C35CAEE918E47B0BD5E61DA9B3A5C2964AB317647DEF6DFC042A06C829");
+   const std::string curve_name = "secp384r1";
+   const auto private_scalar_bytes = Botan::hex_decode_locked(
+      "DE76178C8D92EA5EA97F180E2629EE9EB2E9C2D7359B9BCA54585547D5F312F94486DE97F89F8BD3F9990E51584F4873");
 
    const auto domain = Botan::EC_Group::from_name(curve_name);
 
    // This function will return nullopt if the value is not in the valid range
    // for the group. Note this includes the case where the bytestring is not
-   // exactly of length equal to the group order, here 32 bytes.
+   // exactly of length equal to the group order, here 48 bytes.
    const auto private_scalar = Botan::EC_Scalar::deserialize(domain, private_scalar_bytes);
 
    if(!private_scalar) {

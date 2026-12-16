@@ -33,8 +33,8 @@ Encrypted_Extensions::Encrypted_Extensions(const Client_Hello_13& client_hello,
    //    learned from a successfully completed handshake to change what groups
    //    they use in their "key_share" extension in subsequent connections.
    if(exts.has<Supported_Groups>()) {
-      m_extensions.add(
-         new Supported_Groups(groups_usable_in_version(policy.key_exchange_groups(), Protocol_Version::TLS_V13)));
+      m_extensions.add(new Supported_Groups(
+         groups_usable_in_version(acceptable_key_exchange_groups(policy), Protocol_Version::TLS_V13)));
    }
 
    const auto record_size_limit = policy.record_size_limit();

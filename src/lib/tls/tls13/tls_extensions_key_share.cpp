@@ -223,7 +223,7 @@ class Key_Share_ClientHello {
       }
 
       Key_Share_ClientHello(const Policy& policy, Callbacks& cb, RandomNumberGenerator& rng) {
-         const auto supported = policy.key_exchange_groups();
+         const auto supported = acceptable_key_exchange_groups(policy);
          const auto offers = policy.key_exchange_groups_to_offer();
 
          // RFC 8446 P. 48

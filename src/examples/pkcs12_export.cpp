@@ -12,7 +12,7 @@ int main() {
    Botan::AutoSeeded_RNG rng;
 
    // Generate an ECDSA private key + self-signed certificate to bundle.
-   auto key = std::make_shared<Botan::ECDSA_PrivateKey>(rng, Botan::EC_Group::from_name("secp256r1"));
+   auto key = std::make_shared<Botan::ECDSA_PrivateKey>(rng, Botan::EC_Group::from_name("secp384r1"));
 
    const Botan::X509_Cert_Options cert_opts("example.com");
    const auto cert = Botan::X509::create_self_signed_cert(cert_opts, *key, "SHA-256", rng);

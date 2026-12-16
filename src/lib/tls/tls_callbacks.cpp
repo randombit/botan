@@ -16,14 +16,17 @@
 #include <botan/ecdh.h>
 #include <botan/ocsp.h>
 #include <botan/pk_algs.h>
+#include <botan/pss_params.h>
 #include <botan/tls_algos.h>
 #include <botan/tls_exceptn.h>
 #include <botan/tls_policy.h>
 #include <botan/tls_session.h>
+#include <botan/tls_signature_scheme.h>
 #include <botan/x509path.h>
 #include <botan/internal/fmt.h>
 #include <botan/internal/stl_util.h>
 #include <botan/internal/tls_messages_internal.h>
+#include <algorithm>
 
 #if defined(BOTAN_HAS_X25519)
    #include <botan/x25519.h>
@@ -43,7 +46,6 @@
 
 #if defined(BOTAN_HAS_TLS_13_PQC)
    #include <botan/internal/hybrid_public_key.h>
-   #include <botan/internal/kex_to_kem_adapter.h>
 #endif
 
 namespace Botan {
@@ -100,6 +102,32 @@ bool TLS::Callbacks::tls_should_persist_resumption_information(const Session& se
 namespace {
 
 /*
+* ECDSA schemes are matched by hash only, as the curve of an ECDSA scheme is
+* not constrained in TLS 1.2
+*/
+bool signature_matches_scheme(const AlgorithmIdentifier& signature_algorithm, TLS::Signature_Scheme scheme) {
+   const auto scheme_algorithm = scheme.algorithm_identifier();
+
+   if(scheme_algorithm.oid().empty() || scheme_algorithm.oid() != signature_algorithm.oid()) {
+      return false;
+   }
+
+   if(scheme_algorithm.oid() != OID::from_string("RSA/PSS")) {
+      return true;
+   }
+
+   try {
+      const PSS_Params expected(scheme_algorithm.parameters());
+      const PSS_Params params(signature_algorithm.parameters());
+      return params.hash_algid().oid() == expected.hash_algid().oid() &&
+             params.mgf_hash_algid().oid() == expected.mgf_hash_algid().oid() &&
+             params.salt_length() == expected.salt_length();
+   } catch(const Decoding_Error&) {
+      return false;
+   }
+}
+
+/*
 * The path validation policy which follows from a TLS policy
 */
 class Cert_Chain_Validation_Policy final : public Path_Validation_Policy {
@@ -107,11 +135,19 @@ class Cert_Chain_Validation_Policy final : public Path_Validation_Policy {
       explicit Cert_Chain_Validation_Policy(const TLS::Policy& policy) : m_policy(policy) {}
 
       bool key_is_acceptable(const Public_Key& key) const override {
-         if(key.estimated_strength() < m_policy.minimum_signature_strength()) {
+         const std::string algo_name = key.algo_name();
+
+         if(algo_name != "RSA" && algo_name != "ECDSA" && algo_name != "ML-DSA") {
             return false;
          }
 
-         const std::string algo_name = key.algo_name();
+         if(!m_policy.allowed_signature_method(algo_name)) {
+            return false;
+         }
+
+         if(key.estimated_strength() < m_policy.minimum_signature_strength()) {
+            return false;
+         }
 
          if(algo_name == "RSA") {
             return key.key_length() >= m_policy.minimum_rsa_bits();
@@ -120,6 +156,20 @@ class Cert_Chain_Validation_Policy final : public Path_Validation_Policy {
          } else {
             return true;
          }
+      }
+
+      bool certificate_signature_is_acceptable(const AlgorithmIdentifier& signature_algorithm,
+                                               const Public_Key& /*issuer_key*/) const override {
+         const auto schemes = m_policy.acceptable_certificate_signature_schemes();
+
+         // Restricting acceptable_signature_schemes() alone constrains only the handshake
+         if(!schemes.has_value()) {
+            return true;
+         }
+
+         return std::ranges::any_of(schemes.value(), [&](TLS::Signature_Scheme scheme) {
+            return signature_matches_scheme(signature_algorithm, scheme);
+         });
       }
 
       bool require_revocation_information() const override { return m_policy.require_cert_revocation_info(); }
@@ -359,19 +409,6 @@ KEM_Encapsulation TLS::Callbacks::tls_kem_encapsulate(TLS::Group_Params group,
 
       BOTAN_ASSERT_NONNULL(kem_pub_key);
       policy.check_peer_key_acceptable(*kem_pub_key);
-
-#if defined(BOTAN_HAS_TLS_13_PQC)
-      // The policy's minimum key sizes also apply to each component of a hybrid key
-      if(const auto* hybrid = dynamic_cast<const Hybrid_PublicKey*>(kem_pub_key.get())) {
-         for(const auto& component : hybrid->public_keys()) {
-            if(const auto* adapted = dynamic_cast<const KEX_to_KEM_Adapter_PublicKey*>(component.get())) {
-               policy.check_peer_key_acceptable(adapted->kex_public_key());
-            } else {
-               policy.check_peer_key_acceptable(*component);
-            }
-         }
-      }
-#endif
 
       try {
          return PK_KEM_Encryptor(*kem_pub_key, "Raw").encrypt(rng);

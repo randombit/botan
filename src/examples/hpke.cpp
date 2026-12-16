@@ -16,7 +16,7 @@ int main() {
    Botan::System_RNG rng;
 
    const Botan::HPKE::Suite suite(
-      Botan::HPKE::KEM_Code::DHKEM_X25519, Botan::HPKE::KDF_Code::HKDF_SHA256, Botan::HPKE::AEAD_Code::AES_128_GCM);
+      Botan::HPKE::KEM_Code::DHKEM_P384, Botan::HPKE::KDF_Code::HKDF_SHA384, Botan::HPKE::AEAD_Code::AES_256_GCM);
 
    // The recipient generates a key pair and publishes the serialized
    // public key, for example in a DNS record or a key package

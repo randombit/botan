@@ -105,6 +105,14 @@ get_sig_algo_padding_and_generate_key(Botan::RandomNumberGenerator& rng) {
    #endif
 }
 
+// Accepts any key that get_sig_algo_padding_and_generate_key creates
+Botan::Path_Validation_Options options_accepting_test_keys() {
+   return Botan::Path_Validation_Options()
+      .with_accepted_key_algorithm("ECDSA", 256)
+      .with_accepted_key_algorithm("Ed25519", 255)
+      .with_accepted_key_algorithm("RSA", 1536);
+}
+
 Botan::X509_Certificate make_self_signed(std::unique_ptr<Botan::RandomNumberGenerator>& rng,
                                          const Botan::X509_Cert_Options& opts = std::move(ca_opts())) {
    auto [sig_algo, padding_method, hash_fn, key] = get_sig_algo_padding_and_generate_key(*rng);
@@ -1300,7 +1308,7 @@ Test::Result test_x509_ip_addr_blocks_path_validation_success_builder() {
       const Botan::X509_Certificate sub_cert =
          dyn_ca.sign_request(sub_req, *rng, from_date(-1, 01, 01), from_date(2, 01, 01));
 
-      const Botan::Path_Validation_Restrictions restrictions(false, 80);
+      const auto restrictions = options_accepting_test_keys();
       const std::vector<Botan::X509_Certificate> certs = {sub_cert, dyn_cert, inherit_cert};
 
       const Botan::Path_Validation_Result path_result = Botan::x509_path_validate(certs, restrictions, trusted);
@@ -1459,7 +1467,7 @@ Test::Result test_x509_ip_addr_blocks_path_validation_success_ctor() {
       const Botan::X509_Certificate sub_cert =
          dyn_ca.sign_request(sub_req, *rng, from_date(-1, 01, 01), from_date(2, 01, 01));
 
-      const Botan::Path_Validation_Restrictions restrictions(false, 80);
+      const auto restrictions = options_accepting_test_keys();
       const std::vector<Botan::X509_Certificate> certs = {sub_cert, dyn_cert, inherit_cert};
 
       const Botan::Path_Validation_Result path_result = Botan::x509_path_validate(certs, restrictions, trusted);
@@ -1540,7 +1548,7 @@ Test::Result test_x509_ip_addr_blocks_path_validation_failure_builder() {
       const Botan::X509_Certificate sub_cert =
          iss_ca.sign_request(sub_req, *rng, from_date(-1, 01, 01), from_date(2, 01, 01));
 
-      const Botan::Path_Validation_Restrictions restrictions(false, 80);
+      const auto restrictions = options_accepting_test_keys();
       const std::vector<Botan::X509_Certificate> certs = {sub_cert, iss_cert};
 
       Botan::Certificate_Store_In_Memory trusted;
@@ -1643,7 +1651,7 @@ Test::Result test_x509_ip_addr_blocks_path_validation_failure_ctor() {
       const Botan::X509_Certificate sub_cert =
          iss_ca.sign_request(sub_req, *rng, from_date(-1, 01, 01), from_date(2, 01, 01));
 
-      const Botan::Path_Validation_Restrictions restrictions(false, 80);
+      const auto restrictions = options_accepting_test_keys();
       const std::vector<Botan::X509_Certificate> certs = {sub_cert, iss_cert};
 
       Botan::Certificate_Store_In_Memory trusted;
@@ -1956,7 +1964,7 @@ Test::Result test_x509_as_blocks_path_validation_success_builder() {
       const Botan::X509_Certificate sub_cert =
          dyn_ca.sign_request(sub_req, *rng, from_date(-1, 01, 01), from_date(2, 01, 01));
 
-      const Botan::Path_Validation_Restrictions restrictions(false, 80);
+      const auto restrictions = options_accepting_test_keys();
       const std::vector<Botan::X509_Certificate> certs = {sub_cert, dyn_cert, inherit_cert};
 
       const Botan::Path_Validation_Result path_result = Botan::x509_path_validate(certs, restrictions, trusted);
@@ -2086,7 +2094,7 @@ Test::Result test_x509_as_blocks_path_validation_success_ctor() {
       const Botan::X509_Certificate sub_cert =
          dyn_ca.sign_request(sub_req, *rng, from_date(-1, 01, 01), from_date(2, 01, 01));
 
-      const Botan::Path_Validation_Restrictions restrictions(false, 80);
+      const auto restrictions = options_accepting_test_keys();
       const std::vector<Botan::X509_Certificate> certs = {sub_cert, dyn_cert, inherit_cert};
 
       const Botan::Path_Validation_Result path_result = Botan::x509_path_validate(certs, restrictions, trusted);
@@ -2128,7 +2136,7 @@ Test::Result test_x509_as_blocks_path_validation_extension_not_present_builder()
    Botan::Certificate_Store_In_Memory trusted;
    trusted.add_certificate(root_cert);
 
-   const Botan::Path_Validation_Restrictions restrictions(false, 80);
+   const auto restrictions = options_accepting_test_keys();
    const std::vector<Botan::X509_Certificate> certs = {sub_cert};
 
    const Botan::Path_Validation_Result path_result = Botan::x509_path_validate(certs, restrictions, trusted);
@@ -2187,7 +2195,7 @@ Test::Result test_x509_as_blocks_path_validation_extension_not_present_ctor() {
    Botan::Certificate_Store_In_Memory trusted;
    trusted.add_certificate(root_cert);
 
-   const Botan::Path_Validation_Restrictions restrictions(false, 80);
+   const auto restrictions = options_accepting_test_keys();
    const std::vector<Botan::X509_Certificate> certs = {sub_cert};
 
    const Botan::Path_Validation_Result path_result = Botan::x509_path_validate(certs, restrictions, trusted);
@@ -2384,7 +2392,7 @@ Test::Result test_x509_as_blocks_path_validation_failure_builder() {
       Botan::Certificate_Store_In_Memory trusted;
       trusted.add_certificate(root_cert);
 
-      const Botan::Path_Validation_Restrictions restrictions(false, 80);
+      const auto restrictions = options_accepting_test_keys();
       const std::vector<Botan::X509_Certificate> certs = {sub_cert, issu_cert};
 
       const Botan::Path_Validation_Result path_result = Botan::x509_path_validate(certs, restrictions, trusted);
@@ -2580,7 +2588,7 @@ Test::Result test_x509_as_blocks_path_validation_failure_ctor() {
       Botan::Certificate_Store_In_Memory trusted;
       trusted.add_certificate(root_cert);
 
-      const Botan::Path_Validation_Restrictions restrictions(false, 80);
+      const auto restrictions = options_accepting_test_keys();
       const std::vector<Botan::X509_Certificate> certs = {sub_cert, issu_cert};
 
       const Botan::Path_Validation_Result path_result = Botan::x509_path_validate(certs, restrictions, trusted);

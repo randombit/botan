@@ -237,7 +237,7 @@ class BOTAN_PUBLIC_API(2, 0) EC_Group final {
 
       /**
       * Create an EC domain from PEM encoding (as from PEM_encode()), or
-      * from an OID name (eg "secp256r1", or "1.2.840.10045.3.1.7")
+      * from an OID name (eg "secp384r1", or "1.3.132.0.34")
       * @param pem_or_oid PEM-encoded data, or an OID
       *
       * @warning Support for PEM in this function is deprecated. Use
@@ -256,7 +256,7 @@ class BOTAN_PUBLIC_API(2, 0) EC_Group final {
       static EC_Group from_OID(const OID& oid);
 
       /**
-      * Initialize an EC group from a group common name (eg "secp256r1")
+      * Initialize an EC group from a group common name (eg "secp384r1")
       */
       static EC_Group from_name(std::string_view name);
 

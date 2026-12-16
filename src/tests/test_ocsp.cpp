@@ -410,8 +410,8 @@ class OCSP_Tests final : public Test {
 
          const auto check_ocsp = [&](const std::chrono::system_clock::time_point valid_time,
                                      const Botan::Certificate_Status_Code expected) {
-            const auto ocsp_status = Botan::PKIX::check_ocsp(
-               cert_path, {ocsp}, {&certstore}, valid_time, Botan::Path_Validation_Restrictions());
+            const auto ocsp_status =
+               Botan::PKIX::check_ocsp(cert_path, {ocsp}, {&certstore}, valid_time, Botan::Path_Validation_Options());
 
             return result.test_sz_eq("Expected size of ocsp_status", ocsp_status.size(), 2) &&
                    result.test_sz_eq("Expected size of ocsp_status[0]", ocsp_status[0].size(), 1) &&
@@ -450,7 +450,7 @@ class OCSP_Tests final : public Test {
 
          const auto check_ocsp = [&](const std::chrono::system_clock::time_point valid_time,
                                      const Botan::Certificate_Status_Code expected) {
-            const Botan::Path_Validation_Restrictions pvr(false, 110, false, max_age);
+            const auto pvr = Botan::Path_Validation_Options().with_max_ocsp_age(max_age);
             const auto ocsp_status = Botan::PKIX::check_ocsp(cert_path, {ocsp}, {&certstore}, valid_time, pvr);
 
             return result.test_sz_eq("Expected size of ocsp_status", ocsp_status.size(), 2) &&
@@ -490,7 +490,7 @@ class OCSP_Tests final : public Test {
 
          const auto check_ocsp = [&](const std::chrono::system_clock::time_point valid_time,
                                      const Botan::Certificate_Status_Code expected) {
-            const Botan::Path_Validation_Restrictions pvr(false, 110, false, max_age);
+            const auto pvr = Botan::Path_Validation_Options().with_max_ocsp_age(max_age);
             const auto ocsp_status = Botan::PKIX::check_ocsp(cert_path, {ocsp}, {&certstore}, valid_time, pvr);
 
             result.test_sz_eq("Expected size of ocsp_status", ocsp_status.size(), 2);
@@ -529,8 +529,8 @@ class OCSP_Tests final : public Test {
 
          const auto check_ocsp = [&](const std::chrono::system_clock::time_point valid_time,
                                      const Botan::Certificate_Status_Code expected) {
-            const auto ocsp_status = Botan::PKIX::check_ocsp(
-               cert_path, {ocsp}, {&certstore}, valid_time, Botan::Path_Validation_Restrictions());
+            const auto ocsp_status =
+               Botan::PKIX::check_ocsp(cert_path, {ocsp}, {&certstore}, valid_time, Botan::Path_Validation_Options());
 
             result.test_sz_eq("Expected size of ocsp_status", ocsp_status.size(), 2);
 
@@ -568,7 +568,7 @@ class OCSP_Tests final : public Test {
          // Some arbitrary time within the validity period of the test certs
          const auto valid_time = Botan::calendar_point(2016, 11, 20, 8, 30, 0).to_std_timepoint();
          const auto ocsp_status =
-            Botan::PKIX::check_ocsp(cert_path, {ocsp}, {&certstore}, valid_time, Botan::Path_Validation_Restrictions());
+            Botan::PKIX::check_ocsp(cert_path, {ocsp}, {&certstore}, valid_time, Botan::Path_Validation_Options());
 
          if(result.test_sz_eq("Expected size of ocsp_status", ocsp_status.size(), 2)) {
             if(result.test_sz_eq("Expected size of ocsp_status[0]", ocsp_status[0].size(), 1)) {
@@ -595,7 +595,7 @@ class OCSP_Tests final : public Test {
          const auto ocsp_timeout = std::chrono::milliseconds(3000);
          const auto now = std::chrono::system_clock::now();
          auto ocsp_status = Botan::PKIX::check_ocsp_online(
-            cert_path, {&certstore}, now, ocsp_timeout, Botan::Path_Validation_Restrictions());
+            cert_path, {&certstore}, now, ocsp_timeout, Botan::Path_Validation_Options());
 
          if(result.test_sz_eq("Expected size of ocsp_status", ocsp_status.size(), 1)) {
             if(result.test_sz_eq("Expected size of ocsp_status[0]", ocsp_status[0].size(), 1)) {
@@ -660,8 +660,8 @@ class OCSP_Tests final : public Test {
          // Verify the unmodified response is accepted
          {
             auto ocsp = load_test_OCSP_resp("x509/ocsp/randombit_ocsp.der");
-            const auto ocsp_status = Botan::PKIX::check_ocsp(
-               cert_path, {ocsp}, {&certstore}, valid_time, Botan::Path_Validation_Restrictions());
+            const auto ocsp_status =
+               Botan::PKIX::check_ocsp(cert_path, {ocsp}, {&certstore}, valid_time, Botan::Path_Validation_Options());
 
             if(result.test_sz_eq("Legitimate: expected result count", ocsp_status.size(), 2) &&
                result.test_sz_eq("Legitimate: expected status count", ocsp_status[0].size(), 1)) {
@@ -677,7 +677,7 @@ class OCSP_Tests final : public Test {
             Botan::OCSP::Response forged_ocsp(ocsp_bytes.data(), ocsp_bytes.size());
 
             const auto ocsp_status = Botan::PKIX::check_ocsp(
-               cert_path, {forged_ocsp}, {&certstore}, valid_time, Botan::Path_Validation_Restrictions());
+               cert_path, {forged_ocsp}, {&certstore}, valid_time, Botan::Path_Validation_Options());
 
             if(result.test_sz_eq("Forged: expected result count", ocsp_status.size(), 2) &&
                result.test_sz_eq("Forged: expected status count", ocsp_status[0].size(), 1)) {
@@ -704,7 +704,7 @@ class OCSP_Tests final : public Test {
 
          const std::vector<Botan::X509_Certificate> cert_path = {ee, ca, trust_root};
          const auto valid_time = Botan::calendar_point(2022, 9, 22, 22, 30, 0).to_std_timepoint();
-         const auto restrictions = Botan::Path_Validation_Restrictions();
+         const auto restrictions = Botan::Path_Validation_Options();
 
          // Here the intermediate has a stapled OCSP but the leaf does not
          {
@@ -773,7 +773,7 @@ class OCSP_Tests final : public Test {
          // Some arbitrary time within the validity period of the OCSP response
          const auto valid_time = Botan::calendar_point(2026, 8, 13, 12, 0, 0).to_std_timepoint();
          const auto ocsp_status =
-            Botan::PKIX::check_ocsp(cert_path, {ocsp}, {&certstore}, valid_time, Botan::Path_Validation_Restrictions());
+            Botan::PKIX::check_ocsp(cert_path, {ocsp}, {&certstore}, valid_time, Botan::Path_Validation_Options());
 
          if(result.test_sz_eq("Expected size of ocsp_status", ocsp_status.size(), 1) &&
             result.test_sz_eq("Expected size of ocsp_status[0]", ocsp_status[0].size(), 1)) {

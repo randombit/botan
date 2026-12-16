@@ -24,9 +24,12 @@
    #if defined(BOTAN_HAS_ECDSA)
       #include <botan/ecdsa.h>
       #include <botan/hash.h>
-      #include <botan/pk_algs.h>
       #include <botan/pk_options.h>
       #include <botan/pubkey.h>
+   #endif
+   #if defined(BOTAN_HAS_ECC_PUBLIC_KEY_CRYPTO)
+      #include <botan/ecc_key.h>
+      #include <botan/pk_algs.h>
    #endif
 #endif
 
@@ -524,6 +527,48 @@ class ECC_Unit_Tests final : public Test {
 };
 
 BOTAN_REGISTER_TEST("pubkey", "ecc_unit", ECC_Unit_Tests);
+
+   #if defined(BOTAN_HAS_ECC_PUBLIC_KEY_CRYPTO)
+
+class EC_Keygen_Default_Group_Tests final : public Test {
+   public:
+      std::vector<Test::Result> run() override {
+         const std::vector<std::pair<std::string, std::string>> defaults = {
+            {"ECDSA", "secp384r1"},
+            {"ECDH", "secp384r1"},
+            {"ECKCDSA", "secp384r1"},
+            {"ECGDSA", "brainpool384r1"},
+            {"GOST-34.10", "gost_512A"},
+            {"GOST-34.10-2012-256", "gost_256A"},
+            {"GOST-34.10-2012-512", "gost_512A"},
+            {"SM2", "sm2p256v1"},
+         };
+
+         std::vector<Test::Result> results;
+
+         for(const auto& [algo, expected_group] : defaults) {
+            Test::Result result(algo + " default group");
+
+            const auto key = Botan::create_private_key(algo, this->rng());
+
+            if(key == nullptr) {
+               result.note_missing(algo);
+            } else if(const auto* ec_key = dynamic_cast<const Botan::EC_PublicKey*>(key.get())) {
+               result.test_str_eq("group", ec_key->domain().get_curve_oid().to_formatted_string(), expected_group);
+            } else {
+               result.test_failure("Created key is not an EC key");
+            }
+
+            results.push_back(result);
+         }
+
+         return results;
+      }
+};
+
+BOTAN_REGISTER_TEST("pubkey", "ec_keygen_default_group", EC_Keygen_Default_Group_Tests);
+
+   #endif
 
 class EC_Group_Registration_Tests final : public Test {
    public:
