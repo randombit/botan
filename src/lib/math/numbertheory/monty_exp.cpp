@@ -9,7 +9,6 @@
 #include <botan/internal/monty_exp.h>
 
 #include <botan/exceptn.h>
-#include <botan/mem_ops.h>
 #include <botan/internal/bit_ops.h>
 #include <botan/internal/ct_utils.h>
 #include <botan/internal/monty.h>
@@ -59,26 +58,64 @@ Montgomery_Exponentiation_Generic::Montgomery_Exponentiation_Generic(const Montg
    }
 }
 
+/*
+* Set output to g[nibble]
+*
+* The partial results are kept in registers, since on some CPUs the timing of
+* repeatedly loading and storing them would depend on the value, and so on nibble.
+*/
 void const_time_lookup(secure_vector<word>& output, const std::vector<Montgomery_Int>& g, size_t nibble) {
-   BOTAN_ASSERT_NOMSG(g.size() % 2 == 0);  // actually a power of 2
-
    const size_t words = output.size();
 
-   clear_mem(output.data(), output.size());
+   for(const auto& g_i : g) {
+      BOTAN_ASSERT_NOMSG(g_i.repr().size() >= words);
+   }
 
-   for(size_t i = 0; i != g.size(); i += 2) {
-      const secure_vector<word>& vec_0 = g[i].repr();
-      const secure_vector<word>& vec_1 = g[i + 1].repr();
+   size_t w = 0;
 
-      BOTAN_ASSERT_NOMSG(vec_0.size() >= words && vec_1.size() >= words);
+   for(; words - w >= 8; w += 8) {
+      // Using an array here causes some compilers to place it in memory
+      word r0 = 0;
+      word r1 = 0;
+      word r2 = 0;
+      word r3 = 0;
+      word r4 = 0;
+      word r5 = 0;
+      word r6 = 0;
+      word r7 = 0;
 
-      const auto mask_0 = CT::Mask<word>::is_equal(nibble, i);
-      const auto mask_1 = CT::Mask<word>::is_equal(nibble, i + 1);
+      for(size_t i = 0; i != g.size(); ++i) {
+         const word mask = CT::Mask<word>::is_equal(nibble, i).value();
+         const word* g_i = &g[i].repr()[w];
 
-      for(size_t w = 0; w != words; ++w) {
-         output[w] |= mask_0.if_set_return(vec_0[w]);
-         output[w] |= mask_1.if_set_return(vec_1[w]);
+         r0 |= mask & g_i[0];
+         r1 |= mask & g_i[1];
+         r2 |= mask & g_i[2];
+         r3 |= mask & g_i[3];
+         r4 |= mask & g_i[4];
+         r5 |= mask & g_i[5];
+         r6 |= mask & g_i[6];
+         r7 |= mask & g_i[7];
       }
+
+      output[w + 0] = r0;
+      output[w + 1] = r1;
+      output[w + 2] = r2;
+      output[w + 3] = r3;
+      output[w + 4] = r4;
+      output[w + 5] = r5;
+      output[w + 6] = r6;
+      output[w + 7] = r7;
+   }
+
+   for(; w != words; ++w) {
+      word r = 0;
+
+      for(size_t i = 0; i != g.size(); ++i) {
+         r |= CT::Mask<word>::is_equal(nibble, i).if_set_return(g[i].repr()[w]);
+      }
+
+      output[w] = r;
    }
 }
 
