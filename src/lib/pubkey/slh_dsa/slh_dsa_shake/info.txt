@@ -1,0 +1,18 @@
+<defines>
+SLH_DSA_WITH_SHAKE -> 20240808
+
+# TODO(Botan4) remove this when SPHINCS+ is dropped
+SPHINCS_PLUS_SHAKE_BASE -> 20240809
+</defines>
+
+<module_info>
+name -> "SLH-DSA (SHAKE)"
+</module_info>
+
+<requires>
+shake
+</requires>
+
+<header:internal>
+slh_dsa_hash_shake.h
+</header:internal>

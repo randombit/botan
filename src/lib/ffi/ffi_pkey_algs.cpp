@@ -83,7 +83,7 @@
    #include <botan/ml_dsa.h>
 #endif
 
-#if defined(BOTAN_HAS_SLH_DSA_WITH_SHA2) || defined(BOTAN_HAS_SLH_DSA_WITH_SHAKE)
+#if defined(BOTAN_HAS_SLH_DSA)
    #include <botan/slh_dsa.h>
 #endif
 
@@ -1401,7 +1401,7 @@ int botan_pubkey_load_ml_dsa(botan_pubkey_t* key, const uint8_t pubkey[], size_t
 */
 
 int botan_privkey_load_slh_dsa(botan_privkey_t* key, const uint8_t privkey[], size_t key_len, const char* slhdsa_mode) {
-#if defined(BOTAN_HAS_SLH_DSA_WITH_SHA2) || defined(BOTAN_HAS_SLH_DSA_WITH_SHAKE)
+#if defined(BOTAN_HAS_SLH_DSA)
    if(Botan::any_null_pointers(key, privkey, slhdsa_mode)) {
       return BOTAN_FFI_ERROR_NULL_POINTER;
    }
@@ -1410,6 +1410,7 @@ int botan_privkey_load_slh_dsa(botan_privkey_t* key, const uint8_t privkey[], si
 
    return ffi_guard_thunk(__func__, [=]() -> int {
       const auto mode = Botan::SLH_DSA_Parameters::create(slhdsa_mode);
+      // TODO(Botan4) remove this check when SPHINCS+ is dropped
       if(!mode.is_slh_dsa()) {
          return BOTAN_FFI_ERROR_BAD_PARAMETER;
       }
@@ -1424,7 +1425,7 @@ int botan_privkey_load_slh_dsa(botan_privkey_t* key, const uint8_t privkey[], si
 }
 
 int botan_pubkey_load_slh_dsa(botan_pubkey_t* key, const uint8_t pubkey[], size_t key_len, const char* slhdsa_mode) {
-#if defined(BOTAN_HAS_SLH_DSA_WITH_SHA2) || defined(BOTAN_HAS_SLH_DSA_WITH_SHAKE)
+#if defined(BOTAN_HAS_SLH_DSA)
    if(Botan::any_null_pointers(key, pubkey, slhdsa_mode)) {
       return BOTAN_FFI_ERROR_NULL_POINTER;
    }
@@ -1433,12 +1434,13 @@ int botan_pubkey_load_slh_dsa(botan_pubkey_t* key, const uint8_t pubkey[], size_
 
    return ffi_guard_thunk(__func__, [=]() -> int {
       const auto mode = Botan::SLH_DSA_Parameters::create(slhdsa_mode);
+      // TODO(Botan4) remove this check when SPHINCS+ is dropped
       if(!mode.is_slh_dsa()) {
          return BOTAN_FFI_ERROR_BAD_PARAMETER;
       }
 
-      auto mldsa_key = std::make_unique<Botan::SLH_DSA_PublicKey>(std::span{pubkey, key_len}, mode);
-      return ffi_new_object(key, std::move(mldsa_key));
+      auto slhdsa_key = std::make_unique<Botan::SLH_DSA_PublicKey>(std::span{pubkey, key_len}, mode);
+      return ffi_new_object(key, std::move(slhdsa_key));
    });
 #else
    BOTAN_UNUSED(key, key_len, pubkey, slhdsa_mode);

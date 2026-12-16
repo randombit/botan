@@ -157,6 +157,10 @@ dilithium_aes
 # TODO(Botan4) remove these when Kyber R3 is dropped
 kyber_round3
 kyber_90s
+# TODO(Botan4) remove these when SPHINCS+ is dropped
+sphincsplus
+sphincsplus_sha2
+sphincsplus_shake
 frodokem
 frodokem_aes
 frodokem_common
