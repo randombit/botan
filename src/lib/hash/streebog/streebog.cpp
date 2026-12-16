@@ -167,9 +167,8 @@ void increment_s(bool last_block, const uint64_t M[8], uint64_t S[8]) {
          const uint64_t t = hi + m + carry;
 
          S[i] = force_le(t);
-         if(t != m) {
-            carry = (t < m) ? 1 : 0;
-         }
+         // Carry out of hi + m + carry, computed without branching on the data
+         carry = ((hi & m) | ((hi | m) & ~t)) >> 63;
       }
    }
 }
