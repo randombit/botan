@@ -404,6 +404,7 @@ BOTAN_REGISTER_PERF_TEST("SLH-DSA", PerfTest_SLH_DSA);
 
 #endif
 
+// TODO(Botan4) remove this when Dilithium R3 is dropped
 #if defined(BOTAN_HAS_DILITHIUM) || defined(BOTAN_HAS_DILITHIUM_AES)
 
 class PerfTest_Dilithium final : public PerfTest_PKSig {

@@ -75,7 +75,7 @@ namespace Botan {
 * <dt>Key Encapsulation Mechanisms<dd>
 *        @ref cmce.h "Classic McEliece", @ref frodokem.h "FrodoKEM", @ref ml_kem.h "ML-KEM", @ref rsa.h "RSA"
 * <dt>Public Key Signature Schemes<dd>
-*        @ref dsa.h "DSA", @ref dilithium.h "ML-DSA/Dilithium", @ref ecdsa.h "ECDSA", @ref ecgdsa.h "ECGDSA",
+*        @ref dsa.h "DSA", @ref ml_dsa.h "ML-DSA", @ref ecdsa.h "ECDSA", @ref ecgdsa.h "ECGDSA",
 *        @ref eckcdsa.h "ECKCDSA", @ref gost_3410.h "GOST 34.10-2001", @ref hss_lms.h "HSS/LMS", @ref sm2.h "SM2",
          @ref slh_dsa.h "SLH-DSA", @ref xmss.h "XMSS"
 * <dt>Key Agreement<dd>

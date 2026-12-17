@@ -418,6 +418,7 @@ class Concurrent_Public_Key_Operations_Test : public Test {
             ConcurrentPkTestCase("Ed25519", "", "Pure"),
             ConcurrentPkTestCase("Ed448", "", "Pure"),
             ConcurrentPkTestCase("ML-DSA", "ML-DSA-4x4"),
+            // TODO(Botan4) remove these when Dilithium R3 is dropped
             ConcurrentPkTestCase("Dilithium", "Dilithium-4x4-r3"),
             ConcurrentPkTestCase("Dilithium", "Dilithium-4x4-AES-r3"),
             ConcurrentPkTestCase("SLH-DSA", "SLH-DSA-SHA2-128f"),

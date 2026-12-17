@@ -57,7 +57,7 @@ enum class MlPrivateKeyFormat : uint8_t {
 
 /**
  * Interface shared by the private keys of the module-lattice schemes
- * ML-KEM/Kyber (ML_KEM_PrivateKey) and ML-DSA/Dilithium (Dilithium_PrivateKey).
+ * ML-KEM/Kyber (ML_KEM_PrivateKey) and ML-DSA/Dilithium (ML_DSA_PrivateKey).
  *
  * Such keys can be represented by their private seed, by the expanded key of
  * FIPS 203/204, or by both. A key remembers the format it was

@@ -1,0 +1,39 @@
+/*
+* Asymmetric primitives for Dilithium round 3
+* (C) 2021-2024 Jack Lloyd
+*     2021-2022 Manuel Glaser and Michael Boric, Rohde & Schwarz Cybersecurity
+*     2021-2022 René Meusel and Hannes Rantzsch, neXenio GmbH
+*     2024 Fabian Albert and René Meusel, Rohde & Schwarz Cybersecurity
+*
+* Botan is released under the Simplified BSD License (see license.txt)
+*/
+
+#include <botan/internal/dilithium_round3_symmetric_primitives.h>
+
+#include <botan/exceptn.h>
+#include <botan/internal/ml_dsa_algos.h>
+
+namespace Botan {
+
+secure_vector<uint8_t> Dilithium_Expanded_Keypair_Codec::encode_keypair(const MlDsaInternalKeypair& keypair,
+                                                                        MlPrivateKeyFormat format) const {
+   if(format != MlPrivateKeyFormat::Expanded) {
+      throw Encoding_Error("Dilithium round 3 private keys only support the expanded format");
+   }
+   return ML_DSA_Algos::encode_keypair(keypair).get();
+}
+
+MlDsaDecodedKeypair Dilithium_Expanded_Keypair_Codec::decode_keypair(std::span<const uint8_t> private_key,
+                                                                     MlDsaConstants mode) const {
+   BOTAN_ARG_CHECK(mode.mode().is_available(), "Dilithium/ML-DSA mode is not available in this build");
+   if(private_key.size() != mode.private_key_bytes()) {
+      throw Decoding_Error("Dilithium: Invalid private key length");
+   }
+   return {
+      .keypair =
+         ML_DSA_Algos::decode_keypair(StrongSpan<const MlDsaSerializedPrivateKey>(private_key), std::move(mode)),
+      .format = MlPrivateKeyFormat::Expanded,
+   };
+}
+
+}  // namespace Botan

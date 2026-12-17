@@ -1345,10 +1345,10 @@ def cli_cert_issuance_tests(tmp_dir, algos=None):
     test_cli("cert_verify", "%s %s %s" % (leaf_crt, int_crt, root_crt), "Certificate passes validation checks")
 
 def cli_cert_issuance_alternative_algos_tests(tmp_dir):
-    for i, algo in enumerate([[("Dilithium", "Dilithium-8x7-AES-r3"), ("Dilithium", "Dilithium-8x7-AES-r3"), ("Dilithium", "Dilithium-8x7-AES-r3")],
-                              [("ECDSA",     "secp256r1"),            ("ECDSA",     "secp384r1"),            ("ECDSA",     "secp256r1")],
-                              [("Dilithium", "Dilithium-6x5-r3"),     ("ECDSA",     "secp256r1"),            ("RSA",       "2048")],
-                              [("Dilithium", "Dilithium-6x5-r3"),     ("ECDSA",     "secp256r1"),            ("ML-KEM",    "")]
+    for i, algo in enumerate([[("ML-DSA", "ML-DSA-8x7"), ("ML-DSA", "ML-DSA-8x7"), ("ML-DSA", "ML-DSA-8x7")],
+                              [("ECDSA",  "secp256r1"),  ("ECDSA",  "secp384r1"),  ("ECDSA",  "secp256r1")],
+                              [("ML-DSA", "ML-DSA-6x5"), ("ECDSA",  "secp256r1"),  ("RSA",    "2048")],
+                              [("ML-DSA", "ML-DSA-6x5"), ("ECDSA",  "secp256r1"),  ("ML-KEM", "")]
                              ]):
         sub_tmp_dir = os.path.join(tmp_dir, str(i))
         os.mkdir(sub_tmp_dir)

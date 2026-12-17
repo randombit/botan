@@ -1,3 +1,4 @@
+# TODO(Botan4) remove this when Dilithium R3 is dropped
 [Dilithium]
 
 AlgoParams = Dilithium-4x4-r3
@@ -39,6 +40,11 @@ SigParams = Raw
 [HSS-LMS]
 
 AlgoParams = SHA-256,HW(5,8)
+SigParams =
+
+[ML-DSA]
+
+AlgoParams = ML-DSA-4x4
 SigParams =
 
 [RSA]

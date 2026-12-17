@@ -1,0 +1,20 @@
+# TODO(Botan4) remove this module when Dilithium R3 is dropped
+
+<defines>
+DILITHIUM_ROUND3 -> 20240916
+</defines>
+
+<module_info>
+name -> "Dilithium Round 3"
+brief -> "CRYSTALS-Dilithium as specified in the Round 3 spec"
+type -> "Internal"
+lifecycle -> "Deprecated"
+</module_info>
+
+<requires>
+ml_dsa
+</requires>
+
+<header:internal>
+dilithium_round3_symmetric_primitives.h
+</header:internal>

@@ -956,7 +956,8 @@ def main(args=None):
                     'xmss_encoding', 'xmss_keygen', 'xmss_keygen_reference', 'xmss_sign', 'xmss_subtrees',
                     'xmss_unit_tests', 'xmss_verify', 'xmss_verify_invalid',
                 ]
-                slow_tests += [f"dilithium_kat_{mode}_{rand}" for mode in ('6x5', '8x7', '6x5_AES', '8x7_AES') for rand in ('Deterministic', 'Randomized')]
+                # TODO(Botan4) remove this when Dilithium R3 is dropped
+                slow_tests += [f"dilithium_r3_kat_{mode}_{rand}" for mode in ('6x5', '8x7', '6x5_AES', '8x7_AES') for rand in ('Deterministic', 'Randomized')]
                 slow_tests += [f"ml_dsa_kat_{mode}_{rand}" for mode in ('6x5', '8x7') for rand in ('Deterministic', 'Randomized')]
 
                 valgrind_script_options.append('--skip-tests=%s' % (','.join(slow_tests)))
