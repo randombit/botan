@@ -196,8 +196,24 @@ void EC_AffinePoint_Data_BN::serialize_uncompressed_to(std::span<uint8_t> bytes)
 }
 
 EC_Mul2Table_Data_BN::EC_Mul2Table_Data_BN(const EC_AffinePoint_Data& g, const EC_AffinePoint_Data& h) :
-      m_group(g.group()), m_tbl(g.to_legacy_point(), h.to_legacy_point()) {
+      m_group(g.group()), m_h(h.clone()), m_tbl(g.to_legacy_point(), h.to_legacy_point()) {
    BOTAN_ARG_CHECK(h.group() == m_group, "Curve mismatch");
+}
+
+std::unique_ptr<EC_AffinePoint_Data> EC_Mul2Table_Data_BN::mul2(const EC_Scalar_Data& x,
+                                                                const EC_Scalar_Data& y,
+                                                                RandomNumberGenerator& rng) const {
+   BOTAN_ARG_CHECK(x.group() == m_group && y.group() == m_group, "Curve mismatch");
+
+   // The multi-exponentiation table is variable time, so only the base point table is of use here
+   const auto gx = m_group->point_g_mul(x, rng);
+   const auto hy = m_h->mul(y, rng);
+   auto pt = m_group->affine_add(*gx, *hy);
+
+   if(pt->is_identity()) {
+      return nullptr;
+   }
+   return pt;
 }
 
 std::unique_ptr<EC_AffinePoint_Data> EC_Mul2Table_Data_BN::mul2_vartime(const EC_Scalar_Data& x,

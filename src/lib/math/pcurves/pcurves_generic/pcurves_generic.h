@@ -47,6 +47,13 @@ class GenericPrimeOrderCurve final : public PrimeOrderCurve,
 
       std::unique_ptr<const PrecomputedMul2Table> mul2_setup_g(const AffinePoint& q) const override;
 
+      std::unique_ptr<const PrecomputedMul2Table> mul2_setup_g_fixed_q(const AffinePoint& q) const override;
+
+      std::optional<ProjectivePoint> mul2(const PrecomputedMul2Table& tableb,
+                                          const Scalar& x,
+                                          const Scalar& y,
+                                          RandomNumberGenerator& rng) const override;
+
       std::optional<ProjectivePoint> mul2_vartime(const PrecomputedMul2Table& tableb,
                                                   const Scalar& x,
                                                   const Scalar& y) const override;

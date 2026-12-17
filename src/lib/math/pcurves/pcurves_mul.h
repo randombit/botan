@@ -25,6 +25,8 @@ static constexpr size_t VarPointWindowBits = 4;
 static constexpr size_t Mul2VartimeWindowBits = 5;
 static constexpr size_t Mul2PrecompWindowBits = 3;
 static constexpr size_t Mul2WindowBits = 2;
+static constexpr size_t FixedPointWindowBits = 4;
+static constexpr size_t FixedPointTableSpacing = 4;
 
 /**
 * Return number of blinding bits to use
@@ -278,6 +280,188 @@ typename C::ProjectivePoint basemul_booth_exec_vartime(std::span<const typename 
       // Conditional ok: this function is variable time
       if(tidx > 0) {
          accum = C::ProjectivePoint::add_or_sub(accum, table[WindowElements * i + tidx - 1], tneg);
+      }
+   }
+
+   return accum;
+}
+
+/*
+* Return the i'th window of a scalar, in the form expected by booth_recode
+*
+* Each window is W+1 bits, overlapping by 1 bit with the previous window; the
+* first window has an implicit carry in of zero. The scalar's get_window must
+* return W+1 bits.
+*/
+template <size_t WindowBits, typename ScalarBits>
+size_t booth_window(const ScalarBits& scalar, size_t i) {
+   // Conditional ok: the window index is public
+   if(i == 0) {
+      return (scalar.get_window(0) & ((1 << WindowBits) - 1)) << 1;
+   } else {
+      return scalar.get_window(WindowBits * i - 1);
+   }
+}
+
+/*
+* Precomputation for a fixed point which is not the generator
+*
+* This is a tradeoff between the base point table, which has a distinct table
+* for every window of the scalar and so needs no doublings but is expensive to
+* compute, and the variable point algorithm, which has a single table but needs
+* a doubling for every bit of the scalar.
+*
+* Here there is one table for every Spacing windows. Table t contains the
+* multiples [1..2^(W-1)] of 2^(W*Spacing*t)*P, and so serves for the windows
+* t*Spacing, t*Spacing + 1, ..., t*Spacing + (Spacing - 1) of the scalar. In the
+* online phase all of the tables share a single chain of W*(Spacing - 1)
+* doublings. This is Lim-Lee/comb style precomputation, with Booth recoding.
+*
+* Computing the table needs one doubling for each bit of the scalar, plus a few
+* additions per table, so costs about as much as a variable point multiplication.
+*/
+template <typename C, size_t WindowBits, size_t Spacing>
+std::vector<typename C::AffinePoint> fixedpoint_booth_setup(const typename C::AffinePoint& p, size_t max_scalar_bits) {
+   static_assert(WindowBits >= 2 && WindowBits <= 6);
+   static_assert(Spacing >= 1);
+
+   // 2^(W-1) elements per table [1*base .. 2^(W-1)*base]
+   constexpr size_t TableElements = 1 << (WindowBits - 1);
+
+   const size_t windows = (max_scalar_bits + WindowBits - 1) / WindowBits;
+   const size_t tables = (windows + Spacing - 1) / Spacing;
+
+   std::vector<typename C::ProjectivePoint> table;
+   table.reserve(tables * TableElements);
+
+   auto base = C::ProjectivePoint::from_affine(p);
+
+   for(size_t t = 0; t != tables; ++t) {
+      const size_t offset = t * TableElements;
+
+      // Conditional ok: the table indexes are public
+      if(t > 0) {
+         // The last entry is 2^(W-1) times the previous base
+         base = table[offset - 1].dbl_n(WindowBits * (Spacing - 1) + 1);
+      }
+
+      table.push_back(base);
+
+      for(size_t j = 1; j != TableElements; ++j) {
+         // Conditional ok: the table indexes are public
+         if(j % 2 == 1) {
+            table.push_back(table[offset + j / 2].dbl());
+         } else {
+            table.push_back(table[offset + j - 1] + base);
+         }
+      }
+   }
+
+   // Variable time batch conversion is fine since the point is public
+   return to_affine_batch<C, true>(table);
+}
+
+/*
+* Constant time multiplication using the table from fixedpoint_booth_setup
+*/
+template <typename C, size_t WindowBits, size_t Spacing, typename BlindedScalar, typename Blinding>
+typename C::ProjectivePoint fixedpoint_booth_exec(std::span<const typename C::AffinePoint> table,
+                                                  const BlindedScalar& scalar,
+                                                  const Blinding& blinding) {
+   static constexpr size_t TableElements = 1 << (WindowBits - 1);
+
+   // One additional bit for the carry out of the top window
+   const size_t windows = (scalar.bits() + WindowBits) / WindowBits;
+
+   BOTAN_ASSERT_NOMSG(windows >= Spacing);
+   BOTAN_ASSERT_NOMSG((windows + Spacing - 1) / Spacing * TableElements <= table.size());
+
+   const auto lookup = [&](size_t w) {
+      const auto [tidx, tneg] = booth_recode<WindowBits>(booth_window<WindowBits>(scalar, w));
+      const auto tbl_w = table.subspan(TableElements * (w / Spacing), TableElements);
+      return std::make_pair(C::AffinePoint::ct_select(tbl_w, tidx), tneg);
+   };
+
+   auto accum = [&]() {
+      const auto [pt_0, neg_0] = lookup(Spacing - 1);
+      auto pt = C::ProjectivePoint::from_affine(pt_0);
+      pt.conditional_assign(neg_0, pt.negate());
+      blinding.randomize_rep(pt, 0);
+      return pt;
+   }();
+
+   for(size_t i = 0; i != Spacing; ++i) {
+      // The windows handled in this iteration are those equal to this modulo Spacing
+      const size_t first_window = Spacing - 1 - i;
+
+      // Conditional ok: loop iteration count is public
+      if(i > 0) {
+         accum = accum.dbl_n(WindowBits);
+
+         if(i < Blinding::Rerandomizations) {
+            blinding.randomize_rep(accum, i);
+         }
+      }
+
+      /*
+      None of these additions can be doublings, except if the partial sum wraps
+      around modulo the group order.
+
+      Consider the discrete logarithm of accum, with respect to P, when adding
+      some multiple d of the base point of table t, where 0 < |d| <= 2^(W-1),
+      and B = 2^(W*Spacing). Since the tables are used in order it is of the form
+
+         (2^W * a_t) * B^t + (sum for j > t of 2^W * a_j * B^j) + r
+
+      for integers a_j, where r is the contribution from the tables before t. The
+      Booth digits are at most 2^(W-1) in absolute value so |r| < B^t. For this to
+      equal d * B^t requires r == 0 and d to be a multiple of 2^W, which it is not.
+
+      The wraparound is possible only if the (blinded) scalar is close to one of
+      a small set of values. That occurs with negligible probability for a random
+      scalar, and the addition formula still handles this case correctly.
+      */
+
+      // Conditional ok: loop iteration count is public
+      // The initial value of accum already includes the first window
+      for(size_t w = (i == 0) ? first_window + Spacing : first_window; w < windows; w += Spacing) {
+         const auto [pt_w, neg_w] = lookup(w);
+         accum = C::ProjectivePoint::add_or_sub(accum, pt_w, neg_w);
+      }
+   }
+
+   return accum;
+}
+
+/*
+* Variable time multiplication using the table from fixedpoint_booth_setup
+*
+* The scalar is read directly, without blinding or constant time table lookups,
+* so this is only usable when the scalar is public.
+*/
+template <typename C, size_t WindowBits, size_t Spacing, typename ScalarBits>
+typename C::ProjectivePoint fixedpoint_booth_exec_vartime(std::span<const typename C::AffinePoint> table,
+                                                          const ScalarBits& scalar) {
+   static constexpr size_t TableElements = 1 << (WindowBits - 1);
+
+   const size_t windows = (scalar.bits() + WindowBits) / WindowBits;
+
+   BOTAN_ASSERT_NOMSG((windows + Spacing - 1) / Spacing * TableElements <= table.size());
+
+   auto accum = C::ProjectivePoint::from_affine(C::AffinePoint::identity(table[0]));
+
+   for(size_t i = 0; i != Spacing; ++i) {
+      if(i > 0) {
+         accum = accum.dbl_n(WindowBits);
+      }
+
+      for(size_t w = Spacing - 1 - i; w < windows; w += Spacing) {
+         const auto [tidx, tneg] = booth_recode<WindowBits>(booth_window<WindowBits>(scalar, w));
+
+         // Conditional ok: this function is variable time
+         if(tidx > 0) {
+            accum = C::ProjectivePoint::add_or_sub(accum, table[TableElements * (w / Spacing) + tidx - 1], tneg);
+         }
       }
    }
 

@@ -73,6 +73,12 @@ class PerfTest_EllipticCurve_Mul2 final : public PerfTest {
             auto mul2_vt_timer = config.make_timer(group_name + " mul2_vartime");
             auto mul2_ct_timer = config.make_timer(group_name + " blinded mul2");
             auto mul2_ct_nb_timer = config.make_timer(group_name + " unblinded mul2");
+            auto mul2_g_timer = config.make_timer(group_name + " blinded mul2 with g");
+            auto mul2_g_nb_timer = config.make_timer(group_name + " unblinded mul2 with g");
+            auto fixed_setup_timer = config.make_timer(group_name + " fixed h setup");
+            auto fixed_vt_timer = config.make_timer(group_name + " fixed h mul2_vartime");
+            auto fixed_timer = config.make_timer(group_name + " fixed h blinded mul2");
+            auto fixed_nb_timer = config.make_timer(group_name + " fixed h unblinded mul2");
 
             Botan::Null_RNG null_rng;
 
@@ -94,14 +100,37 @@ class PerfTest_EllipticCurve_Mul2 final : public PerfTest {
                const auto pt3 =
                   mul2_ct_nb_timer->run([&]() { return Botan::EC_AffinePoint::mul_px_qy(g, k, y, k2, null_rng); });
 
+               const auto pt4 = mul2_g_timer->run([&]() { return mul2.mul2(k, k2, rng); });
+
+               const auto pt5 = mul2_g_nb_timer->run([&]() { return mul2.mul2(k, k2, null_rng); });
+
+               auto fixed = fixed_setup_timer->run([&]() { return Botan::EC_Group::Mul2Table::for_fixed_h(y); });
+
+               const auto pt6 = fixed_vt_timer->run([&]() { return fixed.mul2_vartime(k, k2); });
+
+               const auto pt7 = fixed_timer->run([&]() { return fixed.mul2(k, k2, rng); });
+
+               const auto pt8 = fixed_nb_timer->run([&]() { return fixed.mul2(k, k2, null_rng); });
+
                BOTAN_ASSERT_NOMSG(pt == pt2);
                BOTAN_ASSERT_NOMSG(pt == pt3);
+               BOTAN_ASSERT_NOMSG(pt == pt4);
+               BOTAN_ASSERT_NOMSG(pt == pt5);
+               BOTAN_ASSERT_NOMSG(pt == pt6);
+               BOTAN_ASSERT_NOMSG(pt == pt7);
+               BOTAN_ASSERT_NOMSG(pt == pt8);
             }
 
             config.record_result(*mul2_setup_timer);
             config.record_result(*mul2_vt_timer);
             config.record_result(*mul2_ct_timer);
             config.record_result(*mul2_ct_nb_timer);
+            config.record_result(*mul2_g_timer);
+            config.record_result(*mul2_g_nb_timer);
+            config.record_result(*fixed_setup_timer);
+            config.record_result(*fixed_vt_timer);
+            config.record_result(*fixed_timer);
+            config.record_result(*fixed_nb_timer);
          }
       }
 };

@@ -19,6 +19,7 @@
    #include <botan/rng.h>
    #include <botan/x509_key.h>
    #include <botan/internal/barrett.h>
+   #include <botan/internal/ct_utils.h>
    #include <botan/internal/ec_inner_data.h>
    #include <array>
    #if defined(BOTAN_HAS_ECDSA)
@@ -1317,6 +1318,112 @@ class EC_PointEnc_Tests final : public Test {
 
 BOTAN_REGISTER_TEST("pubkey", "ec_point_enc", EC_PointEnc_Tests);
 
+/**
+* Checks all of the operations computing g*x + h*y for some h, using both types
+* of Mul2Table, against computing the two products separately.
+*/
+class Mul2Table_Checker final {
+   public:
+      Mul2Table_Checker(Test::Result& result,
+                        Botan::RandomNumberGenerator& rng,
+                        const Botan::EC_Group& group,
+                        const Botan::EC_AffinePoint& h) :
+            m_result(result),
+            m_rng(rng),
+            m_group(group),
+            m_h(h),
+            m_one(Botan::EC_Scalar::one(m_group)),
+            m_one_shot(h),
+            m_fixed_h(Botan::EC_Group::Mul2Table::for_fixed_h(h)) {}
+
+      /// Check all operations
+      void check(const std::string& what, const Botan::EC_Scalar& x, const Botan::EC_Scalar& y) {
+         const auto ref = reference(x, y);
+
+         for(const auto& [type, tbl] : tables()) {
+            const auto id = what + type;
+            check_without_blinding(id, *tbl, ref, x, y);
+            check_point(id + " mul2", mul2(*tbl, x, y, m_rng), ref);
+            check_x_mod_order(id + " x coordinate", *tbl, ref, x, y);
+         }
+      }
+
+      /// Check just the multiplications where the table lookups depend only on x and y
+      void check_without_blinding(const std::string& what, const Botan::EC_Scalar& x, const Botan::EC_Scalar& y) {
+         const auto ref = reference(x, y);
+
+         for(const auto& [type, tbl] : tables()) {
+            check_without_blinding(what + type, *tbl, ref, x, y);
+         }
+      }
+
+   private:
+      std::array<std::pair<const char*, const Botan::EC_Group::Mul2Table*>, 2> tables() const {
+         return {{{" (one shot)", &m_one_shot}, {" (fixed h)", &m_fixed_h}}};
+      }
+
+      Botan::EC_AffinePoint reference(const Botan::EC_Scalar& x, const Botan::EC_Scalar& y) {
+         return Botan::EC_AffinePoint::g_mul(x, m_rng).add(m_h.mul(y, m_rng));
+      }
+
+      void check_without_blinding(const std::string& what,
+                                  const Botan::EC_Group::Mul2Table& tbl,
+                                  const Botan::EC_AffinePoint& ref,
+                                  const Botan::EC_Scalar& x,
+                                  const Botan::EC_Scalar& y) {
+         Botan::Null_RNG null_rng;
+         check_point(what + " mul2_vartime", tbl.mul2_vartime(x, y), ref);
+         check_point(what + " mul2 without blinding", mul2(tbl, x, y, null_rng), ref);
+      }
+
+      void check_x_mod_order(const std::string& what,
+                             const Botan::EC_Group::Mul2Table& tbl,
+                             const Botan::EC_AffinePoint& ref,
+                             const Botan::EC_Scalar& x,
+                             const Botan::EC_Scalar& y) {
+         if(ref.is_identity()) {
+            m_result.test_is_false(what + " of identity", tbl.mul2_vartime_x_mod_order_eq(m_one, x, y));
+         } else {
+            const auto v = Botan::EC_Scalar::from_bytes_mod_order(m_group, ref.x_bytes());
+            m_result.test_is_true(what + " matches", tbl.mul2_vartime_x_mod_order_eq(v, x, y));
+            m_result.test_is_false(what + " differs", tbl.mul2_vartime_x_mod_order_eq(v + m_one, x, y));
+         }
+      }
+
+      std::optional<Botan::EC_AffinePoint> mul2(const Botan::EC_Group::Mul2Table& tbl,
+                                                const Botan::EC_Scalar& x,
+                                                const Botan::EC_Scalar& y,
+                                                Botan::RandomNumberGenerator& rng) const {
+         // The legacy implementation is not constant time
+         if(m_group.engine() == Botan::EC_Group_Engine::Legacy) {
+            return tbl.mul2(x, y, rng);
+         } else {
+            const auto scope = Botan::CT::scoped_poison(x, y);
+            auto pt = tbl.mul2(x, y, rng);
+            Botan::CT::unpoison(pt);
+            return pt;
+         }
+      }
+
+      void check_point(const std::string& what,
+                       const std::optional<Botan::EC_AffinePoint>& pt,
+                       const Botan::EC_AffinePoint& ref) {
+         if(pt.has_value()) {
+            m_result.test_bin_eq(what, pt->serialize_uncompressed(), ref.serialize_uncompressed());
+         } else {
+            m_result.test_is_true(what + " is identity", ref.is_identity());
+         }
+      }
+
+      Test::Result& m_result;
+      Botan::RandomNumberGenerator& m_rng;
+      Botan::EC_Group m_group;
+      Botan::EC_AffinePoint m_h;
+      Botan::EC_Scalar m_one;
+      Botan::EC_Group::Mul2Table m_one_shot;
+      Botan::EC_Group::Mul2Table m_fixed_h;
+};
+
 class EC_Point_Arithmetic_Tests final : public Test {
    public:
       std::vector<Test::Result> run() override {
@@ -1442,34 +1549,13 @@ class EC_Point_Arithmetic_Tests final : public Test {
                const auto s1 = Botan::EC_Scalar::random(group, rng);
                const auto s2 = Botan::EC_Scalar::random(group, rng);
 
-               const Botan::EC_Group::Mul2Table mul2_table(h);
-
-               const auto ref = Botan::EC_AffinePoint::g_mul(s1, rng).add(h.mul(s2, rng));
-
-               if(auto mul2pt = mul2_table.mul2_vartime(s1, s2)) {
-                  result.test_bin_eq("ref == mul2t", ref.serialize_uncompressed(), mul2pt->serialize_uncompressed());
-               } else {
-                  result.test_is_true("ref is identity", ref.is_identity());
-               }
+               Mul2Table_Checker(result, rng, group, h).check("g*x + h*y", s1, s2);
             }
 
-            // Edge cases for the variable time 2-ary multiplication: zero
-            // scalars, cancellation, and partial sums which coincide with
-            // table entries (forcing the exceptional addition paths)
+            // Edge cases for 2-ary multiplication: zero scalars, cancellation,
+            // and partial sums which coincide with table entries (forcing the
+            // exceptional addition paths)
             {
-               const auto check_mul2 = [&](const std::string& what,
-                                           const Botan::EC_AffinePoint& h,
-                                           const Botan::EC_Group::Mul2Table& tbl,
-                                           const Botan::EC_Scalar& s1,
-                                           const Botan::EC_Scalar& s2) {
-                  const auto ref = Botan::EC_AffinePoint::g_mul(s1, rng).add(h.mul(s2, rng));
-                  if(auto mul2pt = tbl.mul2_vartime(s1, s2)) {
-                     result.test_bin_eq(what, mul2pt->serialize_uncompressed(), ref.serialize_uncompressed());
-                  } else {
-                     result.test_is_true(what + " is identity", ref.is_identity());
-                  }
-               };
-
                const auto scalar_of = [&](const Botan::BigInt& v) { return Botan::EC_Scalar::from_bigint(group, v); };
 
                const auto r1 = Botan::EC_Scalar::random(group, rng);
@@ -1477,41 +1563,41 @@ class EC_Point_Arithmetic_Tests final : public Test {
                const auto zero_s = r1 - r1;  // NOLINT(*-redundant-expression)
 
                const auto h = Botan::EC_AffinePoint::g_mul(Botan::EC_Scalar::random(group, rng), rng);
-               const Botan::EC_Group::Mul2Table h_table(h);
+               Mul2Table_Checker h_mul2(result, rng, group, h);
 
-               check_mul2("mul2 s1=0", h, h_table, zero_s, r2);
-               check_mul2("mul2 s2=0", h, h_table, r1, zero_s);
-               check_mul2("mul2 s1=s2=0", h, h_table, zero_s, zero_s);
+               h_mul2.check("mul2 s1=0", zero_s, r2);
+               h_mul2.check("mul2 s2=0", r1, zero_s);
+               h_mul2.check("mul2 s1=s2=0", zero_s, zero_s);
 
                // Small and near-order scalars exercise the digit recoding boundaries
                for(uint64_t i = 1; i != 70; ++i) {
                   const auto si = scalar_of(Botan::BigInt::from_u64(i));
-                  check_mul2("mul2 small s2", h, h_table, r1, si);
-                  check_mul2("mul2 small s1", h, h_table, si, r2);
-                  check_mul2("mul2 small -s2", h, h_table, r1, si.negate());
-                  check_mul2("mul2 small -s1", h, h_table, si.negate(), r2);
+                  h_mul2.check_without_blinding("mul2 small s2", r1, si);
+                  h_mul2.check_without_blinding("mul2 small s1", si, r2);
+                  h_mul2.check_without_blinding("mul2 small -s2", r1, si.negate());
+                  h_mul2.check_without_blinding("mul2 small -s1", si.negate(), r2);
                }
 
                for(size_t i = 1; i < group.get_order_bits(); i += 7) {
                   const auto si = scalar_of(Botan::BigInt::power_of_2(i));
-                  check_mul2("mul2 s2=2^i", h, h_table, r1, si);
-                  check_mul2("mul2 s2=-2^i", h, h_table, r1, si.negate());
+                  h_mul2.check_without_blinding("mul2 s2=2^i", r1, si);
+                  h_mul2.check_without_blinding("mul2 s2=-2^i", r1, si.negate());
                }
 
                // With h = G (or -G) the two halves can cancel or coincide
-               const Botan::EC_Group::Mul2Table g_table(g);
-               const Botan::EC_Group::Mul2Table neg_g_table(g.negate());
+               Mul2Table_Checker g_mul2(result, rng, group, g);
+               Mul2Table_Checker neg_g_mul2(result, rng, group, g.negate());
 
-               check_mul2("mul2 g s1=s2", g, g_table, r1, r1);
-               check_mul2("mul2 g s1=-s2", g, g_table, r1, r1.negate());
-               check_mul2("mul2 -g s1=s2", g.negate(), neg_g_table, r1, r1);
+               g_mul2.check("mul2 g s1=s2", r1, r1);
+               g_mul2.check("mul2 g s1=-s2", r1, r1.negate());
+               neg_g_mul2.check("mul2 -g s1=s2", r1, r1);
 
                for(size_t k = 0; 6 * k + 6 < group.get_order_bits(); k += 5) {
                   for(const uint64_t m : {1, 5, 31, 32, 33, 63}) {
                      const auto si = scalar_of(Botan::BigInt::from_u64(m) << (6 * k));
-                     check_mul2("mul2 g coincident", g, g_table, si, si);
-                     check_mul2("mul2 g coincident neg", g, g_table, si, si.negate());
-                     check_mul2("mul2 -g coincident", g.negate(), neg_g_table, si, si);
+                     g_mul2.check_without_blinding("mul2 g coincident", si, si);
+                     g_mul2.check_without_blinding("mul2 g coincident neg", si, si.negate());
+                     neg_g_mul2.check_without_blinding("mul2 -g coincident", si, si);
                   }
                }
             }

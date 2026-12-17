@@ -10,6 +10,7 @@
 #include <botan/exceptn.h>
 #include <botan/internal/pcurves.h>
 #include <botan/internal/pcurves_impl.h>
+#include <variant>
 
 namespace Botan::PCurve {
 
@@ -56,16 +57,84 @@ class PrimeOrderCurveImpl final : public PrimeOrderCurve {
 
       class PrecomputedMul2TableC final : public PrimeOrderCurve::PrecomputedMul2Table {
          public:
-            const auto& table() const { return m_table; }
+            // Small table, used only for variable time multiplication
+            using VartimeTable = VartimeMul2Table<C, Mul2VartimeWindowBits>;
 
-            explicit PrecomputedMul2TableC(const typename C::AffinePoint& q) : m_table(q) {}
+            // Larger table, used for both constant time and variable time multiplication
+            using FixedTable = PrecomputedFixedPointMulTable<C, FixedPointWindowBits, FixedPointTableSpacing>;
+
+            using BaseMulTable = PrecomputedBaseMulTable<C, BasePointWindowBits>;
+
+            explicit PrecomputedMul2TableC(VartimeTable table) : m_table(std::move(table)) {}
+
+            explicit PrecomputedMul2TableC(FixedTable table) : m_table(std::move(table)) {}
+
+            /*
+            * Return g*x + q*y in constant time
+            *
+            * The base point table handles g*x without any doublings, so there is
+            * little to gain from combining the two multiplications. Computing them
+            * separately ensures that the final addition is a doubling only if the
+            * two halves are the same point.
+            */
+            typename C::ProjectivePoint mul2(const BaseMulTable& g_table,
+                                             const typename C::Scalar& x,
+                                             const typename C::Scalar& y,
+                                             RandomNumberGenerator& rng) const {
+               const auto [x_blinding, y_blinding] = BlindingRandomness<C>::create_pair(rng);
+               return g_table.mul(x, x_blinding) + this->mul_q(y, y_blinding);
+            }
+
+            /*
+            * Return g*x + q*y in variable time
+            */
+            typename C::ProjectivePoint mul2_vartime(const BaseMulTable& g_table,
+                                                     const typename C::Scalar& x,
+                                                     const typename C::Scalar& y) const {
+               if(const auto* fixed = std::get_if<FixedTable>(&m_table)) {
+                  return g_table.mul_vartime(x, fixed->mul_vartime(y));
+               } else {
+                  return std::get<VartimeTable>(m_table).mul2_vartime(g_table, x, y);
+               }
+            }
 
          private:
-            VartimeMul2Table<C, Mul2VartimeWindowBits> m_table;
+            typename C::ProjectivePoint mul_q(const typename C::Scalar& y,
+                                              const BlindingRandomness<C>& blinding) const {
+               // Conditional ok: which type of table is in use is public
+               if(const auto* fixed = std::get_if<FixedTable>(&m_table)) {
+                  return fixed->mul(y, blinding);
+               } else {
+                  return varpoint_mul<C, VarPointWindowBits>(std::get<VartimeTable>(m_table).q(), y, blinding);
+               }
+            }
+
+            std::variant<VartimeTable, FixedTable> m_table;
       };
 
       std::unique_ptr<const PrecomputedMul2Table> mul2_setup_g(const AffinePoint& q) const override {
-         return std::make_unique<PrecomputedMul2TableC>(from_stash(q));
+         return std::make_unique<PrecomputedMul2TableC>(typename PrecomputedMul2TableC::VartimeTable(from_stash(q)));
+      }
+
+      std::unique_ptr<const PrecomputedMul2Table> mul2_setup_g_fixed_q(const AffinePoint& q) const override {
+         return std::make_unique<PrecomputedMul2TableC>(typename PrecomputedMul2TableC::FixedTable(from_stash(q)));
+      }
+
+      std::optional<ProjectivePoint> mul2(const PrecomputedMul2Table& tableb,
+                                          const Scalar& x,
+                                          const Scalar& y,
+                                          RandomNumberGenerator& rng) const override {
+         try {
+            const auto& table = dynamic_cast<const PrecomputedMul2TableC&>(tableb);
+            const auto pt = table.mul2(m_mul_by_g, from_stash(x), from_stash(y), rng);
+            if(pt.is_identity().as_bool()) {
+               return {};
+            } else {
+               return stash(pt);
+            }
+         } catch(std::bad_cast&) {
+            throw Invalid_Argument("Curve mismatch");
+         }
       }
 
       std::optional<ProjectivePoint> mul2_vartime(const PrecomputedMul2Table& tableb,
@@ -73,7 +142,7 @@ class PrimeOrderCurveImpl final : public PrimeOrderCurve {
                                                   const Scalar& y) const override {
          try {
             const auto& table = dynamic_cast<const PrecomputedMul2TableC&>(tableb);
-            const auto pt = table.table().mul2_vartime(m_mul_by_g, from_stash(x), from_stash(y));
+            const auto pt = table.mul2_vartime(m_mul_by_g, from_stash(x), from_stash(y));
             if(pt.is_identity().as_bool()) {
                return {};
             } else {
@@ -104,7 +173,7 @@ class PrimeOrderCurveImpl final : public PrimeOrderCurve {
                                        const Scalar& y) const override {
          try {
             const auto& table = dynamic_cast<const PrecomputedMul2TableC&>(tableb);
-            const auto pt = table.table().mul2_vartime(m_mul_by_g, from_stash(x), from_stash(y));
+            const auto pt = table.mul2_vartime(m_mul_by_g, from_stash(x), from_stash(y));
             // Variable time here, so the early return is fine
             if(pt.is_identity().as_bool()) {
                return false;

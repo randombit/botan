@@ -18,6 +18,7 @@
 #include <botan/internal/pcurves_mul.h>
 #include <botan/internal/primality.h>
 #include <algorithm>
+#include <variant>
 
 namespace Botan::PCurve {
 
@@ -1329,31 +1330,18 @@ class GenericBlindingRandomness final {
       static constexpr size_t Rerandomizations = 4;
 
       GenericBlindingRandomness(const GenericPrimeOrderCurve* curve, RandomNumberGenerator& rng, size_t scalars) :
-            m_seeded(rng.is_seeded()),
-            m_scalars(scalars),
-            m_mask_bytes(mask_bytes(curve->_params().order_bits())),
-            m_isomorphism(GenericField::one(curve)) {
-         // Conditional ok: caller's RNG state (seeded vs not) is presumed public
-         if(m_seeded) {
-            // Reducing 64 extra bits mod p leaves a negligible bias
-            const size_t wide_bytes = curve->_params().field_bytes() + 8;
+            GenericBlindingRandomness(curve, draw_bytes(rng, random_bytes(curve, scalars)), scalars) {}
 
-            secure_vector<uint8_t> buf(m_scalars * m_mask_bytes + (Rerandomizations + 1) * wide_bytes);
-            rng.randomize(buf);
-
-            m_masks.assign(buf.begin(), buf.begin() + m_scalars * m_mask_bytes);
-
-            m_rerandomizers.reserve(Rerandomizations);
-            for(size_t i = 0; i != Rerandomizations; ++i) {
-               const auto bytes = std::span{buf}.subspan(m_scalars * m_mask_bytes + i * wide_bytes, wide_bytes);
-               m_rerandomizers.push_back(GenericField::from_wide_bytes(curve, bytes));
-            }
-
-            const auto iso =
-               std::span{buf}.subspan(m_scalars * m_mask_bytes + Rerandomizations * wide_bytes, wide_bytes);
-            m_isomorphism = GenericField::from_wide_bytes(curve, iso);
-            m_isomorphism.conditional_assign(m_isomorphism.is_zero(), GenericField::one(curve));
-         }
+      /**
+      * Create the randomness for two separate multiplications using a single RNG request
+      */
+      static std::pair<GenericBlindingRandomness, GenericBlindingRandomness> create_pair(
+         const GenericPrimeOrderCurve* curve, RandomNumberGenerator& rng) {
+         const auto buf = draw_bytes(rng, 2 * random_bytes(curve, 1));
+         const auto bytes = std::span{buf};
+         const size_t half = bytes.size() / 2;
+         return {GenericBlindingRandomness(curve, bytes.first(half), 1),
+                 GenericBlindingRandomness(curve, bytes.last(half), 1)};
       }
 
       bool seeded() const { return m_seeded; }
@@ -1380,10 +1368,55 @@ class GenericBlindingRandomness final {
       const GenericField& isomorphism() const { return m_isomorphism; }
 
    private:
-      static size_t mask_bytes(size_t order_bits) {
-         const size_t blinder_bits = scalar_blinding_bits(order_bits);
+      // The buffer is empty if the RNG was not seeded
+      GenericBlindingRandomness(const GenericPrimeOrderCurve* curve, std::span<const uint8_t> buf, size_t scalars) :
+            m_seeded(!buf.empty()),
+            m_scalars(scalars),
+            m_mask_bytes(mask_bytes(curve)),
+            m_isomorphism(GenericField::one(curve)) {
+         // Conditional ok: caller's RNG state (seeded vs not) is presumed public
+         if(m_seeded) {
+            BOTAN_ASSERT_NOMSG(buf.size() == random_bytes(curve, scalars));
+
+            const auto masks = buf.first(m_scalars * m_mask_bytes);
+            m_masks.assign(masks.begin(), masks.end());
+
+            const size_t wide = wide_bytes(curve);
+
+            m_rerandomizers.reserve(Rerandomizations);
+            for(size_t i = 0; i != Rerandomizations; ++i) {
+               const auto bytes = buf.subspan(m_scalars * m_mask_bytes + i * wide, wide);
+               m_rerandomizers.push_back(GenericField::from_wide_bytes(curve, bytes));
+            }
+
+            const auto iso = buf.last(wide);
+            m_isomorphism = GenericField::from_wide_bytes(curve, iso);
+            m_isomorphism.conditional_assign(m_isomorphism.is_zero(), GenericField::one(curve));
+         }
+      }
+
+      static size_t mask_bytes(const GenericPrimeOrderCurve* curve) {
+         const size_t blinder_bits = scalar_blinding_bits(curve->_params().order_bits());
          const size_t mask_words = (blinder_bits + WordInfo<word>::bits - 1) / WordInfo<word>::bits;
          return mask_words * WordInfo<word>::bytes;
+      }
+
+      // Reducing 64 extra bits mod p leaves a negligible bias
+      static size_t wide_bytes(const GenericPrimeOrderCurve* curve) { return curve->_params().field_bytes() + 8; }
+
+      // Total number of bytes consumed from the RNG
+      static size_t random_bytes(const GenericPrimeOrderCurve* curve, size_t scalars) {
+         return scalars * mask_bytes(curve) + (Rerandomizations + 1) * wide_bytes(curve);
+      }
+
+      // Returns an empty buffer if the RNG is not seeded
+      static secure_vector<uint8_t> draw_bytes(RandomNumberGenerator& rng, size_t bytes) {
+         // Conditional ok: caller's RNG state (seeded vs not) is presumed public
+         if(rng.is_seeded()) {
+            return rng.random_vec(bytes);
+         } else {
+            return {};
+         }
       }
 
       bool m_seeded;
@@ -1485,6 +1518,24 @@ class GenericBlindedScalarBits final {
 };
 
 /**
+* The scalar without any blinding, for variable time algorithms
+*/
+template <size_t WindowBits>
+class GenericUnblindedScalarBits final {
+   public:
+      explicit GenericUnblindedScalarBits(const GenericScalar& scalar) :
+            m_bytes(scalar.serialize<std::vector<uint8_t>>()), m_bits(scalar.curve()->_params().order_bits()) {}
+
+      size_t bits() const { return m_bits; }
+
+      size_t get_window(size_t offset) const { return read_window_bits<WindowBits>(std::span{m_bytes}, offset); }
+
+   private:
+      std::vector<uint8_t> m_bytes;
+      size_t m_bits;
+};
+
+/**
 * Variable point multiplication
 *
 * This is a fixed window multiplication using a table [1*P, ..., (2^W - 1)*P]
@@ -1492,16 +1543,26 @@ class GenericBlindedScalarBits final {
 * re-randomizations, and the random curve isomorphism of the table all come
 * from a single RNG request.
 */
-GenericProjectivePoint varpoint_mul(const GenericAffinePoint& pt, const GenericScalar& s, RandomNumberGenerator& rng) {
+GenericProjectivePoint varpoint_mul(const GenericAffinePoint& pt,
+                                    const GenericScalar& s,
+                                    const GenericBlindingRandomness& blinding) {
    constexpr size_t WindowBits = VarPointWindowBits;
    constexpr size_t TableSize = (1 << WindowBits) - 1;
 
-   const GenericBlindingRandomness blinding(s.curve(), rng, 1);
    const SharedZPointTable<GenericCurve> table(
       pt, TableSize, GenericField::curve_a(pt.curve()), blinding.isomorphism());
    const GenericBlindedScalarBits bits(s, blinding, 0, WindowBits);
 
    return varpoint_exec<GenericCurve, WindowBits>(table, bits, blinding);
+}
+
+GenericProjectivePoint varpoint_mul(const GenericAffinePoint& pt, const GenericScalar& s, RandomNumberGenerator& rng) {
+   return varpoint_mul(pt, s, GenericBlindingRandomness(s.curve(), rng, 1));
+}
+
+size_t blinded_scalar_bits(const GenericPrimeOrderCurve& curve) {
+   const size_t order_bits = curve.order_bits();
+   return order_bits + scalar_blinding_bits(order_bits);
 }
 
 }  // namespace
@@ -1514,19 +1575,25 @@ class GenericBaseMulTable final {
       explicit GenericBaseMulTable(const GenericAffinePoint& pt) :
             m_table(basemul_booth_setup<GenericCurve, WindowBits>(pt, blinded_scalar_bits(*pt.curve()) + 1)) {}
 
-      GenericProjectivePoint mul(const GenericScalar& s, RandomNumberGenerator& rng) {
-         const GenericBlindingRandomness blinding(s.curve(), rng, 1);
+      GenericProjectivePoint mul(const GenericScalar& s, RandomNumberGenerator& rng) const {
+         return this->mul(s, GenericBlindingRandomness(s.curve(), rng, 1));
+      }
+
+      GenericProjectivePoint mul(const GenericScalar& s, const GenericBlindingRandomness& blinding) const {
          // W+1 bit windows for Booth recoding overlap
          const GenericBlindedScalarBits scalar(s, blinding, 0, WindowBits + 1);
          return basemul_booth_exec<GenericCurve, WindowBits>(m_table, scalar, blinding);
       }
 
-   private:
-      static size_t blinded_scalar_bits(const GenericPrimeOrderCurve& curve) {
-         const size_t order_bits = curve.order_bits();
-         return order_bits + scalar_blinding_bits(order_bits);
+      /**
+      * Variable time multiplication, returning accum + s*P
+      */
+      GenericProjectivePoint mul_vartime(const GenericScalar& s, const GenericProjectivePoint& accum) const {
+         const GenericUnblindedScalarBits<WindowBits + 1> scalar(s);
+         return basemul_booth_exec_vartime<GenericCurve, WindowBits>(m_table, scalar, accum);
       }
 
+   private:
       std::vector<GenericAffinePoint> m_table;
 };
 
@@ -1553,19 +1620,17 @@ GenericProjectivePoint varpoint_mul2(const GenericAffinePoint& p,
    return mul2_exec<GenericCurve, WindowBits>(table, x_bits, y_bits, blinding);
 }
 
-class GenericVartimeWindowedMul2 final : public PrimeOrderCurve::PrecomputedMul2Table {
+class GenericVartimeWindowedMul2 final {
    public:
       static constexpr size_t WindowBits = Mul2PrecompWindowBits;
 
-      GenericVartimeWindowedMul2(const GenericVartimeWindowedMul2& other) = delete;
-      GenericVartimeWindowedMul2(GenericVartimeWindowedMul2&& other) = delete;
-      GenericVartimeWindowedMul2& operator=(const GenericVartimeWindowedMul2& other) = delete;
-      GenericVartimeWindowedMul2& operator=(GenericVartimeWindowedMul2&& other) = delete;
-
-      ~GenericVartimeWindowedMul2() override = default;
-
       GenericVartimeWindowedMul2(const GenericAffinePoint& p, const GenericAffinePoint& q) :
             m_table(to_affine_batch<GenericCurve, true>(mul2_setup<GenericCurve, WindowBits>(p, q))) {}
+
+      /**
+      * Return the second of the two points this table was created for
+      */
+      const GenericAffinePoint& q() const { return m_table[(1 << WindowBits) - 1]; }
 
       GenericProjectivePoint mul2_vartime(const GenericScalar& x, const GenericScalar& y) const {
          const auto x_bits = x.serialize<std::vector<uint8_t>>();
@@ -1598,6 +1663,85 @@ class GenericVartimeWindowedMul2 final : public PrimeOrderCurve::PrecomputedMul2
 
    private:
       std::vector<GenericAffinePoint> m_table;
+};
+
+/**
+* Multiplication by a fixed point which is not the generator
+*
+* See fixedpoint_booth_setup for details. The point itself is assumed to be public.
+*/
+class GenericFixedPointMulTable final {
+   public:
+      static constexpr size_t WindowBits = FixedPointWindowBits;
+      static constexpr size_t Spacing = FixedPointTableSpacing;
+
+      // +1 for the Booth carry out of the top window
+      explicit GenericFixedPointMulTable(const GenericAffinePoint& pt) :
+            m_table(
+               fixedpoint_booth_setup<GenericCurve, WindowBits, Spacing>(pt, blinded_scalar_bits(*pt.curve()) + 1)) {}
+
+      /**
+      * Constant time multiplication, returning s*P
+      */
+      GenericProjectivePoint mul(const GenericScalar& s, const GenericBlindingRandomness& blinding) const {
+         // W+1 bit windows for Booth recoding overlap
+         const GenericBlindedScalarBits scalar(s, blinding, 0, WindowBits + 1);
+         return fixedpoint_booth_exec<GenericCurve, WindowBits, Spacing>(m_table, scalar, blinding);
+      }
+
+      /**
+      * Variable time multiplication, returning s*P
+      */
+      GenericProjectivePoint mul_vartime(const GenericScalar& s) const {
+         const GenericUnblindedScalarBits<WindowBits + 1> scalar(s);
+         return fixedpoint_booth_exec_vartime<GenericCurve, WindowBits, Spacing>(m_table, scalar);
+      }
+
+   private:
+      std::vector<GenericAffinePoint> m_table;
+};
+
+class GenericPrecomputedMul2Table final : public PrimeOrderCurve::PrecomputedMul2Table {
+   public:
+      explicit GenericPrecomputedMul2Table(GenericVartimeWindowedMul2 table) : m_table(std::move(table)) {}
+
+      explicit GenericPrecomputedMul2Table(GenericFixedPointMulTable table) : m_table(std::move(table)) {}
+
+      /**
+      * Return g*x + q*y in constant time
+      */
+      GenericProjectivePoint mul2(const GenericBaseMulTable& g_table,
+                                  const GenericScalar& x,
+                                  const GenericScalar& y,
+                                  RandomNumberGenerator& rng) const {
+         const auto [x_blinding, y_blinding] = GenericBlindingRandomness::create_pair(x.curve(), rng);
+         return g_table.mul(x, x_blinding) + this->mul_q(y, y_blinding);
+      }
+
+      /**
+      * Return g*x + q*y in variable time
+      */
+      GenericProjectivePoint mul2_vartime(const GenericBaseMulTable& g_table,
+                                          const GenericScalar& x,
+                                          const GenericScalar& y) const {
+         if(const auto* fixed = std::get_if<GenericFixedPointMulTable>(&m_table)) {
+            return g_table.mul_vartime(x, fixed->mul_vartime(y));
+         } else {
+            return std::get<GenericVartimeWindowedMul2>(m_table).mul2_vartime(x, y);
+         }
+      }
+
+   private:
+      GenericProjectivePoint mul_q(const GenericScalar& y, const GenericBlindingRandomness& blinding) const {
+         // Conditional ok: which type of table is in use is public
+         if(const auto* fixed = std::get_if<GenericFixedPointMulTable>(&m_table)) {
+            return fixed->mul(y, blinding);
+         } else {
+            return varpoint_mul(std::get<GenericVartimeWindowedMul2>(m_table).q(), y, blinding);
+         }
+      }
+
+      std::variant<GenericVartimeWindowedMul2, GenericFixedPointMulTable> m_table;
 };
 
 }  // namespace
@@ -1658,14 +1802,35 @@ secure_vector<uint8_t> GenericPrimeOrderCurve::mul_x_only(const AffinePoint& pt,
 
 std::unique_ptr<const PrimeOrderCurve::PrecomputedMul2Table> GenericPrimeOrderCurve::mul2_setup_g(
    const AffinePoint& q) const {
-   return std::make_unique<GenericVartimeWindowedMul2>(from_stash(generator()), from_stash(q));
+   return std::make_unique<GenericPrecomputedMul2Table>(
+      GenericVartimeWindowedMul2(from_stash(generator()), from_stash(q)));
+}
+
+std::unique_ptr<const PrimeOrderCurve::PrecomputedMul2Table> GenericPrimeOrderCurve::mul2_setup_g_fixed_q(
+   const AffinePoint& q) const {
+   return std::make_unique<GenericPrecomputedMul2Table>(GenericFixedPointMulTable(from_stash(q)));
+}
+
+std::optional<PrimeOrderCurve::ProjectivePoint> GenericPrimeOrderCurve::mul2(const PrecomputedMul2Table& tableb,
+                                                                             const Scalar& x,
+                                                                             const Scalar& y,
+                                                                             RandomNumberGenerator& rng) const {
+   BOTAN_STATE_CHECK(m_basemul != nullptr);
+   const auto& tbl = dynamic_cast<const GenericPrecomputedMul2Table&>(tableb);
+   const auto pt = tbl.mul2(*m_basemul, from_stash(x), from_stash(y), rng);
+   if(pt.is_identity().as_bool()) {
+      return {};
+   } else {
+      return stash(pt);
+   }
 }
 
 std::optional<PrimeOrderCurve::ProjectivePoint> GenericPrimeOrderCurve::mul2_vartime(const PrecomputedMul2Table& tableb,
                                                                                      const Scalar& s1,
                                                                                      const Scalar& s2) const {
-   const auto& tbl = dynamic_cast<const GenericVartimeWindowedMul2&>(tableb);
-   const auto pt = tbl.mul2_vartime(from_stash(s1), from_stash(s2));
+   BOTAN_STATE_CHECK(m_basemul != nullptr);
+   const auto& tbl = dynamic_cast<const GenericPrecomputedMul2Table&>(tableb);
+   const auto pt = tbl.mul2_vartime(*m_basemul, from_stash(s1), from_stash(s2));
    if(pt.is_identity().as_bool()) {
       return {};
    } else {
@@ -1687,8 +1852,9 @@ bool GenericPrimeOrderCurve::mul2_vartime_x_mod_order_eq(const PrecomputedMul2Ta
                                                          const Scalar& v,
                                                          const Scalar& s1,
                                                          const Scalar& s2) const {
-   const auto& tbl = dynamic_cast<const GenericVartimeWindowedMul2&>(tableb);
-   const auto pt = tbl.mul2_vartime(from_stash(s1), from_stash(s2));
+   BOTAN_STATE_CHECK(m_basemul != nullptr);
+   const auto& tbl = dynamic_cast<const GenericPrecomputedMul2Table&>(tableb);
+   const auto pt = tbl.mul2_vartime(*m_basemul, from_stash(s1), from_stash(s2));
 
    if(!pt.is_identity().as_bool()) {
       const auto z2 = pt.z().square();

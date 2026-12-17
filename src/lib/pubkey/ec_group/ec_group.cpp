@@ -911,7 +911,24 @@ EC_Group::Mul2Table& EC_Group::Mul2Table::operator=(EC_Group::Mul2Table&& other)
 
 EC_Group::Mul2Table::Mul2Table(const EC_AffinePoint& h) : m_tbl(h._group()->make_mul2_table(h._inner())) {}
 
+EC_Group::Mul2Table::Mul2Table(std::unique_ptr<EC_Mul2Table_Data> tbl) : m_tbl(std::move(tbl)) {}
+
+EC_Group::Mul2Table EC_Group::Mul2Table::for_fixed_h(const EC_AffinePoint& h) {
+   return Mul2Table(h._group()->make_mul2_table_fixed_h(h._inner()));
+}
+
 EC_Group::Mul2Table::~Mul2Table() = default;
+
+std::optional<EC_AffinePoint> EC_Group::Mul2Table::mul2(const EC_Scalar& x,
+                                                        const EC_Scalar& y,
+                                                        RandomNumberGenerator& rng) const {
+   auto pt = m_tbl->mul2(x._inner(), y._inner(), rng);
+   if(pt) {
+      return EC_AffinePoint::_from_inner(std::move(pt));
+   } else {
+      return {};
+   }
+}
 
 std::optional<EC_AffinePoint> EC_Group::Mul2Table::mul2_vartime(const EC_Scalar& x, const EC_Scalar& y) const {
    auto pt = m_tbl->mul2_vartime(x._inner(), y._inner());

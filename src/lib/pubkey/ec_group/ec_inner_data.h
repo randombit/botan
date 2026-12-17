@@ -120,6 +120,13 @@ class EC_Mul2Table_Data /* NOLINT(*-special-member-functions) */ {
    public:
       virtual ~EC_Mul2Table_Data() = default;
 
+      // Constant time with respect to x and y
+      //
+      // Returns nullptr if g*x + h*y was point at infinity
+      virtual std::unique_ptr<EC_AffinePoint_Data> mul2(const EC_Scalar_Data& x,
+                                                        const EC_Scalar_Data& y,
+                                                        RandomNumberGenerator& rng) const = 0;
+
       // Returns nullptr if g*x + h*y was point at infinity
       virtual std::unique_ptr<EC_AffinePoint_Data> mul2_vartime(const EC_Scalar_Data& x,
                                                                 const EC_Scalar_Data& y) const = 0;
@@ -300,7 +307,9 @@ class EC_Group_Data final : public std::enable_shared_from_this<EC_Group_Data> {
 
       std::unique_ptr<EC_AffinePoint_Data> affine_neg(const EC_AffinePoint_Data& p) const;
 
-      std::unique_ptr<EC_Mul2Table_Data> make_mul2_table(const EC_AffinePoint_Data& pt) const;
+      std::unique_ptr<EC_Mul2Table_Data> make_mul2_table(const EC_AffinePoint_Data& h) const;
+
+      std::unique_ptr<EC_Mul2Table_Data> make_mul2_table_fixed_h(const EC_AffinePoint_Data& h) const;
 
       const PCurve::PrimeOrderCurve& pcurve() const {
          BOTAN_ASSERT_NONNULL(m_pcurve);
