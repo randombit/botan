@@ -424,6 +424,17 @@ inline constexpr void xor_buf(ranges::contiguous_output_range<uint8_t> auto&& ou
       typecast_copy(o.template first<32>(), x);
    }
 
+   // Avoids a bytewise loop for a single 16 byte block, if the compiler doesn't vectorize it
+   for(; o.size_bytes() >= 16; o = o.subspan(16), i = i.subspan(16)) {
+      auto x = typecast_copy<std::array<uint64_t, 2>>(o.template first<16>());
+      const auto y = typecast_copy<std::array<uint64_t, 2>>(i.template first<16>());
+
+      x[0] ^= y[0];
+      x[1] ^= y[1];
+
+      typecast_copy(o.template first<16>(), x);
+   }
+
    for(size_t off = 0; off != o.size_bytes(); ++off) {
       o[off] ^= i[off];
    }
@@ -454,6 +465,17 @@ inline constexpr void xor_buf(ranges::contiguous_output_range<uint8_t> auto&& ou
       x[3] ^= y[3];
 
       typecast_copy(o.template first<32>(), x);
+   }
+
+   // Avoids a bytewise loop for a single 16 byte block, if the compiler doesn't vectorize it
+   for(; o.size_bytes() >= 16; o = o.subspan(16), i1 = i1.subspan(16), i2 = i2.subspan(16)) {
+      auto x = typecast_copy<std::array<uint64_t, 2>>(i1.template first<16>());
+      const auto y = typecast_copy<std::array<uint64_t, 2>>(i2.template first<16>());
+
+      x[0] ^= y[0];
+      x[1] ^= y[1];
+
+      typecast_copy(o.template first<16>(), x);
    }
 
    for(size_t off = 0; off != o.size_bytes(); ++off) {
