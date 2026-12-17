@@ -11,6 +11,7 @@
 #include "test_arb_eq.h"
 #include <botan/exceptn.h>
 #include <botan/hex.h>
+#include <botan/mem_ops.h>
 #include <botan/rng.h>
 #include <botan/strong_type.h>
 #include <botan/version.h>
@@ -67,6 +68,7 @@ class Utility_Function_Tests final : public Test {
          results.push_back(test_loadstore_ambiguity());
          results.push_back(test_loadstore_fallback());
          results.push_back(test_loadstore_constexpr());
+         results.push_back(test_xor_buf());
          return Botan::concat(results, test_copy_out_be_le());
       }
 
@@ -104,6 +106,32 @@ class Utility_Function_Tests final : public Test {
             } else {
                result.test_is_true("checked_add checks", (ref >> 16) > 0);
             }
+         }
+
+         return result;
+      }
+
+      Test::Result test_xor_buf() {
+         Test::Result result("xor_buf");
+
+         auto& rng = Test::rng();
+
+         for(size_t len = 0; len != 100; ++len) {
+            const auto x = rng.random_vec<std::vector<uint8_t>>(len);
+            const auto y = rng.random_vec<std::vector<uint8_t>>(len);
+
+            std::vector<uint8_t> expected(len);
+            for(size_t i = 0; i != len; ++i) {
+               expected[i] = x[i] ^ y[i];
+            }
+
+            std::vector<uint8_t> z(len);
+            Botan::xor_buf(z, x, y);
+            result.test_bin_eq("xor_buf with two inputs", z, expected);
+
+            auto in_place = x;
+            Botan::xor_buf(in_place, y);
+            result.test_bin_eq("xor_buf in place", in_place, expected);
          }
 
          return result;
