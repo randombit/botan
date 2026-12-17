@@ -22,6 +22,49 @@
 
 namespace Botan::SPAKE2p {
 
+/*
+* All of the values here are constant after creation, and so can be shared
+*
+* Creating the tables is variable time with respect to M and N, but these are public
+*/
+class SystemParameters_Data final {
+   public:
+      SystemParameters_Data(EC_Group group,
+                            EC_AffinePoint m,
+                            EC_AffinePoint n,
+                            EC_Group::Mul2Table gm_mul,
+                            EC_Group::Mul2Table gn_mul,
+                            std::string_view hash_fn) :
+            m_group(std::move(group)),
+            m_spake2p_m(std::move(m)),
+            m_spake2p_n(std::move(n)),
+            m_gm_mul(std::move(gm_mul)),
+            m_gn_mul(std::move(gn_mul)),
+            m_hash_fn(hash_fn) {}
+
+      const EC_Group& group() const { return m_group; }
+
+      const EC_AffinePoint& spake2p_m() const { return m_spake2p_m; }
+
+      const EC_AffinePoint& spake2p_n() const { return m_spake2p_n; }
+
+      /// Table for computing g*x + M*y
+      const EC_Group::Mul2Table& gm_mul() const { return m_gm_mul; }
+
+      /// Table for computing g*x + N*y
+      const EC_Group::Mul2Table& gn_mul() const { return m_gn_mul; }
+
+      const std::string& hash_function() const { return m_hash_fn; }
+
+   private:
+      EC_Group m_group;
+      EC_AffinePoint m_spake2p_m;
+      EC_AffinePoint m_spake2p_n;
+      EC_Group::Mul2Table m_gm_mul;
+      EC_Group::Mul2Table m_gn_mul;
+      std::string m_hash_fn;
+};
+
 namespace {
 
 std::array<uint8_t, 8> le64_length(std::span<const uint8_t> data) {
@@ -160,13 +203,20 @@ SessionKeys spake2p_key_schedule(const SystemParameters& params,
    return keys;
 }
 
-std::tuple<EC_Group, EC_AffinePoint, EC_AffinePoint> spake2p_group_params(std::string_view group_name,
-                                                                          std::string_view m_hex,
-                                                                          std::string_view n_hex) {
+std::shared_ptr<const SystemParameters_Data> rfc9383_params(std::string_view group_name,
+                                                            std::string_view m_hex,
+                                                            std::string_view n_hex,
+                                                            std::string_view hash_fn) {
    auto group = EC_Group::from_name(group_name);
    EC_AffinePoint m(group, hex_decode(m_hex));
    EC_AffinePoint n(group, hex_decode(n_hex));
-   return {std::move(group), std::move(m), std::move(n)};
+
+   // These parameters are the same for all users, so assume they will be used repeatedly
+   auto gm_mul = EC_Group::Mul2Table::for_fixed_h(m);
+   auto gn_mul = EC_Group::Mul2Table::for_fixed_h(n);
+
+   return std::make_shared<const SystemParameters_Data>(
+      std::move(group), std::move(m), std::move(n), std::move(gm_mul), std::move(gn_mul), hash_fn);
 }
 
 // The M/N constants from RFC 9383 Section 4
@@ -191,32 +241,42 @@ constexpr std::string_view SPAKE2P_P521_N =
 
 }  // namespace
 
-SystemParameters::SystemParameters(EC_Group group, EC_AffinePoint m, EC_AffinePoint n, std::string_view hash_fn) :
-      m_group(std::move(group)), m_spake2p_m(std::move(m)), m_spake2p_n(std::move(n)), m_hash_fn(hash_fn) {}
+SystemParameters::SystemParameters(std::shared_ptr<const SystemParameters_Data> data) : m_data(std::move(data)) {}
+
+const EC_Group& SystemParameters::group() const {
+   return m_data->group();
+}
+
+const EC_AffinePoint& SystemParameters::spake2p_m() const {
+   return m_data->spake2p_m();
+}
+
+const EC_AffinePoint& SystemParameters::spake2p_n() const {
+   return m_data->spake2p_n();
+}
+
+const std::string& SystemParameters::hash_function() const {
+   return m_data->hash_function();
+}
 
 SystemParameters SystemParameters::rfc9383_p256_sha256() {
-   auto [group, m, n] = spake2p_group_params("secp256r1", SPAKE2P_P256_M, SPAKE2P_P256_N);
-   return SystemParameters(std::move(group), std::move(m), std::move(n), "SHA-256");
+   return SystemParameters(rfc9383_params("secp256r1", SPAKE2P_P256_M, SPAKE2P_P256_N, "SHA-256"));
 }
 
 SystemParameters SystemParameters::rfc9383_p256_sha512() {
-   auto [group, m, n] = spake2p_group_params("secp256r1", SPAKE2P_P256_M, SPAKE2P_P256_N);
-   return SystemParameters(std::move(group), std::move(m), std::move(n), "SHA-512");
+   return SystemParameters(rfc9383_params("secp256r1", SPAKE2P_P256_M, SPAKE2P_P256_N, "SHA-512"));
 }
 
 SystemParameters SystemParameters::rfc9383_p384_sha256() {
-   auto [group, m, n] = spake2p_group_params("secp384r1", SPAKE2P_P384_M, SPAKE2P_P384_N);
-   return SystemParameters(std::move(group), std::move(m), std::move(n), "SHA-256");
+   return SystemParameters(rfc9383_params("secp384r1", SPAKE2P_P384_M, SPAKE2P_P384_N, "SHA-256"));
 }
 
 SystemParameters SystemParameters::rfc9383_p384_sha512() {
-   auto [group, m, n] = spake2p_group_params("secp384r1", SPAKE2P_P384_M, SPAKE2P_P384_N);
-   return SystemParameters(std::move(group), std::move(m), std::move(n), "SHA-512");
+   return SystemParameters(rfc9383_params("secp384r1", SPAKE2P_P384_M, SPAKE2P_P384_N, "SHA-512"));
 }
 
 SystemParameters SystemParameters::rfc9383_p521_sha512() {
-   auto [group, m, n] = spake2p_group_params("secp521r1", SPAKE2P_P521_M, SPAKE2P_P521_N);
-   return SystemParameters(std::move(group), std::move(m), std::move(n), "SHA-512");
+   return SystemParameters(rfc9383_params("secp521r1", SPAKE2P_P521_M, SPAKE2P_P521_N, "SHA-512"));
 }
 
 SystemParameters SystemParameters::custom(const EC_Group& group,
@@ -231,22 +291,29 @@ SystemParameters SystemParameters::custom(const EC_Group& group,
    auto m = EC_AffinePoint::hash_to_curve_ro(group, hash_fn, seed, "SPAKE2+ M");
    auto n = EC_AffinePoint::hash_to_curve_ro(group, hash_fn, seed, "SPAKE2+ N");
 
-   return SystemParameters(group, std::move(m), std::move(n), hash_fn);
+   // The seed may be specific to a pair of users, so use the tables which are cheap to create
+   EC_Group::Mul2Table gm_mul(m);
+   EC_Group::Mul2Table gn_mul(n);
+
+   return SystemParameters(std::make_shared<const SystemParameters_Data>(
+      group, std::move(m), std::move(n), std::move(gm_mul), std::move(gn_mul), hash_fn));
 }
 
 size_t SystemParameters::share_size() const {
-   return 1 + 2 * m_group.get_p_bytes();
+   return 1 + 2 * group().get_p_bytes();
 }
 
 size_t SystemParameters::confirmation_size() const {
-   if(m_hash_fn == "SHA-256") {
+   const auto& hash_fn = hash_function();
+
+   if(hash_fn == "SHA-256") {
       return 32;
-   } else if(m_hash_fn == "SHA-384") {
+   } else if(hash_fn == "SHA-384") {
       return 48;
-   } else if(m_hash_fn == "SHA-512") {
+   } else if(hash_fn == "SHA-512") {
       return 64;
    } else {
-      return HashFunction::create_or_throw(m_hash_fn)->output_length();
+      return HashFunction::create_or_throw(hash_fn)->output_length();
    }
 }
 
@@ -331,12 +398,11 @@ std::vector<uint8_t> ProverContext::generate_message(RandomNumberGenerator& rng)
    BOTAN_STATE_CHECK(m_state == State::Initial);
 
    const auto x = EC_Scalar::random(m_params.group(), rng);
-   const auto g = EC_AffinePoint::generator(m_params.group());
 
    const auto scope = CT::scoped_poison(x, m_secret.m_w0);
 
    // RFC 9383 Section 3.3: X = x*P + w0*M
-   if(auto share_p = EC_AffinePoint::mul_px_qy(g, x, m_params.spake2p_m(), m_secret.m_w0, rng)) {
+   if(auto share_p = m_params.m_data->gm_mul().mul2(x, m_secret.m_w0, rng)) {
       CT::unpoison(*share_p);
       m_our_message = std::make_pair(share_p->serialize_uncompressed(), x);
       m_state = State::ShareGenerated;
@@ -429,12 +495,11 @@ std::vector<uint8_t> VerifierContext::process_message(std::span<const uint8_t> p
    const auto& w0 = m_record.m_w0;
 
    const auto y = EC_Scalar::random(m_params.group(), rng);
-   const auto g = EC_AffinePoint::generator(m_params.group());
 
    const auto scope = CT::scoped_poison(y, w0);
 
    // RFC 9383 Section 3.3: Y = y*P + w0*N
-   const auto share_v_pt = EC_AffinePoint::mul_px_qy(g, y, m_params.spake2p_n(), w0, rng);
+   const auto share_v_pt = m_params.m_data->gn_mul().mul2(y, w0, rng);
    CT::unpoison(share_v_pt);
    if(!share_v_pt) {
       throw Internal_Error("Computed the identity element during SPAKE2+ key exchange");

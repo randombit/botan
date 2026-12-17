@@ -64,6 +64,11 @@ System Parameters
    ``rfc9383_p384_sha256``, ``rfc9383_p384_sha512``, and ``rfc9383_p521_sha512`` return
    the standard ciphersuites from RFC 9383.
 
+   Creating the parameters for one of the RFC 9383 ciphersuites precomputes tables which
+   speed up the protocol, at a cost similar to executing the protocol once. So it is best
+   to create the parameters just once, and then use them for all sessions. Copying the
+   parameters is cheap, since all copies share the same tables.
+
    .. cpp:function:: static SystemParameters custom(const EC_Group& group, \
                         std::span<const uint8_t> seed, \
                         std::string_view hash_fn)
@@ -77,6 +82,10 @@ System Parameters
       compute a new discrete logarithm for each (prover, verifier) pair they wish to
       attack, rather than being able to attack any user after computing the discrete
       logarithms of the fixed ``M``/``N`` elements once.
+
+      Since the parameters may be specific to a pair of users, they are optimized to be
+      cheap to create, and executing the protocol is somewhat slower than when using the
+      RFC 9383 ciphersuites.
 
 Registration
 --------------

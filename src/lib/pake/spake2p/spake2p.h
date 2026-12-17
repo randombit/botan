@@ -12,6 +12,7 @@
 #include <botan/ec_scalar.h>
 #include <botan/secmem.h>
 #include <botan/types.h>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -54,11 +55,18 @@ class RandomNumberGenerator;
 */
 namespace Botan::SPAKE2p {
 
+class SystemParameters_Data;
+
 /**
 * SPAKE2+ (RFC 9383) System Parameters
 *
 * This selects the elliptic curve group, the M/N group elements, and the
 * hash function; the hash also fixes the KDF (HKDF) and the MAC (HMAC)
+*
+* Creating the parameters for one of the RFC 9383 ciphersuites precomputes tables
+* which speed up the protocol, at a cost similar to executing the protocol once. So
+* it is best to create the parameters just once, and then use them for all sessions.
+* Copying the parameters is cheap, since all copies share the same tables.
 */
 class BOTAN_PUBLIC_API(3, 13) SystemParameters final {
    public:
@@ -103,6 +111,10 @@ class BOTAN_PUBLIC_API(3, 13) SystemParameters final {
       * with a discrete logarithm oracle must compute a new discrete log for
       * each (user, verifier) pair they wish to attack.
       *
+      * Since the parameters may be specific to a pair of users, they are
+      * optimized to be cheap to create, and executing the protocol is somewhat
+      * slower than when using the RFC 9383 ciphersuites.
+      *
       * @param group the elliptic curve group to use
       * @param seed the seed bytes used to derive M and N
       * @param hash_fn the hash function to use (eg "SHA-256")
@@ -112,22 +124,22 @@ class BOTAN_PUBLIC_API(3, 13) SystemParameters final {
       /**
       * Return the elliptic curve group
       */
-      const EC_Group& group() const { return m_group; }
+      const EC_Group& group() const;
 
       /**
       * Return the SPAKE2+ M group element
       */
-      const EC_AffinePoint& spake2p_m() const { return m_spake2p_m; }
+      const EC_AffinePoint& spake2p_m() const;
 
       /**
       * Return the SPAKE2+ N group element
       */
-      const EC_AffinePoint& spake2p_n() const { return m_spake2p_n; }
+      const EC_AffinePoint& spake2p_n() const;
 
       /**
       * Return the name of the hash function
       */
-      const std::string& hash_function() const { return m_hash_fn; }
+      const std::string& hash_function() const;
 
       /**
       * Return the size in bytes of a key share (shareP or shareV)
@@ -140,12 +152,12 @@ class BOTAN_PUBLIC_API(3, 13) SystemParameters final {
       size_t confirmation_size() const;
 
    private:
-      SystemParameters(EC_Group group, EC_AffinePoint m, EC_AffinePoint n, std::string_view hash_fn);
+      friend class ProverContext;
+      friend class VerifierContext;
 
-      EC_Group m_group;
-      EC_AffinePoint m_spake2p_m;
-      EC_AffinePoint m_spake2p_n;
-      std::string m_hash_fn;
+      explicit SystemParameters(std::shared_ptr<const SystemParameters_Data> data);
+
+      std::shared_ptr<const SystemParameters_Data> m_data;
 };
 
 class ProverSecret;
