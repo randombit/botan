@@ -783,6 +783,71 @@ class HSS_LMS_Encoding_Test_Base : public Test {
          return result;
       }
 
+      Test::Result test_legacy_cost_limit() {
+         Test::Result result("HSS-LMS legacy private key cost limit");
+
+         // Legacy encoding of a key which has not been used, with an arbitrary secret
+         const auto legacy_key = [](const Botan::HSS_LMS_Params& params) {
+            std::vector<uint8_t> bytes;
+            const auto append = [&](const auto& v) { bytes.insert(bytes.end(), v.begin(), v.end()); };
+            append(Botan::store_be(params.L()));
+            append(Botan::store_be(uint64_t(0)));
+            for(Botan::HSS_Level level(0); level < params.L(); ++level) {
+               append(Botan::store_be(params.params_at_level(level).lms_params().algorithm_type()));
+               append(Botan::store_be(params.params_at_level(level).lmots_params().algorithm_type()));
+            }
+            const size_t m = params.params_at_level(Botan::HSS_Level(0)).lms_params().m();
+            bytes.resize(bytes.size() + m + Botan::LMS_IDENTIFIER_LEN, 0x42);
+            return bytes;
+         };
+
+         for(const std::string_view too_expensive : {"SHA-256,HW(25,1)",
+                                                     "Truncated(SHA-256,192),HW(25,1)",
+                                                     "SHAKE-256(256),HW(20,8),HW(20,8)",
+                                                     "SHAKE-256(192),HW(5,1),HW(25,8)"}) {
+            const Botan::HSS_LMS_Params params(too_expensive);
+            auto bytes = legacy_key(params);
+
+            result.test_throws<Botan::Decoding_Error>(Botan::fmt("{} with legacy OID", too_expensive),
+                                                      [&] { load_legacy(bytes); });
+            result.test_throws<Botan::Decoding_Error>(Botan::fmt("{} without OID", too_expensive), [&] {
+               const Botan::HSS_LMS_PrivateKey key(Botan::AlgorithmIdentifier(), bytes);
+            });
+
+            // Adding a root, and no cached trees, gives a key in the current format
+            const size_t m = params.params_at_level(Botan::HSS_Level(0)).lms_params().m();
+            const std::vector<uint8_t> root(m, 0x23);
+            bytes.insert(bytes.end(), root.begin(), root.end());
+            bytes.resize(bytes.size() + sizeof(uint32_t));
+            const auto converted = load(bytes);
+            const auto pk_bits = converted.public_key_bits();
+            result.test_bin_eq("root is used", std::span(pk_bits).last(m), root);
+            result.test_u64_eq("hash count of key", converted.tree_hash_count(), params.tree_hash_count());
+         }
+
+         return result;
+      }
+
+      static Test::Result test_tree_hash_count() {
+         Test::Result result("HSS-LMS tree hash count");
+
+         const auto check = [&](std::string_view params, uint64_t expected) {
+            result.test_u64_eq(params, Botan::HSS_LMS_Params(params).tree_hash_count(), expected);
+         };
+
+         // 2^h * (p * 2^w + 3) - 1 for each level, with p from RFC 8554 Table 1
+         check("SHA-256,HW(5,1)", 17055);
+         check("SHA-256,HW(10,2)", 547839);
+         check("SHAKE-256(256),HW(15,4)", 35225599);
+         check("SHA-256,HW(20,8)", 9129951231);
+         check("Truncated(SHA-256,192),HW(5,1)", 12895);
+         check("SHAKE-256(192),HW(5,8)", 213087);
+         check("SHA-256,HW(5,1),HW(10,2)", 564894);
+         check("SHA-256,HW(25,8),HW(25,8),HW(25,8),HW(25,8),HW(25,8),HW(25,8),HW(25,8),HW(25,8)", 2337267515384);
+
+         return result;
+      }
+
       Test::Result test_algorithm_identifiers() {
          Test::Result result("HSS-LMS private key algorithm identifiers");
 
@@ -1152,6 +1217,8 @@ class HSS_LMS_Encoding_Test final : public HSS_LMS_Encoding_Test_Base {
       std::vector<Test::Result> run() final {
          std::vector<Test::Result> results = {test_current_encoding(),
                                               test_legacy_encoding(),
+                                              test_legacy_cost_limit(),
+                                              test_tree_hash_count(),
                                               test_algorithm_identifiers(),
                                               test_root_is_taken_from_encoding(),
                                               test_corrupt_cache_is_discarded(),

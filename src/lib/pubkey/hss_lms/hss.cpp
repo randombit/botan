@@ -57,6 +57,14 @@ constexpr bool is_supported_hash_function(std::string_view hash_name) {
 }
 
 /**
+ * Limit on HSS_LMS_Params::tree_hash_count for keys in the legacy format, which
+ * does not include the root. This allows one tree with h=20 and w=8, but none
+ * with h=25.
+ */
+// TODO(Botan4) Remove the legacy format
+constexpr uint64_t HSS_LEGACY_MAX_TREE_HASHES = 10'000'000'000;
+
+/**
  * Private key section holding the cached public data of one LMS tree
  */
 constexpr uint32_t HSS_SECTION_LMS_TREE = 1;
@@ -149,6 +157,22 @@ HSS_Sig_Idx HSS_LMS_Params::calc_max_sig_count() const {
    return HSS_Sig_Idx(1) << total_height_counter;
 }
 
+uint64_t HSS_LMS_Params::tree_hash_count() const {
+   uint64_t count = 0;
+   for(const auto& params : m_lms_lmots_params) {
+      const uint64_t leaves = uint64_t(1) << params.lms_params().h();
+      const uint64_t p = params.lmots_params().p();
+      const uint64_t chain_len = uint64_t(1) << params.lmots_params().w();
+
+      // Each chain is one hash to derive its start and chain_len - 1 steps. The
+      // LM-OTS public key and the leaf are another hash each.
+      const uint64_t hashes_per_leaf = p * chain_len + 2;
+      const uint64_t interior_nodes = leaves - 1;
+      count += leaves * hashes_per_leaf + interior_nodes;
+   }
+   return count;
+}
+
 HSS_LMS_PrivateKeyInternal::HSS_LMS_PrivateKeyInternal(const HSS_LMS_Params& hss_params, RandomNumberGenerator& rng) :
       m_hss_params(hss_params),
       m_hss_seed(rng.random_vec<LMS_Seed>(m_hss_params.params_at_level(HSS_Level(0)).lms_params().m())),
@@ -220,6 +244,13 @@ std::shared_ptr<HSS_LMS_PrivateKeyInternal> HSS_LMS_PrivateKeyInternal::from_byt
    // TODO(Botan4) Remove the legacy format
    const bool legacy =
       (format == HSS_LMS_PrivateKey_Format::Legacy) || (format == HSS_LMS_PrivateKey_Format::Either && slicer.empty());
+
+   // Without the root the top tree must be computed to load the key, and the
+   // others for the first signature, which can take many hours
+   if(legacy && hss_params.tree_hash_count() > HSS_LEGACY_MAX_TREE_HASHES) {
+      throw Decoding_Error(
+         "HSS-LMS private key in legacy format is too expensive to load; convert it using convert_hss_lms_key.py");
+   }
 
    std::optional<LMS_Tree_Node> root;
    std::vector<Encoded_Tree> encoded_trees;

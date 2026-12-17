@@ -209,6 +209,10 @@ std::optional<uint64_t> HSS_LMS_PrivateKey::remaining_operations() const {
    return m_private->remaining_operations().get();
 }
 
+uint64_t HSS_LMS_PrivateKey::tree_hash_count() const {
+   return m_private->hss_params().tree_hash_count();
+}
+
 std::unique_ptr<Private_Key> HSS_LMS_PrivateKey::generate_another(RandomNumberGenerator& rng) const {
    // Cannot use std::make_unique because the utilized constructor is private.
    return std::unique_ptr<HSS_LMS_PrivateKey>(

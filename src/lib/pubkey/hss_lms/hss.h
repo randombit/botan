@@ -110,6 +110,11 @@ class BOTAN_TEST_API HSS_LMS_Params final {
        */
       HSS_Sig_Idx max_sig_count() const { return m_max_sig_count; }
 
+      /**
+       * @brief The number of hash computations needed to build one LMS tree at every level
+       */
+      uint64_t tree_hash_count() const;
+
    private:
       /**
        * @brief Compute the maximal number of signatures
