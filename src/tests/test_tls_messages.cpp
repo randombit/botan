@@ -19,6 +19,7 @@
    #include <botan/tls_exceptn.h>
    #include <botan/tls_policy.h>
    #include <botan/tls_version.h>
+   #include <botan/x509cert.h>
    #include <botan/internal/loadstor.h>
    #include <botan/internal/tls_messages_internal.h>
    #include <botan/internal/tls_reader.h>
@@ -907,6 +908,101 @@ class TLS_13_Message_Parsing_Test final : public Text_Based_Test {
 };
 
 BOTAN_REGISTER_TEST("tls", "tls_13_messages", TLS_13_Message_Parsing_Test);
+
+      #if defined(BOTAN_HAS_RSA) && defined(BOTAN_TARGET_OS_HAS_FILESYSTEM)
+
+/*
+* RFC 8446 4.4.2 / RFC 5246 7.4.2: each certificate on the wire is a single
+* DER-encoded X.509 certificate. Trailing bytes or a PEM encoding inside the
+* length-delimited certificate field must be rejected.
+*/
+std::vector<Test::Result> test_certificate_message_cert_encoding() {
+   const Botan::X509_Certificate cert(Test::data_file("x509/misc/bde_v2.pem"));
+   const std::vector<uint8_t> der = cert.BER_encode();
+   const std::string pem = cert.PEM_encode();
+
+   std::vector<uint8_t> der_trailing = der;
+   der_trailing.push_back(0xDE);
+   der_trailing.push_back(0xAD);
+
+   const std::vector<uint8_t> pem_bytes(pem.begin(), pem.end());
+
+   auto append_u24 = [](std::vector<uint8_t>& out, size_t len) {
+      out.push_back(Botan::get_byte<1>(static_cast<uint32_t>(len)));
+      out.push_back(Botan::get_byte<2>(static_cast<uint32_t>(len)));
+      out.push_back(Botan::get_byte<3>(static_cast<uint32_t>(len)));
+   };
+
+   // TLS 1.3 Certificate: empty request context, one CertificateEntry, no extensions
+   auto tls13_message = [&](const std::vector<uint8_t>& cert_data) {
+      std::vector<uint8_t> entry;
+      append_u24(entry, cert_data.size());
+      entry.insert(entry.end(), cert_data.begin(), cert_data.end());
+      entry.push_back(0x00);
+      entry.push_back(0x00);
+
+      std::vector<uint8_t> msg{0x00};
+      append_u24(msg, entry.size());
+      msg.insert(msg.end(), entry.begin(), entry.end());
+      return msg;
+   };
+
+   Test::Result result("TLS 1.3 Certificate entry encoding");
+
+   const Botan::TLS::Policy policy;
+   const auto side = Botan::TLS::Connection_Side::Server;
+   const auto type = Botan::TLS::Certificate_Type::X509;
+
+   result.test_no_throw("DER certificate is accepted", [&] {
+      const Botan::TLS::Certificate_13 msg(tls13_message(der), policy, side, type);
+      result.test_is_true("leaf is the encoded certificate", msg.leaf() == cert);
+   });
+
+   result.test_throws<Botan::TLS::TLS_Exception>("trailing bytes after the DER certificate are rejected", [&] {
+      const Botan::TLS::Certificate_13 msg(tls13_message(der_trailing), policy, side, type);
+   });
+
+   result.test_throws<Botan::TLS::TLS_Exception>("a PEM encoded certificate is rejected", [&] {
+      const Botan::TLS::Certificate_13 msg(tls13_message(pem_bytes), policy, side, type);
+   });
+
+   std::vector<Test::Result> results;
+   results.push_back(result);
+
+         #if defined(BOTAN_HAS_TLS_12)
+   // TLS 1.2 Certificate: certificate_list of one length-prefixed certificate
+   auto tls12_message = [&](const std::vector<uint8_t>& cert_data) {
+      std::vector<uint8_t> msg;
+      append_u24(msg, cert_data.size() + 3);
+      append_u24(msg, cert_data.size());
+      msg.insert(msg.end(), cert_data.begin(), cert_data.end());
+      return msg;
+   };
+
+   Test::Result result12("TLS 1.2 Certificate encoding");
+
+   result12.test_no_throw("DER certificate is accepted", [&] {
+      const Botan::TLS::Certificate_12 msg(tls12_message(der), policy);
+      result12.test_is_true("first certificate is the encoded certificate", msg.cert_chain().at(0) == cert);
+   });
+
+   result12.test_throws<Botan::TLS::TLS_Exception>("trailing bytes after the DER certificate are rejected", [&] {
+      const Botan::TLS::Certificate_12 msg(tls12_message(der_trailing), policy);
+   });
+
+   result12.test_throws<Botan::TLS::TLS_Exception>("a PEM encoded certificate is rejected", [&] {
+      const Botan::TLS::Certificate_12 msg(tls12_message(pem_bytes), policy);
+   });
+
+   results.push_back(result12);
+         #endif
+
+   return results;
+}
+
+BOTAN_REGISTER_TEST_FN("tls", "tls_certificate_encoding", test_certificate_message_cert_encoding);
+
+      #endif
 
    #endif
 

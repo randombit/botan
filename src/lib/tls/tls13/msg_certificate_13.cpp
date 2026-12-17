@@ -10,6 +10,7 @@
 #include <botan/tls_messages_13.h>
 
 #include <botan/credentials_manager.h>
+#include <botan/data_src.h>
 #include <botan/ocsp.h>
 #include <botan/pk_keys.h>
 #include <botan/tls_alert.h>
@@ -311,7 +312,15 @@ Certificate_13::Certificate_Entry::Certificate_Entry(TLS_Data_Reader& reader,
       //    certificate.
       const auto cert_bytes = reader.get_tls_length_value(3);
       try {
-         m_certificate = std::make_unique<X509_Certificate>(cert_bytes);
+         // Reject PEM input and any bytes after the DER certificate
+         if(cert_bytes.empty() || cert_bytes[0] != 0x30) {
+            throw Decoding_Error("Certificate: expected a DER encoded certificate");
+         }
+         DataSource_Memory cert_src(cert_bytes);
+         m_certificate = std::make_unique<X509_Certificate>(cert_src);
+         if(!cert_src.end_of_data()) {
+            throw Decoding_Error("Certificate: trailing data after the certificate");
+         }
 
          // We only need the public key for the leaf
          if(is_leaf) {

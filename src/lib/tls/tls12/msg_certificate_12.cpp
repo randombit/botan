@@ -64,7 +64,15 @@ Certificate_12::Certificate_12(std::span<const uint8_t> buf, const Policy& polic
 
       DataSource_Memory cert_buf(&certs[3], cert_size);
       try {
+         // RFC 5246 7.4.2: each certificate is a single DER-encoded X.509
+         // certificate, so reject PEM input and any bytes after the certificate
+         if(cert_size == 0 || certs[3] != 0x30) {
+            throw Decoding_Error("Certificate: expected a DER encoded certificate");
+         }
          m_certs.push_back(X509_Certificate(cert_buf));
+         if(!cert_buf.end_of_data()) {
+            throw Decoding_Error("Certificate: trailing data after the certificate");
+         }
       } catch(Exception& e) {
          // bad_certificate would make more sense but BoGo expects decoding_error
          throw TLS_Exception(Alert::DecodeError, e.what());
