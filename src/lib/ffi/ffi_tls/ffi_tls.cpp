@@ -29,11 +29,13 @@
 #include <botan/internal/ffi_util.h>
 #include <botan/internal/stl_util.h>
 #include <algorithm>
+#include <concepts>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -301,7 +303,8 @@ bool handshake_done(const FFI_TLS_Channel& c) {
 * before its first received_data call. An operation that completes with the
 * transport failed reports the failure.
 */
-template <typename F>
+template <std::invocable F>
+   requires std::same_as<std::invoke_result_t<F>, int>
 int run_with_alert_capture(FFI_TLS_Channel& c, F fn) {
    auto& cb = *c.callbacks;
    const FFI_TLS_Callbacks::Depth_Guard guard(cb);
@@ -553,10 +556,8 @@ int botan_tls_session_manager_destroy(botan_tls_session_manager_t mgr) {
 */
 
 int botan_tls_version_is_available(uint16_t version_code) {
-   if(version_code == BOTAN_TLS_VERSION_TLS_12 || version_code == BOTAN_TLS_VERSION_TLS_13) {
-      return Botan::TLS::Protocol_Version(version_code).known_version() ? 1 : 0;
-   }
-   return 0;
+   const auto version = Botan::TLS::Protocol_Version(version_code);
+   return (version.known_version() && version.flavor().is_streaming()) ? 1 : 0;
 }
 
 int botan_tls_ciphersuite_view_name(uint16_t ciphersuite_code, botan_view_ctx ctx, botan_view_str_fn view) {
