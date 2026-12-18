@@ -71,9 +71,7 @@ namespace {
    return m;
 }
 
-   #if defined(BOTAN_HAS_RSA) && defined(BOTAN_HAS_EMSA_PKCS1)
-
-std::vector<Botan::X509_Certificate> load_cert_file(const std::string& filename) {
+[[maybe_unused]] std::vector<Botan::X509_Certificate> load_cert_file(const std::string& filename) {
    Botan::DataSource_Stream in(filename);
 
    std::vector<Botan::X509_Certificate> certs;
@@ -86,7 +84,7 @@ std::vector<Botan::X509_Certificate> load_cert_file(const std::string& filename)
    return certs;
 }
 
-std::set<Botan::Certificate_Status_Code> flatten(const Botan::CertificatePathStatusCodes& codes) {
+[[maybe_unused]] std::set<Botan::Certificate_Status_Code> flatten(const Botan::CertificatePathStatusCodes& codes) {
    std::set<Botan::Certificate_Status_Code> result;
 
    for(const auto& statuses : codes) {
@@ -97,11 +95,12 @@ std::set<Botan::Certificate_Status_Code> flatten(const Botan::CertificatePathSta
 }
 
 // Accepts the 1024 bit RSA keys and SHA-1 signatures of the older test suites
-Botan::Path_Validation_Options legacy_rsa_sha1_options() {
+[[maybe_unused]] Botan::Path_Validation_Options legacy_rsa_sha1_options() {
    return Botan::Path_Validation_Options().with_accepted_key_algorithm("RSA", 1024).with_trusted_hash("SHA-1");
 }
 
-std::vector<Botan::Path_Validation_Options> options_to_test(const Botan::Path_Validation_Options& options) {
+[[maybe_unused]] std::vector<Botan::Path_Validation_Options> options_to_test(
+   const Botan::Path_Validation_Options& options) {
    return {options, options.with_non_self_signed_trust_anchors()};
 }
 
@@ -139,6 +138,8 @@ class Policy_Requiring_Revocation_Info final : public Botan::Path_Validation_Pol
 
       bool ocsp_all_intermediates() const override { return true; }
 };
+
+   #if defined(BOTAN_HAS_RSA) && defined(BOTAN_HAS_EMSA_PKCS1)
 
 class X509test_Path_Validation_Tests final : public Test {
    public:
