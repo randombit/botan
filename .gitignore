@@ -70,6 +70,9 @@ botan_all_internal.h
 botan_all.cpp
 botan_all_*.cpp
 
+/botan_bogo_shim
+/botan_plzn_shim
+
 # Coverage output
 coverage.info
 coverage.info.raw
