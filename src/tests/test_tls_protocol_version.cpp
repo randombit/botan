@@ -18,8 +18,8 @@ namespace Botan_Tests {
       #define BOTAN_PROVIDES_SOME_TLS_VERSION
    #endif
 
-   #if defined(BOTAN_HAS_TLS_12)                /* DTLS 1.2 is not split off from TLS 1.2 */
-      #define BOTAN_PROVIDES_SOME_DTLS_VERSION  // DTLS 1.3 is not yet implemented
+   #if defined(BOTAN_HAS_TLS_12) || defined(BOTAN_HAS_DTLS_13) /* DTLS 1.2 is not split off from TLS 1.2 */
+      #define BOTAN_PROVIDES_SOME_DTLS_VERSION
    #endif
 
 namespace {
@@ -37,7 +37,9 @@ namespace TLS = Botan::TLS;
 }
 
 [[maybe_unused]] TLS::Protocol_Version latest_dtls_version_in_this_build() {
-   #if defined(BOTAN_HAS_TLS_12)
+   #if defined(BOTAN_HAS_DTLS_13)
+   return TLS::Protocol_Version::DTLS_V13;
+   #elif defined(BOTAN_HAS_TLS_12)
    return TLS::Protocol_Version::DTLS_V12;
    #else
    throw Test_Error("No DTLS in this build, some #ifdef issue in the test code?");
