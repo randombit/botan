@@ -16,13 +16,6 @@
 namespace Botan::X509 {
 
 /*
-* PEM encode a X.509 public key
-*/
-std::string PEM_encode(const Public_Key& key) {
-   return PEM_Code::encode(key.subject_public_key(), "PUBLIC KEY");
-}
-
-/*
 * Extract a public key and return it
 */
 std::unique_ptr<Public_Key> load_key(DataSource& source) {
@@ -30,7 +23,8 @@ std::unique_ptr<Public_Key> load_key(DataSource& source) {
       AlgorithmIdentifier alg_id;
       std::vector<uint8_t> key_bits;
 
-      if(ASN1::maybe_BER(source) && !PEM_Code::matches(source)) {
+      // DER is not searched for PEM, since DER objects can contain PEM text
+      if(ASN1::maybe_BER(source)) {
          BER_Decoder(source, BER_Decoder::Limits::DER())
             .start_sequence()
             .decode(alg_id)
@@ -56,6 +50,23 @@ std::unique_ptr<Public_Key> load_key(DataSource& source) {
    } catch(Decoding_Error& e) {
       throw Decoding_Error("X.509 public key decoding", e);
    }
+}
+
+#if defined(BOTAN_TARGET_OS_HAS_FILESYSTEM)
+std::unique_ptr<Public_Key> load_key(std::string_view filename) {
+   DataSource_Stream source(filename, true);
+   return X509::load_key(source);
+}
+#endif
+
+std::unique_ptr<Public_Key> load_key(const std::vector<uint8_t>& enc) {
+   DataSource_Memory source(enc);
+   return X509::load_key(source);
+}
+
+std::unique_ptr<Public_Key> load_key(std::span<const uint8_t> enc) {
+   DataSource_Memory source(enc);
+   return X509::load_key(source);
 }
 
 }  // namespace Botan::X509

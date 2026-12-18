@@ -14,7 +14,6 @@
 #include <botan/tls_policy.h>
 #include <botan/x509cert.h>
 #include <botan/internal/tls_channel_impl.h>
-#include <botan/internal/tls_messages_internal.h>
 
 #if defined(BOTAN_HAS_TLS_12)
    #include <botan/internal/tls_client_impl_12.h>
@@ -157,7 +156,7 @@ std::shared_ptr<const Public_Key> Client::peer_raw_public_key() const {
    if(spki.empty()) {
       return nullptr;
    }
-   return decode_raw_public_key(spki);
+   return Public_Key::parse_der(spki);
 }
 
 std::vector<uint8_t> Client::peer_raw_public_key_info() const {

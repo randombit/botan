@@ -9,7 +9,6 @@
 #if defined(BOTAN_HAS_ASN1)
 
    #include <botan/asn1_print.h>
-   #include <botan/data_src.h>
 
    #if defined(BOTAN_HAS_PEM_CODEC)
       #include <botan/pem.h>
@@ -60,8 +59,8 @@ class ASN1_Printer final : public Command {
             (file_contents.size() > 20 && first_n(file_contents, 5, '-'))) {
    #if defined(BOTAN_HAS_PEM_CODEC)
             std::string pem_label;
-            Botan::DataSource_Memory src(file_contents);
-            data = unlock(Botan::PEM_Code::decode(src, pem_label));
+            const std::string pem(file_contents.begin(), file_contents.end());
+            data = unlock(Botan::PEM_Code::decode(pem, pem_label));
    #else
             throw CLI_Error_Unsupported("PEM decoding not available in this build");
    #endif
