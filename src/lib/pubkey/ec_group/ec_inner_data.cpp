@@ -45,9 +45,8 @@ EC_Group_Data::EC_Group_Data(const BigInt& p,
       m_order(order),
       m_cofactor(cofactor),
 #if defined(BOTAN_HAS_LEGACY_EC_POINT)
-      m_mod_field(Barrett_Reduction::for_public_modulus(m_p)),
       m_mod_order(Barrett_Reduction::for_public_modulus(m_order)),
-      m_monty(m_p, m_mod_field),
+      m_monty(m_p),
 #endif
       m_oid(oid),
       m_p_words(m_p.sig_words()),

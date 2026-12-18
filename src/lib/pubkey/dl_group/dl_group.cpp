@@ -336,8 +336,7 @@ BigInt make_dsa_generator(const BigInt& p, const BigInt& q) {
    }
 
    // TODO we compute these, then throw them away and recompute in DL_Group_Data
-   const auto mod_p = Barrett_Reduction::for_public_modulus(p);
-   const Montgomery_Params params(p, mod_p);
+   const Montgomery_Params params(p);
 
    for(size_t i = 0; i != PRIME_TABLE_SIZE; ++i) {
       BigInt g = monty_exp_vartime(params, BigInt::from_word(PRIMES[i]), e).value();
