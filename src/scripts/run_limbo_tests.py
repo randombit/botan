@@ -10,27 +10,18 @@ import re
 import subprocess
 import sys
 
-from botan3 import X509Cert
+from botan3 import X509CRL, X509Cert
 from dateutil import parser
 
 ignored_tests = {}
 
 tests_that_succeed_unexpectedly = {
-    'rfc5280::crl::revoked-certificate-with-crl': 'Script missing CRL support',
-    'rfc5280::crl::crlnumber-missing': 'Script missing CRL support',
-    'rfc5280::crl::crlnumber-critical': 'Script missing CRL support',
-    'rfc5280::crl::issuer-missing-crlsign': 'Script missing CRL support',
-    'rfc5280::crl::crl-invalid-signature': 'Script missing CRL support',
-    'rfc5280::crl::crl-wrong-signing-key': 'Script missing CRL support',
-    'rfc5280::crl::crl-unknown-critical-extension': 'Script missing CRL support',
-    'rfc5280::crl::entry-unknown-critical-extension': 'Script missing CRL support',
-    'rfc5280::crl::entry-unknown-noncritical-extension': 'Script missing CRL support',
-    'rfc5280::crl::this-update-in-future': 'Script missing CRL support',
-    'rfc5280::crl::next-update-in-past': 'Script missing CRL support',
-    'rfc5280::crl::revocation-date-in-future': 'Script missing CRL support',
-    'rfc5280::crl::revocation-date-before-not-before': 'Script missing CRL support',
-    'rfc5280::crl::crl-validity-no-overlap': 'Script missing CRL support',
-    'webpki::crl::crl-duplicate-revoked-serial': 'Script missing CRL support',
+    # The CRL AKI does not match the issuing CA, so the CRL is ignored rather than
+    # rejected. The FFI has no way of requiring that revocation information be available.
+    'rfc5280::crl::crl-wrong-signing-key': 'Inapplicable CRL is ignored',
+    'rfc5280::crl::crlnumber-missing': 'Conflates CA and verifier requirements',
+    'rfc5280::crl::crlnumber-critical': 'Conflates CA and verifier requirements',
+    'webpki::crl::crl-duplicate-revoked-serial': 'CABF rule not RFC 5280',
 
     'rfc5280::aki::critical-aki': 'Conflates CA and verifier requirements',
     'rfc5280::aki::intermediate-missing-aki': 'Conflates CA and verifier requirements',
@@ -237,6 +228,7 @@ def main(args = None):
             trust_roots = [X509Cert(buf=x) for x in test['trusted_certs']]
             intermediates = [X509Cert(buf=x) for x in test['untrusted_intermediates']]
             ee_cert = X509Cert(buf=test['peer_certificate'])
+            crls = [X509CRL(buf=x) for x in test['crls']]
         except Exception as e:
             if not expected_to_pass:
                 success += 1
@@ -258,7 +250,7 @@ def main(args = None):
                 print("Ignoring peer_name kind %s" % (test['expected_peer_name']['kind']))
 
         result = ee_cert.verify(intermediates, trust_roots, required_strength=110,
-                                hostname=hostname, reference_time=validation_time)
+                                hostname=hostname, reference_time=validation_time, crls=crls)
 
         if result == 0:
             if expected_to_pass:
