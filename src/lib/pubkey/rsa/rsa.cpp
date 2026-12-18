@@ -752,7 +752,8 @@ bool RSA_PrivateKey::check_key(RandomNumberGenerator& rng, bool strong) const {
    if(get_d2() != ct_modulo(get_d(), get_q() - 1)) {
       return false;
    }
-   if(get_c() != inverse_mod_secret_prime(ct_modulo(get_q(), get_p()), get_p())) {
+   // Check if c == q^-1 mod p by if (c*q) % p == 1 or not
+   if(ct_modulo(get_c() * get_q(), get_p()) != 1) {
       return false;
    }
 
