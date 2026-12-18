@@ -16,12 +16,22 @@ from dateutil import parser
 ignored_tests = {}
 
 tests_that_succeed_unexpectedly = {
-    'crl::revoked-certificate-with-crl': 'Need CRL support in this script',
-    'crl::crlnumber-missing': 'Need CRL support in this script',
-    'crl::crlnumber-critical': 'Need CRL support in this script',
-    'crl::issuer-missing-crlsign':  'Need CRL support in this script',
+    'rfc5280::crl::revoked-certificate-with-crl': 'Script missing CRL support',
+    'rfc5280::crl::crlnumber-missing': 'Script missing CRL support',
+    'rfc5280::crl::crlnumber-critical': 'Script missing CRL support',
+    'rfc5280::crl::issuer-missing-crlsign': 'Script missing CRL support',
+    'rfc5280::crl::crl-invalid-signature': 'Script missing CRL support',
+    'rfc5280::crl::crl-wrong-signing-key': 'Script missing CRL support',
+    'rfc5280::crl::crl-unknown-critical-extension': 'Script missing CRL support',
+    'rfc5280::crl::entry-unknown-critical-extension': 'Script missing CRL support',
+    'rfc5280::crl::entry-unknown-noncritical-extension': 'Script missing CRL support',
+    'rfc5280::crl::this-update-in-future': 'Script missing CRL support',
+    'rfc5280::crl::next-update-in-past': 'Script missing CRL support',
+    'rfc5280::crl::revocation-date-in-future': 'Script missing CRL support',
+    'rfc5280::crl::revocation-date-before-not-before': 'Script missing CRL support',
+    'rfc5280::crl::crl-validity-no-overlap': 'Script missing CRL support',
+    'webpki::crl::crl-duplicate-revoked-serial': 'Script missing CRL support',
 
-    'rfc5280::aki::critical-aki unexpected': 'Conflates CA and verifier requirements',
     'rfc5280::aki::critical-aki': 'Conflates CA and verifier requirements',
     'rfc5280::aki::intermediate-missing-aki': 'Conflates CA and verifier requirements',
     'rfc5280::aki::leaf-missing-aki': 'Conflates CA and verifier requirements',
@@ -60,6 +70,9 @@ tests_that_succeed_unexpectedly = {
     'webpki::forbidden-p192-leaf': 'We do not place restrictions on the leaf key',
     'webpki::forbidden-weak-rsa-in-leaf': 'We do not place restrictions on the leaf key',
 
+    'rfc9881::ml-dsa-44-key-encipherment': 'We do not check leaf keyUsage vs algo',
+    'rfc9881::ml-dsa-44-key-agreement': 'We do not check leaf keyUsage vs algo',
+
     'webpki::san::wildcard-embedded-leftmost-san': 'CABF rule not RFC 5280',
     'webpki::ca-as-leaf': 'Not applicable outside of webpki',
 
@@ -67,7 +80,6 @@ tests_that_succeed_unexpectedly = {
     # a Public Suffix List lookup which is out of scope for the library.
     # (Also a CABF issuer rule that doesn't apply to verifiers in any case)
     'webpki::san::public-suffix-multi-label-wildcard-san': 'Requires a full PSL, not just a label-count heuristic',
-    'webpki::san::public-suffix-private-namespace-wildcard-san': 'Same as public-suffix-multi-label-wildcard-san',
 
     'webpki::explicit-curve': 'Deprecated but not gone yet',
     'rfc5280::nc::invalid-dnsname-leading-period': 'Common extension',
