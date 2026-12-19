@@ -34,12 +34,21 @@ static_assert(false, "botan module 'slh_dsa' is useful only when enabling at lea
 namespace Botan {
 
 namespace {
+
+SlhDsaContext signature_context(const SLH_DSA_Parameters& params, const PK_Signature_Options_Reader& options) {
+   if(const auto& ctx = options.context()) {
+      // TODO(Botan4) remove this check when SPHINCS+ is dropped
+      BOTAN_ARG_CHECK(params.is_slh_dsa(), "Context is not supported for SPHINCS+");
+      BOTAN_ARG_CHECK(ctx->size() <= 255, "SLH-DSA context must not exceed 255 bytes");
+      return SlhDsaContext(*ctx);
+   }
+   return {};
+}
+
 // FIPS 205, Algorithm 22, line 8
 SlhDsaMessageInternal prepare_message(SlhDsaInputMessage msg,
                                       const SLH_DSA_Parameters& params,
                                       StrongSpan<const SlhDsaContext> context) {
-   // TODO(Botan4) remove this check and the SPHINCS+ case below when SPHINCS+ is dropped
-   BOTAN_ARG_CHECK(params.is_slh_dsa() || context.empty(), "Context is not supported for SPHINCS+");
    if(params.is_slh_dsa()) {
       // prefix (no pre-hash mode): input mode byte + |ctx| + ctx
       const uint8_t input_mode_byte = 0x00;  // Pure (TODO: pre-hash mode: 0x01)
@@ -214,12 +223,11 @@ bool slh_verify_internal(const SLH_DSA_PublicKeyInternal& public_key,
 
 class SLH_DSA_Verification_Operation final : public PK_Ops::Verification {
    public:
-      explicit SLH_DSA_Verification_Operation(std::shared_ptr<const SLH_DSA_PublicKeyInternal> pub_key) :
+      explicit SLH_DSA_Verification_Operation(std::shared_ptr<const SLH_DSA_PublicKeyInternal> pub_key,
+                                              SlhDsaContext context = {}) :
             m_public(std::move(pub_key)),
             m_hashes(Botan::SLH_DSA_Hash_Functions::create(m_public->parameters(), m_public->seed())),
-            m_context(/* TODO: Add API */ {}) {
-         BOTAN_ARG_CHECK(m_context.size() <= 255, "Context must not exceed 255 bytes");
-
+            m_context(std::move(context)) {
          if(!m_public->parameters().is_available()) {
             throw Not_Implemented(fmt("{} is not available in this build", m_public->parameters().to_string()));
          }
@@ -257,7 +265,8 @@ std::unique_ptr<PK_Ops::Verification> SLH_DSA_PublicKey::_create_verification_op
    const PK_Signature_Options_Reader& options) const {
    require_software_provider(options, algo_name());
 
-   auto op = std::make_unique<SLH_DSA_Verification_Operation>(m_public);
+   auto op =
+      std::make_unique<SLH_DSA_Verification_Operation>(m_public, signature_context(m_public->parameters(), options));
    // The message hash depends on the parameter set, so check against what the operation reports
    validate_for_hash_based_signature(options, algo_name(), op->hash_function());
    return op;
@@ -376,13 +385,13 @@ class SLH_DSA_Signature_Operation final : public PK_Ops::Signature {
    public:
       SLH_DSA_Signature_Operation(std::shared_ptr<const SLH_DSA_PrivateKeyInternal> private_key,
                                   std::shared_ptr<const SLH_DSA_PublicKeyInternal> public_key,
-                                  bool randomized) :
+                                  bool randomized,
+                                  SlhDsaContext context) :
             m_private(std::move(private_key)),
             m_public(std::move(public_key)),
             m_hashes(Botan::SLH_DSA_Hash_Functions::create(m_public->parameters(), m_public->seed())),
             m_randomized(randomized),
-            m_context(/* TODO: add API for context */ {}) {
-         BOTAN_ARG_CHECK(m_context.size() <= 255, "Context must not exceed 255 bytes");
+            m_context(std::move(context)) {
          BOTAN_ARG_CHECK(m_public->parameters().is_available(),
                          "The selected SLH-DSA (or SPHINCS+) instance is not available in this build.");
       }
@@ -477,7 +486,8 @@ std::unique_ptr<PK_Ops::Signature> SLH_DSA_PrivateKey::_create_signature_op(
    const bool randomized = !options.using_deterministic_signature();
    require_software_provider(options, algo_name());
 
-   auto op = std::make_unique<SLH_DSA_Signature_Operation>(m_private, m_public, randomized);
+   auto op = std::make_unique<SLH_DSA_Signature_Operation>(
+      m_private, m_public, randomized, signature_context(m_public->parameters(), options));
    // The message hash depends on the parameter set, so check against what the operation reports
    validate_for_hash_based_signature(options, algo_name(), op->hash_function());
    return op;

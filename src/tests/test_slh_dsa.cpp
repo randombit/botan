@@ -186,6 +186,20 @@ class SLH_DSA_KAT_Test_Base : public Text_Based_Test {
             const bool verify_success_after_fail = deserialized_verifier.verify_message(
                msg_ref.data(), msg_ref.size(), signature_rand.data(), signature_rand.size());
             result.test_is_true("verification of valid signature after broken signature", verify_success_after_fail);
+
+            if(params.is_slh_dsa()) {
+               Botan::PK_Verifier empty_ctx(deserialized_pub_key, Botan::PK_Signature_Options().with_context(""));
+               result.test_is_true("empty context matches default", empty_ctx.verify_message(msg_ref, signature_rand));
+            }
+
+            // SLH-DSA limits the context to 255 bytes. SPHINCS+ has no context option.
+            const auto invalid_ctx =
+               Botan::PK_Signature_Options().with_context(std::string(params.is_slh_dsa() ? 256 : 1, 'x'));
+            result.test_throws<Botan::Invalid_Argument>("signer rejects invalid context", [&] {
+               Botan::PK_Signer(deserialized_priv_key, fixed_rng, invalid_ctx);
+            });
+            result.test_throws<Botan::Invalid_Argument>("verifier rejects invalid context",
+                                                        [&] { Botan::PK_Verifier(deserialized_pub_key, invalid_ctx); });
          }
 
          // Misc

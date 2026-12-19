@@ -1506,10 +1506,13 @@ Signature Options
    .. cpp:function:: PK_Signature_Options with_context(std::span<const uint8_t> context)
    .. cpp:function:: PK_Signature_Options with_context(std::string_view context)
 
-      Specify a context which is bound into the signature. Currently this is
-      only supported by SM2, where the context is the user identifier
-      ``IDA``; if no context is given SM2 uses the default identifier
-      ``1234567812345678`` specified in GM/T 0009-2012.
+      Specify a context which is bound into the signature. ML-DSA and SLH-DSA
+      accept up to 255 bytes and default to an empty context. The verifier
+      must use the same context as the signer.
+
+      For SM2 the context is the user identifier ``IDA``. If no context is
+      given, SM2 uses the default identifier ``1234567812345678`` specified
+      in GM/T 0009-2012.
 
    .. cpp:function:: PK_Signature_Options with_prehash(std::optional<std::string> prehash = std::nullopt)
 
@@ -1603,10 +1606,11 @@ option not listed is rejected when the signer or verifier is constructed.
 - **Ed25519** and **Ed448**: take no hash. Accept a prehash and a deterministic
   signature (they are always deterministic).
 - **ML-DSA** (and Dilithium): accept a deterministic signature, and a salt size
-  equal to the scheme's randomness length.
+  equal to the scheme's randomness length. ML-DSA also accepts a context.
 - **SLH-DSA**, **XMSS**, **HSS-LMS**: accept a hash only if it names the hash
-  the operation reports, and a deterministic signature (SLH-DSA is randomized
-  by default; XMSS and HSS-LMS are always deterministic).
+  the operation reports. SLH-DSA accepts a context and uses randomized
+  signatures by default, with an option for deterministic signing. XMSS and
+  HSS-LMS are always deterministic.
 
 Signing and Verifying
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
@@ -1787,13 +1791,15 @@ equivalent options are listed in :ref:`pk_signature_options`.
    - ``<user ID>,<HashFunction>``
 
 #. ML-DSA (Dilithium).
-   Takes the optional parameter ``Deterministic`` (default) or ``Randomized``.
+   Takes the optional parameter ``Deterministic`` or ``Randomized`` (default).
    ML-DSA additionally accepts an application context string of at most 255
    bytes via ``PK_Signature_Options::with_context`` (FIPS 204, Algorithm 2);
    the same context must be given for verification. The pre-standard Dilithium
    round 3 variants do not support a context.
 #. SLH-DSA.
-   Takes the optional parameter ``Deterministic`` (default) or ``Randomized``.
+   Takes the optional parameter ``Deterministic`` or ``Randomized`` (default).
+   SLH-DSA accepts an application context of up to 255 bytes via
+   ``PK_Signature_Options::with_context``. SPHINCS+ does not support a context.
 #. XMSS. Takes no parameter.
 #. HSS-LMS. Takes no parameter.
 
