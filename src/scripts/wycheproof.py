@@ -338,6 +338,7 @@ _CURVE_NAME_MAP = {
     "brainpoolP384r1": "brainpool384r1",
     "brainpoolP512r1": "brainpool512r1",
     "P-256": "secp256r1",
+    "P-256K": "secp256k1",
     "P-384": "secp384r1",
     "P-521": "secp521r1",
 }
@@ -543,7 +544,11 @@ def handle_ecdh(_data: dict, group: dict, test: dict) -> None:
     if group_type == "EcdhEcpointTest":
         pub_raw = _from_hex(test["public"])
     elif group_type == "EcdhWebcryptoTest":
-        if "InvalidPublic" in test.get("flags", []):
+        # The raw point passed to Botan carries no JWK curve identifier.
+        if (
+            "InvalidPublic" in test.get("flags", [])
+            or test["public"].get("crv") != group["curve"]
+        ):
             raise TestSkip("JWK structural validation test")
         pub_x = _b64url_decode(test["public"]["x"])
         pub_y = _b64url_decode(test["public"]["y"])
@@ -937,6 +942,11 @@ _MLDSA_MODE_MAP = {
 }
 
 
+def _mldsa_options(test: dict) -> botan.PKSignatureOptions:
+    ctx = _from_hex(test["ctx"]) if "ctx" in test else None
+    return botan.PKSignatureOptions(context=ctx)
+
+
 def _mldsa_sign_test(mldsa_mode: str, group: dict, test: dict) -> None:
     # seed vectors carry the 32-byte seed in "privateSeed", noseed vectors
     # the raw FIPS 204 expanded private key in "privateKey"
@@ -962,19 +972,19 @@ def _mldsa_sign_test(mldsa_mode: str, group: dict, test: dict) -> None:
                 }
             )
 
+    rng = FixedOutputRNG(_from_hex(test["rnd"])) if "rnd" in test else NullRNG()
     try:
-        if "rnd" in test:
-            signer = botan.PKSign(priv, "Randomized")
-            signer.update(_from_hex(test["msg"]))
-            actual_sig = signer.finish(FixedOutputRNG(_from_hex(test["rnd"])))
-        else:
-            signer = botan.PKSign(priv, "Deterministic")
-            signer.update(_from_hex(test["msg"]))
-            actual_sig = signer.finish(NullRNG())
+        options = _mldsa_options(test).set_deterministic("rnd" not in test)
+        signer = botan.PKSign.with_options(priv, options, rng)
+        signer.update(_from_hex(test["msg"]))
+        actual_sig = signer.finish(rng)
     except botan.BotanException:
         if test["result"] == "invalid":
             return
         raise
+
+    if test["result"] == "invalid":
+        raise TestFailure("ML-DSA signed with invalid input")
 
     expected_sig = _from_hex(test["sig"])
     if actual_sig != expected_sig:
@@ -982,6 +992,7 @@ def _mldsa_sign_test(mldsa_mode: str, group: dict, test: dict) -> None:
             {
                 "Mode": mldsa_mode,
                 "Msg": test["msg"],
+                "Context": test.get("ctx", ""),
                 "Sig": test["sig"],
                 "ComputedSig": actual_sig.hex(),
             }
@@ -991,12 +1002,12 @@ def _mldsa_sign_test(mldsa_mode: str, group: dict, test: dict) -> None:
 def _mldsa_verify_test(mldsa_mode: str, group: dict, test: dict) -> None:
     try:
         pub = botan.PublicKey.load_ml_dsa(mldsa_mode, _from_hex(group["publicKey"]))
+        verifier = botan.PKVerify.with_options(pub, _mldsa_options(test))
     except botan.BotanException:
         if test["result"] == "invalid":
             return
         raise
 
-    verifier = botan.PKVerify(pub, "")
     verifier.update(_from_hex(test["msg"]))
     valid = verifier.check_signature(_from_hex(test["sig"]))
 
@@ -1006,6 +1017,7 @@ def _mldsa_verify_test(mldsa_mode: str, group: dict, test: dict) -> None:
             {
                 "Mode": mldsa_mode,
                 "Msg": test["msg"],
+                "Context": test.get("ctx", ""),
                 "Sig": test["sig"],
                 "Expected": "valid" if expected_valid else "invalid",
                 "Got": "valid" if valid else "invalid",
@@ -1015,10 +1027,6 @@ def _mldsa_verify_test(mldsa_mode: str, group: dict, test: dict) -> None:
 
 @register("ML-DSA-44", "ML-DSA-65", "ML-DSA-87")
 def handle_mldsa(data: dict, group: dict, test: dict) -> None:
-    ctx = test.get("ctx")
-    if ctx is not None and ctx != "":
-        raise TestSkip("ML-DSA ctx not supported")
-
     if "msg" not in test or ("flags" in test and "Internal" in test["flags"]):
         raise TestSkip("ML-DSA's Sign_internal interface is not exposed")
 
@@ -1041,10 +1049,6 @@ def handle_mldsa(data: dict, group: dict, test: dict) -> None:
 @register("ML-KEM")
 def handle_mlkem(_data: dict, group: dict, test: dict) -> None:
     mlkem_mode = group["parameterSet"]
-
-    group_type = group.get("type", "")
-    if group_type == "MLKEMDecapsValidationTest":
-        raise TestSkip("ML-KEM semi-expanded decapsulation not yet supported")
 
     priv = None
     pub = None
@@ -1084,17 +1088,16 @@ def handle_mlkem(_data: dict, group: dict, test: dict) -> None:
     if "dk" in test:
         try:
             expected_dk = _from_hex(test["dk"])
-            priv2 = botan.PrivateKey.load_ml_kem(mlkem_mode, expected_dk)
-            # TODO: currently we cannot export the expanded private key via the python API
-            if priv2.to_raw() != expected_dk:
+            priv_from_dk = botan.PrivateKey.load_ml_kem(mlkem_mode, expected_dk)
+            if priv_from_dk.to_raw() != expected_dk:
                 raise TestFailure(
                     {
                         "Mode": mlkem_mode,
                         "DK": test["dk"],
-                        "ComputedDK": priv2.to_raw().hex(),
+                        "ComputedDK": priv_from_dk.to_raw().hex(),
                     }
                 )
-            if priv2.get_public_key().to_raw() != pub.to_raw():
+            if priv_from_dk.get_public_key().to_raw() != pub.to_raw():
                 raise TestFailure(
                     {
                         "Mode": mlkem_mode,
@@ -1102,16 +1105,18 @@ def handle_mlkem(_data: dict, group: dict, test: dict) -> None:
                         "Note": "Private key's public key does not match expected",
                     }
                 )
+            if priv is None:
+                priv = priv_from_dk
         except botan.BotanException:
             if test["result"] in ("invalid", "acceptable"):
                 return
             raise
 
-    if "c" in test and "K" in test:
-        expected_k = _from_hex(test["K"])
+    if "c" in test:
         expected_c = _from_hex(test["c"])
 
         if "m" in test:
+            expected_k = _from_hex(test["K"])
             rng = FixedOutputRNG(_from_hex(test["m"]))
             kem_e = botan.KemEncrypt(pub, "Raw")
             actual_k, actual_c = kem_e.create_shared_key(rng, b"", len(expected_k))
@@ -1135,12 +1140,17 @@ def handle_mlkem(_data: dict, group: dict, test: dict) -> None:
         if priv is not None:
             kem_d = botan.KemDecrypt(priv, "Raw")
             try:
-                actual_k = kem_d.decrypt_shared_key(b"", len(expected_k), expected_c)
+                actual_k = kem_d.decrypt_shared_key(b"", 32, expected_c)
             except botan.BotanException:
                 if test["result"] in ("invalid", "acceptable"):
                     return
                 raise
 
+            # Decapsulation validation vectors omit K when the key or
+            # ciphertext must be rejected outright.
+            if "K" not in test:
+                raise TestFailure("ML-KEM accepted an invalid key or ciphertext")
+            expected_k = _from_hex(test["K"])
             if test["result"] == "valid":
                 if actual_k != expected_k:
                     raise TestFailure(
@@ -1432,6 +1442,8 @@ def handle_eddsa(_data: dict, group: dict, test: dict) -> None:
             return
         raise
 
+    # Botan rejects the small- and mixed-order Ed25519 public keys that
+    # Wycheproof labels acceptable.
     expected_valid = test["result"] == "valid"
     if valid != expected_valid:
         raise TestFailure(
@@ -1769,8 +1781,11 @@ _registry.ignore(
     "ASCON128A",       # Pre-NIST Ascon not implemented
     "ASCON80PQ",       # Pre-NIST Ascon not implemented
     "BLS",             # Not implemented
+    "CHACHA20",        # Initial block counter not exposed by the FFI
     "Cobblestone-128", # Not implemented
     "Cobblestone-256", # Not implemented
+    "EDDSA-to-XDH",    # Public key conversion not implemented
+    "HPKE",            # Not exposed by the FFI
     "PbeWithHmacSha1AndAes_128",  # PBES2 not directly exposed in API
     "PbeWithHmacSha1AndAes_192",
     "PbeWithHmacSha1AndAes_256",
@@ -1789,10 +1804,12 @@ _registry.ignore(
     "EcCurveTest",     # Not even clear what this is for
     "MORUS640",        # Not implemented
     "MORUS1280",       # Not implemented
+    "RISTRETTO255",    # Not implemented
     "HMACSHA512/224",  # Not implemented
     "SipHashX-2-4",    # 128-bit SipHash variant, not implemented
     "SipHashX-4-8",    # 128-bit SipHash variant, not implemented
     "VMAC-AES",        # Not implemented
+    "XCHACHA20-POLY1305-SECRETSTREAM",  # Not implemented
 )
 
 
