@@ -477,9 +477,7 @@ class BOTAN_PUBLIC_API(2, 0) DER_Encoder final {
 
             void push_contents(DER_Encoder& der);
 
-            void add_bytes(const uint8_t val[], size_t len);
-
-            void add_bytes(const uint8_t hdr[], size_t hdr_len, const uint8_t val[], size_t val_len);
+            void add_bytes(std::span<const uint8_t> header, std::span<const uint8_t> value);
 
             DER_Sequence(ASN1_Type type_tag, ASN1_Class class_tag, bool sort_contents);
 

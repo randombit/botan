@@ -12,6 +12,7 @@
 #include <botan/internal/asn1_utils.h>
 #include <botan/internal/bit_ops.h>
 #include <botan/internal/fmt.h>
+#include <botan/internal/int_utils.h>
 #include <botan/internal/loadstor.h>
 #include <botan/internal/mem_utils.h>
 #include <algorithm>
@@ -108,35 +109,23 @@ void DER_Encoder::DER_Sequence::push_contents(DER_Encoder& der) {
       m_set_contents.clear();
    }
 
-   der.add_object(m_type_tag, real_class_tag, m_contents.data(), m_contents.size());
+   der.add_object(m_type_tag, real_class_tag, m_contents);
    m_contents.clear();
 }
 
 /*
 * Add an encoded value to the SEQUENCE/SET
 */
-void DER_Encoder::DER_Sequence::add_bytes(const uint8_t data[], size_t length) {
+void DER_Encoder::DER_Sequence::add_bytes(std::span<const uint8_t> header, std::span<const uint8_t> value) {
    if(m_sort_contents) {
-      if(length > 0) {
-         m_set_contents.emplace_back(data, data + length);
-      } else {
-         m_set_contents.emplace_back();
-      }
+      secure_vector<uint8_t> element;
+      element.reserve(add_or_throw(header.size(), value.size(), "DER element too large"));
+      element += header;
+      element += value;
+      m_set_contents.push_back(std::move(element));
    } else {
-      m_contents += std::make_pair(data, length);
-   }
-}
-
-void DER_Encoder::DER_Sequence::add_bytes(const uint8_t hdr[], size_t hdr_len, const uint8_t val[], size_t val_len) {
-   if(m_sort_contents) {
-      secure_vector<uint8_t> m;
-      m.reserve(hdr_len + val_len);
-      m += std::make_pair(hdr, hdr_len);
-      m += std::make_pair(val, val_len);
-      m_set_contents.push_back(std::move(m));
-   } else {
-      m_contents += std::make_pair(hdr, hdr_len);
-      m_contents += std::make_pair(val, val_len);
+      m_contents += header;
+      m_contents += value;
    }
 }
 
@@ -236,7 +225,7 @@ DER_Encoder& DER_Encoder::end_explicit() {
 */
 DER_Encoder& DER_Encoder::raw_bytes(const uint8_t bytes[], size_t length) {
    if(!m_subsequences.empty()) {
-      m_subsequences[m_subsequences.size() - 1].add_bytes(bytes, length);
+      m_subsequences.back().add_bytes({}, {bytes, length});
    } else if(m_append_output) {
       m_append_output(bytes, length);
    } else {
@@ -288,7 +277,7 @@ DER_Encoder& DER_Encoder::add_object(ASN1_Type type_tag, ASN1_Class class_tag, c
    encode_length(hdr, length);
 
    if(!m_subsequences.empty()) {
-      m_subsequences[m_subsequences.size() - 1].add_bytes(hdr.data(), hdr.size(), rep, length);
+      m_subsequences.back().add_bytes(hdr, {rep, length});
    } else if(m_append_output) {
       m_append_output(hdr.data(), hdr.size());
       m_append_output(rep, length);
