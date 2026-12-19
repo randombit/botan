@@ -341,6 +341,86 @@ class Curve final : public Sm2p256v1Base {
          z.square_n(62);
          return z;
       }
+
+      static constexpr Scalar scalar_invert(const Scalar& x) {
+         // Addition chain for n - 2 with 255 squarings and 35 multiplications
+         // from https://github.com/verifyhash/ecc-addition-chains-sm2-nist-bls381
+         // (doi:10.5281/zenodo.25151653)
+
+         auto t0 = x;
+         t0.square_n(2);
+         t0 *= x;
+         auto t1 = t0.square();
+         auto t2 = t1;
+         t2.square_n(4);
+         t2 *= t1;
+         auto t3 = t2.square();
+         t3 *= t2;
+         t2 = t3 * x;
+         t3 *= t2;
+         auto t4 = t3.square();
+         t4 *= t0;
+         auto t5 = t4;
+         t5.square_n(9);
+         t5 *= t2;
+         t1 *= t4;
+         auto t6 = t3.square();
+         t6 *= t3;
+         auto t7 = t5;
+         t7.square_n(11);
+         t7 *= t4;
+         t7.square_n(21);
+         t7 *= t5;
+         t7.square_n(20);
+         t7 *= t5;
+         t7.square_n(20);
+         t7 *= t5;
+         t7.square_n(20);
+         t7 *= t5;
+         t7.square_n(10);
+         t7 *= t3;
+         t7.square_n(10);
+         t7 *= t6;
+         t7.square_n(14);
+         t7 *= t4;
+         t7.square_n(7);
+         t7 *= t4;
+         t7.square_n(4);
+         t7 *= t3;
+         t7.square_n(13);
+         t7 *= t6;
+         t7.square_n(5);
+         t7 *= t2;
+         t7.square_n(8);
+         t7 *= t5;
+         t7 = t7.square();
+         t7 *= t4;
+         t7.square_n(8);
+         t7 *= t1;
+         t7.square_n(6);
+         t7 *= t1;
+         t7.square_n(4);
+         t7 *= t4;
+         t7.square_n(4);
+         t7 *= t6;
+         t7.square_n(7);
+         t7 *= t3;
+         t7.square_n(11);
+         t7 *= t1;
+         t7.square_n(5);
+         t7 *= t0;
+         t7.square_n(5);
+         t7 *= t5;
+         t7.square_n(5);
+         t7 *= t1;
+         t7.square_n(3);
+         t7 *= t1;
+         t7.square_n(9);
+         t7 *= t1;
+         t7.square_n(5);
+         t7 *= x;
+         return t7;
+      }
 };
 
 }  // namespace sm2p256v1
