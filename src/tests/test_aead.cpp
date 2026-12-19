@@ -112,6 +112,19 @@ class AEAD_Tests final : public Text_Based_Test {
             enc->finish(buf);
             result.test_bin_eq("encrypt full", buf, expected);
 
+            // Exercise every tail of the 16-block GHASH loop, both on the
+            // first update and with a running hash when finishing the message.
+            if(algo.ends_with("/GCM") && input.size() >= 16 * 16) {
+               for(size_t split = 16; split < 16 * 16; split += 16) {
+                  enc->start(nonce);
+                  buf.assign(input.begin(), input.end());
+                  const size_t written = enc->process(std::span(buf).first(split));
+                  result.test_sz_eq("GCM processed prefix", written, split);
+                  enc->finish(buf, written);
+                  result.test_bin_eq("GCM split at byte " + std::to_string(split), buf, expected);
+               }
+            }
+
             // AD should be persisted between messages unless reset
             if(!ad.empty()) {
                enc->start(nonce);

@@ -20,8 +20,8 @@ namespace Botan {
 namespace {
 
 template <bool BSWAP>
-BOTAN_FORCE_INLINE __m512i BOTAN_FN_ISA_AVX512_CLMUL load_blocks(const uint8_t in[]) {
-   const auto B = _mm512_loadu_si512(in);
+BOTAN_FORCE_INLINE __m512i BOTAN_FN_ISA_AVX512_CLMUL load_blocks(const uint8_t in[], __mmask8 mask = 0xFF) {
+   const auto B = _mm512_maskz_loadu_epi64(mask, in);
 
    if constexpr(BSWAP) {
       // Byte swap each lane
@@ -139,10 +139,11 @@ multiply_avx512(uint8_t x[16], const uint64_t H_pow[16 * 2], const uint8_t input
          auto hi = _mm512_setzero_si512();
          auto mid = _mm512_setzero_si512();
 
-         ghash_x4_accum(H4, H4_fold, M1, lo, hi, mid);
+         // Only M1 depends on the previous reduction. Accumulate it last.
          ghash_x4_accum(H3, H3_fold, M2, lo, hi, mid);
          ghash_x4_accum(H2, H2_fold, M3, lo, hi, mid);
          ghash_x4_accum(H1, H1_fold, M4, lo, hi, mid);
+         ghash_x4_accum(H4, H4_fold, M1, lo, hi, mid);
 
          a = ghash_reduce(lo, hi, mid);
 
@@ -151,61 +152,34 @@ multiply_avx512(uint8_t x[16], const uint64_t H_pow[16 * 2], const uint8_t input
       }
    }
 
-   if(blocks >= 8) {
-      const auto H1 = _mm512_loadu_si512(H_pow);      // [H4,H3,H2,H1]
-      const auto H2 = _mm512_loadu_si512(H_pow + 8);  // [H8,H7,H6,H5]
+   if(blocks == 1) {
+      const auto H1 = SIMD_4x32::load_le(H_pow + 6);
+      a = polyval_multiply(H1, a ^ load_block<BSWAP>(input));
+   } else if(blocks > 1) {
+      auto lo = _mm512_setzero_si512();
+      auto hi = _mm512_setzero_si512();
+      auto mid = _mm512_setzero_si512();
 
-      const auto H1_fold = fold(H1);
-      const auto H2_fold = fold(H2);
-
-      while(blocks >= 8) {
-         __m512i M1 = load_blocks<BSWAP>(input);
-         const __m512i M2 = load_blocks<BSWAP>(input + 64);
-
-         M1 = insert_a(M1, a);
-
-         auto lo = _mm512_setzero_si512();
-         auto hi = _mm512_setzero_si512();
-         auto mid = _mm512_setzero_si512();
-
-         ghash_x4_accum(H2, H2_fold, M1, lo, hi, mid);
-         ghash_x4_accum(H1, H1_fold, M2, lo, hi, mid);
-
-         a = ghash_reduce(lo, hi, mid);
-
-         input += 8 * 16;
-         blocks -= 8;
-      }
-   }
-
-   if(blocks >= 4) {
-      const auto H1 = _mm512_loadu_si512(H_pow);  // [H4,H3,H2,H1]
-      const auto H1_fold = fold(H1);
-
-      while(blocks >= 4) {
-         __m512i M = load_blocks<BSWAP>(input);
-         M = insert_a(M, a);
-
-         const auto lo = _mm512_clmulepi64_epi128(H1, M, 0x00);
-         const auto hi = _mm512_clmulepi64_epi128(H1, M, 0x11);
-         const auto mid = _mm512_clmulepi64_epi128(H1_fold, fold(M), 0x00);
-
-         a = ghash_reduce(lo, hi, mid);
-
-         input += 4 * 16;
+      // Accumulate all remaining products before reducing. Working backwards
+      // pairs the last four blocks with [H^4, H^3, H^2, H], and so on.
+      const uint64_t* powers = H_pow;
+      while(blocks > 4) {
          blocks -= 4;
+         const auto H = _mm512_loadu_si512(powers);
+         const auto M = load_blocks<BSWAP>(input + 16 * blocks);
+         ghash_x4_accum(H, fold(H), M, lo, hi, mid);
+         powers += 8;
       }
-   }
 
-   if(blocks > 0) {
-      // H1 is at offset 6 in the reversed layout [H4,H3,H2,H1,...]
-      const SIMD_4x32 H1 = SIMD_4x32::load_le(H_pow + 6);
-
-      for(size_t i = 0; i != blocks; ++i) {
-         const SIMD_4x32 m = load_block<BSWAP>(input + 16 * i);
-         a ^= m;
-         a = polyval_multiply(H1, a);
-      }
+      // For the first 1 to 4 blocks, load just the low lanes of the input.
+      // Each block is two 64-bit words. The powers are in descending order, so
+      // skip those which are not needed and the rest match the input lanes.
+      const size_t shift = 2 * (4 - blocks);
+      const auto mask = static_cast<__mmask8>(0xFFU >> shift);
+      const auto H = _mm512_maskz_loadu_epi64(mask, powers + shift);
+      const auto M = insert_a(load_blocks<BSWAP>(input, mask), a);
+      ghash_x4_accum(H, fold(H), M, lo, hi, mid);
+      a = ghash_reduce(lo, hi, mid);
    }
 
    store_block<BSWAP>(a, x);
