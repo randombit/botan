@@ -1628,6 +1628,15 @@ def _eddsa_resolve(group: dict) -> tuple[str, bytes]:
     return info
 
 
+def _eddsa_signature_options(group: dict, test: dict) -> botan.PKSignatureOptions:
+    test_type = group.get("testType", "AFT")
+    if test_type not in ("AFT", "BFT"):
+        raise TestSkip(f"testType {test_type} not supported")
+    if test.get("context"):
+        raise TestSkip("EdDSA context not supported")
+    return botan.PKSignatureOptions(prehash=group.get("preHash", False))
+
+
 @register("EDDSA-KeyGen-1.0")
 def handle_eddsa_keygen(_header: dict, group: dict, _test: dict, _exp: dict) -> None:
     _require_aft(group)
@@ -1679,26 +1688,22 @@ def handle_eddsa_keyver(_header: dict, group: dict, test: dict, exp: dict) -> No
 
 @register("EDDSA-SigGen-1.0")
 def handle_eddsa_siggen(_header: dict, group: dict, test: dict, _exp: dict) -> None:
-    _require_aft(group)
-    if group.get("preHash"):
-        raise TestSkip("EdDSA preHash not supported via Python bindings")
-
+    options = _eddsa_signature_options(group, test)
     algo, _ = _eddsa_resolve(group)
 
+    rng = botan.RandomNumberGenerator("system")
     priv = _group_state(group, "priv")
     if priv is None:
-        rng = botan.RandomNumberGenerator("system")
         priv = botan.PrivateKey.create(algo, "", rng)
         _set_group_state(group, "priv", priv)
 
     msg = _from_hex(test["message"])
-    rng = botan.RandomNumberGenerator("system")
 
-    signer = botan.PKSign(priv, "")
+    signer = botan.PKSign.with_options(priv, options, rng)
     signer.update(msg)
     sig = signer.finish(rng)
 
-    verifier = botan.PKVerify(priv.get_public_key(), "")
+    verifier = botan.PKVerify.with_options(priv.get_public_key(), options)
     verifier.update(msg)
     if not verifier.check_signature(sig):
         raise TestFailure(
@@ -2257,12 +2262,6 @@ def _lms_botan_params(lms_mode: str, lmots_mode: str) -> str:
 def handle_lms_keygen(_header: dict, group: dict, test: dict, exp: dict) -> None:
     _require_aft(group)
 
-    # LMS keygen computes 2^h OTS leaves, which is too slow for the normal
-    # run even at the lowest tree heights in these vectors. Gate the whole
-    # directory behind ACVP_RUN_SLOW_TESTS.
-    if os.environ.get("ACVP_RUN_SLOW_TESTS") != "1":
-        raise TestSkip("LMS keygen disabled (set ACVP_RUN_SLOW_TESTS=1)")
-
     params = _lms_botan_params(group["lmsMode"], group["lmOtsMode"])
     seed = _from_hex(test["seed"])
     ident = _from_hex(test["i"])
@@ -2403,21 +2402,9 @@ def handle_lms_siggen(_header: dict, group: dict, test: dict, exp: dict) -> None
 
 @register("EDDSA-SigVer-1.0")
 def handle_eddsa_sigver(_header: dict, group: dict, test: dict, exp: dict) -> None:
-    test_type = group.get("testType", "AFT")
-    if test_type not in ("AFT", "BFT"):
-        raise TestSkip(f"testType {test_type} not supported")
-
-    if group.get("preHash", False):
-        raise TestSkip("EdDSA preHash not supported via Python bindings")
-
+    options = _eddsa_signature_options(group, test)
+    _, spki_prefix = _eddsa_resolve(group)
     curve = group["curve"]
-    if curve == "ED-25519":
-        spki_prefix = _ED25519_SPKI_PREFIX
-    elif curve == "ED-448":
-        spki_prefix = _ED448_SPKI_PREFIX
-    else:
-        raise TestSkip(f"Unsupported curve: {curve}")
-
     expected_valid = exp.get("testPassed", True)
 
     try:
@@ -2432,8 +2419,8 @@ def handle_eddsa_sigver(_header: dict, group: dict, test: dict, exp: dict) -> No
     msg = _from_hex(test["message"])
     sig = _from_hex(test["signature"])
 
+    verifier = botan.PKVerify.with_options(pub, options)
     try:
-        verifier = botan.PKVerify(pub, "")
         verifier.update(msg)
         valid = verifier.check_signature(sig)
     except botan.BotanException:
@@ -2568,12 +2555,22 @@ def handle_mlkem_encapdecap(_header: dict, group: dict, test: dict, exp: dict) -
         else:
             dk = _from_hex(test["d"]) + _from_hex(test["z"])
         c = _from_hex(test["c"])
-        priv = botan.PrivateKey.load_ml_kem(param_set, dk)
-        kem_d = botan.KemDecrypt(priv, "Raw")
         try:
-            k = kem_d.decrypt_shared_key(b"", 32, c)
-        except botan.BotanException:
-            return  # Implicit rejection is acceptable
+            priv = botan.PrivateKey.load_ml_kem(param_set, dk)
+        except botan.BotanException as e:
+            # Some FIPS203-tr1 vectors deliberately modify the secret key.
+            # Botan's pairwise consistency check can reject it before decapsulation.
+            if group.get("keyFormat") == "expanded" and (
+                "ML-KEM expanded private key is inconsistent with its public key"
+                in str(e)
+            ):
+                raise TestSkip(
+                    "ML-KEM inconsistent expanded key rejected on import"
+                ) from e
+            raise
+        kem_d = botan.KemDecrypt(priv, "Raw")
+        # The vectors include the expected shared key even for implicit rejection.
+        k = kem_d.decrypt_shared_key(b"", 32, c)
         if k.hex() != exp["k"].lower():
             raise TestFailure({"Mode": param_set, "K": exp["k"], "ComputedK": k.hex()})
         return
@@ -2608,6 +2605,56 @@ def handle_mlkem_encapdecap(_header: dict, group: dict, test: dict, exp: dict) -
         return
 
     raise TestSkip(f"Unsupported function/type: {function}/{test_type}")
+
+
+# ---- ML-DSA / SLH-DSA signatures ----
+
+
+def _require_pure_signature(algo: str, group: dict, test: dict) -> None:
+    if group.get("signatureInterface") == "internal":
+        raise TestSkip(f"{algo} internal signature interface not exposed")
+    if group.get("externalMu"):
+        raise TestSkip(f"{algo} externalMu not exposed via Python bindings")
+    if group.get("preHash", "pure") != "pure" or "hashAlg" in test:
+        raise TestSkip(f"{algo} preHash not yet supported")
+
+
+def _sign_with_context(
+    priv: botan.PrivateKey, group: dict, test: dict, randomness_field: str
+) -> str:
+    deterministic = group.get("deterministic", True)
+    rng = (
+        NullRNG()
+        if deterministic
+        else FixedOutputRNG(_from_hex(test[randomness_field]))
+    )
+    options = botan.PKSignatureOptions(
+        context=_opt_hex(test, "context"), deterministic=deterministic
+    )
+    signer = botan.PKSign.with_options(priv, options, rng)
+    signer.update(_from_hex(test["message"]))
+    return signer.finish(rng).hex()
+
+
+def _verify_with_context(
+    pub: botan.PublicKey, mode: str, test: dict, exp: dict
+) -> None:
+    options = botan.PKSignatureOptions(context=_opt_hex(test, "context"))
+    verifier = botan.PKVerify.with_options(pub, options)
+    verifier.update(_from_hex(test["message"]))
+    valid = verifier.check_signature(_from_hex(test["signature"]))
+    expected_valid = exp["testPassed"]
+    if valid != expected_valid:
+        raise TestFailure(
+            {
+                "Mode": mode,
+                "Msg": test["message"],
+                "Context": test.get("context", ""),
+                "Sig": test["signature"],
+                "Expected": "valid" if expected_valid else "invalid",
+                "Got": "valid" if valid else "invalid",
+            }
+        )
 
 
 # ---- ML-DSA ----
@@ -2666,44 +2713,22 @@ def handle_mldsa_keygen(_header: dict, group: dict, test: dict, exp: dict) -> No
 @register("ML-DSA-sigGen-FIPS204", "ML-DSA-sigGen-FIPS204-tr1")
 def handle_mldsa_siggen(_header: dict, group: dict, test: dict, exp: dict) -> None:
     _require_aft(group)
+    _require_pure_signature("ML-DSA", group, test)
 
     param_set = group["parameterSet"]
     mode = _MLDSA_MODE_MAP.get(param_set, param_set)
 
-    if group.get("signatureInterface") == "internal":
-        raise TestSkip("ML-DSA internal signature interface not exposed")
-    if group.get("externalMu"):
-        raise TestSkip("ML-DSA externalMu not exposed via Python bindings")
-    if group.get("preHash", "pure") != "pure":
-        raise TestSkip("ML-DSA preHash signing not yet supported")
-    if "hashAlg" in test:
-        raise TestSkip("ML-DSA preHash (per-test hashAlg) not supported")
-    if test.get("context", ""):
-        raise TestSkip("ML-DSA context not supported")
-
     # FIPS204-tr1 keyFormat "seed" groups carry the 32-byte seed;
     # keyFormat "expanded" groups (and all FIPS204 tests) carry sk
     sk = _from_hex(test["seed"]) if "seed" in test else _from_hex(test["sk"])
-    msg = _from_hex(test["message"])
-
     priv = botan.PrivateKey.load_ml_dsa(mode, sk)
-
-    deterministic = group.get("deterministic", True)
-    if deterministic:
-        signer = botan.PKSign(priv, "Deterministic")
-        signer.update(msg)
-        sig = signer.finish(NullRNG()).hex()
-    else:
-        rnd = _from_hex(test["rnd"])
-        rng = FixedOutputRNG(rnd)
-        signer = botan.PKSign(priv, "")
-        signer.update(msg)
-        sig = signer.finish(rng).hex()
+    sig = _sign_with_context(priv, group, test, "rnd")
     if sig != exp["signature"].lower():
         raise TestFailure(
             {
                 "Mode": mode,
                 "Msg": test["message"],
+                "Context": test.get("context", ""),
                 "Sig": exp["signature"],
                 "ComputedSig": sig,
             }
@@ -2713,140 +2738,61 @@ def handle_mldsa_siggen(_header: dict, group: dict, test: dict, exp: dict) -> No
 @register("ML-DSA-sigVer-FIPS204")
 def handle_mldsa_sigver(_header: dict, group: dict, test: dict, exp: dict) -> None:
     _require_aft(group)
+    _require_pure_signature("ML-DSA", group, test)
 
     param_set = group["parameterSet"]
     mode = _MLDSA_MODE_MAP.get(param_set, param_set)
-
-    if group.get("signatureInterface") == "internal":
-        raise TestSkip("ML-DSA internal signature interface not exposed")
-    if group.get("externalMu"):
-        raise TestSkip("ML-DSA externalMu not exposed via Python bindings")
-    if group.get("preHash", "pure") != "pure":
-        raise TestSkip("ML-DSA preHash verification not yet supported")
-    if "hashAlg" in test:
-        raise TestSkip("ML-DSA preHash (per-test hashAlg) not supported")
-    if test.get("context", ""):
-        raise TestSkip("ML-DSA context not supported")
-
-    expected_valid = exp.get("testPassed", True)
-
-    try:
-        pub = botan.PublicKey.load_ml_dsa(mode, _from_hex(test["pk"]))
-        verifier = botan.PKVerify(pub, "")
-        verifier.update(_from_hex(test["message"]))
-        valid = verifier.check_signature(_from_hex(test["signature"]))
-    except botan.BotanException:
-        valid = False
-
-    if valid != expected_valid:
-        raise TestFailure(
-            {
-                "Mode": mode,
-                "Msg": test["message"],
-                "Sig": test["signature"],
-                "Expected": "valid" if expected_valid else "invalid",
-                "Got": "valid" if valid else "invalid",
-            }
-        )
+    pub = botan.PublicKey.load_ml_dsa(mode, _from_hex(test["pk"]))
+    _verify_with_context(pub, mode, test, exp)
 
 
 # ---- SLH-DSA ----
 
 
-@register("SLH-DSA-keyGen-FIPS205")
-def handle_slhdsa_keygen(_header: dict, group: dict, test: dict, exp: dict) -> None:
+def _slhdsa_params(group: dict) -> str:
     _require_aft(group)
-
     param_set = group["parameterSet"]
+    if param_set.endswith("-24"):
+        raise TestSkip("SLH-DSA -24 parameter sets not supported")
+    return param_set
+
+
+@register("SLH-DSA-keyGen-FIPS205", "SLH-DSA-keyGen-FIPS205-tr1")
+def handle_slhdsa_keygen(_header: dict, group: dict, test: dict, exp: dict) -> None:
+    param_set = _slhdsa_params(group)
+    # The key generator draws the three seeds in this order (FIPS 205, Algorithm 21).
     seed = (
         _from_hex(test["skSeed"]) + _from_hex(test["skPrf"]) + _from_hex(test["pkSeed"])
     )
-
-    try:
-        priv = botan.PrivateKey.load_slh_dsa(param_set, seed)
-    except botan.BotanException as e:
-        raise TestSkip(
-            f"SLH-DSA key loading from seed not supported for {param_set}"
-        ) from e
-
-    pub = priv.get_public_key()
-    if pub.to_raw().hex() != exp["pk"].lower():
-        raise TestFailure(
-            {"Mode": param_set, "PK": exp["pk"], "ComputedPK": pub.to_raw().hex()}
-        )
+    priv = botan.PrivateKey.create("SLH-DSA", param_set, FixedOutputRNG(seed))
+    pk = priv.get_public_key().to_raw().hex()
+    sk = priv.to_raw().hex()
+    if pk != exp["pk"].lower():
+        raise TestFailure({"Mode": param_set, "PK": exp["pk"], "ComputedPK": pk})
+    if sk != exp["sk"].lower():
+        raise TestFailure({"Mode": param_set, "SK": exp["sk"], "ComputedSK": sk})
 
 
-@register("SLH-DSA-sigVer-FIPS205")
+@register("SLH-DSA-sigVer-FIPS205", "SLH-DSA-sigVer-FIPS205-tr1")
 def handle_slhdsa_sigver(_header: dict, group: dict, test: dict, exp: dict) -> None:
-    _require_aft(group)
-
-    param_set = group["parameterSet"]
-    if group.get("signatureInterface") == "internal":
-        raise TestSkip("SLH-DSA internal signature interface not exposed")
-    if group.get("preHash", "pure") != "pure":
-        raise TestSkip("SLH-DSA preHash verification not yet supported")
-    if test.get("context", ""):
-        raise TestSkip("SLH-DSA context not supported")
-
-    expected_valid = exp.get("testPassed", True)
-
-    try:
-        pub = botan.PublicKey.load_slh_dsa(param_set, _from_hex(test["pk"]))
-        verifier = botan.PKVerify(pub, "")
-        verifier.update(_from_hex(test["message"]))
-        valid = verifier.check_signature(_from_hex(test["signature"]))
-    except botan.BotanException:
-        valid = False
-
-    if valid != expected_valid:
-        raise TestFailure(
-            {
-                "Mode": param_set,
-                "Msg": test["message"],
-                "Sig": test["signature"],
-                "Expected": "valid" if expected_valid else "invalid",
-                "Got": "valid" if valid else "invalid",
-            }
-        )
+    param_set = _slhdsa_params(group)
+    _require_pure_signature("SLH-DSA", group, test)
+    pub = botan.PublicKey.load_slh_dsa(param_set, _from_hex(test["pk"]))
+    _verify_with_context(pub, param_set, test, exp)
 
 
-@register("SLH-DSA-sigGen-FIPS205")
+@register("SLH-DSA-sigGen-FIPS205", "SLH-DSA-sigGen-FIPS205-tr1")
 def handle_slhdsa_siggen(_header: dict, group: dict, test: dict, exp: dict) -> None:
-    _require_aft(group)
-
-    param_set = group["parameterSet"]
-    if group.get("signatureInterface") == "internal":
-        raise TestSkip("SLH-DSA internal signature interface not exposed")
-    if group.get("preHash", "pure") != "pure":
-        raise TestSkip("SLH-DSA preHash signing not yet supported")
-    if test.get("context", ""):
-        raise TestSkip("SLH-DSA context not supported")
-
-    sk = _from_hex(test["sk"])
-    msg = _from_hex(test["message"])
-
-    try:
-        priv = botan.PrivateKey.load_slh_dsa(param_set, sk)
-    except botan.BotanException as e:
-        raise TestSkip(f"SLH-DSA key loading not supported for {param_set}") from e
-
-    deterministic = group.get("deterministic", True)
-    if deterministic:
-        signer = botan.PKSign(priv, "Deterministic")
-        signer.update(msg)
-        sig = signer.finish(NullRNG()).hex()
-    else:
-        rnd = _from_hex(test["additionalRandomness"])
-        rng = FixedOutputRNG(rnd)
-        signer = botan.PKSign(priv, "")
-        signer.update(msg)
-        sig = signer.finish(rng).hex()
-
+    param_set = _slhdsa_params(group)
+    _require_pure_signature("SLH-DSA", group, test)
+    priv = botan.PrivateKey.load_slh_dsa(param_set, _from_hex(test["sk"]))
+    sig = _sign_with_context(priv, group, test, "additionalRandomness")
     if sig != exp["signature"].lower():
         raise TestFailure(
             {
                 "Mode": param_set,
                 "Msg": test["message"][:40] + "...",
+                "Context": test.get("context", ""),
                 "Sig": exp["signature"][:40] + "...",
                 "ComputedSig": sig[:40] + "...",
             }
@@ -3006,6 +2952,8 @@ _registry.ignore(
     "ParallelHash-256-1.0",
     "TupleHash-128-1.0",
     "TupleHash-256-1.0",
+    "X-WING-encapDecap-1.0",
+    "X-WING-keyGen-1.0",
     # Doesn't seem relevant
     "safePrimes-keyVer-1.0",
     "safePrimes-keyGen-1.0",
@@ -3015,6 +2963,7 @@ _registry.ignore(
     "ctrDRBG-SP800-90Ar1",
     "hashDRBG-1.0",
     "hashDRBG-SP800-90Ar1",
+    "xofDRBG-SHAKE-256-SP800-90Ar2",
     "ConditioningComponent-AES-CBC-MAC-Sp800-90B",
     "ConditioningComponent-BlockCipher_DF-Sp800-90B",
     "ConditioningComponent-Hash_DF-Sp800-90B",
