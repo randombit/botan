@@ -10,18 +10,19 @@ import re
 import subprocess
 import sys
 
-from botan3 import X509Cert
+from botan3 import X509CRL, X509Cert
 from dateutil import parser
 
 ignored_tests = {}
 
 tests_that_succeed_unexpectedly = {
-    'crl::revoked-certificate-with-crl': 'Need CRL support in this script',
-    'crl::crlnumber-missing': 'Need CRL support in this script',
-    'crl::crlnumber-critical': 'Need CRL support in this script',
-    'crl::issuer-missing-crlsign':  'Need CRL support in this script',
+    # The CRL AKI does not match the issuing CA, so the CRL is ignored rather than
+    # rejected. The FFI has no way of requiring that revocation information be available.
+    'rfc5280::crl::crl-wrong-signing-key': 'Inapplicable CRL is ignored',
+    'rfc5280::crl::crlnumber-missing': 'Conflates CA and verifier requirements',
+    'rfc5280::crl::crlnumber-critical': 'Conflates CA and verifier requirements',
+    'webpki::crl::crl-duplicate-revoked-serial': 'CABF rule not RFC 5280',
 
-    'rfc5280::aki::critical-aki unexpected': 'Conflates CA and verifier requirements',
     'rfc5280::aki::critical-aki': 'Conflates CA and verifier requirements',
     'rfc5280::aki::intermediate-missing-aki': 'Conflates CA and verifier requirements',
     'rfc5280::aki::leaf-missing-aki': 'Conflates CA and verifier requirements',
@@ -60,6 +61,9 @@ tests_that_succeed_unexpectedly = {
     'webpki::forbidden-p192-leaf': 'We do not place restrictions on the leaf key',
     'webpki::forbidden-weak-rsa-in-leaf': 'We do not place restrictions on the leaf key',
 
+    'rfc9881::ml-dsa-44-key-encipherment': 'We do not check leaf keyUsage vs algo',
+    'rfc9881::ml-dsa-44-key-agreement': 'We do not check leaf keyUsage vs algo',
+
     'webpki::san::wildcard-embedded-leftmost-san': 'CABF rule not RFC 5280',
     'webpki::ca-as-leaf': 'Not applicable outside of webpki',
 
@@ -67,7 +71,6 @@ tests_that_succeed_unexpectedly = {
     # a Public Suffix List lookup which is out of scope for the library.
     # (Also a CABF issuer rule that doesn't apply to verifiers in any case)
     'webpki::san::public-suffix-multi-label-wildcard-san': 'Requires a full PSL, not just a label-count heuristic',
-    'webpki::san::public-suffix-private-namespace-wildcard-san': 'Same as public-suffix-multi-label-wildcard-san',
 
     'webpki::explicit-curve': 'Deprecated but not gone yet',
     'rfc5280::nc::invalid-dnsname-leading-period': 'Common extension',
@@ -225,6 +228,7 @@ def main(args = None):
             trust_roots = [X509Cert(buf=x) for x in test['trusted_certs']]
             intermediates = [X509Cert(buf=x) for x in test['untrusted_intermediates']]
             ee_cert = X509Cert(buf=test['peer_certificate'])
+            crls = [X509CRL(buf=x) for x in test['crls']]
         except Exception as e:
             if not expected_to_pass:
                 success += 1
@@ -246,7 +250,7 @@ def main(args = None):
                 print("Ignoring peer_name kind %s" % (test['expected_peer_name']['kind']))
 
         result = ee_cert.verify(intermediates, trust_roots, required_strength=110,
-                                hostname=hostname, reference_time=validation_time)
+                                hostname=hostname, reference_time=validation_time, crls=crls)
 
         if result == 0:
             if expected_to_pass:
