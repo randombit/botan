@@ -18,8 +18,21 @@
 #include <botan/internal/stl_util.h>
 #include <botan/internal/target_info.h>
 #include <concepts>
+#include <type_traits>
 #include <utility>
 #include <vector>
+
+#if defined(BOTAN_HAS_CPUID)
+   #include <botan/internal/cpuid.h>
+#endif
+
+#if defined(BOTAN_HAS_PCURVES_AVX2)
+   #include <botan/internal/pcurves_avx2.h>
+#endif
+
+#if defined(BOTAN_HAS_PCURVES_SIMD32)
+   #include <botan/internal/pcurves_simd32.h>
+#endif
 
 namespace Botan {
 
@@ -1012,6 +1025,26 @@ class AffineCurvePoint final {
 
          // Intentionally wrapping; set to maximum size_t if idx == 0
          const size_t idx1 = idx - 1;
+
+#if defined(BOTAN_HAS_PCURVES_AVX2)
+         if(!std::is_constant_evaluated() && CPUID::has(CPUID::Feature::AVX2)) {
+            static_assert(std::is_trivially_copyable_v<Self> && std::is_standard_layout_v<Self>);
+            static_assert(sizeof(Self) % sizeof(uint64_t) == 0);
+
+            pcurves_ct_select_avx2<sizeof(Self) / sizeof(uint64_t)>(&result, pts.data(), pts.size(), idx1);
+            return result;
+         }
+#endif
+
+#if defined(BOTAN_HAS_PCURVES_SIMD32)
+         if(!std::is_constant_evaluated() && CPUID::has(CPUID::Feature::SIMD_4X32)) {
+            static_assert(std::is_trivially_copyable_v<Self> && std::is_standard_layout_v<Self>);
+
+            pcurves_ct_select_simd32<sizeof(Self)>(&result, pts.data(), pts.size(), idx1);
+            return result;
+         }
+#endif
+
          for(size_t i = 0; i != pts.size(); ++i) {
             const auto found = CT::Mask<size_t>::is_equal(idx1, i).as_choice();
             // The result starts as all zeros, and at most one entry is selected

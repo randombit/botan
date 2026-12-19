@@ -1,0 +1,28 @@
+<internal_defines>
+PCURVES_SIMD32 -> 20261219
+</internal_defines>
+
+<module_info>
+name -> "Prime Order Curves SIMD"
+brief -> "Elliptic curve point table lookups using SIMD"
+</module_info>
+
+<requires>
+cpuid
+simd_4x32
+</requires>
+
+<isa>
+x86_32:ssse3
+x86_64:ssse3
+x32:ssse3
+arm32:neon
+arm64:neon
+ppc64:vsx
+loongarch64:lsx
+wasm:simd128
+</isa>
+
+<header:internal>
+pcurves_simd32.h
+</header:internal>

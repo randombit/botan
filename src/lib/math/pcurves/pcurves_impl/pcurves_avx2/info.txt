@@ -1,0 +1,25 @@
+<internal_defines>
+PCURVES_AVX2 -> 20261218
+</internal_defines>
+
+<module_info>
+name -> "Prime Order Curves AVX2"
+brief -> "Elliptic curve point table lookups using AVX2"
+</module_info>
+
+<isa>
+avx2
+</isa>
+
+<arch>
+x86_64
+</arch>
+
+<requires>
+cpuid
+simd_4x64
+</requires>
+
+<header:internal>
+pcurves_avx2.h
+</header:internal>
