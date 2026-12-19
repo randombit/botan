@@ -1,6 +1,7 @@
 /*
 * Twofish
 * (C) 1999-2007,2017,2026 Jack Lloyd
+* (C) 2026 Roman Stingler
 *
 * Botan is released under the Simplified BSD License (see license.txt)
 */
@@ -277,6 +278,66 @@ void Twofish::encrypt_n(const uint8_t in[], uint8_t out[], size_t blocks) const 
 
    BOTAN_ASSERT_NOMSG(!m_SB.empty());
 
+   while(blocks >= 4) {
+      uint32_t A0 = 0, B0 = 0, C0 = 0, D0 = 0;
+      uint32_t A1 = 0, B1 = 0, C1 = 0, D1 = 0;
+      uint32_t A2 = 0, B2 = 0, C2 = 0, D2 = 0;
+      uint32_t A3 = 0, B3 = 0, C3 = 0, D3 = 0;
+      load_le(in, A0, B0, C0, D0, A1, B1, C1, D1, A2, B2, C2, D2, A3, B3, C3, D3);
+
+      A0 ^= m_RK[0];
+      A1 ^= m_RK[0];
+      A2 ^= m_RK[0];
+      A3 ^= m_RK[0];
+      B0 ^= m_RK[1];
+      B1 ^= m_RK[1];
+      B2 ^= m_RK[1];
+      B3 ^= m_RK[1];
+      C0 ^= m_RK[2];
+      C1 ^= m_RK[2];
+      C2 ^= m_RK[2];
+      C3 ^= m_RK[2];
+      D0 ^= m_RK[3];
+      D1 ^= m_RK[3];
+      D2 ^= m_RK[3];
+      D3 ^= m_RK[3];
+
+      for(size_t k = 8; k != 40; k += 4) {
+         TF_E(A0, B0, C0, D0, m_RK[k + 0], m_RK[k + 1], m_SB);
+         TF_E(A1, B1, C1, D1, m_RK[k + 0], m_RK[k + 1], m_SB);
+         TF_E(A2, B2, C2, D2, m_RK[k + 0], m_RK[k + 1], m_SB);
+         TF_E(A3, B3, C3, D3, m_RK[k + 0], m_RK[k + 1], m_SB);
+
+         TF_E(C0, D0, A0, B0, m_RK[k + 2], m_RK[k + 3], m_SB);
+         TF_E(C1, D1, A1, B1, m_RK[k + 2], m_RK[k + 3], m_SB);
+         TF_E(C2, D2, A2, B2, m_RK[k + 2], m_RK[k + 3], m_SB);
+         TF_E(C3, D3, A3, B3, m_RK[k + 2], m_RK[k + 3], m_SB);
+      }
+
+      C0 ^= m_RK[4];
+      C1 ^= m_RK[4];
+      C2 ^= m_RK[4];
+      C3 ^= m_RK[4];
+      D0 ^= m_RK[5];
+      D1 ^= m_RK[5];
+      D2 ^= m_RK[5];
+      D3 ^= m_RK[5];
+      A0 ^= m_RK[6];
+      A1 ^= m_RK[6];
+      A2 ^= m_RK[6];
+      A3 ^= m_RK[6];
+      B0 ^= m_RK[7];
+      B1 ^= m_RK[7];
+      B2 ^= m_RK[7];
+      B3 ^= m_RK[7];
+
+      store_le(out, C0, D0, A0, B0, C1, D1, A1, B1, C2, D2, A2, B2, C3, D3, A3, B3);
+
+      blocks -= 4;
+      out += 4 * BLOCK_SIZE;
+      in += 4 * BLOCK_SIZE;
+   }
+
    while(blocks >= 2) {
       uint32_t A0 = 0;
       uint32_t B0 = 0;
@@ -360,6 +421,66 @@ void Twofish::decrypt_n(const uint8_t in[], uint8_t out[], size_t blocks) const 
 #endif
 
    BOTAN_ASSERT_NOMSG(!m_SB.empty());
+
+   while(blocks >= 4) {
+      uint32_t A0 = 0, B0 = 0, C0 = 0, D0 = 0;
+      uint32_t A1 = 0, B1 = 0, C1 = 0, D1 = 0;
+      uint32_t A2 = 0, B2 = 0, C2 = 0, D2 = 0;
+      uint32_t A3 = 0, B3 = 0, C3 = 0, D3 = 0;
+      load_le(in, A0, B0, C0, D0, A1, B1, C1, D1, A2, B2, C2, D2, A3, B3, C3, D3);
+
+      A0 ^= m_RK[4];
+      A1 ^= m_RK[4];
+      A2 ^= m_RK[4];
+      A3 ^= m_RK[4];
+      B0 ^= m_RK[5];
+      B1 ^= m_RK[5];
+      B2 ^= m_RK[5];
+      B3 ^= m_RK[5];
+      C0 ^= m_RK[6];
+      C1 ^= m_RK[6];
+      C2 ^= m_RK[6];
+      C3 ^= m_RK[6];
+      D0 ^= m_RK[7];
+      D1 ^= m_RK[7];
+      D2 ^= m_RK[7];
+      D3 ^= m_RK[7];
+
+      for(size_t k = 40; k != 8; k -= 4) {
+         TF_D(A0, B0, C0, D0, m_RK[k - 2], m_RK[k - 1], m_SB);
+         TF_D(A1, B1, C1, D1, m_RK[k - 2], m_RK[k - 1], m_SB);
+         TF_D(A2, B2, C2, D2, m_RK[k - 2], m_RK[k - 1], m_SB);
+         TF_D(A3, B3, C3, D3, m_RK[k - 2], m_RK[k - 1], m_SB);
+
+         TF_D(C0, D0, A0, B0, m_RK[k - 4], m_RK[k - 3], m_SB);
+         TF_D(C1, D1, A1, B1, m_RK[k - 4], m_RK[k - 3], m_SB);
+         TF_D(C2, D2, A2, B2, m_RK[k - 4], m_RK[k - 3], m_SB);
+         TF_D(C3, D3, A3, B3, m_RK[k - 4], m_RK[k - 3], m_SB);
+      }
+
+      C0 ^= m_RK[0];
+      C1 ^= m_RK[0];
+      C2 ^= m_RK[0];
+      C3 ^= m_RK[0];
+      D0 ^= m_RK[1];
+      D1 ^= m_RK[1];
+      D2 ^= m_RK[1];
+      D3 ^= m_RK[1];
+      A0 ^= m_RK[2];
+      A1 ^= m_RK[2];
+      A2 ^= m_RK[2];
+      A3 ^= m_RK[2];
+      B0 ^= m_RK[3];
+      B1 ^= m_RK[3];
+      B2 ^= m_RK[3];
+      B3 ^= m_RK[3];
+
+      store_le(out, C0, D0, A0, B0, C1, D1, A1, B1, C2, D2, A2, B2, C3, D3, A3, B3);
+
+      blocks -= 4;
+      out += 4 * BLOCK_SIZE;
+      in += 4 * BLOCK_SIZE;
+   }
 
    while(blocks >= 2) {
       uint32_t A0 = 0;
