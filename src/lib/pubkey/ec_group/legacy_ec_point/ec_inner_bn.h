@@ -103,6 +103,10 @@ class EC_Mul2Table_Data_BN final : public EC_Mul2Table_Data {
    public:
       EC_Mul2Table_Data_BN(const EC_AffinePoint_Data& g, const EC_AffinePoint_Data& h);
 
+      std::unique_ptr<EC_AffinePoint_Data> mul2(const EC_Scalar_Data& x,
+                                                const EC_Scalar_Data& y,
+                                                RandomNumberGenerator& rng) const override;
+
       std::unique_ptr<EC_AffinePoint_Data> mul2_vartime(const EC_Scalar_Data& x,
                                                         const EC_Scalar_Data& y) const override;
 
@@ -112,6 +116,7 @@ class EC_Mul2Table_Data_BN final : public EC_Mul2Table_Data {
 
    private:
       std::shared_ptr<const EC_Group_Data> m_group;
+      std::unique_ptr<EC_AffinePoint_Data> m_h;
       EC_Point_Multi_Point_Precompute m_tbl;
 };
 

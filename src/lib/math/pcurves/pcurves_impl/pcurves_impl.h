@@ -1396,8 +1396,6 @@ class BlindedScalarBits final {
       static_assert(BlindingBits < C::Scalar::BITS);
 
    public:
-      using Curve = C;
-
       // Maximum number of bits (used for table sizing)
       static constexpr size_t Bits = C::Scalar::BITS + BlindingBits;
 
@@ -1476,41 +1474,51 @@ class BlindedScalarBits final {
 * If the provided RNG is not seeded, no randomness is drawn and blinding is
 * skipped; the isomorphism parameter is then one.
 */
-template <typename BlindedScalar, size_t Scalars = 1>
+template <typename C, size_t Scalars = 1>
 class BlindingRandomness final {
    public:
       /// Each multiplication re-randomizes the accumulator this many times
       static constexpr size_t Rerandomizations = 4;
 
    private:
-      using C = typename BlindedScalar::Curve;
       using FieldElement = typename C::FieldElement;
 
-      static constexpr size_t MaskBytes = BlindedScalar::MaskBytes;
+      // The length of the mask does not depend on the window size
+      static constexpr size_t MaskBytes = BlindedScalarBits<C, 1>::MaskBytes;
 
       // Reducing 64 extra bits mod p leaves a negligible bias
       static constexpr size_t WideBytes = FieldElement::BYTES + 8;
 
+      // Total number of bytes consumed from the RNG
+      static constexpr size_t RandomBytes = Scalars * MaskBytes + (Rerandomizations + 1) * WideBytes;
+
    public:
-      explicit BlindingRandomness(RandomNumberGenerator& rng) : m_seeded(rng.is_seeded()) {
+      explicit BlindingRandomness(RandomNumberGenerator& rng) {
          // Conditional ok: caller's RNG state (seeded vs not) is presumed public
-         if(m_seeded) {
-            std::array<uint8_t, Scalars * MaskBytes + (Rerandomizations + 1) * WideBytes> buf{};
+         if(rng.is_seeded()) {
+            std::array<uint8_t, RandomBytes> buf{};
+            rng.randomize(buf);
+            this->load(buf);
+         }
+      }
+
+      /**
+      * Create the randomness for two separate multiplications using a single RNG request
+      */
+      static std::pair<BlindingRandomness, BlindingRandomness> create_pair(RandomNumberGenerator& rng) {
+         std::pair<BlindingRandomness, BlindingRandomness> r{BlindingRandomness(), BlindingRandomness()};
+
+         // Conditional ok: caller's RNG state (seeded vs not) is presumed public
+         if(rng.is_seeded()) {
+            std::array<uint8_t, 2 * RandomBytes> buf{};
             rng.randomize(buf);
 
-            const std::span<const uint8_t> bytes(buf);
-
-            copy_mem(m_masks, bytes.first<Scalars * MaskBytes>());
-
-            for(size_t i = 0; i != Rerandomizations; ++i) {
-               const auto wide = bytes.subspan(Scalars * MaskBytes + i * WideBytes).first<WideBytes>();
-               m_rerandomizers[i] = FieldElement::from_wide_bytes(wide);
-            }
-
-            const auto iso = bytes.subspan(Scalars * MaskBytes + Rerandomizations * WideBytes).first<WideBytes>();
-            m_isomorphism = FieldElement::from_wide_bytes(iso);
-            m_isomorphism.conditional_assign(m_isomorphism.is_zero(), FieldElement::one());
+            const std::span<const uint8_t, 2 * RandomBytes> bytes(buf);
+            r.first.load(bytes.template first<RandomBytes>());
+            r.second.load(bytes.template last<RandomBytes>());
          }
+
+         return r;
       }
 
       bool seeded() const { return m_seeded; }
@@ -1537,7 +1545,27 @@ class BlindingRandomness final {
       const FieldElement& isomorphism() const { return m_isomorphism; }
 
    private:
-      bool m_seeded;
+      // Create an unseeded object
+      BlindingRandomness() = default;
+
+      void load(std::span<const uint8_t, RandomBytes> buf) {
+         const std::span<const uint8_t> bytes(buf);
+
+         copy_mem(m_masks, bytes.first<Scalars * MaskBytes>());
+
+         for(size_t i = 0; i != Rerandomizations; ++i) {
+            const auto wide = bytes.subspan(Scalars * MaskBytes + i * WideBytes).first<WideBytes>();
+            m_rerandomizers[i] = FieldElement::from_wide_bytes(wide);
+         }
+
+         const auto iso = bytes.subspan(Scalars * MaskBytes + Rerandomizations * WideBytes).first<WideBytes>();
+         m_isomorphism = FieldElement::from_wide_bytes(iso);
+         m_isomorphism.conditional_assign(m_isomorphism.is_zero(), FieldElement::one());
+
+         m_seeded = true;
+      }
+
+      bool m_seeded = false;
       std::array<uint8_t, Scalars * MaskBytes> m_masks{};
       std::array<FieldElement, Rerandomizations> m_rerandomizers{};
       FieldElement m_isomorphism = FieldElement::one();
@@ -1670,7 +1698,10 @@ class PrecomputedBaseMulTable final {
             m_table(basemul_booth_setup<C, WindowBits>(p, BlindedScalar::Bits + 1)) {}
 
       ProjectivePoint mul(const Scalar& s, RandomNumberGenerator& rng) const {
-         const BlindingRandomness<BlindedScalar> blinding(rng);
+         return this->mul(s, BlindingRandomness<C>(rng));
+      }
+
+      ProjectivePoint mul(const Scalar& s, const BlindingRandomness<C>& blinding) const {
          const BlindedScalar scalar(s, blinding);
          return basemul_booth_exec<C, WindowBits>(m_table, scalar, blinding);
       }
@@ -1683,6 +1714,46 @@ class PrecomputedBaseMulTable final {
       ProjectivePoint mul_vartime(const Scalar& s, const ProjectivePoint& accum) const {
          const UnblindedScalarBits<C, WindowBits + 1> scalar(s);
          return basemul_booth_exec_vartime<C, WindowBits>(m_table, scalar, accum);
+      }
+
+   private:
+      std::vector<AffinePoint> m_table;
+};
+
+/**
+* Multiplication by a fixed point which is not the generator
+*
+* The W bit windows of the scalar are handled using one table for every S windows.
+* See fixedpoint_booth_setup for details. The point itself is assumed to be public.
+*/
+template <typename C, size_t W, size_t S>
+class PrecomputedFixedPointMulTable final {
+   public:
+      using Scalar = typename C::Scalar;
+      using AffinePoint = typename C::AffinePoint;
+      using ProjectivePoint = typename C::ProjectivePoint;
+
+      // W+1 bit extraction windows for Booth recoding overlap
+      using BlindedScalar = BlindedScalarBits<C, W + 1>;
+
+      // +1 for the Booth carry out of the top window
+      explicit PrecomputedFixedPointMulTable(const AffinePoint& p) :
+            m_table(fixedpoint_booth_setup<C, W, S>(p, BlindedScalar::Bits + 1)) {}
+
+      /**
+      * Constant time multiplication, returning s*P
+      */
+      ProjectivePoint mul(const Scalar& s, const BlindingRandomness<C>& blinding) const {
+         const BlindedScalar scalar(s, blinding);
+         return fixedpoint_booth_exec<C, W, S>(m_table, scalar, blinding);
+      }
+
+      /**
+      * Variable time multiplication, returning s*P
+      */
+      ProjectivePoint mul_vartime(const Scalar& s) const {
+         const UnblindedScalarBits<C, W + 1> scalar(s);
+         return fixedpoint_booth_exec_vartime<C, W, S>(m_table, scalar);
       }
 
    private:
@@ -1717,7 +1788,7 @@ constexpr size_t booth_initial_shift(size_t sb, size_t wb) {
 template <typename C, size_t W>
 typename C::ProjectivePoint varpoint_mul(const typename C::AffinePoint& p,
                                          const typename C::Scalar& s,
-                                         RandomNumberGenerator& rng) {
+                                         const BlindingRandomness<C>& blinding) {
    using ProjectivePoint = typename C::ProjectivePoint;
 
    constexpr size_t TableBits = W;
@@ -1726,12 +1797,10 @@ typename C::ProjectivePoint varpoint_mul(const typename C::AffinePoint& p,
    constexpr size_t WindowBits = TableBits + 1;
 
    using BlindedScalar = BlindedScalarBits<C, WindowBits + 1>;
-   using Blinding = BlindingRandomness<BlindedScalar>;
 
    // 2^W elements [1*P, 2*P, ..., 2^W*P]
    constexpr size_t TableSize = 1 << TableBits;
 
-   const Blinding blinding(rng);
    const SharedZPointTable<C> table(p, TableSize, C::A, blinding.isomorphism());
    const BlindedScalar bits(s, blinding);
 
@@ -1761,7 +1830,7 @@ typename C::ProjectivePoint varpoint_mul(const typename C::AffinePoint& p,
       accum = accum.dbl_n_iso(table.a(), WindowBits);
 
       // Conditional ok: loop iteration count is public
-      if(i < Blinding::Rerandomizations) {
+      if(i < BlindingRandomness<C>::Rerandomizations) {
          blinding.randomize_rep(accum, i);
       }
    }
@@ -1773,6 +1842,13 @@ typename C::ProjectivePoint varpoint_mul(const typename C::AffinePoint& p,
 
    // Map back from the isomorphic curve
    return ProjectivePoint(accum.x(), accum.y(), accum.z() * table.z());
+}
+
+template <typename C, size_t W>
+typename C::ProjectivePoint varpoint_mul(const typename C::AffinePoint& p,
+                                         const typename C::Scalar& s,
+                                         RandomNumberGenerator& rng) {
+   return varpoint_mul<C, W>(p, s, BlindingRandomness<C>(rng));
 }
 
 /**
@@ -1792,7 +1868,7 @@ typename C::ProjectivePoint varpoint_mul2(const typename C::AffinePoint& p,
 
    using BlindedScalar = BlindedScalarBits<C, W>;
 
-   const BlindingRandomness<BlindedScalar, 2> blinding(rng);
+   const BlindingRandomness<C, 2> blinding(rng);
    const SharedZPointTable<C> table(mul2_setup<C, W>(p, q), C::A, C::FieldElement::one(), blinding.isomorphism());
    const BlindedScalar x_bits(x, blinding, 0);
    const BlindedScalar y_bits(y, blinding, 1);
@@ -1821,6 +1897,11 @@ class VartimeMul2Table final {
       using ProjectivePoint = typename C::ProjectivePoint;
 
       explicit VartimeMul2Table(const AffinePoint& q) : m_table(odd_multiples_setup_vartime<C, W>(q)) {}
+
+      /**
+      * Return the point this table was created for
+      */
+      const AffinePoint& q() const { return m_table[0]; }
 
       template <size_t GW>
       ProjectivePoint mul2_vartime(const PrecomputedBaseMulTable<C, GW>& g_table,

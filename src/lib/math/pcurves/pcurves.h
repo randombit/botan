@@ -208,7 +208,27 @@ class PrimeOrderCurve /* NOLINT(*-special-member-functions) */ {
                                                 RandomNumberGenerator& rng) const = 0;
 
       /// Setup a table for 2-ary multiplication where the first point is the generator
+      ///
+      /// This is relatively cheap, and suitable if the table is used only once
       virtual std::unique_ptr<const PrecomputedMul2Table> mul2_setup_g(const AffinePoint& q) const = 0;
+
+      /// Setup a table for 2-ary multiplication where the first point is the generator
+      ///
+      /// This creates a larger table than mul2_setup_g, which is more expensive
+      /// to compute but makes all of the operations using the table faster.
+      ///
+      /// The setup is variable time with respect to q
+      virtual std::unique_ptr<const PrecomputedMul2Table> mul2_setup_g_fixed_q(const AffinePoint& q) const = 0;
+
+      /// Perform 2-ary multiplication (constant time)
+      ///
+      /// Compute p*x + q*y in constant time with respect to x and y
+      ///
+      /// Returns nullopt if the produced point is the point at infinity
+      virtual std::optional<ProjectivePoint> mul2(const PrecomputedMul2Table& table,
+                                                  const Scalar& x,
+                                                  const Scalar& y,
+                                                  RandomNumberGenerator& rng) const = 0;
 
       /// Perform 2-ary multiplication (variable time)
       ///

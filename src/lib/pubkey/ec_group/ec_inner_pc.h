@@ -108,7 +108,13 @@ class EC_AffinePoint_Data_PC final : public EC_AffinePoint_Data {
 
 class EC_Mul2Table_Data_PC final : public EC_Mul2Table_Data {
    public:
-      explicit EC_Mul2Table_Data_PC(const EC_AffinePoint_Data& q);
+      EC_Mul2Table_Data_PC(std::shared_ptr<const EC_Group_Data> group,
+                           std::unique_ptr<const PCurve::PrimeOrderCurve::PrecomputedMul2Table> tbl) :
+            m_group(std::move(group)), m_tbl(std::move(tbl)) {}
+
+      std::unique_ptr<EC_AffinePoint_Data> mul2(const EC_Scalar_Data& x,
+                                                const EC_Scalar_Data& y,
+                                                RandomNumberGenerator& rng) const override;
 
       std::unique_ptr<EC_AffinePoint_Data> mul2_vartime(const EC_Scalar_Data& x,
                                                         const EC_Scalar_Data& y) const override;

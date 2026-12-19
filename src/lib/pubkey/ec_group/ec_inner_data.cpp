@@ -643,7 +643,8 @@ std::unique_ptr<EC_AffinePoint_Data> EC_Group_Data::affine_neg(const EC_AffinePo
 
 std::unique_ptr<EC_Mul2Table_Data> EC_Group_Data::make_mul2_table(const EC_AffinePoint_Data& h) const {
    if(m_pcurve) {
-      return std::make_unique<EC_Mul2Table_Data_PC>(h);
+      const auto& pt_h = EC_AffinePoint_Data_PC::checked_ref(h);
+      return std::make_unique<EC_Mul2Table_Data_PC>(shared_from_this(), m_pcurve->mul2_setup_g(pt_h.value()));
    } else {
 #if defined(BOTAN_HAS_LEGACY_EC_POINT)
       const EC_AffinePoint_Data_BN g(shared_from_this(), this->base_point());
@@ -651,6 +652,16 @@ std::unique_ptr<EC_Mul2Table_Data> EC_Group_Data::make_mul2_table(const EC_Affin
 #else
       throw Not_Implemented("Legacy EC interfaces disabled in this build configuration");
 #endif
+   }
+}
+
+std::unique_ptr<EC_Mul2Table_Data> EC_Group_Data::make_mul2_table_fixed_h(const EC_AffinePoint_Data& h) const {
+   if(m_pcurve) {
+      const auto& pt_h = EC_AffinePoint_Data_PC::checked_ref(h);
+      return std::make_unique<EC_Mul2Table_Data_PC>(shared_from_this(), m_pcurve->mul2_setup_g_fixed_q(pt_h.value()));
+   } else {
+      // The legacy implementation has only one type of table
+      return this->make_mul2_table(h);
    }
 }
 

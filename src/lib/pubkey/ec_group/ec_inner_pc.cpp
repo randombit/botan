@@ -187,12 +187,21 @@ EC_Point EC_AffinePoint_Data_PC::to_legacy_point() const {
 }
 #endif
 
-EC_Mul2Table_Data_PC::EC_Mul2Table_Data_PC(const EC_AffinePoint_Data& q) : m_group(q.group()) {
-   BOTAN_ARG_CHECK(q.group() == m_group, "Curve mismatch");
+std::unique_ptr<EC_AffinePoint_Data> EC_Mul2Table_Data_PC::mul2(const EC_Scalar_Data& xd,
+                                                                const EC_Scalar_Data& yd,
+                                                                RandomNumberGenerator& rng) const {
+   BOTAN_ARG_CHECK(xd.group() == m_group && yd.group() == m_group, "Curve mismatch");
 
-   const auto& pt_q = EC_AffinePoint_Data_PC::checked_ref(q);
+   const auto& x = EC_Scalar_Data_PC::checked_ref(xd);
+   const auto& y = EC_Scalar_Data_PC::checked_ref(yd);
 
-   m_tbl = m_group->pcurve().mul2_setup_g(pt_q.value());
+   const auto& pcurve = m_group->pcurve();
+
+   if(auto pt = pcurve.mul2(*m_tbl, x.value(), y.value(), rng)) {
+      return std::make_unique<EC_AffinePoint_Data_PC>(m_group, pcurve.point_to_affine(*pt));
+   } else {
+      return nullptr;
+   }
 }
 
 std::unique_ptr<EC_AffinePoint_Data> EC_Mul2Table_Data_PC::mul2_vartime(const EC_Scalar_Data& xd,

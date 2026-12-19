@@ -437,8 +437,48 @@ class BOTAN_PUBLIC_API(2, 0) EC_Group final {
          public:
             /**
             * Create a table for computing g*x + h*y
+            *
+            * The setup is relatively cheap, making this suitable when the table
+            * will be used only once, for example to verify a single signature.
+            * If the same h is used repeatedly consider using for_fixed_h.
+            *
+            * @warning this function is variable time with respect to h
             */
             BOTAN_FUTURE_EXPLICIT Mul2Table(const EC_AffinePoint& h);
+
+            /**
+            * Create a table for computing g*x + h*y, where h will be used repeatedly
+            *
+            * This computes a larger table, making all of the operations on the
+            * table faster. The setup costs about as much as a single call to
+            * EC_AffinePoint::mul_px_qy, which is recovered after about two calls
+            * to mul2, or three calls to the variable time functions. The table
+            * requires about 10 KiB of memory for a 256 bit curve, 21 KiB for a
+            * 384 bit curve, and 42 KiB for secp521r1.
+            *
+            * For curves which are only supported by the legacy EC_Point
+            * implementation this is equivalent to using the constructor.
+            *
+            * @warning this function is variable time with respect to h. If h is
+            * secret, use EC_AffinePoint::mul_px_qy instead.
+            */
+            static Mul2Table for_fixed_h(const EC_AffinePoint& h);
+
+            /**
+            * Return the elliptic curve point g*x + h*y
+            *
+            * Where g is the group generator and h is the value the table was created for
+            *
+            * Returns nullopt if g*x + h*y was the point at infinity
+            *
+            * This function is constant time with respect to x and y, except that it
+            * may leak if the two products g*x and h*y are equal, or if the result was
+            * the point at infinity. If the rng object is seeded, also uses blinding
+            * and point rerandomization.
+            */
+            std::optional<EC_AffinePoint> mul2(const EC_Scalar& x,
+                                               const EC_Scalar& y,
+                                               RandomNumberGenerator& rng) const;
 
             /**
             * Return the elliptic curve point g*x + h*y
@@ -495,6 +535,8 @@ class BOTAN_PUBLIC_API(2, 0) EC_Group final {
             Mul2Table& operator=(Mul2Table&& other) noexcept;
 
          private:
+            explicit Mul2Table(std::unique_ptr<EC_Mul2Table_Data> tbl);
+
             std::unique_ptr<EC_Mul2Table_Data> m_tbl;
       };
 

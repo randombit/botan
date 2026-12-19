@@ -175,10 +175,11 @@ ECC scalar multiplication
 
 Several elliptic curve scalar multiplication algorithms are implemented to
 accommodate different use cases. The implementations can be found in
-pcurves_impl.h as PrecomputedBaseMulTable, WindowedMulTable, and
-WindowedMul2Table.
+pcurves_impl.h as PrecomputedBaseMulTable, PrecomputedFixedPointMulTable,
+varpoint_mul, varpoint_mul2, and VartimeMul2Table.
 
-WindowedMul2Table additionally implements a variable time scalar multiplication;
+VartimeMul2Table, and the functions mul_vartime of PrecomputedBaseMulTable and
+PrecomputedFixedPointMulTable, implement variable time scalar multiplication;
 this is used only for verifying signatures. In the public API this is invoked
 using the functions EC_Group::Mul2Table::mul2_vartime and
 EC_Group::Mul2Table::mul2_vartime_x_mod_order_eq
@@ -193,6 +194,13 @@ precomputes successive powers of the base point. During the online phase,
 elements from this table are added together. The elements of the table are
 accessed by masked lookups, so as not to leak information about bits of the
 scalar via a cache side channel.
+
+If some other point is used repeatedly, EC_Group::Mul2Table::for_fixed_h
+precomputes a smaller table of a similar form, where each part of the table is
+used for several windows of the scalar. The online phase then requires a small
+fixed number of doublings. The point itself is assumed to be public, but when
+used by EC_Group::Mul2Table::mul2 the scalars are protected in the same way as
+for base point multiplication.
 
 The variable point multiplication algorithms use a fixed-window double-and-add
 algorithm. The table of precomputed multiples is accessed using a masked lookup

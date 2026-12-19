@@ -276,12 +276,52 @@ side channels) unless otherwise documented. Usually this is denoted by including
 
 .. cpp:class:: EC_Group::Mul2Table
 
-   This class stores precomputed tables for variable time 2-ary multiplications.
-   These are commonly used when verifying elliptic curve signatures.
+   This class stores precomputed tables for 2-ary multiplications where one of
+   the points is the group generator. Variable time 2-ary multiplications are
+   commonly used when verifying elliptic curve signatures, and constant time
+   2-ary multiplications are used for example to create Pedersen commitments.
 
    .. cpp:function:: Mul2Table(const EC_AffinePoint& h)
 
       Set up a table for computing ``g*x + h*y`` where ``g`` is the group generator.
+
+      This setup is relatively cheap, and so is suitable if the table will be
+      used only once. It is variable time with respect to ``h``.
+
+   .. cpp:function:: static Mul2Table for_fixed_h(const EC_AffinePoint& h)
+
+      .. versionadded:: 3.15.0
+
+      Set up a table for computing ``g*x + h*y``, where ``h`` will be used
+      repeatedly.
+
+      This computes a larger table, which makes all operations using the table
+      faster. The setup costs about as much as one call to
+      :cpp:func:`EC_AffinePoint::mul_px_qy`, which is recovered after about two
+      calls to ``mul2``, or three calls to the variable time functions. The table
+      requires about 10 KiB of memory for a 256 bit curve, 21 KiB for a 384 bit
+      curve, and 42 KiB for ``secp521r1``.
+
+      For curves which are only supported by the legacy ``EC_Point``
+      implementation this is equivalent to using the constructor.
+
+      The setup is variable time with respect to ``h``. If ``h`` is secret, use
+      :cpp:func:`EC_AffinePoint::mul_px_qy` instead.
+
+   .. cpp:function:: std::optional<EC_AffinePoint> mul2(const EC_Scalar& x, const EC_Scalar& y, \
+                         RandomNumberGenerator& rng) const
+
+      .. versionadded:: 3.15.0
+
+      Return ``g*x + h*y``, in constant time with respect to ``x`` and ``y``. If
+      the rng object is seeded, also uses blinding and point rerandomization.
+
+      This returns ``nullopt`` if the result was the point at infinity. The
+      exceptional cases where the result is the point at infinity, or where
+      ``g*x`` and ``h*y`` are the same point, may be visible to side channels.
+
+      This can be used with either type of table, but is much faster if the table
+      was created using ``for_fixed_h``.
 
    .. cpp:function:: std::optional<EC_AffinePoint> mul2_vartime(const EC_Scalar& x, const EC_Scalar& y) const
 
