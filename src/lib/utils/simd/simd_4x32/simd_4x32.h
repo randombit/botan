@@ -463,6 +463,24 @@ class SIMD_4x32 final {
 #endif
       }
 
+      /**
+      * Return a mask which is all ones in the lanes where this == other, and
+      * zero in the other lanes
+      */
+      SIMD_4x32 BOTAN_FN_ISA_SIMD_4X32 lanes_eq(const SIMD_4x32& other) const noexcept {
+#if defined(BOTAN_SIMD_USE_SSSE3)
+         return SIMD_4x32(_mm_cmpeq_epi32(m_simd, other.m_simd));
+#elif defined(BOTAN_SIMD_USE_VSX)
+         return SIMD_4x32(reinterpret_cast<__vector unsigned int>(vec_cmpeq(m_simd, other.m_simd)));
+#elif defined(BOTAN_SIMD_USE_NEON)
+         return SIMD_4x32(vceqq_u32(m_simd, other.m_simd));
+#elif defined(BOTAN_SIMD_USE_LSX)
+         return SIMD_4x32(__lsx_vseq_w(m_simd, other.m_simd));
+#elif defined(BOTAN_SIMD_USE_SIMD128)
+         return SIMD_4x32(wasm_i32x4_eq(m_simd, other.m_simd));
+#endif
+      }
+
       template <int SHIFT>
       SIMD_4x32 BOTAN_FN_ISA_SIMD_4X32 shl() const noexcept
          requires(SHIFT > 0 && SHIFT < 32)

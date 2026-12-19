@@ -124,6 +124,14 @@ class SIMD_4x64 final {
          return SIMD_4x64(_mm256_andnot_si256(m_simd, other.m_simd));
       }
 
+      /**
+      * Return a mask which is all ones in the lanes where this == other, and
+      * zero in the other lanes
+      */
+      SIMD_4x64 BOTAN_FN_ISA_SIMD_4X64 lanes_eq(const SIMD_4x64& other) const {
+         return SIMD_4x64(_mm256_cmpeq_epi64(m_simd, other.m_simd));
+      }
+
       template <size_t ROT>
       BOTAN_FN_ISA_SIMD_4X64 SIMD_4x64 rotr() const
          requires(ROT > 0 && ROT < 64)

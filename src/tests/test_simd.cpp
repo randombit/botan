@@ -109,6 +109,15 @@ class SIMD_4X32_Tests final : public Test {
          test_eq(result, "or", input | splat, pat1, pat2 | pat1, pat3 | pat1, pat4 | pat1);
          test_eq(result, "and", input & splat, pat1, pat2 & pat1, pat3 & pat1, pat4 & pat1);
 
+         test_eq(result, "lanes_eq", input.lanes_eq(splat), 0xFFFFFFFF, 0, 0, 0);
+         test_eq(result,
+                 "lanes_eq",
+                 input.lanes_eq(Botan::SIMD_4x32(0, pat2, pat3 ^ 1, pat4)),
+                 0,
+                 0xFFFFFFFF,
+                 0,
+                 0xFFFFFFFF);
+
          Botan::SIMD_4x32 blender = input;
          blender |= splat;
          test_eq(result, "|=", blender, pat1, pat2 | pat1, pat3 | pat1, pat4 | pat1);
