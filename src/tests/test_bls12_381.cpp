@@ -831,6 +831,10 @@ class BLS12_381_Tower_Tests final : public Test {
             const auto x = random_fp12(rng());
 
             result.test_is_true("frobenius is x^p", (x.frobenius_map() == fp12_pow(x, p)).as_bool());
+            result.test_is_true("frobenius_map_2 matches frobenius^2",
+                                (x.frobenius_map_2() == x.frobenius_map().frobenius_map()).as_bool());
+            result.test_is_true("frobenius_map_3 matches frobenius^3",
+                                (x.frobenius_map_3() == x.frobenius_map().frobenius_map().frobenius_map()).as_bool());
 
             auto frob12 = x;
             for(size_t j = 0; j != 12; ++j) {

@@ -82,6 +82,9 @@ class BOTAN_TEST_API FieldElement final {
 
       FieldElement square() const;
 
+      // Squaring in place for fixed addition chains
+      void square_n(size_t n);
+
       /**
       * Return the square root of this element, if one exists
       *
@@ -122,9 +125,6 @@ class BOTAN_TEST_API FieldElement final {
       void conditional_assign(CT::Choice cnd, const FieldElement& other);
 
    private:
-      // Squaring in place
-      void square_n(size_t n);
-
       constexpr const std::array<word, N>& value() const { return m_val; }
 
       constexpr const word* data() const { return m_val.data(); }
@@ -286,27 +286,134 @@ inline FieldElement2 operator*(const FieldElement2& a, const FieldElement2& b) {
 FieldElement2 pow_p2_minus_9_over_16(const FieldElement2& x);
 
 /**
-* Generic MSB-first exponentiation with a fixed public exponent
-*
-* Since every exponent used is a fixed constant, each user could
-* instead use an addchain generated chain (as invert does), reducing
-* the multiplication count roughly 3x; the sqrts during G1 and
-* especially G2 deserialization would benefit the most.
+* Exponentiation to (p - 3) / 4 using a fixed constant-time addition chain
+* with 375 squarings and 62 multiplications from
+* https://github.com/verifyhash/bls12-381-addition-chains (doi:10.5281/zenodo.25039706)
 */
-template <typename FE, size_t N>
-FE pow_msb(const FE& x, const std::array<word, N>& exp) {
-   auto r = FE::one();
-   for(size_t i = 0; i != N; ++i) {
-      const word w = exp[N - 1 - i];
-      for(size_t b = 0; b != WordInfo<word>::bits; ++b) {
-         r = r.square();
-         // The exponent is a public constant so this branch leaks nothing
-         if(((w >> (WordInfo<word>::bits - 1 - b)) & 1) == 1) {
-            r = r * x;
-         }
-      }
-   }
-   return r;
+template <typename FE>
+FE pow_p_minus_3_over_4(const FE& x) {
+   auto t0 = x.square();
+   t0 *= x;
+   auto t1 = t0.square();
+   auto t2 = x * t1;
+   auto t3 = t2.square();
+   t3 *= t2;
+   auto t4 = t3.square();
+   auto t5 = x * t4;
+   auto t6 = t4 * t5;
+   auto t7 = t6.square();
+   auto t8 = t7 * t6;
+   t1 *= t8;
+   auto t9 = t1.square();
+   t9 *= t1;
+   auto t10 = t9.square();
+   auto t11 = t10.square();
+   t11 *= t3;
+   auto t12 = t11 * t7;
+   t4 *= t9;
+   t0 *= t7;
+   t10 *= t1;
+   t7 = t12;
+   t7.square_n(5);
+   t7 *= t0;
+   t7.square_n(6);
+   t7 *= t1;
+   t7.square_n(5);
+   t7 *= t6;
+   t7.square_n(14);
+   t7 *= t10;
+   t7.square_n(6);
+   t7 *= t4;
+   t7.square_n(9);
+   t7 *= t11;
+   t7.square_n(7);
+   t7 *= t11;
+   t7.square_n(4);
+   t7 *= t3;
+   t7.square_n(9);
+   t7 *= t8;
+   t7.square_n(6);
+   t7 *= t10;
+   t7.square_n(9);
+   t7 *= t11;
+   t7.square_n(3);
+   t7 *= t11;
+   t7.square_n(16);
+   t7 *= t11;
+   t7.square_n(4);
+   t7 *= t11;
+   t7.square_n(3);
+   t7 *= t11;
+   t7.square_n(8);
+   t7 *= t0;
+   t7.square_n(10);
+   t7 *= t10;
+   t7.square_n(7);
+   t7 *= t6;
+   t7.square_n(5);
+   t7 *= t1;
+   t7.square_n(7);
+   t7 *= t6;
+   t7.square_n(6);
+   t7 *= t9;
+   t7.square_n(8);
+   t7 *= t2;
+   t7.square_n(6);
+   t7 *= t11;
+   t7.square_n(10);
+   t7 *= t12;
+   t7.square_n(4);
+   t7 *= t9;
+   t7.square_n(11);
+   t7 *= t4;
+   t7.square_n(9);
+   t7 *= t1;
+   t7.square_n(5);
+   t7 *= t1;
+   t7.square_n(10);
+   t7 *= t1;
+   t7.square_n(6);
+   t7 *= t0;
+   t7.square_n(11);
+   t7 *= t9;
+   t7.square_n(11);
+   t7 *= t9;
+   t7.square_n(8);
+   t7 *= t9;
+   t7.square_n(6);
+   t7 *= t3;
+   t7.square_n(9);
+   t7 *= t8;
+   t7.square_n(8);
+   t7 *= t8;
+   t7.square_n(6);
+   t7 *= t5;
+   t7.square_n(8);
+   t7 *= t3;
+   t7.square_n(10);
+   t7 *= t8;
+   t7.square_n(3);
+   t7 *= t2;
+   t7.square_n(8);
+   t7 *= t8;
+   t7.square_n(4);
+   t7 *= t2;
+   t7.square_n(10);
+   t7 *= t8;
+   t7.square_n(9);
+   t7 *= t8;
+   t7.square_n(8);
+   t7 *= t8;
+   t7.square_n(8);
+   t7 *= t8;
+   t7.square_n(8);
+   t7 *= t8;
+   t7.square_n(5);
+   t7 *= t3;
+   t7.square_n(8);
+   t7 *= t6;
+   t7 = t7.square();
+   return t7;
 }
 
 }  // namespace Botan::BLS12_381
