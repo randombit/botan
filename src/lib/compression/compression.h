@@ -11,6 +11,7 @@
 #include <botan/exceptn.h>
 #include <botan/secmem.h>
 #include <memory>
+#include <span>
 #include <string>
 
 namespace Botan {
@@ -217,12 +218,18 @@ class Compression_Stream /* NOLINT(*-special-member-functions) */ {
       */
       virtual void next_in(uint8_t* b, size_t len) = 0;
 
+      /** Set the input buffer to the bytes in @p input. */
+      void next_in(std::span<uint8_t> input) { next_in(input.data(), input.size()); }
+
       /**
       * Set the output buffer
       * @param b the output buffer
       * @param len the length of b in bytes
       */
       virtual void next_out(uint8_t* b, size_t len) = 0;
+
+      /** Set the output buffer to the bytes in @p output. */
+      void next_out(std::span<uint8_t> output) { next_out(output.data(), output.size()); }
 
       /**
       * Return how much input remains unconsumed

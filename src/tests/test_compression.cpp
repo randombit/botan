@@ -219,6 +219,19 @@ class Concatenated_Compression_Tests final : public Test {
                expected += msg2;
                result.test_bin_eq("concatenated streams decompressed correctly", expected, decompressed);
 
+               // Keep a packet header intact across a stream boundary and output buffer growth.
+               Botan::secure_vector<uint8_t> packet = {0xAA, 0x55};
+               const size_t header_size = packet.size();
+               packet.resize(header_size + 4096, 0x42);
+               auto expected_packet = packet;
+               expected_packet += msg2;
+               c->start(6);
+               c->finish(packet, header_size);
+               packet += c2;
+               d->start();
+               d->finish(packet, header_size);
+               result.test_bin_eq("concatenated streams with a header", expected_packet, packet);
+
                // Decompress feeding one byte at a time
                decompressed.clear();
                d->start();
