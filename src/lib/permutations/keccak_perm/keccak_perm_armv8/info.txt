@@ -1,0 +1,16 @@
+<internal_defines>
+KECCAK_PERM_ARMV8 -> 20261219
+</internal_defines>
+
+<module_info>
+name -> "Keccak permutation using ARMv8 SHA-3 instructions"
+brief -> "Single-buffer Keccak-f[1600] using the ARMv8.2 SHA-3 crypto instructions (EOR3/RAX1/XAR/BCAX)"
+</module_info>
+
+<isa>
+armv8sha3
+</isa>
+
+<requires>
+cpuid
+</requires>
