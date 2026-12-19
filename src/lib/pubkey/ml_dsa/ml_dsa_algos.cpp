@@ -602,56 +602,54 @@ bool sample_ntt_uniform_from_buffer(MlDsaPolyNTT& p, std::span<const uint8_t> bu
 /**
  * NIST FIPS 204, Algorithm 15 (CoeffFromHalfByte)
  *
+ * The coefficient is returned in two's complement, since CT::Option can only
+ * select between unsigned integers.
+ *
  * Magic numbers for (b mod 5) are taken from the reference implementation.
  */
 template <MlDsaConstants::MlDsaEta eta>
-std::optional<int32_t> coeff_from_halfbyte(uint8_t b) {
+CT::Option<uint32_t> coeff_from_halfbyte(uint32_t b) {
    BOTAN_DEBUG_ASSERT(b < 16);
 
    if constexpr(eta == MlDsaConstants::MlDsaEta::_2) {
-      if(CT::driveby_unpoison(b < 15)) {
-         b = b - (205U * b >> 10) * 5;  // b = b mod 5
-         return 2 - b;
-      }
-   } else if constexpr(eta == MlDsaConstants::MlDsaEta::_4) {
-      if(CT::driveby_unpoison(b < 9)) {
-         return 4 - b;
+      const auto accepted = CT::Mask<uint32_t>::is_lt(b, 15).as_choice();
+      b = b - (205 * b >> 10) * 5;  // b = b mod 5
+      return {2 - b, accepted};
+   } else {
+      static_assert(eta == MlDsaConstants::MlDsaEta::_4);
+      const auto accepted = CT::Mask<uint32_t>::is_lt(b, 9).as_choice();
+      return {4 - b, accepted};
+   }
+}
+
+/**
+ * Appends the two half-byte candidates in @p byte to the first @p count
+ * coefficients of @p p, if they are accepted. Returns true once p is complete.
+ *
+ * Acceptance is unpredictable, so instead of branching on it a rejected
+ * candidate is written as zero and then overwritten by the next one.
+ */
+template <MlDsaConstants::MlDsaEta eta>
+bool append_eta_candidates(MlDsaPoly& p, size_t& count, uint8_t byte) {
+   for(const uint8_t b : {static_cast<uint8_t>(byte & 0x0F), static_cast<uint8_t>(byte >> 4)}) {
+      const auto coeff = coeff_from_halfbyte<eta>(b);
+      p[count] = static_cast<int32_t>(coeff.value_or(0));
+      // This reveals which candidates are accepted, but not their values
+      count += static_cast<size_t>(coeff.has_value().as_bool());
+      if(count == p.size()) {
+         return true;
       }
    }
 
-   return std::nullopt;
+   return false;
 }
 
 template <MlDsaConstants::MlDsaEta eta>
 void sample_uniform_eta(MlDsaPoly& p, Botan::XOF& xof) {
-   // A generator that returns the next coefficient sampled from the XOF. As the
-   // sampling uses half-bytes, this keeps track of the additionally sampled
-   // coefficient as needed.
-   auto next_coeff = [bounded_xof = Bounded_XOF<MlDsaConstants::SAMPLE_POLY_FROM_XOF_BOUND>(xof),
-                      stashed_coeff = std::optional<int32_t>{}]() mutable -> int32_t {
-      if(auto stashed = std::exchange(stashed_coeff, std::nullopt)) {
-         return *stashed;
-      }
+   Bounded_XOF<MlDsaConstants::SAMPLE_POLY_FROM_XOF_BOUND> bounded_xof(xof);
 
-      BOTAN_DEBUG_ASSERT(!stashed_coeff.has_value());
-      while(true) {
-         const auto b = bounded_xof.next_byte();
-         const auto z0 = coeff_from_halfbyte<eta>(b & 0x0F);
-         const auto z1 = coeff_from_halfbyte<eta>(b >> 4);
-
-         if(z0.has_value()) {
-            stashed_coeff = z1;  // keep candidate z1 for the next invocation
-            return *z0;
-         } else if(z1.has_value()) {
-            // z0 was invalid, z1 is valid, nothing to stash
-            return *z1;
-         }
-      }
-   };
-
-   for(auto& coeff : p) {
-      coeff = next_coeff();
-   }
+   size_t count = 0;
+   while(!append_eta_candidates<eta>(p, count, bounded_xof.next_byte())) {}
 }
 
 /**
@@ -660,36 +658,14 @@ void sample_uniform_eta(MlDsaPoly& p, Botan::XOF& xof) {
  */
 template <MlDsaConstants::MlDsaEta eta>
 bool sample_uniform_eta_from_buffer(MlDsaPoly& p, std::span<const uint8_t> buf) {
-   size_t pos = 0;
-   std::optional<int32_t> stashed_coeff;
-
-   for(auto& coeff : p) {
-      if(auto stashed = std::exchange(stashed_coeff, std::nullopt)) {
-         coeff = *stashed;
-         continue;
-      }
-
-      while(true) {
-         if(pos == buf.size()) {
-            return false;
-         }
-         const auto b = buf[pos++];
-         const auto z0 = coeff_from_halfbyte<eta>(b & 0x0F);
-         const auto z1 = coeff_from_halfbyte<eta>(b >> 4);
-
-         if(z0.has_value()) {
-            stashed_coeff = z1;  // keep candidate z1 for the next coefficient
-            coeff = *z0;
-            break;
-         } else if(z1.has_value()) {
-            // z0 was invalid, z1 is valid, nothing to stash
-            coeff = *z1;
-            break;
-         }
+   size_t count = 0;
+   for(const uint8_t byte : buf) {
+      if(append_eta_candidates<eta>(p, count, byte)) {
+         return true;
       }
    }
 
-   return true;
+   return false;
 }
 
 /**
