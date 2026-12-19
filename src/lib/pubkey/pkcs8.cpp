@@ -159,15 +159,13 @@ bool is_nonstandard_private_key_format(const Private_Key& key) {
       return true;
    }
 
-   // XMSS identifies using the public key OID but the private key format is non-standard
-   if(key.algo_name() == "XMSS") {
-      return true;
-   }
+   // Arguably ECKCDSA, ECGDSA, ElGamal and others do not necessarily have a
+   // standardized private key format either...
 
    return false;
 }
 
-std::string preferred_pbe_cipher(const Private_Key& key) {
+std::pair<std::string, std::string> preferred_pbe_parameters(const Private_Key& key) {
    /*
    * For algorithms where we are using a non-RFC format anyway, default to SIV
    * or GCM if available. For others (RSA, ECDSA, ...)  default to something
@@ -175,23 +173,22 @@ std::string preferred_pbe_cipher(const Private_Key& key) {
    */
    if(is_nonstandard_private_key_format(key)) {
    #if defined(BOTAN_HAS_AEAD_SIV)
-      return "AES-256/SIV";
+      // Using SHA-512 instead of SHA-256 here because SIV uses a 512-bit key and
+      // we want to avoid allowing an attacker to cut the PBKDF2 work in half by
+      // only computing the first block and using that as an oracle
+      return std::make_pair("AES-256/SIV", "SHA-512");
    #elif defined(BOTAN_HAS_AEAD_GCM)
-      return "AES-256/GCM";
+      return std::make_pair("AES-256/GCM", "SHA-512");
    #endif
    }
 
    // Default is something compatible with everyone else
-   return "AES-256/CBC";
-}
-
-std::string preferred_pbe_hash([[maybe_unused]] const Private_Key& key) {
-   return "SHA-256";
+   return std::make_pair("AES-256/CBC", "SHA-256");
 }
 
 std::pair<std::string, std::string> choose_pbe_params(std::string_view pbe_algo, const Private_Key& key) {
    if(pbe_algo.empty()) {
-      return std::make_pair(preferred_pbe_cipher(key), preferred_pbe_hash(key));
+      return preferred_pbe_parameters(key);
    }
 
    const AlgorithmSpec request(pbe_algo);
@@ -258,12 +255,14 @@ std::vector<uint8_t> BER_encode_encrypted_pbkdf_iter(const Private_Key& key,
                                                      std::string_view cipher,
                                                      std::string_view pbkdf_hash) {
 #if defined(BOTAN_HAS_PKCS5_PBES2)
+   const auto [def_cipher, def_hash] = preferred_pbe_parameters(key);
+
    const std::pair<AlgorithmIdentifier, std::vector<uint8_t>> pbe_info =
       pbes2_encrypt_iter(key.private_key_info(),
                          pass,
                          pbkdf_iterations,
-                         cipher.empty() ? preferred_pbe_cipher(key) : cipher,
-                         pbkdf_hash.empty() ? preferred_pbe_hash(key) : pbkdf_hash,
+                         cipher.empty() ? def_cipher : cipher,
+                         pbkdf_hash.empty() ? def_hash : pbkdf_hash,
                          rng,
                          true);
 
@@ -303,13 +302,15 @@ std::vector<uint8_t> BER_encode_encrypted_pbkdf_msec(const Private_Key& key,
                                                      std::string_view cipher,
                                                      std::string_view pbkdf_hash) {
 #if defined(BOTAN_HAS_PKCS5_PBES2)
+   const auto [def_cipher, def_hash] = preferred_pbe_parameters(key);
+
    const std::pair<AlgorithmIdentifier, std::vector<uint8_t>> pbe_info =
       pbes2_encrypt_msec(key.private_key_info(),
                          pass,
                          pbkdf_msec,
                          pbkdf_iterations,
-                         cipher.empty() ? preferred_pbe_cipher(key) : cipher,
-                         pbkdf_hash.empty() ? preferred_pbe_hash(key) : pbkdf_hash,
+                         cipher.empty() ? def_cipher : cipher,
+                         pbkdf_hash.empty() ? def_hash : pbkdf_hash,
                          rng,
                          true);
 
