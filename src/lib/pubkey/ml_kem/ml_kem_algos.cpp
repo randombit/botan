@@ -68,6 +68,27 @@ void byte_decode(MlKemPolyNTT& p, BufferSlicer& bs) {
 }
 
 /**
+ * Appends the two 12-bit candidates in @p bytes to the first @p count
+ * coefficients of @p p, if they are accepted. Returns true once p is complete.
+ *
+ * Acceptance is unpredictable, so instead of branching on it a rejected
+ * candidate is written as well and then overwritten by the next one.
+ */
+bool append_uniform_candidates(MlKemPolyNTT& p, size_t& count, std::span<const uint8_t, 3> bytes) {
+   const uint32_t x = load_le3(bytes);
+
+   for(const uint32_t d : {x & 0x0FFF, x >> 12}) {
+      p[count] = static_cast<int16_t>(d);
+      count += static_cast<size_t>(d < MlKemConstants::Q);
+      if(count == p.size()) {
+         return true;
+      }
+   }
+
+   return false;
+}
+
+/**
  * NIST FIPS 203, Algorithm 7 (SampleNTT)
  *
  * Note that this assumes that the XOF has been initialized with the correct
@@ -75,43 +96,10 @@ void byte_decode(MlKemPolyNTT& p, BufferSlicer& bs) {
  * See sample_matrix() below.
  */
 void sample_ntt_uniform(MlKemPolyNTT& p, XOF& xof) {
-   // A generator that returns the next coefficient sampled from the XOF. As the
-   // sampling uses half-bytes, this keeps track of the additionally sampled
-   // coefficient as needed.
-   auto sample = [stashed_coeff = std::optional<uint16_t>{},
-                  bounded_xof =
-                     Bounded_XOF<MlKemConstants::SAMPLE_NTT_POLY_FROM_XOF_BOUND>(xof)]() mutable -> uint16_t {
-      auto lowerthan_q = [](uint32_t d) -> std::optional<uint16_t> {
-         if(d < MlKemConstants::Q) {
-            return static_cast<uint16_t>(d);
-         } else {
-            return std::nullopt;
-         }
-      };
+   Bounded_XOF<MlKemConstants::SAMPLE_NTT_POLY_FROM_XOF_BOUND> bounded_xof(xof);
 
-      if(auto stashed = std::exchange(stashed_coeff, std::nullopt)) {
-         return *stashed;  // value retained from a previous invocation
-      }
-
-      while(true) {
-         const auto [d1, d2] = bounded_xof.next<3>([&](const auto bytes) {
-            const auto x = load_le3(bytes);
-            return std::pair{lowerthan_q(x & 0x0FFF), lowerthan_q(x >> 12)};
-         });
-
-         if(d1.has_value()) {
-            stashed_coeff = d2;  // keep candidate d2 for the next invocation
-            return *d1;
-         } else if(d2.has_value()) {
-            // d1 was invalid, d2 is valid, nothing to stash
-            return *d2;
-         }
-      }
-   };
-
-   for(auto& coeff : p) {
-      coeff = sample();
-   }
+   size_t count = 0;
+   while(!append_uniform_candidates(p, count, bounded_xof.next<3>())) {}
 }
 
 /**
@@ -119,47 +107,14 @@ void sample_ntt_uniform(MlKemPolyNTT& p, XOF& xof) {
  * false if the buffer did not contain enough accepted candidates.
  */
 bool sample_ntt_uniform_from_buffer(MlKemPolyNTT& p, std::span<const uint8_t> buf) {
-   auto sample = [in = buf, stashed_coeff = std::optional<uint16_t>{}]() mutable -> std::optional<uint16_t> {
-      const auto lowerthan_q = [](uint32_t d) -> std::optional<uint16_t> {
-         if(d < MlKemConstants::Q) {
-            return static_cast<uint16_t>(d);
-         } else {
-            return std::nullopt;
-         }
-      };
-
-      if(auto stashed = std::exchange(stashed_coeff, std::nullopt)) {
-         return stashed;
-      }
-
-      while(in.size() >= 3) {
-         const auto x = load_le3(in.first<3>());
-         in = in.subspan(3);
-
-         const auto d1 = lowerthan_q(x & 0x0FFF);
-         const auto d2 = lowerthan_q(x >> 12);
-
-         if(d1.has_value()) {
-            stashed_coeff = d2;  // keep candidate d2 for the next invocation
-            return d1;
-         } else if(d2.has_value()) {
-            // d1 was invalid, d2 is valid, nothing to stash
-            return d2;
-         }
-      }
-
-      return std::nullopt;  // not enough candidates left in the buffer
-   };
-
-   for(auto& coeff : p) {
-      if(auto c = sample()) {
-         coeff = *c;
-      } else {
-         return false;  // buffer exhausted before all coefficients could be sampled
+   size_t count = 0;
+   for(; buf.size() >= 3; buf = buf.subspan(3)) {
+      if(append_uniform_candidates(p, count, buf.first<3>())) {
+         return true;
       }
    }
 
-   return true;
+   return false;  // buffer exhausted before all coefficients could be sampled
 }
 
 /**
