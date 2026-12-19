@@ -179,6 +179,50 @@ class BOTAN_PUBLIC_API(2, 0) Callbacks /* NOLINT(*-special-member-functions) */ 
       virtual bool tls_peer_closed_connection() { return true; }
 
       /**
+       * Optional callback: the peer of a DTLS association has started over
+       *
+       * RFC 6347 4.2.8 describes a client that abandons an association without
+       * closing it, for example because it rebooted, and then begins a new
+       * handshake from the same address and port. A DTLS server whose policy
+       * enables Policy::allow_dtls_epoch0_restart() answers that handshake's
+       * ClientHello with a cookie exchange. Once the client completes the
+       * exchange, showing that it does receive at the address the association
+       * belongs to, the server abandons the association and calls this.
+       *
+       * This is not called under a policy whose
+       * Policy::dtls_epoch0_restart_in_place() returns true, which is the
+       * default until Botan 4. The server then carries on with the new
+       * handshake itself.
+       *
+       * By the time of the call the association is gone. The channel is closed,
+       * its keys are destroyed, and it ignores anything it is given from here
+       * on. Nothing was sent to the peer.
+       *
+       * The handshake the client began is not continued by the channel that
+       * reports it. To continue it, create a new TLS::Server for this peer and
+       * pass @p client_hello_record to its received_data(), exactly as if it
+       * had just arrived from the network. That is the record carrying the
+       * ClientHello that completed the cookie exchange, so the new server goes
+       * straight on to the rest of the handshake.
+       *
+       * Like any callback, this is called from inside received_data() of the
+       * channel reporting the restart. That channel must not be destroyed
+       * until received_data() has returned, so copy the record and act on it
+       * afterwards.
+       *
+       * Passing the record on is optional. A client that gets no answer sends
+       * its ClientHello again, and a new server accepts that retransmission
+       * the same way, at the cost of the client's retransmission timeout.
+       *
+       * Default implementation does nothing. The channel is closed either way,
+       * which is_closed() reports.
+       *
+       * @param client_hello_record a complete DTLS record to pass to the
+       *        received_data() of the server that replaces this one
+       */
+      virtual void tls_dtls_peer_restarted(std::span<const uint8_t> client_hello_record);
+
+      /**
        * Optional callback: Resumption information was received/established
        *
        * TLS 1.3 calls this when we sent or received a TLS 1.3 session ticket at

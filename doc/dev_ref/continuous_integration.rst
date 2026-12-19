@@ -57,6 +57,8 @@ small "shim" programs that wrap Botan's TLS implementation:
   suite is run by ``src/scripts/run_plzn_tests.py``, which reports a summary
   (tests run, passed, skipped, expected failures) and fails on any unexpected
   result.
+  Tests of behavior particular to Botan, written in the same language, are
+  in ``src/tests/data/plzn`` and run along with the suite.
   Botan-specific expectations, for example an ``xfail`` for a known bug that
   is not yet fixed, go in ``src/plzn_shim/expectations.json`` (the format is
   described in plzn's ``shims/DESIGN.md``). To run it locally:
@@ -67,7 +69,7 @@ small "shim" programs that wrap Botan's TLS implementation:
      (cd ../plzn && cargo build --release --locked)
      ./configure.py --build-targets=shared,cli,tests,plzn_shim --with-plzn-dir=../plzn
      make -j8
-     ./src/scripts/run_plzn_tests.py --plzn=../plzn/target/release/plzn ../plzn/suite
+     ./src/scripts/run_plzn_tests.py --plzn=../plzn/target/release/plzn ../plzn/suite src/tests/data/plzn
 
 Github Actions
 ---------------

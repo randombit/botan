@@ -1,0 +1,688 @@
+# DTLS 1.2 peer restart (RFC 6347 4.2.8), as a Botan server conducts it.
+#
+# With Policy::allow_dtls_epoch0_restart() an epoch 0 ClientHello arriving on
+# an established association is answered with a cookie exchange which leaves
+# the association as it was. What ends the association is a ClientHello that
+# returns a cookie this server issued on this association. The server then
+# closes and reports Callbacks::tls_dtls_peer_restarted(), and the shim does
+# what an application is expected to: it puts a new server in place of the old
+# one and gives it the record holding that ClientHello.
+#
+# plzn's own suite has the restart as any implementation should manage it
+# (dtls12_reconnect.plzn and its neighbours). The cases here are about which
+# ClientHellos Botan lets end an association, and that depends on how Botan
+# binds its cookies and on what the shim does once the server has closed.
+#
+# A HelloVerifyRequest looks the same whether it is the old server's or the
+# new one's, so the cases ask the shim how many restarts were reported so far
+# (`expect peer_restarts`). Each time one is reported the shim also checks
+# that the server reporting it has closed and kept nothing of the association,
+# and that the record it handed over is one it was just given.
+#
+# Once plzn's client has gone through `restart` it has forgotten the keys of
+# the association before. A case that must show application data still
+# passing on an association sends what might have ended it with `send raw` or
+# `replay_flight` instead.
+#
+# What is left to src/tests/test_dtls12.cpp needs more of the API than the
+# shim has a use for, or two clients at once.
+#
+# The records written out in hex hold a ClientHello with one ciphersuite and
+# no extensions, which is as much as a cookie exchange looks at:
+#
+#   16 fefd 0000 SEQ(6) LEN(2)              handshake record, DTLS 1.2, epoch 0
+#   01 LEN(3) SEQ(2) OFFSET(3) LEN(3)       ClientHello, message_seq, fragment
+#   fefd                                    client_version
+#   ab * 32                                 random
+#   00                                      session_id
+#   00                                      cookie
+#   0002 c02b                               cipher_suites
+#   01 00                                   compression_methods
+
+# A second client takes the association over. Its first ClientHello is lost,
+# so that the record sequence numbers of what follows differ from the
+# message_seq. Both numbers of each answer are those of the ClientHello it
+# answers (RFC 6347 4.2.1 and erratum 5186), from the old server and from the
+# new one alike. What the first client sent before means nothing to the new
+# server.
+plzn tls "botan/dtls12-peer-restart/restart-replaces-the-association" {
+  syntax 1.2
+  rfc 6347 section 4.2.8
+  chain: [ecdsa_p256]
+  uut server {
+    versions: [dtls12]
+    dtls_epoch0_restart: true
+  }
+  flow handshake after recv Finished {
+    # The fourth datagram, which is replayed at the end
+    send AppData
+    recv AppData
+    restart
+    send ClientHello
+    hold_flight
+    retransmit_flight
+    recv HelloVerifyRequest { record_seq: 1, message_seq: 0 }
+    expect peer_restarts 0
+    # Nothing was kept of that, so the next retransmission is answered too
+    retransmit_flight
+    recv HelloVerifyRequest { record_seq: 2, message_seq: 0 }
+    expect peer_restarts 0
+    send ClientHello
+    recv ServerHello { record_seq: 3, message_seq: 1 }
+    expect peer_restarts 1
+    recv ServerHelloDone
+    send ClientKeyExchange
+    send ChangeCipherSpec
+    send Finished
+    recv ChangeCipherSpec
+    recv Finished
+    send AppData
+    recv AppData
+    replay_flight 4
+    expect silence
+    send AppData
+    recv AppData
+    expect peer_restarts 1
+  }
+  expect ok
+}
+
+# A ClientHello without a cookie is one that anyone could have sent from
+# anywhere. Any number of them draw a HelloVerifyRequest each and change
+# nothing else.
+plzn tls "botan/dtls12-peer-restart/client-hello-without-cookie" {
+  syntax 1.2
+  rfc 6347 section 4.2.8
+  chain: [ecdsa_p256]
+  uut server {
+    versions: [dtls12]
+    dtls_epoch0_restart: true
+  }
+  flow handshake after recv Finished {
+    repeat 20 {
+      send raw "16 fefd 0000 000000000007 0036" + "01 00002a 0000 000000 00002a" + "fefd" + 0xab * 32 + "00 00 0002 c02b 0100"
+      recv HelloVerifyRequest { record_seq: 7, message_seq: 0 }
+    }
+    expect peer_restarts 0
+    send AppData
+    recv AppData
+  }
+  expect ok
+}
+
+# What does not amount to a whole ClientHello in a record of its own, at a
+# message_seq a new server would take up, is not answered at all.
+plzn tls "botan/dtls12-peer-restart/not-a-client-hello" {
+  syntax 1.2
+  rfc 6347 section 4.2.8
+  chain: [ecdsa_p256]
+  uut server {
+    versions: [dtls12]
+    dtls_epoch0_restart: true
+  }
+  flow handshake after recv Finished {
+    # A ClientHello in two fragments. The association will not hold one while
+    # it waits for the other.
+    send raw "16 fefd 0000 000000000007 0021" + "01 00002a 0000 000000 000015" + "fefd" + 0xab * 19
+    expect silence
+    send raw "16 fefd 0000 000000000008 0021" + "01 00002a 0000 000015 000015" + 0xab * 13 + "00 00 0002 c02b 0100"
+    expect silence
+    # Two ClientHellos sharing a record
+    send raw "16 fefd 0000 000000000009 006c" + "01 00002a 0000 000000 00002a" + "fefd" + 0xab * 32 + "00 00 0002 c02b 0100" + "01 00002a 0001 000000 00002a" + "fefd" + 0xab * 32 + "00 00 0002 c02b 0100"
+    expect silence
+    # One so far into a cookie exchange that no server would take it up
+    send raw "16 fefd 0000 00000000000a 0036" + "01 00002a 0008 000000 00002a" + "fefd" + 0xab * 32 + "00 00 0002 c02b 0100"
+    expect silence
+    # Things that only claim to be a ClientHello: one that does not parse,
+    # one cut short after the cookie, and an empty one
+    send raw "16 fefd 0000 00000000000b 0036" + "01 00002a 0000 000000 00002a" + 0xff * 42
+    expect silence
+    send raw "16 fefd 0000 00000000000c 0030" + "01 000024 0000 000000 000024" + "fefd" + 0xab * 32 + "00 00"
+    expect silence
+    send raw "16 fefd 0000 00000000000d 000c" + "01 000000 0000 000000 000000"
+    expect silence
+    # The one before the limit on message_seq is answered
+    send raw "16 fefd 0000 00000000000e 0036" + "01 00002a 0007 000000 00002a" + "fefd" + 0xab * 32 + "00 00 0002 c02b 0100"
+    recv HelloVerifyRequest { record_seq: 14, message_seq: 7 }
+    expect peer_restarts 0
+    send AppData
+    recv AppData
+  }
+  expect ok
+}
+
+# A ClientHello carrying a valid cookie stays valid for as long as the cookie
+# does, and it travelled in the clear. The network may deliver a copy of it at
+# any time in between. The one an association began with (the second datagram
+# plzn sent) has a cookie from a server that had no association to issue it
+# on, so a copy of it draws a HelloVerifyRequest and nothing else.
+plzn tls "botan/dtls12-peer-restart/replay-of-the-first-client-hello" {
+  syntax 1.2
+  rfc 6347 section 4.2.8
+  chain: [ecdsa_p256]
+  uut server {
+    versions: [dtls12]
+    dtls_epoch0_restart: true
+  }
+  flow handshake after recv Finished {
+    repeat 3 {
+      replay_flight 2
+      recv HelloVerifyRequest { record_seq: 1, message_seq: 1 }
+      expect peer_restarts 0
+      send AppData
+      recv AppData
+    }
+  }
+  expect ok
+}
+
+# Then a second association takes the place of the first. The ClientHello it
+# began with (the fifth datagram) has a cookie issued on the first association,
+# and the ClientHello the first began with still has one issued on none. Every
+# one of these cookies is still good, and neither ends the second association.
+plzn tls "botan/dtls12-peer-restart/replay-after-a-restart" {
+  syntax 1.2
+  rfc 6347 section 4.2.8
+  chain: [ecdsa_p256]
+  uut server {
+    versions: [dtls12]
+    dtls_epoch0_restart: true
+  }
+  flow handshake after recv Finished {
+    restart
+    send ClientHello
+    recv HelloVerifyRequest
+    send ClientHello
+    recv ServerHello
+    recv ServerHelloDone
+    send ClientKeyExchange
+    send ChangeCipherSpec
+    send Finished
+    recv ChangeCipherSpec
+    recv Finished
+    expect peer_restarts 1
+    replay_flight 5
+    recv HelloVerifyRequest { record_seq: 1, message_seq: 1 }
+    replay_flight 2
+    recv HelloVerifyRequest { record_seq: 1, message_seq: 1 }
+    expect peer_restarts 1
+    send AppData
+    recv AppData
+  }
+  expect ok
+}
+
+# The other end of those replays: the HelloVerifyRequest a server answers a
+# copy with arrives at a client that asked for nothing. The client has no use
+# for it and the association carries on.
+plzn tls "botan/dtls12-peer-restart/hello-verify-request-out-of-nowhere" {
+  syntax 1.0
+  rfc 6347 section 4.2.8
+  chain: [ecdsa_p256]
+  uut client {
+    versions: [dtls12]
+  }
+  flow handshake after send Finished {
+    # HelloVerifyRequest with a 32 byte cookie, as epoch 0 record 1
+    send raw "16 fefd 0000 000000000001 002f" + "03 000023 0001 000000 000023" + "fefd 20" + 0xcc * 32
+    wait 200 ms
+    send AppData
+    recv AppData
+  }
+  expect ok
+}
+
+# The client cannot know that its ClientHello was handed to the new server,
+# so its retransmission may well arrive on top of it.
+plzn tls "botan/dtls12-peer-restart/client-hello-delivered-twice" {
+  syntax 1.2
+  rfc 6347 section 4.2.8
+  chain: [ecdsa_p256]
+  uut server {
+    versions: [dtls12]
+    dtls_epoch0_restart: true
+  }
+  flow handshake after recv Finished {
+    restart
+    send ClientHello
+    recv HelloVerifyRequest
+    send ClientHello
+    retransmit_flight
+    recv ServerHello
+    recv ServerHelloDone
+    send ClientKeyExchange
+    send ChangeCipherSpec
+    send Finished
+    recv ChangeCipherSpec
+    recv Finished
+    send AppData
+    recv AppData
+    expect peer_restarts 1
+  }
+  expect ok
+}
+
+# The record the callback hands over is a convenience. An application may
+# drop it, and then the client's retransmission starts the new association.
+# The new server's flight is numbered after the retransmission, which shows
+# that it had not seen the ClientHello before.
+plzn tls "botan/dtls12-peer-restart/client-hello-left-to-the-retransmission" {
+  syntax 1.2
+  rfc 6347 section 4.2.8
+  chain: [ecdsa_p256]
+  uut server {
+    versions: [dtls12]
+    dtls_epoch0_restart: true
+    dtls_restart_handover: false
+  }
+  flow handshake after recv Finished {
+    restart
+    send ClientHello
+    recv HelloVerifyRequest
+    send ClientHello
+    expect peer_restarts 1
+    expect silence
+    expect no_timeout
+    retransmit_flight
+    recv ServerHello { record_seq: 2, message_seq: 1 }
+    recv ServerHelloDone
+    send ClientKeyExchange
+    send ChangeCipherSpec
+    send Finished
+    recv ChangeCipherSpec
+    recv Finished
+    send AppData
+    recv AppData
+    expect peer_restarts 1
+  }
+  expect ok
+}
+
+# The cookie is checked twice, by the server that gives up the association
+# and by the one that takes up the handshake. What satisfied the first need
+# not satisfy the second. Here the cookie secret changes in between. The new
+# server then answers as any server would, with a HelloVerifyRequest in
+# sequence with the exchange so far, and the client loses a round trip.
+plzn tls "botan/dtls12-peer-restart/cookie-outlived-its-secret-at-the-handover" {
+  syntax 1.2
+  rfc 6347 section 4.2.8
+  chain: [ecdsa_p256]
+  uut server {
+    versions: [dtls12]
+    dtls_epoch0_restart: true
+    dtls_restart_handover: false
+  }
+  flow handshake after recv Finished {
+    restart
+    send ClientHello
+    recv HelloVerifyRequest
+    send ClientHello
+    expect peer_restarts 1
+    rotate_cookie_secret
+    retransmit_flight
+    recv HelloVerifyRequest { record_seq: 2, message_seq: 1 }
+    send ClientHello
+    recv ServerHello { record_seq: 3, message_seq: 2 }
+    recv ServerHelloDone
+    send ClientKeyExchange
+    send ChangeCipherSpec
+    send Finished
+    recv ChangeCipherSpec
+    recv Finished
+    send AppData
+    recv AppData
+    expect peer_restarts 1
+  }
+  expect ok
+}
+
+# An application which leaves the ClientHello to the client's retransmission
+# lets time pass, and the cookie may expire meanwhile. It is returned here in
+# the last second of its ten, and retransmitted a second later.
+plzn tls "botan/dtls12-peer-restart/cookie-expired-at-the-handover" {
+  syntax 1.2
+  rfc 6347 section 4.2.8
+  chain: [ecdsa_p256]
+  uut server {
+    versions: [dtls12]
+    dtls_epoch0_restart: true
+    dtls_restart_handover: false
+    dtls_cookie_lifetime_s: 10
+  }
+  flow handshake after recv Finished {
+    restart
+    send ClientHello
+    recv HelloVerifyRequest
+    advance_clock 10 s
+    send ClientHello
+    expect peer_restarts 1
+    advance_clock 1 s
+    retransmit_flight
+    recv HelloVerifyRequest { record_seq: 2, message_seq: 1 }
+    send ClientHello
+    recv ServerHello { record_seq: 3, message_seq: 2 }
+    recv ServerHelloDone
+    send ClientKeyExchange
+    send ChangeCipherSpec
+    send Finished
+    recv ChangeCipherSpec
+    recv Finished
+    send AppData
+    recv AppData
+    expect peer_restarts 1
+  }
+  expect ok
+}
+
+# A cookie is good for Policy::dtls_cookie_lifetime() and no longer, which by
+# default is 60 seconds. This is what makes a ClientHello recorded from a
+# restart in the past, cookie and all, useless for ending the association of
+# the present. To the server such a recording is a client that took its time
+# to answer.
+plzn tls "botan/dtls12-peer-restart/cookie-returned-at-the-end-of-its-lifetime" {
+  syntax 1.2
+  rfc 6347 section 4.2.8
+  chain: [ecdsa_p256]
+  uut server {
+    versions: [dtls12]
+    dtls_epoch0_restart: true
+  }
+  flow handshake after recv Finished {
+    restart
+    send ClientHello
+    recv HelloVerifyRequest
+    advance_clock 60 s
+    send ClientHello
+    expect peer_restarts 1
+    recv ServerHello
+    recv ServerHelloDone
+    send ClientKeyExchange
+    send ChangeCipherSpec
+    send Finished
+    recv ChangeCipherSpec
+    recv Finished
+    send AppData
+    recv AppData
+  }
+  expect ok
+}
+
+# A second later the cookie is refused. A client that really was that slow
+# loses a round trip and not the restart: the server asks again, with a
+# cookie of its own time.
+plzn tls "botan/dtls12-peer-restart/cookie-returned-past-its-lifetime" {
+  syntax 1.2
+  rfc 6347 section 4.2.8
+  chain: [ecdsa_p256]
+  uut server {
+    versions: [dtls12]
+    dtls_epoch0_restart: true
+  }
+  flow handshake after recv Finished {
+    restart
+    send ClientHello
+    recv HelloVerifyRequest
+    advance_clock 61 s
+    send ClientHello
+    recv HelloVerifyRequest { record_seq: 1, message_seq: 1 }
+    expect peer_restarts 0
+    send ClientHello
+    recv ServerHello { record_seq: 2, message_seq: 2 }
+    expect peer_restarts 1
+    recv ServerHelloDone
+    send ClientKeyExchange
+    send ChangeCipherSpec
+    send Finished
+    recv ChangeCipherSpec
+    recv Finished
+    send AppData
+    recv AppData
+  }
+  expect ok
+}
+
+# Under a policy without cookie expiry the cookie is good ten years on
+plzn tls "botan/dtls12-peer-restart/cookie-without-a-lifetime" {
+  syntax 1.2
+  rfc 6347 section 4.2.8
+  chain: [ecdsa_p256]
+  uut server {
+    versions: [dtls12]
+    dtls_epoch0_restart: true
+    dtls_cookie_lifetime_s: 0
+  }
+  flow handshake after recv Finished {
+    restart
+    send ClientHello
+    recv HelloVerifyRequest
+    advance_clock 315360000 s
+    send ClientHello
+    expect peer_restarts 1
+    recv ServerHello
+    recv ServerHelloDone
+    send ClientKeyExchange
+    send ChangeCipherSpec
+    send Finished
+    recv ChangeCipherSpec
+    recv Finished
+    send AppData
+    recv AppData
+  }
+  expect ok
+}
+
+# The cookie exchange for a restart is conducted whether or not the server
+# asks one of clients it has no association with, since it is what stands
+# between a forged ClientHello and the association. A ClientHello without a
+# cookie is answered (plzn cannot read the answer to the first one here,
+# having seen no HelloVerifyRequest in its own handshake) and the association
+# is still there for the application data that follows it.
+plzn tls "botan/dtls12-peer-restart/server-asking-for-no-cookie" {
+  syntax 1.2
+  rfc 6347 section 4.2.8
+  chain: [ecdsa_p256]
+  uut server {
+    versions: [dtls12]
+    dtls_epoch0_restart: true
+    dtls_require_cookie: false
+  }
+  flow handshake after recv Finished {
+    send raw "16 fefd 0000 000000000007 0036" + "01 00002a 0000 000000 00002a" + "fefd" + 0xab * 32 + "00 00 0002 c02b 0100"
+    send AppData
+    recv AppData
+    restart
+    send ClientHello
+    recv HelloVerifyRequest { record_seq: 0, message_seq: 0 }
+    expect peer_restarts 0
+    send ClientHello
+    recv ServerHello
+    expect peer_restarts 1
+    recv ServerHelloDone
+    send ClientKeyExchange
+    send ChangeCipherSpec
+    send Finished
+    recv ChangeCipherSpec
+    recv Finished
+    send AppData
+    recv AppData
+  }
+  expect ok
+}
+
+# Reachability is all the cookie shows, and it is all that is asked. The
+# association is given up on it even if the handshake that follows is one the
+# server will refuse: a client that sends a new ClientHello has no use for the
+# old association whatever becomes of the new one. The alert is the new
+# server's.
+plzn tls "botan/dtls12-peer-restart/client-hello-the-server-refuses" {
+  syntax 1.0
+  rfc 6347 section 4.2.8
+  chain: [ecdsa_p256]
+  uut server {
+    versions: [dtls12]
+    dtls_epoch0_restart: true
+    cipher_suites: [TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256]
+  }
+  flow handshake after recv Finished {
+    restart
+    send ClientHello { cipher_suites: [TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384] }
+    recv HelloVerifyRequest
+    send ClientHello { cipher_suites: [TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384] }
+    recv ServerHello
+  }
+  expect alert fatal/handshake_failure
+}
+
+# The cookie secret may change between a HelloVerifyRequest and the
+# ClientHello answering it. The exchange then takes another round, and the
+# new server's flight follows on from the ClientHello of the last one.
+plzn tls "botan/dtls12-peer-restart/cookie-secret-rotated-during-the-exchange" {
+  syntax 1.2
+  rfc 6347 section 4.2.1
+  chain: [ecdsa_p256]
+  uut server {
+    versions: [dtls12]
+    dtls_epoch0_restart: true
+  }
+  flow handshake after recv Finished {
+    restart
+    send ClientHello
+    recv HelloVerifyRequest { record_seq: 0, message_seq: 0 }
+    rotate_cookie_secret
+    send ClientHello
+    recv HelloVerifyRequest { record_seq: 1, message_seq: 1 }
+    expect peer_restarts 0
+    send ClientHello
+    recv ServerHello { record_seq: 2, message_seq: 2 }
+    expect peer_restarts 1
+    recv ServerHelloDone
+    send ClientKeyExchange
+    send ChangeCipherSpec
+    send Finished
+    recv ChangeCipherSpec
+    recv Finished
+    send AppData
+    recv AppData
+  }
+  expect ok
+}
+
+# A renegotiation under way on the association goes with it. The server has
+# sent its flight and is waiting to retransmit it when the client starts
+# over. The shim's check of the server reporting the restart is what says
+# that nothing of that flight is left to retransmit, and the new server has
+# no timer running once its own handshake is done.
+plzn tls "botan/dtls12-peer-restart/restart-during-a-renegotiation" {
+  syntax 1.2
+  rfc 6347 section 4.2.8
+  chain: [ecdsa_p256]
+  uut server {
+    versions: [dtls12]
+    dtls_epoch0_restart: true
+    renegotiation: client
+  }
+  flow handshake after recv Finished {
+    begin_renegotiation
+    send ClientHello
+    recv ServerHello
+    recv ServerHelloDone
+    expect next_timeout 400 ms
+    restart
+    send ClientHello
+    recv HelloVerifyRequest
+    expect peer_restarts 0
+    send ClientHello
+    recv ServerHello
+    expect peer_restarts 1
+    recv ServerHelloDone
+    send ClientKeyExchange
+    send ChangeCipherSpec
+    send Finished
+    recv ChangeCipherSpec
+    recv Finished
+    expect no_timeout
+    send AppData
+    recv AppData
+  }
+  expect ok
+}
+
+# A server holds every handshake message to
+# Policy::maximum_handshake_message_size(). An association is not given up
+# for a ClientHello over that limit, which the server replacing it would only
+# turn away. The limit is on each message, so the first ClientHello may be
+# within it and the second not.
+#
+# plzn's ClientHello is 181 bytes long here and Botan's cookie 32. A padding
+# extension of 16 bytes brings the two ClientHellos of the restart to 201 and
+# 233 bytes, while those of the first handshake are within the limit. The
+# case after this one has the same exchange a byte further on, so that either
+# fails if these lengths ever change.
+plzn tls "botan/dtls12-peer-restart/client-hello-over-the-size-limit" {
+  syntax 1.2
+  rfc 6347 section 4.2.8
+  chain: [ecdsa_p256]
+  uut server {
+    versions: [dtls12]
+    dtls_epoch0_restart: true
+    max_handshake_message_size: 232
+  }
+  flow handshake after recv Finished {
+    restart
+    send ClientHello { +ext padding = 16 }
+    recv HelloVerifyRequest { record_seq: 0, message_seq: 0 }
+    send ClientHello { +ext padding = 16 }
+    expect silence
+    expect peer_restarts 0
+  }
+  expect ok
+}
+
+# At the limit it is a restart like any other
+plzn tls "botan/dtls12-peer-restart/client-hello-at-the-size-limit" {
+  syntax 1.2
+  rfc 6347 section 4.2.8
+  chain: [ecdsa_p256]
+  uut server {
+    versions: [dtls12]
+    dtls_epoch0_restart: true
+    max_handshake_message_size: 233
+  }
+  flow handshake after recv Finished {
+    restart
+    send ClientHello { +ext padding = 16 }
+    recv HelloVerifyRequest { record_seq: 0, message_seq: 0 }
+    send ClientHello { +ext padding = 16 }
+    expect peer_restarts 1
+    recv ServerHello
+    recv ServerHelloDone
+    send ClientKeyExchange
+    send ChangeCipherSpec
+    send Finished
+    recv ChangeCipherSpec
+    recv Finished
+    send AppData
+    recv AppData
+  }
+  expect ok
+}
+
+# Nor is a ClientHello over the limit answered. With 64 bytes of padding the
+# first one of the restart is 249 bytes long.
+plzn tls "botan/dtls12-peer-restart/first-client-hello-over-the-size-limit" {
+  syntax 1.2
+  rfc 6347 section 4.2.8
+  chain: [ecdsa_p256]
+  uut server {
+    versions: [dtls12]
+    dtls_epoch0_restart: true
+    max_handshake_message_size: 248
+  }
+  flow handshake after recv Finished {
+    restart
+    send ClientHello { +ext padding = 64 }
+    expect silence
+    expect peer_restarts 0
+  }
+  expect ok
+}

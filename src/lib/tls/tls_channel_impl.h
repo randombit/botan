@@ -12,12 +12,14 @@
 #define BOTAN_TLS_CHANNEL_IMPL_H_
 
 #include <botan/assert.h>
+#include <botan/secmem.h>
 #include <botan/tls_channel.h>
 #include <botan/tls_magic.h>
 #include <botan/tls_session.h>  // TODO remove this dep
 #include <botan/tls_session_manager.h>
 #include <botan/tls_version.h>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -204,6 +206,22 @@ class Channel_Impl : public std::enable_shared_from_this<Channel_Impl> {
       * same session can choose a new protocol.
       */
       virtual std::string application_protocol() const = 0;
+
+      // TODO(Botan4) remove this, see Policy::dtls_epoch0_restart_in_place
+      struct Dtls_Restart_In_Place final {
+            // A channel like the one asked, in the state it was constructed in
+            std::shared_ptr<Channel_Impl> successor;  // NOLINT(*non-private-member-variable*)
+            // The record holding the ClientHello the successor takes up from
+            secure_vector<uint8_t> client_hello_record;  // NOLINT(*non-private-member-variable*)
+      };
+
+      /**
+      * If this channel closed because the peer of its DTLS association started
+      * over (RFC 6347 4.2.8), and policy has the handshake continue within the
+      * same TLS::Server, return what the server continues with. This returns
+      * something at most once.
+      */
+      virtual std::optional<Dtls_Restart_In_Place> take_dtls_restart_in_place() { return std::nullopt; }
 
    protected:
       Channel_Impl() = default;
