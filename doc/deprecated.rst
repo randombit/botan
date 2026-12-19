@@ -244,6 +244,10 @@ release, or where a backwards incompatible change is expected.
 - The ``PBKDF`` class is deprecated in favor of ``PasswordHash`` and
   ``PasswordHashFamily``.
 
+- Currently PBKDF2 accepts using a more or less arbitrary MAC (such as
+  for example CMAC or keyed BLAKE2b). In a future major release only HMAC,
+  which is how PBKDF2 is actually specified, will be supported.
+
 - ``ML_KEM_PrivateKey::private_key_bits_with_format`` is deprecated in favor of
   ``formatted_raw_private_key_bits`` of the common ``Module_Lattice_PrivateKey``
   interface.
