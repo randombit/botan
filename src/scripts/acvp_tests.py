@@ -2262,12 +2262,6 @@ def _lms_botan_params(lms_mode: str, lmots_mode: str) -> str:
 def handle_lms_keygen(_header: dict, group: dict, test: dict, exp: dict) -> None:
     _require_aft(group)
 
-    # LMS keygen computes 2^h OTS leaves, which is too slow for the normal
-    # run even at the lowest tree heights in these vectors. Gate the whole
-    # directory behind ACVP_RUN_SLOW_TESTS.
-    if os.environ.get("ACVP_RUN_SLOW_TESTS") != "1":
-        raise TestSkip("LMS keygen disabled (set ACVP_RUN_SLOW_TESTS=1)")
-
     params = _lms_botan_params(group["lmsMode"], group["lmOtsMode"])
     seed = _from_hex(test["seed"])
     ident = _from_hex(test["i"])
