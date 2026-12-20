@@ -1,0 +1,21 @@
+<internal_defines>
+TWOFISH_NEON -> 20261220
+</internal_defines>
+
+<module_info>
+name -> "Twofish NEON"
+brief -> "Twofish using AArch64 NEON instructions"
+</module_info>
+
+<arch>
+arm64
+</arch>
+
+<isa>
+neon
+</isa>
+
+<requires>
+cpuid
+simd_4x32
+</requires>

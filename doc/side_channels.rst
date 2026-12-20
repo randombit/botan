@@ -367,8 +367,9 @@ Twofish
 
 This algorithm uses table lookups with secret sboxes. No cache-based side
 channel attack on Twofish has ever been published, but it is possible nobody
-sufficiently skilled has ever tried. There is also an implementation for
-processors with AVX-512 and GFNI which avoids table lookups completely.
+sufficiently skilled has ever tried. The AVX-512/GFNI and AArch64 NEON
+implementations use register permutations to avoid secret-dependent memory
+accesses in both the key schedule and the cipher rounds.
 
 Blowfish
 ------------------------
