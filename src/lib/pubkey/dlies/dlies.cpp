@@ -10,9 +10,26 @@
 #include <botan/mem_ops.h>
 #include <botan/internal/concat_util.h>
 #include <botan/internal/ct_utils.h>
+#include <botan/internal/fmt.h>
 #include <span>
 
 namespace Botan {
+
+namespace {
+
+void check_dlies_mac(const MessageAuthenticationCode& mac) {
+   // The same MAC key is used for every message sent between two DH keys
+   if(mac.fresh_key_required_per_message()) {
+      throw Invalid_Argument(fmt("DLIES cannot be used with {} as it requires a new key for each message", mac.name()));
+   }
+
+   constexpr size_t MinimumTagLength = 16;
+   if(mac.output_length() < MinimumTagLength) {
+      throw Invalid_Argument(fmt("DLIES cannot be used with {} as the output is too short", mac.name()));
+   }
+}
+
+}  // namespace
 
 DLIES_Encryptor::DLIES_Encryptor(const DH_PrivateKey& own_priv_key,
                                  RandomNumberGenerator& rng,
@@ -38,6 +55,7 @@ DLIES_Encryptor::DLIES_Encryptor(const DH_PrivateKey& own_priv_key,
       m_mac_keylen(mac_key_length) {
    BOTAN_ASSERT_NONNULL(m_kdf);
    BOTAN_ASSERT_NONNULL(m_mac);
+   check_dlies_mac(*m_mac);
 }
 
 std::vector<uint8_t> DLIES_Encryptor::enc(const uint8_t in[], size_t length, RandomNumberGenerator& /*unused*/) const {
@@ -110,6 +128,7 @@ DLIES_Decryptor::DLIES_Decryptor(const DH_PrivateKey& own_priv_key,
       m_mac_keylen(mac_key_length) {
    BOTAN_ASSERT_NONNULL(m_kdf);
    BOTAN_ASSERT_NONNULL(m_mac);
+   check_dlies_mac(*m_mac);
 }
 
 DLIES_Decryptor::DLIES_Decryptor(const DH_PrivateKey& own_priv_key,

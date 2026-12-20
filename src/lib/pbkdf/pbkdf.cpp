@@ -34,6 +34,7 @@ std::unique_ptr<PBKDF> PBKDF::create(std::string_view algo_spec, std::string_vie
             return std::make_unique<PKCS5_PBKDF2>(std::move(mac));
          }
 
+         // TODO(Botan4) only support HMAC here
          if(auto mac = MessageAuthenticationCode::create(prf)) {
             return std::make_unique<PKCS5_PBKDF2>(std::move(mac));
          }

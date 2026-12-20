@@ -9,9 +9,7 @@
 
 #include <botan/assert.h>
 #include <botan/hmac_drbg.h>
-#include <botan/mac.h>
 #include <botan/internal/ct_utils.h>
-#include <botan/internal/fmt.h>
 
 #if defined(BOTAN_HAS_DL_GROUP)
    #include <botan/internal/dl_scalar.h>
@@ -43,7 +41,7 @@ void RFC6979_Nonce_Generator::next_candidate() {
 #if defined(BOTAN_HAS_ECC_GROUP)
 RFC6979_Nonce_Generator::RFC6979_Nonce_Generator(std::string_view hash, size_t order_bits, const EC_Scalar& scalar) :
       m_qlen(order_bits), m_rlen((m_qlen + 7) / 8), m_rng_in(m_rlen * 2), m_rng_out(m_rlen) {
-   m_hmac_drbg = std::make_unique<HMAC_DRBG>(MessageAuthenticationCode::create_or_throw(fmt("HMAC({})", hash)));
+   m_hmac_drbg = std::make_unique<HMAC_DRBG>(hash);
 
    scalar.serialize_to(std::span{m_rng_in}.first(m_rlen));
 }
@@ -68,7 +66,7 @@ EC_Scalar RFC6979_Nonce_Generator::nonce_for(const EC_Group& group, const EC_Sca
 #if defined(BOTAN_HAS_DL_GROUP)
 RFC6979_Nonce_Generator::RFC6979_Nonce_Generator(std::string_view hash, size_t order_bits, const DL_Scalar& scalar) :
       m_qlen(order_bits), m_rlen((m_qlen + 7) / 8), m_rng_in(m_rlen * 2), m_rng_out(m_rlen) {
-   m_hmac_drbg = std::make_unique<HMAC_DRBG>(MessageAuthenticationCode::create_or_throw(fmt("HMAC({})", hash)));
+   m_hmac_drbg = std::make_unique<HMAC_DRBG>(hash);
 
    scalar.serialize_to(std::span{m_rng_in}.first(m_rlen));
 }

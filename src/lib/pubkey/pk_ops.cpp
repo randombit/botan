@@ -127,7 +127,7 @@ std::unique_ptr<HashFunction> validate_options_returning_hash(const PK_Signature
       }
    }
 
-   return HashFunction::create_or_throw(options.hash_function_name());
+   return create_collision_resistant_hash(options.hash_function_name());
 }
 
 }  // namespace
@@ -192,7 +192,7 @@ PK_Ops::Verification_with_Hash::Verification_with_Hash(const AlgorithmIdentifier
       }
    }
 
-   m_hash = HashFunction::create_or_throw(std::string_view(*oid_name).substr(hash_offset));
+   m_hash = create_collision_resistant_hash(std::string_view(*oid_name).substr(hash_offset));
 }
 
 void PK_Ops::Verification_with_Hash::update(std::span<const uint8_t> msg) {

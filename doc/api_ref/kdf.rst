@@ -207,6 +207,11 @@ If no field encoding lengths are specified, both are defaulted to 32 bits.
 I.e. ``SP800-108-Counter(SHA-256)`` will result in
 ``SP800-108-Counter(HMAC(SHA-256),32,32)``.
 
+.. deprecated:: 3.15.0
+
+   Using any MAC besides HMAC or CMAC is deprecated, as is using CMAC with a
+   64-bit block cipher such as TripleDES.
+
 TLS 1.2 PRF
 ~~~~~~~~~~~
 

@@ -17,6 +17,7 @@
 #include <botan/rng.h>
 #include <botan/internal/concat_util.h>
 #include <botan/internal/ct_utils.h>
+#include <botan/internal/fmt.h>
 #include <botan/internal/pk_ops_impl.h>
 #include <botan/internal/pk_options_impl.h>
 
@@ -276,7 +277,20 @@ ECIES_System_Params::ECIES_System_Params(const EC_Group& group,
       m_mac_keylen(mac_key_len) {}
 
 std::unique_ptr<MessageAuthenticationCode> ECIES_System_Params::create_mac() const {
-   return MessageAuthenticationCode::create_or_throw(m_mac_spec);
+   auto mac = MessageAuthenticationCode::create_or_throw(m_mac_spec);
+
+   // The same MAC key is used for every message sent with a particular ephemeral key
+   if(mac->fresh_key_required_per_message()) {
+      throw Invalid_Argument(
+         fmt("ECIES cannot be used with {} as it requires a new key for each message", mac->name()));
+   }
+
+   constexpr size_t MinimumTagLength = 16;
+   if(mac->output_length() < MinimumTagLength) {
+      throw Invalid_Argument(fmt("ECIES cannot be used with {} as the output is too short", mac->name()));
+   }
+
+   return mac;
 }
 
 std::unique_ptr<Cipher_Mode> ECIES_System_Params::create_cipher(Cipher_Dir direction) const {

@@ -30,7 +30,7 @@ class SM2_Encryption_Operation final : public PK_Ops::Encryption {
          if(m_group.has_cofactor()) {
             throw Not_Implemented("SM2 does not support curves with cofactors");
          }
-         m_hash = HashFunction::create_or_throw(kdf_hash);
+         m_hash = create_collision_resistant_hash(kdf_hash);
          m_kdf = KDF::create_or_throw(fmt("KDF2({})", kdf_hash));
       }
 
@@ -111,7 +111,7 @@ class SM2_Decryption_Operation final : public PK_Ops::Decryption {
                                RandomNumberGenerator& rng,
                                std::string_view kdf_hash) :
             m_group(key.domain()), m_x(key._private_key()), m_rng(rng) {
-         m_hash = HashFunction::create_or_throw(kdf_hash);
+         m_hash = create_collision_resistant_hash(kdf_hash);
 
          const std::string kdf_name = fmt("KDF2({})", kdf_hash);
          m_kdf = KDF::create_or_throw(kdf_name);

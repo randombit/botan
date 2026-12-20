@@ -20,6 +20,33 @@ namespace Botan {
 
 namespace {
 
+/*
+* The hash function is a security parameter, and may well have been named by
+* the peer (the client commonly learns the group and hash from the server).
+*
+* SRP6 needs k = H(N | g) to be nonzero, and u and x to be unpredictable. With
+* a checksum or a short hash someone who does not know the verifier can search
+* for a hash where k is zero, or simply enumerate x, and either defeats the
+* protocol. So refuse such hashes outright.
+*
+* The bound is set so as to still allow SHA-1, which RFC 5054 specifies.
+*/
+std::unique_ptr<HashFunction> create_srp6_hash(std::string_view hash_id, const DL_Group& group) {
+   constexpr size_t MinimumHashSecurityLevel = 60;
+
+   auto hash_fn = HashFunction::create_or_throw(hash_id);
+
+   if(hash_fn->security_level() < MinimumHashSecurityLevel) {
+      throw Invalid_Argument(fmt("Hash function {} is too weak for use with SRP6", hash_fn->name()));
+   }
+
+   if(8 * hash_fn->output_length() >= group.p_bits()) {
+      throw Invalid_Argument(fmt("Hash function {} too large for SRP6 with this group", hash_fn->name()));
+   }
+
+   return hash_fn;
+}
+
 BigInt hash_seq(HashFunction& hash_fn, size_t p_bytes, const BigInt& in1, const BigInt& in2) {
    hash_fn.update(in1.serialize(p_bytes));
    hash_fn.update(in2.serialize(p_bytes));
@@ -98,12 +125,10 @@ std::pair<BigInt, SymmetricKey> srp6_client_agree(std::string_view identifier,
       throw Decoding_Error("Invalid SRP parameter from server");
    }
 
-   auto hash_fn = HashFunction::create_or_throw(hash_id);
-   if(8 * hash_fn->output_length() >= group.p_bits()) {
-      throw Invalid_Argument(fmt("Hash function {} too large for SRP6 with this group", hash_fn->name()));
-   }
+   auto hash_fn = create_srp6_hash(hash_id, group);
 
    const BigInt k = hash_seq(*hash_fn, p_bytes, p, g);
+   BOTAN_ASSERT_NOMSG(!k.is_zero());
 
    const BigInt a(rng, a_bits);
    CT::poison(a);
@@ -158,10 +183,7 @@ BigInt srp6_generate_verifier(std::string_view identifier,
                               const std::vector<uint8_t>& salt,
                               const DL_Group& group,
                               std::string_view hash_id) {
-   auto hash_fn = HashFunction::create_or_throw(hash_id);
-   if(8 * hash_fn->output_length() >= group.p_bits()) {
-      throw Invalid_Argument(fmt("Hash function {} too large for SRP6 with this group", hash_fn->name()));
-   }
+   auto hash_fn = create_srp6_hash(hash_id, group);
 
    const BigInt x = compute_x(*hash_fn, identifier, password, salt);
    const auto scope = CT::scoped_poison(x);
@@ -196,12 +218,10 @@ BigInt SRP6_Server_Session::step1(
    m_b = BigInt(rng, m_b_bits);
    m_hash_id = hash_id;
 
-   auto hash_fn = HashFunction::create_or_throw(hash_id);
-   if(8 * hash_fn->output_length() >= m_group->p_bits()) {
-      throw Invalid_Argument(fmt("Hash function {} too large for SRP6 with this group", hash_fn->name()));
-   }
+   auto hash_fn = create_srp6_hash(hash_id, *m_group);
 
    const BigInt k = hash_seq(*hash_fn, m_group->p_bytes(), p, g);
+   BOTAN_ASSERT_NOMSG(!k.is_zero());
 
    const auto v_e = DL_Element::from_bigint(*m_group, m_v);
    const auto scope = CT::scoped_poison(v_e, m_b);
@@ -218,10 +238,7 @@ SymmetricKey SRP6_Server_Session::step2(const BigInt& A) {
       throw Decoding_Error("Invalid SRP parameter from client");
    }
 
-   auto hash_fn = HashFunction::create_or_throw(m_hash_id);
-   if(8 * hash_fn->output_length() >= m_group->p_bits()) {
-      throw Invalid_Argument(fmt("Hash function {} too large for SRP6 with this group", hash_fn->name()));
-   }
+   auto hash_fn = create_srp6_hash(m_hash_id, *m_group);
 
    const BigInt u = hash_seq(*hash_fn, m_group->p_bytes(), A, m_B);
    BOTAN_ASSERT_NOMSG(!u.is_zero());

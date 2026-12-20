@@ -77,6 +77,16 @@ example "modp/srp/2048".
     the username and password which are provided by the user. The
     parameter B is the output of `step1`.
 
+    .. warning::
+
+       The group and hash function are security parameters. If the
+       server names them, the client must check that they are ones it
+       is willing to use (or simply fix them in advance) before
+       calling this function, since otherwise someone impersonating
+       the server can select the weakest ones available. The library
+       rejects checksums and hash functions with a security level
+       under 60 bits, but does not otherwise restrict the choice.
+
     The client agreement step outputs a shared symmetric key along
     with the parameter A which is returned to the server (and allows
     it the compute the shared key).

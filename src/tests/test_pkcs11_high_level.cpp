@@ -64,7 +64,6 @@
 
 #if defined(BOTAN_HAS_HMAC_DRBG)
    #include <botan/hmac_drbg.h>
-   #include <botan/mac.h>
 #endif
 
 namespace Botan_Tests {
@@ -1862,7 +1861,7 @@ Test::Result test_pkcs11_hmac_drbg() {
    const TestSession test_session(true);
 
    PKCS11_RNG p11_rng(test_session.session());
-   HMAC_DRBG drbg(MessageAuthenticationCode::create("HMAC(SHA-512)"), p11_rng);
+   HMAC_DRBG drbg("SHA-512", p11_rng);
    // result.test_success("HMAC_DRBG(HMAC(SHA512)) instantiated with PKCS11_RNG");
 
    result.test_is_false("HMAC_DRBG is not seeded yet.", drbg.is_seeded());

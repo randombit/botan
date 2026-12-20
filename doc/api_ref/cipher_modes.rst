@@ -280,6 +280,10 @@ Algorithm specification name:
 ``<BlockCipher>/XTS`` (reported name) / ``XTS(<BlockCipher>)``,
 e.g. ``AES-256/XTS``
 
+.. deprecated:: 3.15.0
+
+   Using XTS with a cipher that has a 64-bit block size is deprecated
+
 .. _aead:
 
 AEAD Mode

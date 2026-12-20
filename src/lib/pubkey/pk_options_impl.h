@@ -9,12 +9,14 @@
 
 #include <botan/exceptn.h>
 #include <botan/pk_options_readers.h>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 
 namespace Botan {
 
+class HashFunction;
 class Public_Key;
 
 PK_Signature_Options parse_legacy_sig_options(const Public_Key& key, std::string_view params);
@@ -74,6 +76,15 @@ void validate_for_hash_based_signature(const PK_Signature_Options_Reader& option
 * Must only be called if using_externally_computed_prehash() is true.
 */
 std::optional<std::string> externally_computed_prehash_name(const PK_Signature_Options_Reader& options);
+
+/**
+* Create a hash function for a scheme which relies on collision resistance
+*
+* Rejects checksums, MD4, MD5, and any hash with a very short output.
+*
+* @throws Invalid_Argument if the hash function is too weak
+*/
+std::unique_ptr<HashFunction> create_collision_resistant_hash(std::string_view hash_fn);
 
 /**
 * For keys implemented in software

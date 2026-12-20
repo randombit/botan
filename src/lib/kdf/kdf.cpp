@@ -62,6 +62,7 @@ std::unique_ptr<KDF> kdf_create_mac_or_hash(std::string_view nm, ParamTs&&... pa
       return std::make_unique<KDF_Type>(std::move(mac), std::forward<ParamTs>(params)...);
    }
 
+   // TODO(Botan4) only support HMAC here, plus CMAC with a 128-bit block cipher for SP800-108 and SP800-56C
    if(auto mac = MessageAuthenticationCode::create(nm)) {
       return std::make_unique<KDF_Type>(std::move(mac), std::forward<ParamTs>(params)...);
    }

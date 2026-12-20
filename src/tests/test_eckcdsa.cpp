@@ -12,6 +12,8 @@
    #include "test_pubkey.h"
    #include <botan/ec_group.h>
    #include <botan/eckcdsa.h>
+   #include <botan/hash.h>
+   #include <botan/pubkey.h>
 #endif
 
 namespace Botan_Tests {
@@ -61,6 +63,43 @@ class ECKCDSA_Keygen_Tests final : public PK_Key_Generation_Test {
       }
 };
 
+/*
+* The public key prefix is sized by the hash block size, so a hash which does
+* not define one must be rejected
+*/
+class ECKCDSA_Hash_Block_Size_Test final : public Test {
+   public:
+      std::vector<Test::Result> run() override {
+         Test::Result result("ECKCDSA requires a hash with a block size");
+
+         if(!Botan::EC_Group::supports_named_group("secp256r1")) {
+            result.test_note("Skipping - secp256r1 not available");
+            return {result};
+         }
+
+         const Botan::ECKCDSA_PrivateKey key(this->rng(), Botan::EC_Group::from_name("secp256r1"));
+
+         for(const std::string hash : {"Ascon-Hash256", "Parallel(SHA-256,SHA-512)", "Truncated(SHA-512,256)"}) {
+            const auto fn = Botan::HashFunction::create(hash);
+            if(fn == nullptr) {
+               continue;
+            }
+
+            result.test_sz_eq(hash + " has no block size", fn->hash_block_size(), 0);
+
+            const std::string expected = "ECKCDSA cannot be used with " + hash + " as it has no defined block size";
+
+            result.test_throws<Botan::Invalid_Argument>(
+               hash + " rejected by signer", expected, [&] { const Botan::PK_Signer signer(key, this->rng(), hash); });
+            result.test_throws<Botan::Invalid_Argument>(
+               hash + " rejected by verifier", expected, [&] { const Botan::PK_Verifier verifier(key, hash); });
+         }
+
+         return {result};
+      }
+};
+
+BOTAN_REGISTER_TEST("pubkey", "eckcdsa_hash_block_size", ECKCDSA_Hash_Block_Size_Test);
 BOTAN_REGISTER_TEST("pubkey", "eckcdsa_sign", ECKCDSA_Signature_KAT_Tests);
 BOTAN_REGISTER_TEST("pubkey", "eckcdsa_keygen", ECKCDSA_Keygen_Tests);
 
