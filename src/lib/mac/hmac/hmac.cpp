@@ -12,12 +12,21 @@
 #include <botan/mem_ops.h>
 #include <botan/internal/ct_utils.h>
 #include <botan/internal/fmt.h>
+#include <algorithm>
 
 namespace Botan {
 
+void HMAC::absorb_key_block(std::span<const uint8_t> block) {
+   if(m_hash_state_length > 0) {
+      m_hash->restore_state(block);
+   } else {
+      m_hash->update(block);
+   }
+}
+
 void HMAC::absorb_ikey_if_pending() {
    if(m_ikey_pending) {
-      m_hash->update(m_ikey);
+      absorb_key_block(m_ikey);
       m_ikey_pending = false;
    }
 }
@@ -38,7 +47,7 @@ void HMAC::final_result(std::span<uint8_t> mac) {
    assert_key_material_set();
    absorb_ikey_if_pending();  // still pending here if the message was empty
    m_hash->final(mac);
-   m_hash->update(m_okey);
+   absorb_key_block(m_okey);
    m_hash->update(mac.first(m_hash_output_length));
    m_hash->final(mac);
    m_ikey_pending = true;
@@ -75,6 +84,10 @@ void HMAC::key_schedule(std::span<const uint8_t> key) {
    const uint8_t opad = 0x5C;
 
    m_hash->clear();
+
+   const size_t buffer_length = std::max(m_hash_block_size, m_hash_state_length);
+   m_ikey.reserve(buffer_length);
+   m_okey.reserve(buffer_length);
 
    m_ikey.resize(m_hash_block_size);
    m_okey.resize(m_hash_block_size);
@@ -128,6 +141,19 @@ void HMAC::key_schedule(std::span<const uint8_t> key) {
    }
 
    m_ikey_pending = true;
+
+   if(m_hash_state_length > 0) {
+      // Replace each key block with the hash state after absorbing it
+      for(auto* block : {&m_okey, &m_ikey}) {
+         m_hash->clear();
+         m_hash->update(*block);
+         block->resize(m_hash_state_length);
+         m_hash->save_state(*block);
+      }
+
+      // The hash is left having absorbed the inner key block
+      m_ikey_pending = false;
+   }
 }
 
 /*
@@ -160,7 +186,8 @@ std::unique_ptr<MessageAuthenticationCode> HMAC::new_object() const {
 HMAC::HMAC(std::unique_ptr<HashFunction> hash) :
       m_hash(std::move(hash)),
       m_hash_output_length(m_hash->output_length()),
-      m_hash_block_size(m_hash->hash_block_size()) {
+      m_hash_block_size(m_hash->hash_block_size()),
+      m_hash_state_length(m_hash->saved_state_length()) {
    BOTAN_ARG_CHECK(m_hash_output_length >= 8, "HMAC is not compatible with this hash function");
    BOTAN_ARG_CHECK(m_hash_block_size >= m_hash_output_length, "HMAC is not compatible with this hash function");
 }
