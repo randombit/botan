@@ -160,13 +160,15 @@ FrodoMatrix FrodoMatrix::mul_add_as_plus_e(const FrodoKEMConstants& constants,
       // Process 4 rows of the chunk per pass
       for(size_t r = 0; r < rows; r += 4) {
          for(size_t k = 0; k < constants.n_bar(); ++k) {
+            // Reading s with a bounds check for each element would prevent vectorizing this loop
+            const auto s_row = s.row(k);
             std::array<uint16_t, 4> sum = {0};
             for(size_t j = 0; j < constants.n(); ++j) {  // Matrix-vector multiplication
                // Note: we use uint32_t for `sp` to avoid an integral promotion to `int`
                //       when multiplying `sp` with other row values. Otherwise we might
                //       suffer from undefined behaviour due to a signed integer overflow.
                // See:  https://learn.microsoft.com/en-us/cpp/cpp/standard-conversions#integral-promotions
-               const uint32_t sp = s.elements_at(k * constants.n() + j);
+               const uint32_t sp = s_row[j];
 
                // Go through four lines with same sp
                sum[0] += static_cast<uint16_t>(a_row_data[(r + 0) * constants.n() + j] * sp);
@@ -259,15 +261,18 @@ FrodoMatrix FrodoMatrix::mul_add_sb_plus_e(const FrodoKEMConstants& constants,
    BOTAN_ASSERT(std::get<0>(e.dimensions()) == constants.n_bar() && std::get<1>(e.dimensions()) == constants.n_bar(),
                 "FrodoMatrix dimension mismatch of E");
 
-   auto elements = make_elements_vector(e.dimensions());
+   auto elements = e.m_elements;
 
    for(size_t k = 0; k < constants.n_bar(); ++k) {
-      for(size_t i = 0; i < constants.n_bar(); ++i) {
-         elements.at(k * constants.n_bar() + i) = e.elements_at(k * constants.n_bar() + i);
-         for(size_t j = 0; j < constants.n(); ++j) {
-            elements.at(k * constants.n_bar() + i) += static_cast<uint16_t>(
-               static_cast<uint32_t /* to avoid integral promotion */>(s.elements_at(k * constants.n() + j)) *
-               b.elements_at(j * constants.n_bar() + i));
+      const auto s_row = s.row(k);
+      const auto v_row = std::span{elements}.subspan(k * constants.n_bar(), constants.n_bar());
+      for(size_t j = 0; j < constants.n(); ++j) {
+         const uint32_t sp = s_row[j];  // uint32_t to avoid integral promotion
+
+         // Walking b by rows keeps the inner loop contiguous in both operands
+         const auto b_row = b.row(j);
+         for(size_t i = 0; i < v_row.size(); ++i) {
+            v_row[i] += static_cast<uint16_t>(sp * b_row[i]);
          }
       }
    }
@@ -337,22 +342,29 @@ CT::Mask<uint8_t> FrodoMatrix::constant_time_compare(const FrodoMatrix& other) c
 }
 
 FrodoMatrix FrodoMatrix::mul_bs(const FrodoKEMConstants& constants, const FrodoMatrix& b, const FrodoMatrix& s) {
+   BOTAN_ASSERT(b.dimensions() == s.dimensions(), "FrodoMatrix dimension mismatch of B and S");
+   BOTAN_ASSERT(std::get<0>(b.dimensions()) == constants.n_bar() && std::get<1>(b.dimensions()) == constants.n(),
+                "FrodoMatrix dimension mismatch of B");
+
    const Dimensions dimensions = {constants.n_bar(), constants.n_bar()};
    auto elements = make_elements_vector(dimensions);
 
    for(size_t i = 0; i < constants.n_bar(); ++i) {
+      const auto b_row = b.row(i);
       for(size_t j = 0; j < constants.n_bar(); ++j) {
-         auto& current = elements.at(i * constants.n_bar() + j);
-         current = 0;
+         // Since the input is s^T, we multiply the i-th row of b with the j-th row of s^t
+         const auto s_row = s.row(j);
+
+         // Reading the rows without bounds checks allows vectorizing this loop
+         uint16_t sum = 0;
          for(size_t k = 0; k < constants.n(); ++k) {
             // Explicitly store the values in 32-bit variables to avoid integral promotion
-            const uint32_t b_ink = b.elements_at(i * constants.n() + k);
+            const uint32_t b_ink = b_row[k];
+            const uint32_t s_ink = s_row[k];
 
-            // Since the input is s^T, we multiply the i-th row of b with the j-th row of s^t
-            const uint32_t s_ink = s.elements_at(j * constants.n() + k);
-
-            current += static_cast<uint16_t>(b_ink * s_ink);
+            sum += static_cast<uint16_t>(b_ink * s_ink);
          }
+         elements.at(i * constants.n_bar() + j) = sum;
       }
    }
 
