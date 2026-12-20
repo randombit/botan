@@ -46,6 +46,12 @@ class SHA_1 final : public HashFunction {
 
       void clear() override { m_md.clear(); }
 
+      size_t saved_state_length() const override { return m_md.saved_state_length(); }
+
+      void save_state(std::span<uint8_t> state) const override { m_md.save_state(state); }
+
+      void restore_state(std::span<const uint8_t> state) override { m_md.restore_state(state); }
+
 #if defined(BOTAN_HAS_SHA1_ARMV8)
       static void sha1_armv8_compress_n(digest_type& digest, std::span<const uint8_t> blocks, size_t block_count);
 #endif

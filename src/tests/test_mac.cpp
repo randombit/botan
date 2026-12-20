@@ -108,6 +108,17 @@ class Message_Auth_Tests final : public Text_Based_Test {
                }
             }
 
+            if(algo.starts_with("HMAC(")) {
+               // Replace both cached pads, then restart after absorbing just the inner pad.
+               mac->set_key(std::array<uint8_t, 1>{0x80});
+               mac->final();
+               mac->set_key(key);
+               mac->update(discarded_input);
+               mac->start();
+               result.test_bin_eq("HMAC restart after rekey", mac->process(input), expected);
+               result.test_bin_eq("HMAC reuse without start", mac->process(input), expected);
+            }
+
             // Test to make sure clear() resets what we need it to
             mac->set_key(key);
             mac->start(iv);

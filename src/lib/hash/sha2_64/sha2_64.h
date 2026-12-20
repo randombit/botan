@@ -43,6 +43,12 @@ class SHA_384 final : public HashFunction {
 
       void clear() override { m_md.clear(); }
 
+      size_t saved_state_length() const override { return m_md.saved_state_length(); }
+
+      void save_state(std::span<uint8_t> state) const override { m_md.save_state(state); }
+
+      void restore_state(std::span<const uint8_t> state) override { m_md.restore_state(state); }
+
    private:
       void add_data(std::span<const uint8_t> input) override;
 
@@ -82,6 +88,12 @@ class SHA_512 final : public HashFunction {
       std::string provider() const override;
 
       void clear() override { m_md.clear(); }
+
+      size_t saved_state_length() const override { return m_md.saved_state_length(); }
+
+      void save_state(std::span<uint8_t> state) const override { m_md.save_state(state); }
+
+      void restore_state(std::span<const uint8_t> state) override { m_md.restore_state(state); }
 
    public:
       static void compress_digest(digest_type& digest, std::span<const uint8_t> input, size_t blocks);
@@ -141,6 +153,12 @@ class SHA_512_256 final : public HashFunction {
       std::string provider() const override;
 
       void clear() override { m_md.clear(); }
+
+      size_t saved_state_length() const override { return m_md.saved_state_length(); }
+
+      void save_state(std::span<uint8_t> state) const override { m_md.save_state(state); }
+
+      void restore_state(std::span<const uint8_t> state) override { m_md.restore_state(state); }
 
    private:
       void add_data(std::span<const uint8_t> input) override;

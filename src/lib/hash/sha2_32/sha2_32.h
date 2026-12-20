@@ -42,6 +42,12 @@ class SHA_224 final : public HashFunction {
 
       void clear() override { m_md.clear(); }
 
+      size_t saved_state_length() const override { return m_md.saved_state_length(); }
+
+      void save_state(std::span<uint8_t> state) const override { m_md.save_state(state); }
+
+      void restore_state(std::span<const uint8_t> state) override { m_md.restore_state(state); }
+
       std::string provider() const override;
 
    private:
@@ -81,6 +87,12 @@ class SHA_256 final : public HashFunction {
       std::unique_ptr<HashFunction> copy_state() const override;
 
       void clear() override { m_md.clear(); }
+
+      size_t saved_state_length() const override { return m_md.saved_state_length(); }
+
+      void save_state(std::span<uint8_t> state) const override { m_md.save_state(state); }
+
+      void restore_state(std::span<const uint8_t> state) override { m_md.restore_state(state); }
 
       std::string provider() const override;
 

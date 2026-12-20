@@ -89,6 +89,32 @@ internal state is reset to begin hashing a new message.
      Return a newly allocated HashFunction object of the same type as this one,
      whose internal state matches the current state of this.
 
+  .. cpp:function:: size_t saved_state_length() const
+
+     Return the length in bytes of the state written by ``save_state``, or
+     zero if this hash cannot save and restore its state.
+
+  .. cpp:function:: void save_state(std::span<uint8_t> state) const
+
+     Write the current state of the hash to ``state``, which must be exactly
+     ``saved_state_length`` bytes long. Like ``copy_state`` this allows
+     hashing several messages with a common prefix, but without allocating a
+     new object for each.
+
+     The format is unspecified and may change between versions. It should never
+     be serialized or transmitted outside of the process. The saved state is as
+     sensitive as the input hashed so far.
+
+  .. cpp:function:: void restore_state(std::span<const uint8_t> state)
+
+     Replace the current state with one written by ``save_state`` on an
+     object of the same hash function.
+
+     .. warning::
+
+        Modifying the state or restoring a state for the wrong algorithm will
+        result in incorrect computations and may break the security of the hash.
+
 .. _hash_example:
 
 Code Example

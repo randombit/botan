@@ -36,7 +36,14 @@ namespace {
 class Base_Hash_Engine final : public Hash_Engine {
    public:
       Base_Hash_Engine(std::unique_ptr<HashFunction> hash, std::span<const uint8_t> common_prefix) :
-            Hash_Engine(common_prefix), m_hash(std::move(hash)) {}
+            Hash_Engine(common_prefix), m_hash(std::move(hash)) {
+         if(!common_prefix.empty() && m_hash->saved_state_length() > 0) {
+            m_hash->update(common_prefix);
+            m_prefix_state.resize(m_hash->saved_state_length());
+            m_hash->save_state(m_prefix_state);
+            m_hash->clear();
+         }
+      }
 
       std::string name() const override { return m_hash->name(); }
 
@@ -46,13 +53,24 @@ class Base_Hash_Engine final : public Hash_Engine {
 
       size_t parallelism() const override { return 1; }
 
+      size_t uncached_prefix_bytes() const override {
+         if(m_prefix_state.empty() || m_hash->hash_block_size() == 0) {
+            return common_prefix().size();
+         }
+         return common_prefix().size() % m_hash->hash_block_size();
+      }
+
       void batch_hash(std::span<std::span<uint8_t>> outputs,
                       std::span<std::span<const uint8_t>> inputs1,
                       std::span<std::span<const uint8_t>> inputs2) override {
          check_batch_args(outputs, inputs1, inputs2);
 
          for(size_t i = 0; i != inputs1.size(); ++i) {
-            m_hash->update(common_prefix());
+            if(m_prefix_state.empty()) {
+               m_hash->update(common_prefix());
+            } else {
+               m_hash->restore_state(m_prefix_state);
+            }
             m_hash->update(inputs1[i]);
             if(!inputs2.empty()) {
                m_hash->update(inputs2[i]);
@@ -63,6 +81,7 @@ class Base_Hash_Engine final : public Hash_Engine {
 
    private:
       std::unique_ptr<HashFunction> m_hash;
+      secure_vector<uint8_t> m_prefix_state;
 };
 
 std::unique_ptr<Hash_Engine> make_base_engine(std::string_view hash_fn,

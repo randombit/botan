@@ -8,6 +8,7 @@
 #include <botan/internal/sha3.h>
 
 #include <botan/exceptn.h>
+#include <botan/mem_ops.h>
 #include <botan/internal/fmt.h>
 #include <botan/internal/keccak_perm.h>
 
@@ -40,6 +41,26 @@ std::unique_ptr<HashFunction> SHA_3::new_object() const {
 
 void SHA_3::clear() {
    m_keccak.clear();
+}
+
+// The sponge state, then the absorb cursor
+size_t SHA_3::saved_state_length() const {
+   return Keccak_Permutation::state_bytes() + sizeof(uint64_t);
+}
+
+void SHA_3::save_state(std::span<uint8_t> state) const {
+   BOTAN_ARG_CHECK(state.size() == saved_state_length(), "Invalid hash state length");
+   const uint64_t cursor = m_keccak.cursor();
+   typecast_copy(state.first(Keccak_Permutation::state_bytes()), m_keccak.state());
+   typecast_copy(state.last(sizeof(cursor)), cursor);
+}
+
+void SHA_3::restore_state(std::span<const uint8_t> state) {
+   BOTAN_ARG_CHECK(state.size() == saved_state_length(), "Invalid hash state length");
+   const auto cursor = typecast_copy<uint64_t>(state.last(sizeof(uint64_t)));
+   BOTAN_ARG_CHECK(cursor < m_keccak.byte_rate(), "Invalid hash state");
+   typecast_copy(m_keccak.state(), state.first(Keccak_Permutation::state_bytes()));
+   m_keccak._cursor() = static_cast<size_t>(cursor);
 }
 
 void SHA_3::add_data(std::span<const uint8_t> input) {

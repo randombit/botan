@@ -40,11 +40,16 @@ class HMAC final : public MessageAuthenticationCode {
       void key_schedule(std::span<const uint8_t> key) override;
 
       void absorb_ikey_if_pending();
+      void absorb_key_block(std::span<const uint8_t> block);
 
       std::unique_ptr<HashFunction> m_hash;
-      secure_vector<uint8_t> m_ikey, m_okey;
+      // If the hash can save its state, each of these holds the state after
+      // absorbing the key block, otherwise the key block itself
+      secure_vector<uint8_t> m_ikey;
+      secure_vector<uint8_t> m_okey;
       size_t m_hash_output_length;
       size_t m_hash_block_size;
+      size_t m_hash_state_length;
       // m_ikey is absorbed lazily so that rekeying or restarting doesn't compress it twice
       bool m_ikey_pending = false;
 };
