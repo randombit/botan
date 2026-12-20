@@ -168,6 +168,12 @@ class Hash_Engine_Tests final : public Test {
 
             auto engine = Botan::Hash_Engine::create_or_throw(hash_fn, prefix, provider);
 
+            // The scalar engine resumes from the hash state saved after the prefix
+            if(provider == "base" && ref_hash.saved_state_length() > 0 && ref_hash.hash_block_size() > 0) {
+               result.test_sz_eq(
+                  "uncached prefix", engine->uncached_prefix_bytes(), prefix_len % ref_hash.hash_block_size());
+            }
+
             const size_t output_length = engine->output_length();
             const size_t count = engine->parallelism() + 3;
 
