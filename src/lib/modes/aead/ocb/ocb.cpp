@@ -332,9 +332,15 @@ const secure_vector<uint8_t>& OCB_Mode::update_nonce(const uint8_t nonce[], size
    BOTAN_ASSERT(m_stretch.size() >= BS + shift_bytes + 1, "Size ok");
 
    m_offset.resize(BS);
+
+   // A byte written through the member vectors might modify the vectors
+   // themselves, which prevents vectorizing a loop that indexes them
+   const std::span<uint8_t> offset{m_offset};
+   const std::span<const uint8_t> stretch{m_stretch};
+
    for(size_t i = 0; i != BS; ++i) {
-      m_offset[i] = (m_stretch[i + shift_bytes] << shift_bits);
-      m_offset[i] |= (m_stretch[i + shift_bytes + 1] >> (8 - shift_bits));
+      offset[i] = static_cast<uint8_t>((stretch[i + shift_bytes] << shift_bits) |
+                                       (stretch[i + shift_bytes + 1] >> (8 - shift_bits)));
    }
 
    return m_offset;
