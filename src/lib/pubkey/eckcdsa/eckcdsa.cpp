@@ -41,13 +41,24 @@ bool ECKCDSA_PrivateKey::check_key(RandomNumberGenerator& rng, bool strong) cons
 
 namespace {
 
+std::unique_ptr<HashFunction> create_eckcdsa_hash(std::string_view hash_fn) {
+   auto hash = create_collision_resistant_hash(hash_fn);
+
+   // The public key prefix is one hash block long, so would otherwise be empty
+   if(hash->hash_block_size() == 0) {
+      throw Invalid_Argument(fmt("ECKCDSA cannot be used with {} as it has no defined block size", hash->name()));
+   }
+
+   return hash;
+}
+
 std::unique_ptr<HashFunction> eckcdsa_signature_hash(const PK_Signature_Options_Reader& options) {
    // Prehashing could be supported, but it's not standard
 
    // intentionally not supporting Raw for ECKCDSA, since we need to know
    // the length in advance which complicates the logic for Raw
 
-   return HashFunction::create_or_throw(options.hash_function_name());
+   return create_eckcdsa_hash(options.hash_function_name());
 }
 
 std::unique_ptr<HashFunction> eckcdsa_signature_hash(const AlgorithmIdentifier& alg_id) {
@@ -59,7 +70,7 @@ std::unique_ptr<HashFunction> eckcdsa_signature_hash(const AlgorithmIdentifier& 
          throw Decoding_Error("Unexpected non-empty AlgorithmIdentifier parameters for ECKCDSA");
       }
 
-      return HashFunction::create_or_throw(std::string_view(*name).substr(prefix.size()));
+      return create_eckcdsa_hash(std::string_view(*name).substr(prefix.size()));
    }
 
    throw Decoding_Error(fmt("Unexpected AlgorithmIdentifier OID {} in association with ECKCDSA key", alg_id.oid()));

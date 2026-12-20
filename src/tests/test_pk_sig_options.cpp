@@ -753,6 +753,100 @@ class PK_Signature_Options_Fixed_Hash_Test final : public Test {
 
 BOTAN_REGISTER_TEST("pubkey", "pk_sig_options_fixed_hash", PK_Signature_Options_Fixed_Hash_Test);
 
+/*
+* Checksums, broken hashes, and hashes with tiny outputs must be rejected
+* by every scheme where the hash is chosen by the caller
+*/
+class PK_Signature_Weak_Hash_Test final : public Test {
+   public:
+      std::vector<Test::Result> run() override {
+         struct Scheme {
+               std::string algo;
+               std::string key_params;
+               std::string padding;  // {} is replaced by the hash
+         };
+
+         const std::vector<Scheme> schemes = {
+            {"DSA", "dsa/botan/2048", "{}"},
+            {"ECDSA", "secp256r1", "{}"},
+            {"ECGDSA", "secp256r1", "{}"},
+            {"ECKCDSA", "secp256r1", "{}"},
+            {"GOST-34.10", "secp256r1", "{}"},
+   #if defined(BOTAN_HAS_PSS)
+            {"RSA", "1024", "PSS({})"},
+            {"RSA", "1024", "PSS_Raw({})"},
+   #endif
+            {"Ed25519", "", "{}"},
+            {"Ed448", "", "{}"},
+         };
+
+         const std::vector<std::string> weak_hashes = {"Adler32",
+                                                       "CRC24",
+                                                       "CRC32",
+                                                       "MD4",
+                                                       "MD5",
+                                                       "Parallel(MD4,MD5)",
+                                                       "BLAKE2b(8)",
+                                                       "SHAKE-128(8)",
+                                                       "SHAKE-256(112)",
+                                                       "Truncated(SHA-256,64)"};
+
+         const std::vector<std::string> accepted_hashes = {"SHA-1", "SHA-256"};
+
+         std::vector<Test::Result> results;
+
+         for(const auto& scheme : schemes) {
+            Test::Result result("Weak hashes rejected by " + scheme.algo + " " + scheme.padding);
+
+            std::unique_ptr<Botan::Private_Key> key;
+            try {
+               key = Botan::create_private_key(scheme.algo, rng(), scheme.key_params);
+            } catch(const Botan::Lookup_Error&) {}
+
+            if(!key) {
+               result.test_note("Skipping - algorithm not available");
+               results.push_back(std::move(result));
+               continue;
+            }
+
+            const auto pub = key->public_key();
+
+            for(const auto& hash : weak_hashes) {
+               if(Botan::HashFunction::create(hash) == nullptr) {
+                  continue;
+               }
+
+               const auto params = Botan::fmt(scheme.padding, hash);
+               const auto expected = Botan::fmt("Hash function {} is too weak for this use", hash);
+
+               result.test_throws<Botan::Invalid_Argument>(params + " rejected by signer", expected, [&] {
+                  const Botan::PK_Signer signer(*key, rng(), params);
+               });
+               result.test_throws<Botan::Invalid_Argument>(
+                  params + " rejected by verifier", expected, [&] { const Botan::PK_Verifier verifier(*pub, params); });
+            }
+
+            for(const auto& hash : accepted_hashes) {
+               if(Botan::HashFunction::create(hash) == nullptr) {
+                  continue;
+               }
+
+               const auto params = Botan::fmt(scheme.padding, hash);
+               result.test_no_throw(params + " accepted", [&] {
+                  const Botan::PK_Signer signer(*key, rng(), params);
+                  const Botan::PK_Verifier verifier(*pub, params);
+               });
+            }
+
+            results.push_back(std::move(result));
+         }
+
+         return results;
+      }
+};
+
+BOTAN_REGISTER_TEST("pubkey", "pk_sig_weak_hash", PK_Signature_Weak_Hash_Test);
+
 }  // namespace
 
 }  // namespace Botan_Tests

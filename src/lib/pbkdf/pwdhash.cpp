@@ -68,6 +68,7 @@ std::unique_ptr<PasswordHashFamily> PasswordHashFamily::create(std::string_view 
             return std::make_unique<PBKDF2_Family>(std::move(mac));
          }
 
+         // TODO(Botan4) only support HMAC here
          if(auto mac = MessageAuthenticationCode::create(prf)) {
             return std::make_unique<PBKDF2_Family>(std::move(mac));
          }

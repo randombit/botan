@@ -18,7 +18,7 @@ BOTAN_FUTURE_INTERNAL_HEADER(pbkdf2.h)
 
 namespace Botan {
 
-BOTAN_PUBLIC_API(2, 0)
+BOTAN_DEPRECATED_API("Use PasswordHashFamily + PasswordHash")
 size_t pbkdf2(MessageAuthenticationCode& prf,
               uint8_t out[],
               size_t out_len,
@@ -31,7 +31,7 @@ size_t pbkdf2(MessageAuthenticationCode& prf,
 /**
 * Perform PBKDF2. The prf is assumed to be keyed already.
 */
-BOTAN_PUBLIC_API(2, 8)
+BOTAN_DEPRECATED_API("Use PasswordHashFamily + PasswordHash")
 void pbkdf2(MessageAuthenticationCode& prf,
             uint8_t out[],
             size_t out_len,
@@ -44,6 +44,7 @@ void pbkdf2(MessageAuthenticationCode& prf,
 */
 class BOTAN_PUBLIC_API(2, 8) PBKDF2 final : public PasswordHash {
    public:
+      BOTAN_DEPRECATED("Use PasswordHashFamily::from_iterations")
       PBKDF2(const MessageAuthenticationCode& prf, size_t iter) : m_prf(prf.new_object()), m_iterations(iter) {}
 
       BOTAN_DEPRECATED("For runtime tuning use PBKDF2_Family::tune_params")
@@ -70,6 +71,7 @@ class BOTAN_PUBLIC_API(2, 8) PBKDF2 final : public PasswordHash {
 */
 class BOTAN_PUBLIC_API(2, 8) PBKDF2_Family final : public PasswordHashFamily {
    public:
+      BOTAN_DEPRECATED("Use PasswordHashFamily::create")
       BOTAN_FUTURE_EXPLICIT PBKDF2_Family(std::unique_ptr<MessageAuthenticationCode> prf) : m_prf(std::move(prf)) {}
 
       std::string name() const override;

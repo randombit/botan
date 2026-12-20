@@ -36,7 +36,6 @@
 
 #if defined(BOTAN_HAS_HMAC_DRBG)
    #include <botan/hmac_drbg.h>
-   #include <botan/mac.h>
 #endif
 
 namespace Botan_CLI {
@@ -89,8 +88,7 @@ std::shared_ptr<Botan::RandomNumberGenerator> cli_make_rng(const std::string& rn
 
 #if defined(BOTAN_HAS_HMAC_DRBG) && defined(BOTAN_HAS_SHA2_32)
    if(rng_type == "drbg" || (rng_type.empty() && drbg_seed.empty() == false)) {
-      auto mac = Botan::MessageAuthenticationCode::create_or_throw("HMAC(SHA-256)");
-      auto rng = std::make_shared<Botan::HMAC_DRBG>(std::move(mac));
+      auto rng = std::make_shared<Botan::HMAC_DRBG>("SHA-256");
       rng->add_entropy(drbg_seed.data(), drbg_seed.size());
 
       if(rng->is_seeded() == false) {

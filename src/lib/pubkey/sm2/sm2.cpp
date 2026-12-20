@@ -68,7 +68,8 @@ bool SM2_PrivateKey::check_key(RandomNumberGenerator& rng, bool strong) const {
       return true;
    }
 
-   return KeyPair::signature_consistency_check(rng, *this, "user@example.com,SM3");
+   // Sign a digest directly since SM3 can only be used with 256 bit groups
+   return KeyPair::signature_consistency_check(rng, *this, ",Raw");
 }
 
 SM2_PrivateKey::SM2_PrivateKey(const AlgorithmIdentifier& alg_id, std::span<const uint8_t> key_bits) :
@@ -179,8 +180,16 @@ std::vector<uint8_t> sm2_default_userid() {
 }
 
 // SM3 is the only hash specified for use with SM2, so it is the default
-std::string sm2_hash_function(const PK_Signature_Options_Reader& options) {
-   return options.hash_function().value_or("SM3");
+std::unique_ptr<HashFunction> sm2_hash_function(const PK_Signature_Options_Reader& options, const EC_Group& group) {
+   auto hash = create_collision_resistant_hash(options.hash_function().value_or("SM3"));
+
+   if(hash->output_length() != group.get_order_bytes()) {
+      throw Invalid_Argument(fmt("SM2 signatures with a {} bit group cannot use {} as the output length does not match",
+                                 group.get_order_bits(),
+                                 hash->name()));
+   }
+
+   return hash;
 }
 
 /*
@@ -202,7 +211,7 @@ class SM2_Signature_Input final {
          } else {
             auto context = options.context().value_or(sm2_default_userid());
 
-            m_hash = HashFunction::create_or_throw(sm2_hash_function(options));
+            m_hash = sm2_hash_function(options, m_group);
             // ZA=H256(ENTLA || IDA || a || b || xG || yG || xA || yA)
             m_za = sm2_compute_za(*m_hash, context, m_group, pubkey);
             m_hash->update(m_za);

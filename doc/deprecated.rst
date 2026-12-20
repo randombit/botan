@@ -248,6 +248,45 @@ release, or where a backwards incompatible change is expected.
   for example CMAC or keyed BLAKE2b). In a future major release only HMAC,
   which is how PBKDF2 is actually specified, will be supported.
 
+- Similarly, using any MAC besides HMAC with ``HMAC_DRBG``, HKDF (including
+  ``HKDF-Extract`` and ``HKDF-Expand``), ``TLS-12-PRF``, or ``FPE_FE1`` is
+  deprecated.
+
+- The ``HMAC_DRBG`` constructors taking a ``MessageAuthenticationCode``. Use the
+  versions taking the name of the hash function.
+
+- The functions and constructors in ``pbkdf2.h``, all of which take a
+  ``MessageAuthenticationCode``. Use ``PasswordHashFamily::create``.
+
+- Using any MAC besides HMAC or CMAC with the SP 800-108 KDFs, ``SP800-56C``,
+  ECIES, or DLIES is deprecated. ECIES and DLIES already reject MACs which
+  require a new key for each message, such as Poly1305, and MACs with an output
+  of less than 128 bits, such as SipHash.
+
+- Using CMAC with a 64-bit block cipher, such as ``CMAC(TripleDES)``, with the
+  SP 800-108 KDFs or ``SP800-56C``.
+
+- Hash functions with a configurable output length (``SHAKE-128``,
+  ``SHAKE-256``, ``BLAKE2b``, ``Skein-512``, and ``Truncated``) currently
+  support very short outputs. Creating such a hash with an output of less than
+  192 bits is deprecated.
+
+- Using a checksum (``Adler32``, ``CRC24``, ``CRC32``), MD4, or MD5 as the hash
+  function in OAEP (including for MGF1), KDF1, KDF2, KDF1-18033, SP800-56A, or
+  SRP6 is deprecated, as is using a checksum with OpenPGP-S2K. Signature schemes
+  where the hash can be freely chosen, and SM2 encryption, already reject these.
+
+- Using Ed448 with a prehash function other than ``SHAKE-256(512)``, which is the
+  only one specified for Ed448ph.
+
+- Using a bare ``HKDF-Extract``, ``HKDF-Expand``, or ``TLS-12-PRF`` as the KDF of
+  a key agreement or key encapsulation operation. Use ``HKDF`` instead.
+
+- XTS mode using a cipher with a 64-bit block size
+
+- Creating a ``TLS::ExternalPSK`` with a PRF hash that is not used by any TLS 1.3
+  ciphersuite.
+
 - ``ML_KEM_PrivateKey::private_key_bits_with_format`` is deprecated in favor of
   ``formatted_raw_private_key_bits`` of the common ``Module_Lattice_PrivateKey``
   interface.

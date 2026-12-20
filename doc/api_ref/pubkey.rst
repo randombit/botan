@@ -1441,6 +1441,10 @@ Signature Options
       all, schemes require this; RSA, DSA, ECDSA, ECGDSA, ECKCDSA and GOST 34.10
       must be given a hash, while SM2 defaults to SM3 if none is given.
 
+      Hash functions which do not provide meaningful collision resistance, such
+      as checksums, MD4, MD5, or hashes with a very short output, are rejected.
+      (As an exception, MD5 can still be used with RSA ``PKCS1v15``.)
+
       Schemes where the hash is fixed by the key (XMSS, HSS-LMS, SLH-DSA) accept
       this option only if it names the hash the operation uses, as reported by
       :cpp:func:`PK_Signer::hash_function`; so that name can always be passed
@@ -1600,9 +1604,11 @@ option not listed is rejected when the signer or verifier is constructed.
   signature (RFC 6979), and an externally computed prehash.
 - **ECGDSA** and **GOST 34.10**: require a hash. Accept DER encoding and an
   externally computed prehash.
-- **ECKCDSA**: requires a hash. Accepts DER encoding.
-- **SM2**: accepts a hash (default SM3), a context (the user identifier), DER
-  encoding, and an externally computed prehash.
+- **ECKCDSA**: requires a hash, which must have a defined block size. Accepts DER
+  encoding.
+- **SM2**: accepts a hash (default SM3), whose output length must match the size
+  of the group, a context (the user identifier), DER encoding, and an externally
+  computed prehash.
 - **Ed25519** and **Ed448**: take no hash. Accept a prehash and a deterministic
   signature (they are always deterministic).
 - **ML-DSA** (and Dilithium): accept a deterministic signature, and a salt size
@@ -2023,8 +2029,8 @@ Parameter specification:
 ``Ed25519ph``
 
 Another variant of pre-hashing is used by GnuPG. There the message is digested
-with any hash function, then the digest is signed. To use it, specify any valid
-hash function (or pass its name to :cpp:func:`PK_Signature_Options::with_prehash`).
+with some hash function, then the digest is signed. To use it, specify any collision
+resistant hash function (or pass its name to :cpp:func:`PK_Signature_Options::with_prehash`).
 Even if SHA-512 is used, this variant is not compatible with Ed25519ph.
 
 Parameter specification:

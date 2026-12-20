@@ -8,8 +8,8 @@
 #include "tests.h"
 
 #if defined(BOTAN_HAS_HMAC_DRBG)
+   #include <botan/hash.h>
    #include <botan/hmac_drbg.h>
-   #include <botan/mac.h>
 #endif
 
 #if defined(BOTAN_HAS_CHACHA_RNG)
@@ -38,14 +38,12 @@ class HMAC_DRBG_Tests final : public Text_Based_Test {
 
          Test::Result result("HMAC_DRBG(" + algo + ")");
 
-         auto mac = Botan::MessageAuthenticationCode::create("HMAC(" + algo + ")");
-
-         if(!mac) {
-            result.note_missing("HMAC(" + algo + ")");
+         if(Botan::HashFunction::create(algo) == nullptr) {
+            result.note_missing(algo);
             return result;
          }
 
-         auto rng = std::make_unique<Botan::HMAC_DRBG>(std::move(mac));
+         auto rng = std::make_unique<Botan::HMAC_DRBG>(algo);
          rng->initialize_with(seed_input.data(), seed_input.size());
 
          // now reseed

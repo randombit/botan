@@ -55,6 +55,10 @@ std::unique_ptr<T> check_not_null(std::unique_ptr<T> obj) {
    return obj;
 }
 
+std::unique_ptr<MessageAuthenticationCode> create_hmac(std::string_view hash) {
+   return MessageAuthenticationCode::create_or_throw(fmt("HMAC({})", hash));
+}
+
 }  // namespace
 
 HMAC_DRBG::~HMAC_DRBG() = default;
@@ -106,12 +110,27 @@ HMAC_DRBG::HMAC_DRBG(std::unique_ptr<MessageAuthenticationCode> prf) :
    clear();
 }
 
-HMAC_DRBG::HMAC_DRBG(std::string_view hmac_hash) :
-      m_mac(MessageAuthenticationCode::create_or_throw(fmt("HMAC({})", hmac_hash))),
-      m_max_number_of_bytes_per_request(64 * 1024),
-      m_security_level(hmac_drbg_security_level(m_mac->output_length())) {
-   clear();
-}
+HMAC_DRBG::HMAC_DRBG(std::string_view hmac_hash) : HMAC_DRBG(create_hmac(hmac_hash)) {}
+
+HMAC_DRBG::HMAC_DRBG(std::string_view hmac_hash,
+                     RandomNumberGenerator& underlying_rng,
+                     size_t reseed_interval,
+                     size_t max_number_of_bytes_per_request) :
+      HMAC_DRBG(create_hmac(hmac_hash), underlying_rng, reseed_interval, max_number_of_bytes_per_request) {}
+
+HMAC_DRBG::HMAC_DRBG(std::string_view hmac_hash,
+                     Entropy_Sources& entropy_sources,
+                     size_t reseed_interval,
+                     size_t max_number_of_bytes_per_request) :
+      HMAC_DRBG(create_hmac(hmac_hash), entropy_sources, reseed_interval, max_number_of_bytes_per_request) {}
+
+HMAC_DRBG::HMAC_DRBG(std::string_view hmac_hash,
+                     RandomNumberGenerator& underlying_rng,
+                     Entropy_Sources& entropy_sources,
+                     size_t reseed_interval,
+                     size_t max_number_of_bytes_per_request) :
+      HMAC_DRBG(
+         create_hmac(hmac_hash), underlying_rng, entropy_sources, reseed_interval, max_number_of_bytes_per_request) {}
 
 void HMAC_DRBG::clear_state() {
    if(m_V.empty()) {

@@ -325,7 +325,7 @@ class Ed25519_Hashed_Verify_Operation final : public Ed25519_Verify_Operation_Ba
                                       std::string_view hash,
                                       bool rfc8032) :
             Ed25519_Verify_Operation_Base(std::move(key), rfc8032 ? ed25519ph_domain_sep() : std::vector<uint8_t>{}),
-            m_hash(HashFunction::create_or_throw(hash)) {}
+            m_hash(create_collision_resistant_hash(hash)) {}
 
       void update(std::span<const uint8_t> msg) override { m_hash->update(msg); }
 
@@ -453,7 +453,7 @@ class Ed25519_Hashed_Sign_Operation final : public Ed25519_Sign_Operation_Base {
                                     std::string_view hash,
                                     bool rfc8032) :
             Ed25519_Sign_Operation_Base(std::move(key), rfc8032 ? ed25519ph_domain_sep() : std::vector<uint8_t>{}),
-            m_hash(HashFunction::create_or_throw(hash)) {}
+            m_hash(create_collision_resistant_hash(hash)) {}
 
       void update(std::span<const uint8_t> msg) override { m_hash->update(msg); }
 

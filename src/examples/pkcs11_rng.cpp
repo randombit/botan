@@ -1,6 +1,5 @@
 #include <botan/auto_rng.h>
 #include <botan/hmac_drbg.h>
-#include <botan/mac.h>
 #include <botan/p11.h>
 #include <botan/p11_randomgenerator.h>
 #include <botan/p11_types.h>
@@ -26,7 +25,7 @@ int main() {
    p11_rng.add_entropy(auto_rng_random.data(), auto_rng_random.size());
 
    /************ use PKCS#11 RNG to seed HMAC_DRBG *************/
-   Botan::HMAC_DRBG drbg(Botan::MessageAuthenticationCode::create("HMAC(SHA-512)"), p11_rng);
+   Botan::HMAC_DRBG drbg("SHA-512", p11_rng);
    drbg.randomize(random.data(), random.size());
 
    return 0;

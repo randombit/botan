@@ -8,6 +8,7 @@
 
 #include <botan/assert.h>
 #include <botan/exceptn.h>
+#include <botan/hash.h>
 #include <botan/internal/algorithm_spec.h>
 #include <botan/internal/fmt.h>
 
@@ -343,6 +344,19 @@ std::optional<std::string> externally_computed_prehash_name(const PK_Signature_O
    }
 
    return prehash.has_value() ? prehash : hash;
+}
+
+std::unique_ptr<HashFunction> create_collision_resistant_hash(std::string_view hash_fn) {
+   // Low enough to allow SHA-1, which is still required for compatibility
+   constexpr size_t MinimumSecurityLevel = 60;
+
+   auto hash = HashFunction::create_or_throw(hash_fn);
+
+   if(hash->security_level() < MinimumSecurityLevel) {
+      throw Invalid_Argument(fmt("Hash function {} is too weak for this use", hash->name()));
+   }
+
+   return hash;
 }
 
 void acknowledge_always_deterministic(const PK_Signature_Options_Reader& options) {

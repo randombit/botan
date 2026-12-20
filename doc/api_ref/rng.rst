@@ -149,12 +149,13 @@ identical seeds (e.g. in KATs or unit tests).
 
 .. cpp:class:: HMAC_DRBG
 
-      .. cpp:function:: HMAC_DRBG(std::unique_ptr<MessageAuthenticationCode> prf, \
+      .. cpp:function:: HMAC_DRBG(std::string_view hmac_hash, \
                         RandomNumberGenerator& underlying_rng, \
                         size_t reseed_interval = BOTAN_RNG_DEFAULT_RESEED_INTERVAL, \
                         size_t max_number_of_bytes_per_request = 64 * 1024)
 
-         Creates a DRBG which will automatically reseed as required by making
+         Creates a DRBG using HMAC with the hash function named ``hmac_hash``,
+         for example "SHA-256". It will automatically reseed as required by making
          calls to ``underlying_rng`` either after being invoked
          ``reseed_interval`` times, or if use of ``fork`` system call is
          detected.
@@ -171,7 +172,7 @@ identical seeds (e.g. in KATs or unit tests).
          smaller maximum size with ``max_number_of_bytes_per_request``. There is
          normally no reason to do this.
 
-      .. cpp:function:: HMAC_DRBG(std::unique_ptr<MessageAuthenticationCode> prf, \
+      .. cpp:function:: HMAC_DRBG(std::string_view hmac_hash, \
                         Entropy_Sources& entropy_sources, \
                         size_t reseed_interval = BOTAN_RNG_DEFAULT_RESEED_INTERVAL, \
                         size_t max_number_of_bytes_per_request = 64 * 1024)
@@ -179,7 +180,7 @@ identical seeds (e.g. in KATs or unit tests).
          Like above function, but instead of an RNG taking a set of entropy
          sources to seed from as required.
 
-      .. cpp:function:: HMAC_DRBG(std::unique_ptr<MessageAuthenticationCode> prf, \
+      .. cpp:function:: HMAC_DRBG(std::string_view hmac_hash, \
                         RandomNumberGenerator& underlying_rng, \
                         Entropy_Sources& entropy_sources, \
                         size_t reseed_interval = BOTAN_RNG_DEFAULT_RESEED_INTERVAL, \
@@ -188,7 +189,7 @@ identical seeds (e.g. in KATs or unit tests).
          Like above function, but taking both an RNG and a set of entropy
          sources to seed from as required.
 
-      .. cpp:function:: HMAC_DRBG(std::unique_ptr<MessageAuthenticationCode> prf)
+      .. cpp:function:: HMAC_DRBG(std::string_view hmac_hash)
 
          Creates an unseeded DRBG. You must explicitly provide seed data later
          on in order to use this RNG. This is primarily useful for deterministic
@@ -199,10 +200,9 @@ identical seeds (e.g. in KATs or unit tests).
          detects that ``fork`` system call was used without it being
          subsequently reseeded, it will throw an exception.
 
-      .. cpp:function:: HMAC_DRBG(const std::string& hmac_hash)
-
-         Like the constructor just taking a PRF, except instead of a PRF object,
-         a string specifying what hash to use with HMAC is provided.
+      Each of these constructors is also available taking a
+      ``std::unique_ptr<MessageAuthenticationCode>`` in place of the name of the
+      hash. These versions are deprecated as of 3.15.0.
 
 ChaCha_RNG
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

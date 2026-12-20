@@ -76,6 +76,7 @@ FPE_FE1::FPE_FE1(const BigInt& n, size_t rounds, bool compat_mode, std::string_v
       throw Invalid_Argument("FPE_FE1 rounds too small");
    }
 
+   // TODO(Botan4) only support HMAC here
    m_mac = MessageAuthenticationCode::create_or_throw(mac_algo);
 
    m_n_bytes = m_n.serialize();

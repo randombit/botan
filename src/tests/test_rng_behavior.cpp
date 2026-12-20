@@ -30,8 +30,8 @@
 #endif
 
 #if defined(BOTAN_HAS_HMAC_DRBG)
+   #include <botan/hash.h>
    #include <botan/hmac_drbg.h>
-   #include <botan/mac.h>
 #endif
 
 #if defined(BOTAN_HAS_AUTO_RNG)
@@ -988,17 +988,16 @@ class HMAC_DRBG_Unit_Tests final : public Stateful_RNG_Tests {
       std::unique_ptr<Botan::Stateful_RNG> create_rng(Botan::RandomNumberGenerator* underlying_rng,
                                                       Botan::Entropy_Sources* underlying_es,
                                                       size_t reseed_interval) override {
-         std::unique_ptr<Botan::MessageAuthenticationCode> mac =
-            Botan::MessageAuthenticationCode::create("HMAC(SHA-256)");
+         const std::string_view hash = "SHA-256";
 
          if(underlying_rng != nullptr && underlying_es != nullptr) {
-            return std::make_unique<Botan::HMAC_DRBG>(std::move(mac), *underlying_rng, *underlying_es, reseed_interval);
+            return std::make_unique<Botan::HMAC_DRBG>(hash, *underlying_rng, *underlying_es, reseed_interval);
          } else if(underlying_rng != nullptr) {
-            return std::make_unique<Botan::HMAC_DRBG>(std::move(mac), *underlying_rng, reseed_interval);
+            return std::make_unique<Botan::HMAC_DRBG>(hash, *underlying_rng, reseed_interval);
          } else if(underlying_es != nullptr) {
-            return std::make_unique<Botan::HMAC_DRBG>(std::move(mac), *underlying_es, reseed_interval);
+            return std::make_unique<Botan::HMAC_DRBG>(hash, *underlying_es, reseed_interval);
          } else if(reseed_interval == 0) {
-            return std::make_unique<Botan::HMAC_DRBG>(std::move(mac));
+            return std::make_unique<Botan::HMAC_DRBG>(hash);
          } else {
             throw Test_Error("Invalid reseed interval in HMAC_DRBG unit test");
          }
@@ -1007,27 +1006,22 @@ class HMAC_DRBG_Unit_Tests final : public Stateful_RNG_Tests {
       Test::Result test_max_number_of_bytes_per_request() override {
          Test::Result result("HMAC_DRBG max_number_of_bytes_per_request");
 
-         const std::string mac_string = "HMAC(SHA-256)";
+         const std::string_view hash = "SHA-256";
 
          Request_Counting_RNG counting_rng;
 
          result.test_throws("HMAC_DRBG does not accept 0 for max_number_of_bytes_per_request",
-                            [&mac_string, &counting_rng]() {
-                               const Botan::HMAC_DRBG failing_rng(
-                                  Botan::MessageAuthenticationCode::create(mac_string), counting_rng, 2, 0);
-                            });
+                            [hash, &counting_rng]() { const Botan::HMAC_DRBG failing_rng(hash, counting_rng, 2, 0); });
 
-         result.test_throws("HMAC_DRBG does not accept values higher than 64KB for max_number_of_bytes_per_request",
-                            [&mac_string, &counting_rng]() {
-                               const Botan::HMAC_DRBG failing_rng(
-                                  Botan::MessageAuthenticationCode::create(mac_string), counting_rng, 2, 64 * 1024 + 1);
-                            });
+         result.test_throws(
+            "HMAC_DRBG does not accept values higher than 64KB for max_number_of_bytes_per_request",
+            [hash, &counting_rng]() { const Botan::HMAC_DRBG failing_rng(hash, counting_rng, 2, 64 * 1024 + 1); });
 
          // set reseed_interval to 1 so we can test that a long request is split
          // into multiple, max_number_of_bytes_per_request long requests
          // for each smaller request, reseed_check() calls counting_rng::randomize(),
          // which we can compare with
-         Botan::HMAC_DRBG rng(Botan::MessageAuthenticationCode::create(mac_string), counting_rng, 1, 64);
+         Botan::HMAC_DRBG rng(hash, counting_rng, 1, 64);
 
          rng.random_vec(63);
          result.test_sz_eq("one request", counting_rng.randomize_count(), 1);
@@ -1056,20 +1050,17 @@ class HMAC_DRBG_Unit_Tests final : public Stateful_RNG_Tests {
       Test::Result test_reseed_interval_limits() override {
          Test::Result result("HMAC_DRBG reseed_interval limits");
 
-         const std::string mac_string = "HMAC(SHA-256)";
+         const std::string_view hash = "SHA-256";
 
          Request_Counting_RNG counting_rng;
 
-         result.test_throws("HMAC_DRBG does not accept 0 for reseed_interval", [&mac_string, &counting_rng]() {
-            const Botan::HMAC_DRBG failing_rng(Botan::MessageAuthenticationCode::create(mac_string), counting_rng, 0);
-         });
+         result.test_throws("HMAC_DRBG does not accept 0 for reseed_interval",
+                            [hash, &counting_rng]() { const Botan::HMAC_DRBG failing_rng(hash, counting_rng, 0); });
 
-         result.test_throws("HMAC_DRBG does not accept values higher than 2^24 for reseed_interval",
-                            [&mac_string, &counting_rng]() {
-                               const Botan::HMAC_DRBG failing_rng(Botan::MessageAuthenticationCode::create(mac_string),
-                                                                  counting_rng,
-                                                                  (static_cast<size_t>(1) << 24) + 1);
-                            });
+         result.test_throws(
+            "HMAC_DRBG does not accept values higher than 2^24 for reseed_interval", [hash, &counting_rng]() {
+               const Botan::HMAC_DRBG failing_rng(hash, counting_rng, (static_cast<size_t>(1) << 24) + 1);
+            });
 
          return result;
       }
@@ -1084,14 +1075,12 @@ class HMAC_DRBG_Unit_Tests final : public Stateful_RNG_Tests {
             const auto& hash_fn = approved_hash_fns[i];
             const size_t expected_security_level = security_strengths[i];
 
-            const std::string mac_name = "HMAC(" + hash_fn + ")";
-            auto mac = Botan::MessageAuthenticationCode::create(mac_name);
-            if(!mac) {
-               result.note_missing(mac_name);
+            if(Botan::HashFunction::create(hash_fn) == nullptr) {
+               result.note_missing(hash_fn);
                continue;
             }
 
-            const Botan::HMAC_DRBG rng(std::move(mac));
+            const Botan::HMAC_DRBG rng(hash_fn);
             result.test_sz_eq(hash_fn + " security level", rng.security_level(), expected_security_level);
          }
 
@@ -1135,10 +1124,8 @@ std::vector<Test::Result> hmac_drbg_multiple_requests() {
    const auto seed = Botan::hex_decode("deadbeefbaadcafedeadbeefbaadcafedeadbeefbaadcafedeadbeefbaadcafe");
 
    auto make_seeded_rng = [&](size_t reseed_interval) {
-      auto rng = std::make_unique<Botan::HMAC_DRBG>(Botan::MessageAuthenticationCode::create("HMAC(SHA-256)"),
-                                                    null_rng,
-                                                    reseed_interval + 1 /* off by one */,
-                                                    rng_max_output);
+      auto rng =
+         std::make_unique<Botan::HMAC_DRBG>("SHA-256", null_rng, reseed_interval + 1 /* off by one */, rng_max_output);
       rng->add_entropy(seed);
       return rng;
    };

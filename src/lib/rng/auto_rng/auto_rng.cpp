@@ -8,8 +8,8 @@
 
 #include <botan/assert.h>
 #include <botan/exceptn.h>
+#include <botan/hash.h>
 #include <botan/hmac_drbg.h>
-#include <botan/mac.h>
 
 #if defined(BOTAN_HAS_ENTROPY_SOURCE)
    #include <botan/entropy_src.h>
@@ -27,7 +27,7 @@ namespace Botan {
 
 namespace {
 
-std::unique_ptr<MessageAuthenticationCode> auto_rng_hmac() {
+std::string_view auto_rng_hash() {
    const bool has_hardware_sha256_support = []() {
 #if defined(BOTAN_HAS_SHA2_32_X86)
       if(CPUID::has(CPUID::Feature::SHA)) {
@@ -46,18 +46,13 @@ std::unique_ptr<MessageAuthenticationCode> auto_rng_hmac() {
 
    // On 64-bit systems prefer SHA-512, unless there is support for SHA-256 instructions
    if(!has_hardware_sha256_support && HasNative64BitRegisters) {
-      if(auto mac = MessageAuthenticationCode::create("HMAC(SHA-512)")) {
-         return mac;
+      if(HashFunction::create("SHA-512") != nullptr) {
+         return "SHA-512";
       }
    }
 
    // Either SHA-512 is unavailable, or SHA-256 is preferable
-   if(auto mac = MessageAuthenticationCode::create("HMAC(SHA-256)")) {
-      return mac;
-   }
-
-   // This shouldn't happen since this module has a dependency on sha2_32
-   throw Internal_Error("AutoSeeded_RNG: No usable HMAC hash found");
+   return "SHA-256";
 }
 
 }  // namespace
@@ -67,13 +62,13 @@ AutoSeeded_RNG::AutoSeeded_RNG(AutoSeeded_RNG&& other) noexcept = default;
 AutoSeeded_RNG::~AutoSeeded_RNG() = default;
 
 AutoSeeded_RNG::AutoSeeded_RNG(RandomNumberGenerator& underlying_rng, size_t reseed_interval) {
-   m_rng = std::make_unique<HMAC_DRBG>(auto_rng_hmac(), underlying_rng, reseed_interval);
+   m_rng = std::make_unique<HMAC_DRBG>(auto_rng_hash(), underlying_rng, reseed_interval);
 
    force_reseed();
 }
 
 AutoSeeded_RNG::AutoSeeded_RNG(Entropy_Sources& entropy_sources, size_t reseed_interval) {
-   m_rng = std::make_unique<HMAC_DRBG>(auto_rng_hmac(), entropy_sources, reseed_interval);
+   m_rng = std::make_unique<HMAC_DRBG>(auto_rng_hash(), entropy_sources, reseed_interval);
 
    force_reseed();
 }
@@ -81,16 +76,16 @@ AutoSeeded_RNG::AutoSeeded_RNG(Entropy_Sources& entropy_sources, size_t reseed_i
 AutoSeeded_RNG::AutoSeeded_RNG(RandomNumberGenerator& underlying_rng,
                                Entropy_Sources& entropy_sources,
                                size_t reseed_interval) {
-   m_rng = std::make_unique<HMAC_DRBG>(auto_rng_hmac(), underlying_rng, entropy_sources, reseed_interval);
+   m_rng = std::make_unique<HMAC_DRBG>(auto_rng_hash(), underlying_rng, entropy_sources, reseed_interval);
 
    force_reseed();
 }
 
 AutoSeeded_RNG::AutoSeeded_RNG(size_t reseed_interval) {
 #if defined(BOTAN_HAS_SYSTEM_RNG)
-   m_rng = std::make_unique<HMAC_DRBG>(auto_rng_hmac(), system_rng(), reseed_interval);
+   m_rng = std::make_unique<HMAC_DRBG>(auto_rng_hash(), system_rng(), reseed_interval);
 #elif defined(BOTAN_HAS_ENTROPY_SOURCE)
-   m_rng = std::make_unique<HMAC_DRBG>(auto_rng_hmac(), Entropy_Sources::global_sources(), reseed_interval);
+   m_rng = std::make_unique<HMAC_DRBG>(auto_rng_hash(), Entropy_Sources::global_sources(), reseed_interval);
 #else
    BOTAN_UNUSED(reseed_interval);
    throw Not_Implemented("AutoSeeded_RNG default constructor not available due to no RNG or entropy sources");

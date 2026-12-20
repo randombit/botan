@@ -170,6 +170,128 @@ class SM2_Default_Hash_Tests final : public Test {
 
 BOTAN_REGISTER_TEST("pubkey", "sm2_default_hash", SM2_Default_Hash_Tests);
 
+class SM2_Hash_Restriction_Tests final : public Test {
+   public:
+      std::vector<Test::Result> run() override {
+         std::vector<Test::Result> results;
+
+         results.push_back(test_signature_hash("sm2p256v1", {"SM3", "SHA-256"}, {"SHA-1", "SHA-384", "SHA-512"}));
+         results.push_back(test_signature_hash("secp384r1", {"SHA-384"}, {"SM3", "SHA-256", "SHA-512"}));
+         results.push_back(test_signature_digest());
+         results.push_back(test_encryption_hash());
+
+         return results;
+      }
+
+   private:
+      Test::Result test_signature_hash(const std::string& group,
+                                       const std::vector<std::string>& accepted,
+                                       const std::vector<std::string>& rejected) {
+         Test::Result result("SM2 signature hash restrictions " + group);
+
+         if(!Botan::EC_Group::supports_named_group(group)) {
+            result.test_note("Skipping - group not available");
+            return result;
+         }
+
+         const Botan::SM2_PrivateKey key(this->rng(), Botan::EC_Group::from_name(group));
+         const std::vector<uint8_t> msg = {0x61, 0x62, 0x63};
+
+         result.test_is_true("Key passes strong check", key.check_key(this->rng(), true));
+
+         for(const auto& hash : accepted) {
+            if(Botan::HashFunction::create(hash) == nullptr) {
+               continue;
+            }
+
+            Botan::PK_Signer signer(key, this->rng(), "userid," + hash);
+            Botan::PK_Verifier verifier(key, "userid," + hash);
+            result.test_is_true(hash + " accepted",
+                                verifier.verify_message(msg, signer.sign_message(msg, this->rng())));
+         }
+
+         for(const auto& hash : rejected) {
+            if(Botan::HashFunction::create(hash) == nullptr) {
+               continue;
+            }
+
+            result.test_throws<Botan::Invalid_Argument>(hash + " rejected by signer", [&] {
+               const Botan::PK_Signer signer(key, this->rng(), "userid," + hash);
+            });
+            result.test_throws<Botan::Invalid_Argument>(
+               hash + " rejected by verifier", [&] { const Botan::PK_Verifier verifier(key, "userid," + hash); });
+         }
+
+         // Right length, but still not acceptable
+         if(group == "sm2p256v1" && Botan::HashFunction::create("Parallel(MD4,MD5)")) {
+            result.test_throws<Botan::Invalid_Argument>("Weak 256 bit hash rejected", [&] {
+               const Botan::PK_Signer signer(key, this->rng(), "userid,Parallel(MD4,MD5)");
+            });
+         }
+
+         return result;
+      }
+
+      // The hash restrictions do not apply if the caller computes the digest
+      Test::Result test_signature_digest() {
+         Test::Result result("SM2 signature of digests");
+
+         if(!Botan::EC_Group::supports_named_group("sm2p256v1")) {
+            result.test_note("Skipping - sm2p256v1 not available");
+            return result;
+         }
+
+         const Botan::SM2_PrivateKey key(this->rng(), Botan::EC_Group::from_name("sm2p256v1"));
+
+         for(const size_t len : {32, 48, 64}) {
+            const auto digest = this->rng().random_vec(len);
+            Botan::PK_Signer signer(key, this->rng(), ",Raw");
+            Botan::PK_Verifier verifier(key, ",Raw");
+            result.test_is_true("Signed digest of " + std::to_string(len) + " bytes",
+                                verifier.verify_message(digest, signer.sign_message(digest, this->rng())));
+         }
+
+         return result;
+      }
+
+      Test::Result test_encryption_hash() {
+         Test::Result result("SM2 encryption hash restrictions");
+
+         if(!Botan::EC_Group::supports_named_group("sm2p256v1")) {
+            result.test_note("Skipping - sm2p256v1 not available");
+            return result;
+         }
+
+         const Botan::SM2_PrivateKey key(this->rng(), Botan::EC_Group::from_name("sm2p256v1"));
+         const auto msg = this->rng().random_vec<std::vector<uint8_t>>(32);
+
+         for(const std::string hash : {"SM3", "SHA-256", "SHA-512"}) {
+            if(Botan::HashFunction::create(hash) == nullptr) {
+               continue;
+            }
+
+            const Botan::PK_Encryptor_EME enc(key, this->rng(), hash);
+            const Botan::PK_Decryptor_EME dec(key, this->rng(), hash);
+            result.test_bin_eq(hash + " round trips", dec.decrypt(enc.encrypt(msg, this->rng())), msg);
+         }
+
+         for(const std::string hash : {"CRC24", "MD5", "SHAKE-128(8)"}) {
+            if(Botan::HashFunction::create(hash) == nullptr) {
+               continue;
+            }
+
+            result.test_throws<Botan::Invalid_Argument>(
+               hash + " rejected by encryptor", [&] { const Botan::PK_Encryptor_EME enc(key, this->rng(), hash); });
+            result.test_throws<Botan::Invalid_Argument>(
+               hash + " rejected by decryptor", [&] { const Botan::PK_Decryptor_EME dec(key, this->rng(), hash); });
+         }
+
+         return result;
+      }
+};
+
+BOTAN_REGISTER_TEST("pubkey", "sm2_hash_restrictions", SM2_Hash_Restriction_Tests);
+
 #endif
 
 }  // namespace
