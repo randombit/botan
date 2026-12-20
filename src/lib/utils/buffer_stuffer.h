@@ -8,6 +8,7 @@
 #define BOTAN_BUFFER_STUFFER_H_
 
 #include <botan/assert.h>
+#include <botan/mem_ops.h>
 #include <botan/strong_type.h>
 #include <botan/types.h>
 #include <span>
@@ -56,13 +57,7 @@ class BufferStuffer final {
        */
       constexpr uint8_t& next_byte() { return next(1)[0]; }
 
-      constexpr void append(std::span<const uint8_t> buffer) {
-         const size_t len = buffer.size();
-         const auto sink = next(len);
-         for(size_t i = 0; i != len; ++i) {
-            sink[i] = buffer[i];
-         }
-      }
+      constexpr void append(std::span<const uint8_t> buffer) { copy_mem(next(buffer.size()), buffer); }
 
       constexpr void append(uint8_t val, size_t repeat = 1) {
          for(auto& b : next(repeat)) {
