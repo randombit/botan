@@ -62,6 +62,8 @@ class Sponge {
 
       constexpr auto& state() { return m_S; }
 
+      constexpr const auto& state() const { return m_S; }
+
       size_t cursor() const { return m_S_cursor; }
 
       size_t& _cursor() { return m_S_cursor; }

@@ -9,6 +9,7 @@
 #define BOTAN_MDX_BASE_H_
 
 #include <botan/hash.h>
+#include <botan/mem_ops.h>
 
 #include <botan/internal/alignment_buffer.h>
 #include <botan/internal/bit_ops.h>
@@ -71,6 +72,30 @@ class MerkleDamgard_Hash final {
          MD::init(m_digest);
          m_buffer.clear();
          m_count = 0;
+      }
+
+      // The chaining value, then the byte count, then the block buffer
+      size_t saved_state_length() const { return std::span{m_digest}.size_bytes() + sizeof(m_count) + MD::block_bytes; }
+
+      void save_state(std::span<uint8_t> state) const {
+         BOTAN_ARG_CHECK(state.size() == saved_state_length(), "Invalid hash state length");
+         const size_t digest_bytes = std::span{m_digest}.size_bytes();
+         const auto buffered = m_buffer.buffered_elements();
+         const auto block = state.last(MD::block_bytes);
+
+         copy_mem(block.first(buffered.size()), buffered);
+         clear_mem(block.subspan(buffered.size()));
+         typecast_copy(state.subspan(digest_bytes, sizeof(m_count)), m_count);
+         typecast_copy(state.first(digest_bytes), m_digest);
+      }
+
+      void restore_state(std::span<const uint8_t> state) {
+         BOTAN_ARG_CHECK(state.size() == saved_state_length(), "Invalid hash state length");
+         const size_t digest_bytes = std::span{m_digest}.size_bytes();
+
+         typecast_copy(m_count, state.subspan(digest_bytes, sizeof(m_count)));
+         m_buffer.assign(state.last(MD::block_bytes).first(static_cast<size_t>(m_count % MD::block_bytes)));
+         typecast_copy(m_digest, state.first(digest_bytes));
       }
 
    private:

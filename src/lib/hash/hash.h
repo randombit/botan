@@ -88,6 +88,28 @@ class BOTAN_PUBLIC_API(2, 0) HashFunction : public Buffered_Computation {
       virtual std::unique_ptr<HashFunction> copy_state() const = 0;
 
       /**
+      * Return the length in bytes of the state written by save_state(), or
+      * zero if this hash cannot save and restore its state.
+      */
+      virtual size_t saved_state_length() const { return 0; }
+
+      /**
+      * Write the current state of this hash to a buffer of exactly
+      * saved_state_length() bytes. Like copy_state() this allows hashing
+      * several messages with a common prefix, but without any allocation.
+      *
+      * The format is unspecified. The state is as sensitive as the input
+      * hashed so far.
+      */
+      virtual void save_state(std::span<uint8_t> state) const;
+
+      /**
+      * Replace the current state with one written by save_state() on an
+      * object of the same hash function.
+      */
+      virtual void restore_state(std::span<const uint8_t> state);
+
+      /**
       * Create a new uninitialized object of the same type
       * @return new object representing the same algorithm as *this
       */

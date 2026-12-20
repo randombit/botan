@@ -214,6 +214,20 @@ class AlignmentBuffer final {
          return std::span(m_buffer).first(elements);
       }
 
+      /**
+       * Replaces the contents of the buffer with the provided @p elements,
+       * which must not be enough to fill it.
+       */
+      void assign(std::span<const T> elements) {
+         m_position = 0;
+         append(elements);
+      }
+
+      /**
+       * @returns a view onto the elements currently held in the buffer
+       */
+      std::span<const T> buffered_elements() const { return std::span(m_buffer).first(m_position); }
+
       constexpr size_t size() const { return m_buffer.size(); }
 
       size_t elements_in_buffer() const { return m_position; }

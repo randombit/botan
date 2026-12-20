@@ -36,6 +36,10 @@ class SHA_3 : public HashFunction {
       void clear() override;
       std::string provider() const override;
 
+      size_t saved_state_length() const override;
+      void save_state(std::span<uint8_t> state) const override;
+      void restore_state(std::span<const uint8_t> state) override;
+
    private:
       void add_data(std::span<const uint8_t> input) override;
       void final_result(std::span<uint8_t> out) override;

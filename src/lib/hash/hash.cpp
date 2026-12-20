@@ -307,6 +307,14 @@ std::unique_ptr<HashFunction> HashFunction::create(std::string_view algo_spec, s
    return nullptr;
 }
 
+void HashFunction::save_state(std::span<uint8_t> /*state*/) const {
+   throw Not_Implemented(name() + " cannot save its state");
+}
+
+void HashFunction::restore_state(std::span<const uint8_t> /*state*/) {
+   throw Not_Implemented(name() + " cannot restore a saved state");
+}
+
 //static
 std::unique_ptr<HashFunction> HashFunction::create_or_throw(std::string_view algo, std::string_view provider) {
    if(auto hash = HashFunction::create(algo, provider)) {

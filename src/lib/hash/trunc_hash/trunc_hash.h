@@ -31,6 +31,12 @@ class Truncated_Hash final : public HashFunction {
 
       size_t security_level() const override;
 
+      size_t saved_state_length() const override { return m_hash->saved_state_length(); }
+
+      void save_state(std::span<uint8_t> state) const override { m_hash->save_state(state); }
+
+      void restore_state(std::span<const uint8_t> state) override { m_hash->restore_state(state); }
+
       /**
       * @param hash   the underlying hash function whose output shall be truncated
       * @param length the number of bits the hash shall be truncated to

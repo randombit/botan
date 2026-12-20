@@ -51,6 +51,12 @@ class Whirlpool final : public HashFunction {
 
       void clear() override { m_md.clear(); }
 
+      size_t saved_state_length() const override { return m_md.saved_state_length(); }
+
+      void save_state(std::span<uint8_t> state) const override { m_md.save_state(state); }
+
+      void restore_state(std::span<const uint8_t> state) override { m_md.restore_state(state); }
+
    private:
       void add_data(std::span<const uint8_t> input) override;
 

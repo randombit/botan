@@ -153,6 +153,32 @@ class Hash_Function_Tests final : public Text_Based_Test {
                result.test_bin_eq(provider + " hashing split", fork->final(), expected);
             }
 
+            if(const size_t state_length = hash->saved_state_length(); state_length > 0) {
+               const std::span<const uint8_t> in(input);
+               std::vector<uint8_t> state(state_length);
+
+               const size_t one_block = std::min(in.size(), hash->hash_block_size());
+               for(const size_t split : {size_t(0), in.size() / 2, one_block, in.size()}) {
+                  hash->update(in.first(split));
+                  hash->save_state(state);
+                  hash->update(in.subspan(split));
+                  result.test_bin_eq(provider + " hashing after saving state", hash->final(), expected);
+
+                  hash->update("some discarded input");
+                  hash->restore_state(state);
+                  hash->update(in.subspan(split));
+                  result.test_bin_eq(provider + " hashing from restored state", hash->final(), expected);
+
+                  clone->restore_state(state);
+                  clone->update(in.subspan(split));
+                  result.test_bin_eq(provider + " hashing from state restored to clone", clone->final(), expected);
+               }
+
+               result.test_throws<Botan::Invalid_Argument>("truncated state is rejected", [&] {
+                  hash->restore_state(std::span{state}.first(state_length - 1));
+               });
+            }
+
             if(hash->hash_block_size() > 0) {
                // GOST-34.11 uses 32 byte block
                result.test_sz_gte("If hash_block_size is set, it is large", hash->hash_block_size(), 32);
