@@ -160,6 +160,24 @@ secure_vector<uint8_t> ocb_hash(const L_computer& L, const BlockCipher& cipher, 
    return sum;
 }
 
+/*
+* XOR the blocks of the checksum together, leaving the result in the first block
+*/
+void fold_checksum(std::span<uint8_t> checksum, size_t BS) {
+   size_t blocks = checksum.size() / BS;
+
+   // Folding by halves combines many blocks with each XOR, where adding the
+   // blocks to a single sum one at a time is a long dependency chain
+   while(blocks > 1 && blocks % 2 == 0) {
+      blocks /= 2;
+      xor_buf(checksum.first(blocks * BS), checksum.subspan(blocks * BS, blocks * BS));
+   }
+
+   for(size_t i = 1; i < blocks; ++i) {
+      xor_buf(checksum.first(BS), checksum.subspan(i * BS, BS));
+   }
+}
+
 }  // namespace
 
 OCB_Mode::OCB_Mode(std::unique_ptr<BlockCipher> cipher, size_t tag_size) :
@@ -433,9 +451,8 @@ void OCB_Encryption::finish_msg(secure_vector<uint8_t>& buffer, size_t offset) {
    // now compute the tag
 
    // fold checksum
-   for(size_t i = 0; i != m_checksum.size(); i += BS) {
-      xor_buf(mac.data(), m_checksum.data() + i, BS);
-   }
+   fold_checksum(m_checksum, BS);
+   xor_buf(mac.data(), m_checksum.data(), BS);
 
    xor_buf(mac.data(), m_L->dollar().data(), BS);
    m_cipher->encrypt(mac);
@@ -524,9 +541,8 @@ void OCB_Decryption::finish_msg(secure_vector<uint8_t>& buffer, size_t offset) {
    // compute the mac
 
    // fold checksum
-   for(size_t i = 0; i != m_checksum.size(); i += BS) {
-      xor_buf(mac.data(), m_checksum.data() + i, BS);
-   }
+   fold_checksum(m_checksum, BS);
+   xor_buf(mac.data(), m_checksum.data(), BS);
 
    mac ^= m_L->dollar();
    m_cipher->encrypt(mac);
