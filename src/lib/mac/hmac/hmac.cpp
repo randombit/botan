@@ -122,9 +122,17 @@ void HMAC::key_schedule(std::span<const uint8_t> key) {
       }
    }
 
-   for(size_t i = 0; i != m_hash_block_size; ++i) {
-      m_ikey[i] ^= ipad;
-      m_okey[i] = m_ikey[i] ^ ipad ^ opad;
+   // A byte written through the member vectors might modify the vectors
+   // themselves, which prevents vectorizing a loop that indexes them
+   const std::span<uint8_t> ikey{m_ikey};
+   const std::span<uint8_t> okey{m_okey};
+
+   for(size_t i = 0; i != ikey.size(); ++i) {
+      okey[i] = ikey[i] ^ opad;
+   }
+
+   for(uint8_t& b : ikey) {
+      b ^= ipad;
    }
 
    m_ikey_pending = true;
