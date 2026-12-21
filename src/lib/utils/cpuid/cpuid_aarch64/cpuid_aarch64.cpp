@@ -9,8 +9,10 @@
 
 #include <botan/assert.h>
 #include <botan/internal/target_info.h>
+#include <array>
 #include <functional>
 #include <optional>
+#include <string_view>
 
 #if defined(BOTAN_HAS_OS_UTILS)
    #include <botan/internal/os_utils.h>
@@ -30,6 +32,44 @@
 namespace Botan {
 
 namespace {
+
+/*
+* Single-buffer Keccak using the SHA-3 instructions is latency bound, and on
+* many cores (eg Cortex-X925, Cortex-A520, Neoverse V3AE) it is slower than
+* scalar code. The cores listed here are ones where it is known to be faster.
+*/
+[[maybe_unused]] bool midr_has_fast_sha3(uint64_t midr) {
+   const uint64_t implementer = (midr >> 24) & 0xFF;
+   const uint64_t part = (midr >> 4) & 0xFFF;
+
+   constexpr uint64_t Apple = 0x61;
+   constexpr uint64_t Qualcomm = 0x51;
+   constexpr uint64_t Nvidia = 0x4E;
+
+   constexpr uint64_t Qualcomm_Oryon = 0x001;
+   constexpr uint64_t Nvidia_Olympus = 0x010;
+   constexpr uint64_t Nvidia_Rigel = 0x011;
+
+   return (implementer == Apple) || (implementer == Qualcomm && part == Qualcomm_Oryon) ||
+          (implementer == Nvidia && (part == Nvidia_Olympus || part == Nvidia_Rigel));
+}
+
+[[maybe_unused]] std::optional<uint64_t> aarch64_midr(uint64_t hwcap) {
+#if defined(BOTAN_USE_GCC_INLINE_ASM) && (defined(BOTAN_TARGET_OS_IS_LINUX) || defined(BOTAN_TARGET_OS_IS_ANDROID))
+   // Linux emulates userspace reads of MIDR_EL1 if HWCAP_CPUID is set
+   constexpr uint64_t HWCAP_CPUID = (1 << 11);
+
+   if((hwcap & HWCAP_CPUID) == HWCAP_CPUID) {
+      uint64_t midr = 0;
+      asm volatile("mrs %0, midr_el1" : "=r"(midr));  // NOLINT(*-no-assembler)
+      return midr;
+   }
+#else
+   BOTAN_UNUSED(hwcap);
+#endif
+
+   return {};
+}
 
 std::optional<uint32_t> aarch64_feat_via_auxval(uint32_t allowed) {
 #if defined(BOTAN_HAS_OS_UTILS)
@@ -75,6 +115,14 @@ std::optional<uint32_t> aarch64_feat_via_auxval(uint32_t allowed) {
          feat |= CPUID::if_set(hwcap, ARM_hwcap_bit::SVE_bit, CPUFeature::Bit::SVE, allowed);
       }
 
+      if((feat & CPUFeature::Bit::SHA3) == CPUFeature::Bit::SHA3) {
+         if(const auto midr = aarch64_midr(hwcap)) {
+            if(midr_has_fast_sha3(*midr)) {
+               feat |= CPUFeature::Bit::SHA3_FAST & allowed;
+            }
+         }
+      }
+
       const auto hwcap2 = auxval->second;
       feat |= CPUID::if_set(hwcap2, ARM_hwcap2_bit::RNG_bit, CPUFeature::Bit::RNG, allowed);
 
@@ -101,6 +149,16 @@ std::optional<uint32_t> aarch64_feat_using_mac_api(uint32_t allowed) {
       }
    };
 
+   auto is_apple_m_series = []() -> bool {
+      std::array<char, 64> brand{};
+      size_t size = brand.size();
+      if(::sysctlbyname("machdep.cpu.brand_string", brand.data(), &size, nullptr, 0) == 0) {
+         return std::string_view(brand.data(), size).starts_with("Apple M");
+      } else {
+         return false;
+      }
+   };
+
    // All 64-bit Apple ARM chips have NEON, AES, and SHA support
    feat |= CPUFeature::Bit::NEON & allowed;
    if((feat & CPUFeature::Bit::NEON) == CPUFeature::Bit::NEON) {
@@ -111,6 +169,10 @@ std::optional<uint32_t> aarch64_feat_using_mac_api(uint32_t allowed) {
 
       if(sysctlbyname_has_feature("hw.optional.armv8_2_sha3")) {
          feat |= CPUFeature::Bit::SHA3 & allowed;
+
+         if((feat & CPUFeature::Bit::SHA3) == CPUFeature::Bit::SHA3 && is_apple_m_series()) {
+            feat |= CPUFeature::Bit::SHA3_FAST & allowed;
+         }
       }
       if(sysctlbyname_has_feature("hw.optional.armv8_2_sha512")) {
          feat |= CPUFeature::Bit::SHA2_512 & allowed;
