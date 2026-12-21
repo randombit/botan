@@ -15,20 +15,29 @@
 #include <botan/internal/ctr.h>
 #include <botan/internal/fmt.h>
 #include <botan/internal/int_utils.h>
+#include <array>
 
 namespace Botan {
 
 namespace {
 
 /*
+* Begin a MAC computation with the block encoding an EAX tag
+*/
+void eax_start(MessageAuthenticationCode& mac, size_t block_size, uint8_t tag) {
+   // Large enough for any block size that CMAC supports
+   std::array<uint8_t, 128> block = {};
+   BOTAN_ASSERT_NOMSG(block_size > 0 && block_size <= block.size());
+   block[block_size - 1] = tag;
+   mac.update(std::span{block}.first(block_size));
+}
+
+/*
 * EAX MAC-based PRF
 */
 secure_vector<uint8_t> eax_prf(
    uint8_t tag, size_t block_size, MessageAuthenticationCode& mac, const uint8_t in[], size_t length) {
-   for(size_t i = 0; i != block_size - 1; ++i) {
-      mac.update(0);
-   }
-   mac.update(tag);
+   eax_start(mac, block_size, tag);
    mac.update(in, length);
    return mac.final();
 }
@@ -126,10 +135,7 @@ void EAX_Mode::start_msg(const uint8_t nonce[], size_t nonce_len) {
 
    m_ctr->set_iv(m_nonce_mac.data(), m_nonce_mac.size());
 
-   for(size_t i = 0; i != block_size() - 1; ++i) {
-      m_cmac->update(0);
-   }
-   m_cmac->update(2);
+   eax_start(*m_cmac, block_size(), 2);
 }
 
 size_t EAX_Encryption::output_length(size_t input_length) const {

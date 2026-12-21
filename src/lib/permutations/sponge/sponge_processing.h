@@ -143,7 +143,10 @@ BOTAN_FORCE_INLINE void process_bytes_in_sponge(SpongeT& sponge,
    constexpr auto word_bytes = SpongeT::word_bytes;
    const auto byte_rate = sponge.byte_rate();
    auto& S = sponge.state();
-   auto& cursor = sponge._cursor();
+
+   // Advancing the sponge's own cursor in the loops below would force a
+   // reload after each state word is written, since the two might alias
+   size_t cursor = sponge._cursor();
 
    // If necessary, try to get aligned with the sponge state's words array
    const auto bytes_out_of_word_alignment = static_cast<size_t>(cursor % word_bytes);
@@ -199,6 +202,8 @@ BOTAN_FORCE_INLINE void process_bytes_in_sponge(SpongeT& sponge,
                                            });
       cursor += bytes_to_process;
    }
+
+   sponge._cursor() = cursor;
 }
 
 template <detail::SpongeLikeWithTrivialPermute SpongeT>

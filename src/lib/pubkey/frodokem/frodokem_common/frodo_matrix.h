@@ -18,6 +18,7 @@
 #include <botan/internal/frodo_types.h>
 
 #include <functional>
+#include <span>
 #include <tuple>
 #include <utility>
 
@@ -133,6 +134,14 @@ class FrodoMatrix final {
    private:
       FrodoMatrix(const Dimensions& dimensions, secure_vector<uint16_t> elements) :
             m_dim1(std::get<0>(dimensions)), m_dim2(std::get<1>(dimensions)), m_elements(std::move(elements)) {}
+
+      /**
+      * @return row i of the matrix
+      */
+      std::span<const uint16_t> row(size_t i) const {
+         BOTAN_ASSERT_NOMSG(i < m_dim1);
+         return std::span{m_elements}.subspan(i * m_dim2, m_dim2);
+      }
 
    private:
       size_t m_dim1;
