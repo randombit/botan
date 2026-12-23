@@ -27,6 +27,7 @@
 #endif
 
 #if defined(BOTAN_HAS_X509)
+   #include <botan/pem.h>
    #include <botan/pkix_enums.h>
    #include <botan/pkix_types.h>
 #endif
@@ -3200,6 +3201,108 @@ class FFI_PubKey_Load_Test final : public FFI_Test {
          TEST_FFI_RC(BOTAN_FFI_ERROR_NULL_POINTER, botan_pubkey_load_der, (nullptr, der.data(), der.size()));
          TEST_FFI_RC(BOTAN_FFI_ERROR_NULL_POINTER, botan_pubkey_load_der, (&key, nullptr, 1));
          TEST_FFI_RC(BOTAN_FFI_ERROR_NULL_POINTER, botan_pubkey_load_pem, (&key, nullptr, 1));
+      }
+};
+
+class FFI_X509_Load_Test final : public FFI_Test {
+   public:
+      std::string name() const override { return "FFI certificate and CRL load"; }
+
+      bool skip_this_test() const override {
+   #if defined(BOTAN_HAS_X509_CERTIFICATES)
+         return false;
+   #else
+         return true;
+   #endif
+      }
+
+      void ffi_test(Test::Result& result, botan_rng_t /*unused*/) override {
+   #if defined(BOTAN_HAS_X509_CERTIFICATES)
+         const std::string dir = "x509/misc/parse_file/";
+         const auto der = Test::read_binary_data_file(dir + "cert.der");
+         const auto pem = Test::read_data_file(dir + "cert.pem");
+         const auto chain_pem = Test::read_data_file(dir + "chain.pem");
+         const auto pub_pem = Test::read_data_file(dir + "pub.pem");
+
+         botan_x509_cert_t cert;
+
+         const auto check_cert = [&](const std::string& what) {
+            ViewBytesSink out;
+            TEST_FFI_OK(botan_x509_cert_view_binary_values,
+                        (cert, BOTAN_X509_DER_ENCODING, 0, out.delegate(), out.callback()));
+            result.test_bin_eq(what, out.get(), der);
+            TEST_FFI_OK(botan_x509_cert_destroy, (cert));
+         };
+
+         REQUIRE_FFI_OK(botan_x509_cert_load_der, (&cert, der.data(), der.size()));
+         check_cert("cert load_der");
+
+         const std::string pem_and_more = pub_pem + "Some text\n" + pem + pub_pem;
+         REQUIRE_FFI_OK(botan_x509_cert_load_pem, (&cert, pem_and_more.data(), pem_and_more.size()));
+         check_cert("cert load_pem ignores text and other objects");
+
+         const std::string two_certs = pem + pem;
+         REQUIRE_FFI_OK(botan_x509_cert_load_pem, (&cert, two_certs.data(), pem.size()));
+         check_cert("cert load_pem reads only pem_len bytes");
+
+         TEST_FFI_RC(
+            BOTAN_FFI_ERROR_INVALID_INPUT, botan_x509_cert_load_pem, (&cert, chain_pem.data(), chain_pem.size()));
+         TEST_FFI_RC(BOTAN_FFI_ERROR_INVALID_INPUT, botan_x509_cert_load_pem, (&cert, pub_pem.data(), pub_pem.size()));
+         TEST_FFI_RC(BOTAN_FFI_ERROR_INVALID_INPUT,
+                     botan_x509_cert_load_pem,
+                     (&cert, Botan::cast_uint8_ptr_to_char(der.data()), der.size()));
+
+         const std::vector<uint8_t> pem_bytes(pem.begin(), pem.end());
+         TEST_FFI_RC(
+            BOTAN_FFI_ERROR_INVALID_INPUT, botan_x509_cert_load_der, (&cert, pem_bytes.data(), pem_bytes.size()));
+
+         auto der_and_more = der;
+         der_and_more.push_back(0);
+         TEST_FFI_RC(
+            BOTAN_FFI_ERROR_INVALID_INPUT, botan_x509_cert_load_der, (&cert, der_and_more.data(), der_and_more.size()));
+
+         TEST_FFI_RC(BOTAN_FFI_ERROR_NULL_POINTER, botan_x509_cert_load_der, (nullptr, der.data(), der.size()));
+         TEST_FFI_RC(BOTAN_FFI_ERROR_NULL_POINTER, botan_x509_cert_load_der, (&cert, nullptr, 1));
+         TEST_FFI_RC(BOTAN_FFI_ERROR_NULL_POINTER, botan_x509_cert_load_pem, (&cert, nullptr, 1));
+
+         const auto crl_der = Test::read_binary_data_file("x509/nist/test02/int.crl");
+
+         botan_x509_crl_t crl;
+
+         const auto check_crl = [&](const std::string& what) {
+            ViewBytesSink out;
+            TEST_FFI_OK(botan_x509_crl_view_binary_values,
+                        (crl, BOTAN_X509_DER_ENCODING, 0, out.delegate(), out.callback()));
+            result.test_bin_eq(what, out.get(), crl_der);
+            TEST_FFI_OK(botan_x509_crl_destroy, (crl));
+         };
+
+         REQUIRE_FFI_OK(botan_x509_crl_load_der, (&crl, crl_der.data(), crl_der.size()));
+         check_crl("CRL load_der");
+
+         for(const std::string label : {"X509 CRL", "CRL"}) {
+            const auto crl_pem = pub_pem + Botan::PEM_Code::encode(crl_der, label);
+            REQUIRE_FFI_OK(botan_x509_crl_load_pem, (&crl, crl_pem.data(), crl_pem.size()));
+            check_crl("CRL load_pem with label " + label);
+         }
+
+         const auto crl_pem = Botan::PEM_Code::encode(crl_der, "X509 CRL");
+         const std::string two_crls = crl_pem + crl_pem;
+         TEST_FFI_RC(BOTAN_FFI_ERROR_INVALID_INPUT, botan_x509_crl_load_pem, (&crl, two_crls.data(), two_crls.size()));
+         TEST_FFI_RC(BOTAN_FFI_ERROR_INVALID_INPUT, botan_x509_crl_load_pem, (&crl, pem.data(), pem.size()));
+         TEST_FFI_RC(BOTAN_FFI_ERROR_INVALID_INPUT, botan_x509_crl_load_der, (&crl, der.data(), der.size()));
+
+         auto crl_der_and_more = crl_der;
+         crl_der_and_more.push_back(0);
+         TEST_FFI_RC(BOTAN_FFI_ERROR_INVALID_INPUT,
+                     botan_x509_crl_load_der,
+                     (&crl, crl_der_and_more.data(), crl_der_and_more.size()));
+
+         TEST_FFI_RC(BOTAN_FFI_ERROR_NULL_POINTER, botan_x509_crl_load_der, (&crl, nullptr, 1));
+         TEST_FFI_RC(BOTAN_FFI_ERROR_NULL_POINTER, botan_x509_crl_load_pem, (&crl, nullptr, 1));
+   #else
+         BOTAN_UNUSED(result);
+   #endif
       }
 };
 
@@ -6539,6 +6642,7 @@ BOTAN_REGISTER_TEST("ffi", "ffi_scrypt", FFI_Scrypt_Test);
 BOTAN_REGISTER_TEST("ffi", "ffi_kdf", FFI_KDF_Test);
 BOTAN_REGISTER_TEST("ffi", "ffi_blockcipher", FFI_Blockcipher_Test);
 BOTAN_REGISTER_TEST("ffi", "ffi_pubkey_load", FFI_PubKey_Load_Test);
+BOTAN_REGISTER_TEST("ffi", "ffi_x509_load", FFI_X509_Load_Test);
 BOTAN_REGISTER_TEST("ffi", "ffi_errorhandling", FFI_ErrorHandling_Test);
 BOTAN_REGISTER_TEST("ffi", "ffi_base64", FFI_Base64_Test);
 BOTAN_REGISTER_TEST("ffi", "ffi_hex", FFI_Hex_Test);

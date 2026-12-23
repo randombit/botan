@@ -1987,14 +1987,44 @@ X.509 Certificates
    An opaque data type for an X.509 GeneralName used to query subject/issuer
    alternative names and name constraints. Don't mess with it.
 
+.. cpp:function:: int botan_x509_cert_load_der(botan_x509_cert_t* cert_obj, \
+                                            const uint8_t der[], size_t der_len)
+
+   .. versionadded:: 3.15.0
+
+   Load a DER encoded certificate. The input must be exactly one certificate,
+   with no trailing data.
+
+.. cpp:function:: int botan_x509_cert_load_pem(botan_x509_cert_t* cert_obj, \
+                                            const char* pem, size_t pem_len)
+
+   .. versionadded:: 3.15.0
+
+   Load a PEM encoded certificate. The input need not be NUL terminated. It
+   must contain exactly one object with the label ``CERTIFICATE``, or the
+   legacy label ``X509 CERTIFICATE``. Text around it and other kinds of PEM
+   object are ignored. An input with several certificates, such as a
+   certificate chain, is rejected.
+
 .. cpp:function:: int botan_x509_cert_load(botan_x509_cert_t* cert_obj, \
                                         const uint8_t cert[], size_t cert_len)
 
-   Load a certificate from the DER or PEM representation
+   Load a certificate from the DER or PEM representation, guessing which it
+   was given.
+
+   .. deprecated:: 3.15.0
+
+      Use :cpp:func:`botan_x509_cert_load_der` or
+      :cpp:func:`botan_x509_cert_load_pem`.
 
 .. cpp:function:: int botan_x509_cert_load_file(botan_x509_cert_t* cert_obj, const char* filename)
 
-   Load a certificate from a file.
+   Load a certificate from a file holding either DER or PEM, guessing which it holds.
+
+   .. deprecated:: 3.15.0
+
+      Read the file and use :cpp:func:`botan_x509_cert_load_der` or
+      :cpp:func:`botan_x509_cert_load_pem`.
 
 .. cpp:function:: int botan_x509_cert_dup(botan_x509_cert_t* cert_obj, botan_x509_cert_t cert)
 
@@ -2400,14 +2430,40 @@ X.509 Certificate Revocation Lists
 
    An opaque data type for an X.509 CRL entry.
 
+.. cpp:function:: int botan_x509_crl_load_der(botan_x509_crl_t* crl_obj, \
+                                           const uint8_t der[], size_t der_len)
+
+   .. versionadded:: 3.15.0
+
+   Load a DER encoded CRL. The input must be exactly one CRL, with no trailing data.
+
+.. cpp:function:: int botan_x509_crl_load_pem(botan_x509_crl_t* crl_obj, \
+                                           const char* pem, size_t pem_len)
+
+   .. versionadded:: 3.15.0
+
+   Load a PEM encoded CRL. The input need not be NUL terminated. It must
+   contain exactly one object with the label ``X509 CRL``, or the legacy label
+   ``CRL``. Text around it and other kinds of PEM object are ignored.
+
 .. cpp:function:: int botan_x509_crl_load(botan_x509_crl_t* crl_obj, \
                                         const uint8_t crl[], size_t crl_len)
 
-   Load a CRL from the DER or PEM representation.
+   Load a CRL from the DER or PEM representation, guessing which it was given.
+
+   .. deprecated:: 3.15.0
+
+      Use :cpp:func:`botan_x509_crl_load_der` or
+      :cpp:func:`botan_x509_crl_load_pem`.
 
 .. cpp:function:: int botan_x509_crl_load_file(botan_x509_crl_t* crl_obj, const char* filename)
 
-   Load a CRL from a file.
+   Load a CRL from a file holding either DER or PEM, guessing which it holds.
+
+   .. deprecated:: 3.15.0
+
+      Read the file and use :cpp:func:`botan_x509_crl_load_der` or
+      :cpp:func:`botan_x509_crl_load_pem`.
 
 .. cpp:function:: int botan_x509_crl_create(botan_x509_crl_t* crl_obj, \
                   botan_rng_t rng, \

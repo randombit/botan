@@ -3826,21 +3826,50 @@ typedef enum /* NOLINT(*-enum-size,*-use-enum-class) */ {
 } botan_x509_value_type;
 
 /**
-* Load a certificate from a DER or PEM encoding
+* Load a certificate from a DER or PEM encoding, guessing which it was given
 * @param cert_obj the new object will be placed here
 * @param cert the encoding to load
 * @param cert_len length of cert in bytes
 * @return 0 on success, a negative value on failure
 */
+BOTAN_FFI_DEPRECATED("Use botan_x509_cert_load_der or botan_x509_cert_load_pem")
 BOTAN_FFI_EXPORT(2, 0) int botan_x509_cert_load(botan_x509_cert_t* cert_obj, const uint8_t cert[], size_t cert_len);
 
 /**
-* Load a certificate from a file containing a DER or PEM encoding
+* Load a certificate from a file containing a DER or PEM encoding, guessing
+* which it was given
 * @param cert_obj the new object will be placed here
 * @param filename path of the file to read
 * @return 0 on success, a negative value on failure
 */
+BOTAN_FFI_DEPRECATED("Read the file and use botan_x509_cert_load_der or botan_x509_cert_load_pem")
 BOTAN_FFI_EXPORT(2, 0) int botan_x509_cert_load_file(botan_x509_cert_t* cert_obj, const char* filename);
+
+/**
+* Load a DER encoded certificate
+*
+* The input must be exactly one certificate, with no trailing data.
+*
+* @param cert_obj the new object will be placed here
+* @param der the DER encoding to load
+* @param der_len length of der in bytes
+* @return 0 on success, a negative value on failure
+*/
+BOTAN_FFI_EXPORT(3, 15) int botan_x509_cert_load_der(botan_x509_cert_t* cert_obj, const uint8_t der[], size_t der_len);
+
+/**
+* Load a PEM encoded certificate
+*
+* The input must contain exactly one PEM object with the label CERTIFICATE or
+* X509 CERTIFICATE. Text around it and other kinds of PEM object are ignored.
+* An input with several certificates, such as a certificate chain, is rejected.
+*
+* @param cert_obj the new object will be placed here
+* @param pem the PEM text to load, which need not be NUL terminated
+* @param pem_len length of pem in bytes
+* @return 0 on success, a negative value on failure
+*/
+BOTAN_FFI_EXPORT(3, 15) int botan_x509_cert_load_pem(botan_x509_cert_t* cert_obj, const char* pem, size_t pem_len);
 
 /**
 * Frees all resources of the certificate object
@@ -4401,22 +4430,50 @@ typedef struct botan_x509_crl_struct* botan_x509_crl_t;
 typedef struct botan_x509_crl_entry_struct* botan_x509_crl_entry_t;
 
 /**
-* Load a CRL from a file containing a DER or PEM encoding
+* Load a CRL from a file containing a DER or PEM encoding, guessing which it
+* was given
 * @param crl_obj the new object will be placed here
 * @param crl_path path of the file to read
 * @return 0 on success, a negative value on failure
 */
+BOTAN_FFI_DEPRECATED("Read the file and use botan_x509_crl_load_der or botan_x509_crl_load_pem")
 BOTAN_FFI_EXPORT(2, 13) int botan_x509_crl_load_file(botan_x509_crl_t* crl_obj, const char* crl_path);
 
 /**
-* Load a CRL from a DER or PEM encoding
+* Load a CRL from a DER or PEM encoding, guessing which it was given
 * @param crl_obj the new object will be placed here
 * @param crl_bits the encoding to load
 * @param crl_bits_len length of crl_bits in bytes
 * @return 0 on success, a negative value on failure
 */
+BOTAN_FFI_DEPRECATED("Use botan_x509_crl_load_der or botan_x509_crl_load_pem")
 BOTAN_FFI_EXPORT(2, 13)
 int botan_x509_crl_load(botan_x509_crl_t* crl_obj, const uint8_t crl_bits[], size_t crl_bits_len);
+
+/**
+* Load a DER encoded CRL
+*
+* The input must be exactly one CRL, with no trailing data.
+*
+* @param crl_obj the new object will be placed here
+* @param der the DER encoding to load
+* @param der_len length of der in bytes
+* @return 0 on success, a negative value on failure
+*/
+BOTAN_FFI_EXPORT(3, 15) int botan_x509_crl_load_der(botan_x509_crl_t* crl_obj, const uint8_t der[], size_t der_len);
+
+/**
+* Load a PEM encoded CRL
+*
+* The input must contain exactly one PEM object with the label X509 CRL or
+* CRL. Text around it and other kinds of PEM object are ignored.
+*
+* @param crl_obj the new object will be placed here
+* @param pem the PEM text to load, which need not be NUL terminated
+* @param pem_len length of pem in bytes
+* @return 0 on success, a negative value on failure
+*/
+BOTAN_FFI_EXPORT(3, 15) int botan_x509_crl_load_pem(botan_x509_crl_t* crl_obj, const char* pem, size_t pem_len);
 
 /**
 * Get the thisUpdate field of the CRL as seconds since the Unix epoch

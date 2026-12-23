@@ -1164,6 +1164,45 @@ ofvkP1EDmpx50fHLawIDAQAB
             with self.assertRaises(botan.BotanException):
                 fn(val)
 
+    def test_x509_load_der_pem(self):
+        def read(name):
+            with open(test_data("src/tests/data/x509/" + name), 'rb') as f:
+                return f.read()
+
+        der = read("misc/parse_file/cert.der")
+        pem = read("misc/parse_file/cert.pem").decode('ascii')
+        chain_pem = read("misc/parse_file/chain.pem").decode('ascii')
+        pub_pem = read("misc/parse_file/pub.pem").decode('ascii')
+
+        def der_of(obj):
+            return obj.binary_values(botan.X509ValueType.DER_ENCODING)[0]
+
+        self.assertEqual(der_of(botan.X509Cert.load_der(der)), der)
+        self.assertEqual(der_of(botan.X509Cert.load_pem(pem)), der)
+        self.assertEqual(der_of(botan.X509Cert.load_pem(pem.encode('utf-8'))), der)
+        self.assertEqual(der_of(botan.X509Cert.load_pem(pub_pem + "Some text\n" + pem)), der)
+
+        for fn, val in [(botan.X509Cert.load_pem, chain_pem),
+                        (botan.X509Cert.load_pem, pub_pem),
+                        (botan.X509Cert.load_pem, der),
+                        (botan.X509Cert.load_der, pem.encode('utf-8')),
+                        (botan.X509Cert.load_der, der + b'\x00')]:
+            with self.assertRaises(botan.BotanException):
+                fn(val)
+
+        crl_der = read("nist/test02/int.crl")
+        crl = botan.X509CRL.load_der(crl_der)
+        self.assertEqual(der_of(crl), crl_der)
+        crl_pem = crl.string_values(botan.X509ValueType.PEM_ENCODING)[0]
+        self.assertEqual(der_of(botan.X509CRL.load_pem(pub_pem + crl_pem)), crl_der)
+
+        for fn, val in [(botan.X509CRL.load_pem, crl_pem + crl_pem),
+                        (botan.X509CRL.load_pem, pem),
+                        (botan.X509CRL.load_der, der),
+                        (botan.X509CRL.load_der, crl_der + b'\x00')]:
+            with self.assertRaises(botan.BotanException):
+                fn(val)
+
     def test_certs(self):
         cert = botan.X509Cert(filename=test_data("src/tests/data/x509/ecc/isrg-root-x2.pem"))
         pubkey = cert.subject_public_key()

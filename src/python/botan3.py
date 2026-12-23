@@ -646,6 +646,8 @@ def _set_prototypes(dll):
     #  X509
     ffi_api(dll.botan_x509_cert_load, [c_void_p, c_char_p, c_size_t])
     ffi_api(dll.botan_x509_cert_load_file, [c_void_p, c_char_p])
+    ffi_api(dll.botan_x509_cert_load_der, [c_void_p, c_char_p, c_size_t])
+    ffi_api(dll.botan_x509_cert_load_pem, [c_void_p, c_char_p, c_size_t])
     ffi_api(dll.botan_x509_cert_destroy, [c_void_p])
     ffi_api(dll.botan_x509_cert_dup, [c_void_p, c_void_p])
     ffi_api(dll.botan_x509_cert_get_time_starts, [c_void_p, c_char_p, POINTER(c_size_t)])
@@ -691,6 +693,8 @@ def _set_prototypes(dll):
     # X509 CRL
     ffi_api(dll.botan_x509_crl_load, [c_void_p, c_char_p, c_size_t])
     ffi_api(dll.botan_x509_crl_load_file, [c_void_p, c_char_p])
+    ffi_api(dll.botan_x509_crl_load_der, [c_void_p, c_char_p, c_size_t])
+    ffi_api(dll.botan_x509_crl_load_pem, [c_void_p, c_char_p, c_size_t])
     ffi_api(dll.botan_x509_crl_this_update, [c_void_p, POINTER(c_uint64)])
     ffi_api(dll.botan_x509_crl_next_update, [c_void_p, POINTER(c_uint64)])
     ffi_api(dll.botan_x509_crl_create,
@@ -2845,7 +2849,8 @@ class X509Cert(_NonCopyable): # pylint: disable=invalid-name
     """Class representing an X.509 certificate.
 
     A certificate in PEM or DER format can be loaded from a file, with the ``filename``
-    argument, or from a bytestring, with the ``buf`` argument."""
+    argument, or from a bytestring, with the ``buf`` argument; either way the format
+    is guessed. ``load_der`` and ``load_pem`` do not guess."""
 
     def __init__(self, filename: str | None = None, buf: bytes | None = None):
         """Load a certificate from either a file or a bytestring, but not both"""
@@ -2854,6 +2859,32 @@ class X509Cert(_NonCopyable): # pylint: disable=invalid-name
 
     def __del__(self):
         _DLL.botan_x509_cert_destroy(self.__obj)
+
+    @classmethod
+    def load_der(cls, der: bytes) -> X509Cert:
+        """Load a DER encoded certificate, which must be exactly one certificate
+        with no trailing data."""
+        obj = c_void_p(0)
+        _DLL.botan_x509_cert_load_der(byref(obj), der, len(der))
+        return cls._from_handle(obj)
+
+    @classmethod
+    def load_pem(cls, pem: str | bytes) -> X509Cert:
+        """Load a PEM encoded certificate. The input must contain exactly one
+        certificate; text and other kinds of PEM object are ignored."""
+        obj = c_void_p(0)
+        bits = _ctype_bits(pem)
+        _DLL.botan_x509_cert_load_pem(byref(obj), bits, len(bits))
+        return cls._from_handle(obj)
+
+    @classmethod
+    def _from_handle(cls, obj: c_void_p) -> X509Cert:
+        cert = cls.__new__(cls)
+        cert._set_handle(obj)
+        return cert
+
+    def _set_handle(self, obj: c_void_p):
+        self.__obj = obj
 
     def time_starts(self) -> datetime:
         """Return the time the certificate becomes valid, as a string in form
@@ -3248,7 +3279,8 @@ class X509CRL(_NonCopyable):
     """Class representing an X.509 Certificate Revocation List.
 
     A CRL in PEM or DER format can be loaded from a file, with the ``filename`` argument,
-    or from a bytestring, with the ``buf`` argument.
+    or from a bytestring, with the ``buf`` argument; either way the format is guessed.
+    ``load_der`` and ``load_pem`` do not guess.
     """
 
     def __init__(self, filename: str | None = None, buf: bytes | None = None):
@@ -3263,6 +3295,23 @@ class X509CRL(_NonCopyable):
 
     def _handle(self):
         return self.__obj
+
+    @classmethod
+    def load_der(cls, der: bytes) -> X509CRL:
+        """Load a DER encoded CRL, which must be exactly one CRL with no
+        trailing data."""
+        crl = X509CRL()
+        _DLL.botan_x509_crl_load_der(byref(crl._handle()), der, len(der))
+        return crl
+
+    @classmethod
+    def load_pem(cls, pem: str | bytes) -> X509CRL:
+        """Load a PEM encoded CRL. The input must contain exactly one CRL; text
+        and other kinds of PEM object are ignored."""
+        crl = X509CRL()
+        bits = _ctype_bits(pem)
+        _DLL.botan_x509_crl_load_pem(byref(crl._handle()), bits, len(bits))
+        return crl
 
     @classmethod
     def create(
