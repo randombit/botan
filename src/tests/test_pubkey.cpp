@@ -504,6 +504,10 @@ Test::Result PK_Decryption_Test::run_one_test(const std::string& pad_hdr, const 
    return result;
 }
 
+std::unique_ptr<Botan::RandomNumberGenerator> PK_KEM_Test::test_rng(const std::vector<uint8_t>& r) const {
+   return std::make_unique<Fixed_Output_RNG>(r);
+}
+
 Test::Result PK_KEM_Test::run_one_test(const std::string& /*header*/, const VarMap& vars) {
    const std::vector<uint8_t> K = vars.get_req_bin("K");
    const std::vector<uint8_t> C0 = vars.get_req_bin("C0");
@@ -529,9 +533,9 @@ Test::Result PK_KEM_Test::run_one_test(const std::string& /*header*/, const VarM
       return result;
    }
 
-   Fixed_Output_RNG fixed_output_rng(vars.get_req_bin("R"));
+   auto kem_rng = test_rng(vars.get_req_bin("R"));
 
-   const auto kem_result = enc->encrypt(fixed_output_rng, desired_key_len, salt);
+   const auto kem_result = enc->encrypt(*kem_rng, desired_key_len, salt);
 
    result.test_sz_eq("encapsulated key length matches expected",
                      kem_result.encapsulated_shared_key().size(),
@@ -873,6 +877,7 @@ Test::Result PK_Key_Generation_Stability_Test::run_one_test(const std::string& /
    #if defined(BOTAN_HAS_HMAC_DRBG)
    if(rng_algo == "HMAC_DRBG") {
       rng = std::make_unique<Botan::HMAC_DRBG>(rng_params);
+      rng->add_entropy(rng_seed.data(), rng_seed.size());
    }
    #endif
 
@@ -880,12 +885,10 @@ Test::Result PK_Key_Generation_Stability_Test::run_one_test(const std::string& /
       if(!rng_params.empty()) {
          throw Test_Error("Expected empty RngParams for Fixed RNG");
       }
-      rng = std::make_unique<Fixed_Output_RNG>();
+      rng = std::make_unique<Fixed_Output_RNG>(fixed_rng_output(rng_seed));
    }
 
    if(rng) {
-      rng->add_entropy(rng_seed.data(), rng_seed.size());
-
       try {
          auto key = Botan::create_private_key(algo_name(), *rng, key_param);
          if(key) {

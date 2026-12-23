@@ -11,6 +11,7 @@
    #include <botan/numthry.h>
    #include <botan/rng.h>
    #include <botan/internal/barrett.h>
+   #include <botan/internal/big_rand.h>
    #include <botan/internal/monty.h>
    #include <botan/internal/monty_exp.h>
 #endif
@@ -161,7 +162,7 @@ class Montgomery_Params_Tests : public Test {
 
          // Includes moduli which fill their top word and ones which do not
          for(const size_t p_bits : {2, 63, 64, 65, 127, 128, 129, 521, 1023, 1024, 2047, 2048, 4095, 4096}) {
-            Botan::BigInt random_p(*rng, p_bits);
+            Botan::BigInt random_p = Botan::random_bigint_of_exact_length(*rng, p_bits);
             random_p.set_bit(0);
 
             const std::vector<Botan::BigInt> moduli = {
@@ -223,8 +224,7 @@ class Montgomery_Exponentiation_Tests : public Test {
                moduli.push_back(Botan::BigInt::power_of_2(p_bits - 1) + 1);
             }
 
-            Botan::BigInt random_p(*rng, p_bits);
-            random_p.set_bit(p_bits - 1);
+            Botan::BigInt random_p = Botan::random_bigint_of_exact_length(*rng, p_bits);
             random_p.set_bit(0);
             moduli.push_back(random_p);
 
@@ -237,8 +237,8 @@ class Montgomery_Exponentiation_Tests : public Test {
          const auto p = Botan::random_prime(*rng, 1024);
          const Botan::Montgomery_Params params(p);
          const auto mod_p = Botan::Barrett_Reduction::for_public_modulus(p);
-         const Botan::BigInt g(*rng, 1023);
-         const Botan::BigInt k(*rng, 1000);
+         const Botan::BigInt g = Botan::random_bigint_of_length(*rng, 1023);
+         const Botan::BigInt k = Botan::random_bigint_of_length(*rng, 1000);
          const auto expected = ref_powmod(g, k, mod_p);
 
          for(const size_t window : {1, 2, 3, 5, 6, 7}) {
@@ -273,13 +273,13 @@ class Montgomery_Exponentiation_Tests : public Test {
          const Botan::Montgomery_Params params(p);
          const auto mod_p = Botan::Barrett_Reduction::for_public_modulus(p);
 
-         const Botan::BigInt x(rng, p_bits - 1);
+         const Botan::BigInt x = Botan::random_bigint_of_length(rng, p_bits - 1);
 
          std::vector<std::pair<Botan::BigInt, Botan::BigInt>> cases;
 
          if(p_bits <= 2048) {
-            const Botan::BigInt k_full(rng, p_bits);
-            const Botan::BigInt k_short(rng, p_bits / 2);
+            const Botan::BigInt k_full = Botan::random_bigint_of_length(rng, p_bits);
+            const Botan::BigInt k_short = Botan::random_bigint_of_length(rng, p_bits / 2);
 
             cases = {
                {Botan::BigInt::zero(), k_full},
@@ -294,7 +294,7 @@ class Montgomery_Exponentiation_Tests : public Test {
             };
          } else {
             // Larger sizes are expensive, especially without IFMA, so use short exponents
-            const Botan::BigInt k(rng, p_bits / 4);
+            const Botan::BigInt k = Botan::random_bigint_of_length(rng, p_bits / 4);
 
             cases = {
                {x, k},

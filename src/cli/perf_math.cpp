@@ -11,6 +11,7 @@
 #if defined(BOTAN_HAS_BIGINT)
    #include <botan/assert.h>
    #include <botan/bigint.h>
+   #include <botan/internal/big_rand.h>
    #include <botan/internal/divide.h>
 #endif
 
@@ -40,11 +41,11 @@ class PerfTest_MpMul final : public PerfTest {
             auto mul_timer = config.make_timer("BigInt mul " + std::to_string(bits));
             auto sqr_timer = config.make_timer("BigInt sqr " + std::to_string(bits));
 
-            const Botan::BigInt y(config.rng(), bits);
+            const Botan::BigInt y = Botan::random_bigint_of_length(config.rng(), bits);
             Botan::secure_vector<Botan::word> ws;
 
             while(mul_timer->under(runtime_per_size)) {
-               Botan::BigInt x(config.rng(), bits);
+               Botan::BigInt x = Botan::random_bigint_of_length(config.rng(), bits);
 
                sqr_timer->start();
                x.square(ws);
@@ -83,8 +84,8 @@ class PerfTest_MpDiv final : public PerfTest {
             Botan::BigInt r;
 
             while(div_timer->under(runtime_per_size)) {
-               x.randomize(config.rng(), n_bits);
-               y.randomize(config.rng(), q_bits);
+               x = Botan::random_bigint_of_length(config.rng(), n_bits);
+               y = Botan::random_bigint_of_length(config.rng(), q_bits);
 
                div_timer->start();
                Botan::ct_divide(x, y, q, r);
@@ -121,7 +122,7 @@ class PerfTest_MpDiv10 final : public PerfTest {
             Botan::word r2 = 0;
 
             while(div_timer->under(runtime_per_size)) {
-               x.randomize(config.rng(), n_bits);
+               x = Botan::random_bigint_of_length(config.rng(), n_bits);
 
                div_timer->start();
                Botan::ct_divide(x, ten, q1, r1);
@@ -153,7 +154,7 @@ class PerfTest_BnRedc final : public PerfTest {
          const auto runtime = config.runtime();
 
          for(const size_t bitsize : {256, 512, 1024, 2048, 4096}) {
-            Botan::BigInt p(config.rng(), bitsize);
+            const Botan::BigInt p = Botan::random_bigint_of_length(config.rng(), bitsize);
 
             const std::string bit_str = std::to_string(bitsize) + " bit ";
             auto barrett_setup_pub_timer = config.make_timer(bit_str + "Barrett setup public");
@@ -174,7 +175,7 @@ class PerfTest_BnRedc final : public PerfTest {
             auto ct_modulo_timer = config.make_timer(bit_str + "ct_modulo");
 
             while(ct_modulo_timer->under(runtime)) {
-               const Botan::BigInt x(config.rng(), p.bits() * 2 - 1);
+               const Botan::BigInt x = Botan::random_bigint_of_length(config.rng(), p.bits() * 2 - 1);
 
                const Botan::BigInt r1 = barrett_timer->run([&] { return mod_p.reduce(x); });
                const Botan::BigInt r2 = mod_op_timer->run([&] { return x % p; });
@@ -205,8 +206,8 @@ class PerfTest_InvMod final : public PerfTest {
             auto gcd_timer = config.make_timer("gcd-" + bit_str);
 
             while(timer->under(runtime) && gcd_timer->under(runtime)) {
-               const Botan::BigInt x(config.rng(), bits - 1);
-               Botan::BigInt mod(config.rng(), bits);
+               const Botan::BigInt x = Botan::random_bigint_of_length(config.rng(), bits - 1);
+               Botan::BigInt mod = Botan::random_bigint_of_length(config.rng(), bits);
 
                const Botan::BigInt x_inv = timer->run([&] { return Botan::inverse_mod(x, mod); });
 
@@ -329,8 +330,8 @@ class PerfTest_ModExp final : public PerfTest {
             const size_t e_bits = group.exponent_bits();
             const size_t f_bits = group_bits - 1;
 
-            const Botan::BigInt random_e(config.rng(), e_bits);
-            const Botan::BigInt random_f(config.rng(), f_bits);
+            const Botan::BigInt random_e = Botan::random_bigint_of_length(config.rng(), e_bits);
+            const Botan::BigInt random_f = Botan::random_bigint_of_length(config.rng(), f_bits);
 
             auto e_timer = config.make_timer(group_name + " short exp");
             auto f_timer = config.make_timer(group_name + "  full exp");

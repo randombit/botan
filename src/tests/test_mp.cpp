@@ -14,6 +14,7 @@
 
 #if defined(BOTAN_HAS_BIGINT)
    #include <botan/bigint.h>
+   #include <botan/internal/big_rand.h>
 #endif
 
 #if defined(BOTAN_HAS_NUMBERTHEORY)
@@ -116,7 +117,7 @@ class MP_Unit_Tests final : public Test {
          }
 
          for(const size_t n : sizes) {
-            Botan::BigInt p(rng, word_bits * n, true);
+            Botan::BigInt p = Botan::random_bigint_of_exact_length(rng, word_bits * n);
             p.set_bit(0);
 
             const Botan::BigInt x = Botan::BigInt::random_integer(rng, Botan::BigInt::zero(), p);
@@ -171,7 +172,7 @@ class MP_Unit_Tests final : public Test {
          constexpr size_t word_bits = Botan::WordInfo<Botan::word>::bits;
 
          for(size_t n = 2; n <= 200; ++n) {
-            Botan::BigInt p(rng, word_bits * n, true);
+            Botan::BigInt p = Botan::random_bigint_of_exact_length(rng, word_bits * n);
             p.set_bit(0);
             const Botan::Montgomery_Params params(p);
 

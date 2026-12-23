@@ -371,6 +371,11 @@ release, or where a backwards incompatible change is expected.
   "PSSR", "EMSA-PSS", "PSS-MGF1", "EMSA4": Use "PSS"
   "EMSA_X931", "EMSA2": Use "X9.31"
 
+- The ``BigInt`` constructor taking a ``RandomNumberGenerator`` and a bit
+  length, and ``BigInt::randomize``. Use ``BigInt::random_integer``. If you are
+  generating random ``BigInt`` for any kind of non-toy reason there likely is
+  a significant gap in the library; please open an issue regarding your use case.
+
 Deprecated Headers
 ^^^^^^^^^^^^^^^^^^^^^^
 

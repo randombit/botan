@@ -11,7 +11,9 @@
 #include "tests.h"
 #include <botan/rng.h>
 #include <optional>
+#include <span>
 #include <string>
+#include <vector>
 
 namespace Botan {
 
@@ -20,6 +22,18 @@ class BlockCipher;
 }
 
 namespace Botan_Tests {
+
+/**
+* Return the RNG output which causes a random integer drawn modulo some n to be k
+*
+* Such draws reduce a value 16 bytes longer than n with the extra bytes in
+* front, so k (which must be less than n) preceded by zero bytes yields k.
+*/
+inline std::vector<uint8_t> rng_output_for_mod_n(std::span<const uint8_t> k) {
+   std::vector<uint8_t> out(16);
+   out.insert(out.end(), k.begin(), k.end());
+   return out;
+}
 
 /**
  * RNG that outputs only a given set of fixed bytes, throws otherwise.

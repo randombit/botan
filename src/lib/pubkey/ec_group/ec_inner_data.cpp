@@ -7,6 +7,7 @@
 #include <botan/internal/ec_inner_data.h>
 
 #include <botan/der_enc.h>
+#include <botan/internal/big_rand.h>
 #include <botan/internal/ec_inner_pc.h>
 #include <botan/internal/fmt.h>
 #include <botan/internal/pcurves.h>
@@ -303,8 +304,13 @@ std::unique_ptr<EC_Scalar_Data> EC_Group_Data::scalar_random(RandomNumberGenerat
       return std::make_unique<EC_Scalar_Data_PC>(shared_from_this(), m_pcurve->random_scalar(rng));
    } else {
 #if defined(BOTAN_HAS_LEGACY_EC_POINT)
-      return std::make_unique<EC_Scalar_Data_BN>(shared_from_this(),
-                                                 BigInt::random_integer(rng, BigInt::one(), m_order));
+      for(;;) {
+         auto k = random_bigint_mod_n(rng, m_order);
+         // Conditional ok: this reveals only that a value we did not use was zero
+         if(!k.is_zero()) {
+            return std::make_unique<EC_Scalar_Data_BN>(shared_from_this(), std::move(k));
+         }
+      }
 #else
       throw Not_Implemented("Legacy EC interfaces disabled in this build configuration");
 #endif

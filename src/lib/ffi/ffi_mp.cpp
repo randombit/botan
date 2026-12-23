@@ -9,6 +9,7 @@
 
 #include <botan/assert.h>
 #include <botan/numthry.h>
+#include <botan/internal/big_rand.h>
 #include <botan/internal/divide.h>
 #include <botan/internal/ffi_mp.h>
 #include <botan/internal/ffi_rng.h>
@@ -273,7 +274,7 @@ int botan_mp_mod_mul(botan_mp_t out, const botan_mp_t x, const botan_mp_t y, con
 }
 
 int botan_mp_rand_bits(botan_mp_t rand_out, botan_rng_t rng, size_t bits) {
-   return BOTAN_FFI_VISIT(rng, [=](auto& r) { safe_get(rand_out).randomize(r, bits); });
+   return BOTAN_FFI_VISIT(rng, [=](auto& r) { safe_get(rand_out) = Botan::random_bigint_of_exact_length(r, bits); });
 }
 
 int botan_mp_rand_range(botan_mp_t rand_out, botan_rng_t rng, const botan_mp_t lower, const botan_mp_t upper) {

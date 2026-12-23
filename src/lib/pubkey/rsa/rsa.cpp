@@ -13,6 +13,7 @@
 #include <botan/numthry.h>
 #include <botan/pss_params.h>
 #include <botan/internal/algorithm_spec.h>
+#include <botan/internal/big_rand.h>
 #include <botan/internal/ct_utils.h>
 #include <botan/internal/divide.h>
 #include <botan/internal/fmt.h>
@@ -251,7 +252,8 @@ class RSA_Private_Data final {
          if(m_blinding_uses == 0 || m_blinding_uses >= BlindingReinitInterval) {
             // TODO the fresh pair could be computed ahead of time (eg in the thread
             // pool) so that no operation has to wait for it
-            const BigInt k(rng, m_public->public_modulus_bits() - 1);
+            // Exactly one bit shorter than n, so k is nonzero and less than n
+            const BigInt k = random_bigint_of_exact_length(rng, m_public->public_modulus_bits() - 1);
             CT::poison(k);
             const auto [fwd, inv] = fresh_blinding_pair(k);
             m_blinding_fwd = Montgomery_Int(m_public->monty_n(), fwd);
@@ -845,7 +847,7 @@ class RSA_Private_Operation {
          static constexpr size_t powm_window = 4;
 
          // Compute this in main thread to avoid racing on the rng
-         const BigInt d1_mask(m_rng, m_blinding_bits);
+         const BigInt d1_mask = random_bigint_of_length(m_rng, m_blinding_bits);
          CT::poison(d1_mask);
 
 #if defined(BOTAN_RSA_USE_ASYNC)
@@ -861,7 +863,7 @@ class RSA_Private_Operation {
          });
 #endif
 
-         const BigInt d2_mask(m_rng, m_blinding_bits);
+         const BigInt d2_mask = random_bigint_of_length(m_rng, m_blinding_bits);
          CT::poison(d2_mask);
          const auto masked_d2 = m_private->blinded_d2(d2_mask);
          const auto powm_d2_q = monty_precompute(Montgomery_Int::from_wide_int(m_private->monty_q(), m), powm_window);
@@ -1017,6 +1019,8 @@ class RSA_Public_Operation {
 
       const BigInt& get_n() const { return m_public->get_n(); }
 
+      const Montgomery_Params& monty_n() const { return m_public->monty_n(); }
+
    private:
       std::shared_ptr<const RSA_Public_Data> m_public;
 };
@@ -1087,7 +1091,7 @@ class RSA_KEM_Encryption_Operation final : public PK_Ops::KEM_Encryption_with_KD
       void raw_kem_encrypt(std::span<uint8_t> out_encapsulated_key,
                            std::span<uint8_t> raw_shared_key,
                            RandomNumberGenerator& rng) override {
-         const BigInt r = BigInt::random_integer(rng, BigInt::one(), get_n());
+         const BigInt r = Montgomery_Int::random(monty_n(), rng).value();
          CT::poison(r);
          const BigInt c = public_op(r);
          CT::unpoison(c);

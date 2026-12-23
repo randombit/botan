@@ -1,42 +1,55 @@
 /*
 * BigInt Random Generation
-* (C) 1999-2007 Jack Lloyd
+* (C) 1999-2007,2026 Jack Lloyd
 *
 * Botan is released under the Simplified BSD License (see license.txt)
 */
 
-#include <botan/bigint.h>
+#include <botan/internal/big_rand.h>
 
 #include <botan/assert.h>
 #include <botan/exceptn.h>
 #include <botan/rng.h>
 #include <botan/internal/bit_ops.h>
+#include <botan/internal/divide.h>
 
 namespace Botan {
 
-/*
-* Randomize this number
-*/
-void BigInt::randomize(RandomNumberGenerator& rng, size_t bitsize, bool set_high_bit) {
-   set_sign(Positive);
-
-   if(bitsize == 0) {
-      clear();
-   } else {
-      secure_vector<uint8_t> array = rng.random_vec(ceil_tobytes(bitsize));
-
-      // Always cut unwanted bits
-      if(bitsize % 8 > 0) {
-         array[0] &= 0xFF >> (8 - (bitsize % 8));
-      }
-
-      // Set the highest bit if wanted
-      if(set_high_bit) {
-         array[0] |= 0x80 >> ((bitsize % 8) > 0 ? (8 - bitsize % 8) : 0);
-      }
-
-      assign_from_bytes(array);
+BigInt random_bigint_of_length(RandomNumberGenerator& rng, size_t bits) {
+   if(bits == 0) {
+      return BigInt::zero();
    }
+
+   secure_vector<uint8_t> bytes = rng.random_vec(ceil_tobytes(bits));
+
+   if(bits % 8 != 0) {
+      bytes[0] &= 0xFF >> (8 - (bits % 8));
+   }
+
+   return BigInt::from_bytes(bytes);
+}
+
+BigInt random_bigint_of_exact_length(RandomNumberGenerator& rng, size_t bits) {
+   BigInt r = random_bigint_of_length(rng, bits);
+   if(bits > 0) {
+      r.set_bit(bits - 1);
+   }
+   return r;
+}
+
+BigInt random_bigint_mod_n(RandomNumberGenerator& rng, const BigInt& n) {
+   BOTAN_ARG_CHECK(n.signum() > 0, "random_bigint_mod_n requires a positive modulus");
+
+   const auto wide = rng.random_vec(n.bytes() + 16);
+   return ct_modulo(BigInt::from_bytes(wide), n);
+}
+
+BigInt::BigInt(RandomNumberGenerator& rng, size_t bits, bool set_high_bit) {
+   randomize(rng, bits, set_high_bit);
+}
+
+void BigInt::randomize(RandomNumberGenerator& rng, size_t bitsize, bool set_high_bit) {
+   *this = set_high_bit ? random_bigint_of_exact_length(rng, bitsize) : random_bigint_of_length(rng, bitsize);
 }
 
 /*
@@ -66,8 +79,7 @@ BigInt BigInt::random_integer(RandomNumberGenerator& rng, const BigInt& min, con
    const size_t bits = max.bits();
 
    for(;;) {
-      BigInt r;
-      r.randomize(rng, bits, false);
+      BigInt r = random_bigint_of_length(rng, bits);
       if(r >= min && r < max) {
          return r;
       }
