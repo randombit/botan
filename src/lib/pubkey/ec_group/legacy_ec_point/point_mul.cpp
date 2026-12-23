@@ -22,7 +22,7 @@ size_t blinding_size(size_t order_bits) {
 
 BigInt blinding_mask(const BigInt& group_order, RandomNumberGenerator& rng) {
    if(rng.is_seeded()) {
-      BigInt mask(rng, blinding_size(group_order.bits()));
+      BigInt mask = BigInt::random_of_exact_length(rng, blinding_size(group_order.bits()));
       mask.set_bit(0);
       return mask;
    } else {

@@ -8,6 +8,7 @@
 
 #include <botan/exceptn.h>
 #include <botan/mem_ops.h>
+#include <botan/rng.h>
 #include <botan/internal/barrett.h>
 #include <botan/internal/bit_ops.h>
 #include <botan/internal/ct_utils.h>
@@ -40,6 +41,7 @@ bool ranges_overlap(const word* a, size_t na, const word* b, size_t nb) {
 }  // namespace
 
 Montgomery_Params::Data::Data(const BigInt& p, const BigInt& mu) {
+   // TODO(Botan4) require p >= 128 bits
    if(CT::driveby_unpoison(p.is_even()) || p < 3) {
       throw Invalid_Argument("Montgomery_Params invalid modulus");
    }
@@ -261,6 +263,24 @@ Montgomery_Int Montgomery_Int::from_wide_int(const Montgomery_Params& params, co
    secure_vector<word> ws;
    const auto redc_x = params.mul(params.redc(x, ws), params.R3(), ws);
    return Montgomery_Int(params, redc_x, false);
+}
+
+//static
+Montgomery_Int Montgomery_Int::random(const Montgomery_Params& params, RandomNumberGenerator& rng) {
+   const size_t p_bits = params.p_bits();
+
+   for(;;) {
+      const auto x = BigInt::from_bytes(rng.random_vec(ceil_tobytes(p_bits) + 16));
+
+      // Montgomery reduction requires x < p*R, which this length only ensures if p is over 128 bits
+      // TODO(Botan4) cleanup when p_bits is required to be >= 128
+      auto r = (p_bits > 128) ? from_wide_int(params, x) : Montgomery_Int(params, ct_modulo(x, params.p()));
+
+      // Conditional ok: this reveals only that a value we did not use was zero
+      if(!CT::driveby_unpoison(r.is_zero())) {
+         return r;
+      }
+   }
 }
 
 Montgomery_Int::Montgomery_Int(const Montgomery_Params& params, const BigInt& v, bool redc_needed) :

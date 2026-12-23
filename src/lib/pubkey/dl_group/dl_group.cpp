@@ -393,7 +393,7 @@ DL_Group::DL_Group(RandomNumberGenerator& rng, PrimeType type, size_t pbits, siz
       BigInt X;
       BigInt p;
       while(p.bits() != pbits || !is_prime_vartime(p, rng, 128, true)) {
-         X.randomize(rng, pbits);
+         X = BigInt::random_of_exact_length(rng, pbits);
          // Variable time division is OK here since DH groups are public anyway
          p = X - (X % q2) + 1;
       }

@@ -8,6 +8,7 @@
 
 #if defined(BOTAN_HAS_ELGAMAL)
    #include "test_pubkey.h"
+   #include "test_rng.h"
    #include <botan/dl_group.h>
    #include <botan/elgamal.h>
    #include <botan/pubkey.h>
@@ -31,6 +32,10 @@ class ElGamal_Encrypt_Tests final : public PK_Encryption_Decryption_Test {
          const auto group = Botan::DL_Group::from_name(vars.get_req_str("Group"));
 
          return std::make_unique<Botan::ElGamal_PrivateKey>(group, x);
+      }
+
+      std::unique_ptr<Botan::RandomNumberGenerator> test_rng(const std::vector<uint8_t>& nonce) const override {
+         return std::make_unique<Fixed_Output_RNG>(rng_output_for_mod_n(nonce));
       }
 };
 

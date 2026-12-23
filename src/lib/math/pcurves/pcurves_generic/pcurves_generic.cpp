@@ -350,24 +350,26 @@ class GenericScalar final {
          return GenericScalar(curve, curve->_params().order_monty_r1());
       }
 
+      /**
+      * Return a random integer value in [1,n)
+      *
+      * This reduces a random value 128 bits longer than n (or for a 128 bit
+      * order, 120 bits longer) with the extra bytes being the high order ones.
+      */
       static GenericScalar random(const GenericPrimeOrderCurve* curve, RandomNumberGenerator& rng) {
          constexpr size_t MAX_ATTEMPTS = 1000;
 
-         const size_t bits = curve->_params().order_bits();
+         const size_t order_bytes = curve->_params().order_bytes();
 
-         std::vector<uint8_t> buf(curve->_params().order_bytes());
+         // Montgomery reduction requires the input to be less than n*R
+         // TODO(Botan4) can just be 128 bits once the minimum group size is increased to 192
+         std::vector<uint8_t> buf(order_bytes + std::min<size_t>(16, order_bytes - 1));
 
          for(size_t i = 0; i != MAX_ATTEMPTS; ++i) {
             rng.randomize(buf);
 
-            // Zero off high bits that if set would certainly cause us
-            // to be out of range
-            if(bits % 8 != 0) {
-               const uint8_t mask = 0xFF >> (8 - (bits % 8));
-               buf[0] &= mask;
-            }
-
-            if(auto s = GenericScalar::deserialize(curve, buf)) {
+            // Conditional ok: this reveals only that a value we did not use was zero
+            if(auto s = GenericScalar::from_wide_bytes(curve, buf)) {
                if(s.value().is_nonzero().as_bool()) {
                   return s.value();
                }

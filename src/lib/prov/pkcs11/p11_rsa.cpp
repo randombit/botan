@@ -214,7 +214,8 @@ class PKCS11_RSA_Decryption_Operation final : public PK_Ops::Decryption {
       static constexpr size_t BlindingReinitInterval = 64;
 
       void new_blinding() {
-         const BigInt r = CT::driveby_poison(BigInt(m_rng, m_key.get_n().bits() - 1));
+         // Exactly one bit shorter than n, so r is nonzero and less than n
+         const BigInt r = CT::driveby_poison(BigInt::random_of_exact_length(m_rng, m_key.get_n().bits() - 1));
          const size_t powm_window = 1;
          m_blind_fwd =
             monty_execute_vartime(*monty_precompute(Montgomery_Int(m_monty_n, r), powm_window), m_key.get_e());

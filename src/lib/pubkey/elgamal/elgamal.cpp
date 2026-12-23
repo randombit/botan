@@ -148,8 +148,8 @@ std::vector<uint8_t> ElGamal_Encryption_Operation::raw_encrypt(std::span<const u
 
    See https://eprint.iacr.org/2021/923
    */
-   const size_t k_bits = group.p_bits() - 1;
-   const BigInt k(rng, k_bits, false);
+   const size_t k_bits = group.p_bits();
+   const BigInt k = BigInt::random_mod_n(rng, group.get_p());
 
    const auto m_e = DL_Element::from_bigint(group, m);
    const auto scope = CT::scoped_poison(m_e, k);

@@ -173,6 +173,7 @@ class BOTAN_PUBLIC_API(2, 0) BigInt final {
        *
        * @see randomize
        */
+      BOTAN_DEPRECATED("Use BigInt::random_of_exact_length or BigInt::random_integer")
       BigInt(RandomNumberGenerator& rng, size_t bits, bool set_high_bit = true);
 
       /**
@@ -765,6 +766,7 @@ class BOTAN_PUBLIC_API(2, 0) BigInt final {
        * @param bitsize number of bits the created random value should have
        * @param set_high_bit if true, the highest bit is always set
        */
+      BOTAN_DEPRECATED("Use BigInt::random_of_exact_length or BigInt::random_integer")
       void randomize(RandomNumberGenerator& rng, size_t bitsize, bool set_high_bit = true);
 
       /**
@@ -905,6 +907,22 @@ class BOTAN_PUBLIC_API(2, 0) BigInt final {
        * @return random integer in [min,max)
        */
       static BigInt random_integer(RandomNumberGenerator& rng, const BigInt& min, const BigInt& max);
+
+      /**
+       * Generate a random integer in [0,n)
+       * @param rng a random number generator
+       * @param n the modulus (must be positive)
+       * @return random integer in [0,n)
+       */
+      static BigInt random_mod_n(RandomNumberGenerator& rng, const BigInt& n);
+
+      /**
+       * Generate a random integer of exactly the given bit length
+       * @param rng a random number generator
+       * @param bits the bit length
+       * @return random integer in [2^(bits-1),2^bits), or zero if bits is zero
+       */
+      static BigInt random_of_exact_length(RandomNumberGenerator& rng, size_t bits);
 
       /**
        * Create a power of two

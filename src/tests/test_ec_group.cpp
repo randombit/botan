@@ -365,7 +365,7 @@ class EC_Group_Tests : public Test {
       void test_point_swap(Test::Result& result, const Botan::EC_Group& group) {
          const Botan::EC_Point a(create_random_point(this->rng(), group));
          Botan::EC_Point b(create_random_point(this->rng(), group));
-         b *= Botan::BigInt(this->rng(), 20);
+         b *= Botan::BigInt::random_of_exact_length(this->rng(), 20);
 
          Botan::EC_Point c(a);
          Botan::EC_Point d(b);

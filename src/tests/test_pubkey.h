@@ -186,6 +186,9 @@ class PK_KEM_Test : public PK_Test {
 
       virtual std::unique_ptr<Botan::Private_Key> load_private_key(const VarMap& vars) = 0;
 
+      // Default is Fixed_Output_RNG returning R
+      virtual std::unique_ptr<Botan::RandomNumberGenerator> test_rng(const std::vector<uint8_t>& r) const;
+
    private:
       Test::Result run_one_test(const std::string& header, const VarMap& vars) final;
 };
@@ -219,6 +222,10 @@ class PK_Key_Generation_Stability_Test : public PK_Test {
       Test::Result run_one_test(const std::string& header, const VarMap& vars) final;
 
       bool clear_between_callbacks() const override { return false; }
+
+   protected:
+      // Default returns the seed unchanged
+      virtual std::vector<uint8_t> fixed_rng_output(const std::vector<uint8_t>& seed) const { return seed; }
 };
 
 class PK_Key_Validity_Test : public PK_Test {
