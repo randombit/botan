@@ -1,5 +1,5 @@
 
-#test cpuid avx512
+#test cpuid avx512 neon
 
 [Twofish]
 Key = 00000000000000000000000000000000

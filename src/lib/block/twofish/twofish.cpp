@@ -273,6 +273,10 @@ void Twofish::encrypt_n(const uint8_t in[], uint8_t out[], size_t blocks) const 
    if(!m_QS.empty()) {
       return avx512_encrypt(in, out, blocks);
    }
+#elif defined(BOTAN_HAS_TWOFISH_NEON)
+   if(!m_QS.empty()) {
+      return neon_encrypt(in, out, blocks);
+   }
 #endif
 
    BOTAN_ASSERT_NOMSG(!m_SB.empty());
@@ -357,6 +361,10 @@ void Twofish::decrypt_n(const uint8_t in[], uint8_t out[], size_t blocks) const 
    if(!m_QS.empty()) {
       return avx512_decrypt(in, out, blocks);
    }
+#elif defined(BOTAN_HAS_TWOFISH_NEON)
+   if(!m_QS.empty()) {
+      return neon_decrypt(in, out, blocks);
+   }
 #endif
 
    BOTAN_ASSERT_NOMSG(!m_SB.empty());
@@ -440,6 +448,10 @@ std::string Twofish::provider() const {
    if(CPUID::has(CPUID::Feature::AVX512, CPUID::Feature::GFNI)) {
       return "avx512";
    }
+#elif defined(BOTAN_HAS_TWOFISH_NEON)
+   if(auto feat = CPUID::check(CPUID::Feature::NEON)) {
+      return *feat;
+   }
 #endif
    return "base";
 }
@@ -447,6 +459,10 @@ std::string Twofish::provider() const {
 size_t Twofish::parallelism() const {
 #if defined(BOTAN_HAS_TWOFISH_AVX512)
    if(CPUID::has(CPUID::Feature::AVX512, CPUID::Feature::GFNI)) {
+      return 16;
+   }
+#elif defined(BOTAN_HAS_TWOFISH_NEON)
+   if(CPUID::has(CPUID::Feature::NEON)) {
       return 16;
    }
 #endif
@@ -459,20 +475,28 @@ size_t Twofish::parallelism() const {
 void Twofish::key_schedule(std::span<const uint8_t> key) {
    using namespace Twofish_KS;
 
-#if defined(BOTAN_HAS_TWOFISH_AVX512)
-   if(CPUID::has(CPUID::Feature::AVX512, CPUID::Feature::GFNI)) {
-      /*
-      * The AVX-512 implementation is constant time, so for it also avoid
-      * indexing Q0 and Q1 with key dependent values in the key schedule
-      */
+#if defined(BOTAN_HAS_TWOFISH_AVX512) || defined(BOTAN_HAS_TWOFISH_NEON)
+   // The SIMD implementations also avoid key-dependent indexing of Q0 and Q1
+   // in the key schedule. They use QS directly without expanding it into SB.
+   const auto simd_key_schedule = [&](auto qperm_xor) {
+      zap(m_SB);
       const auto scope = CT::scoped_poison(key);
-
-      // AVX512 needs QS but not the expanded sbox values in SB
-      Twofish_KS::key_schedule(m_RK, m_QS, key, avx512_qperm_xor);
-
+      Twofish_KS::key_schedule(m_RK, m_QS, key, qperm_xor);
       CT::unpoison_all(m_RK, m_QS);
-      return;
+   };
+
+   #if defined(BOTAN_HAS_TWOFISH_AVX512)
+   if(CPUID::has(CPUID::Feature::AVX512, CPUID::Feature::GFNI)) {
+      return simd_key_schedule(avx512_qperm_xor);
    }
+   #elif defined(BOTAN_HAS_TWOFISH_NEON)
+   if(CPUID::has(CPUID::Feature::NEON)) {
+      return simd_key_schedule(neon_qperm_xor);
+   }
+   #endif
+
+   // An empty QS selects the scalar implementation after rekeying.
+   zap(m_QS);
 #endif
 
    secure_vector<uint8_t> QS;

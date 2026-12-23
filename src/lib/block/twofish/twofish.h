@@ -41,10 +41,16 @@ class Twofish final : public Block_Cipher_Fixed_Params<16, 16, 32, 8> {
       static void avx512_qperm_xor(std::span<uint8_t> x, std::span<const uint8_t, 256> Q, uint8_t k);
 #endif
 
+#if defined(BOTAN_HAS_TWOFISH_NEON)
+      void neon_encrypt(const uint8_t in[], uint8_t out[], size_t blocks) const;
+      void neon_decrypt(const uint8_t in[], uint8_t out[], size_t blocks) const;
+      static void neon_qperm_xor(std::span<uint8_t> x, std::span<const uint8_t, 256> Q, uint8_t k);
+#endif
+
       secure_vector<uint32_t> m_SB;
       secure_vector<uint32_t> m_RK;
 
-      secure_vector<uint8_t> m_QS;  // Sboxes without MDS applied, only used for AVX-512
+      secure_vector<uint8_t> m_QS;  // Sboxes without MDS applied, used by the SIMD implementations
 };
 
 }  // namespace Botan
