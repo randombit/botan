@@ -16,9 +16,10 @@ New APIs and Features
 
 * Add ``Path_Validation_Policy``, which has a virtual function for each decision
   made during X.509 path validation, so an application can customize which hash
-  functions and issuer keys are accepted. ``Path_Validation_Options`` implements
-  it with a builder style interface, and can additionally accept or forbid issuer
-  keys by algorithm and key length. (GH #6170)
+  functions, issuer keys, and certificate signatures are accepted.
+  ``Path_Validation_Options`` implements it with a builder style interface, and
+  can additionally accept or forbid issuer keys by algorithm and key length, or
+  set a minimum length for elliptic curve issuer keys. (GH #6170 #6191)
 
 * Add new interfaces on ``TLS::Channel``, ``TLS::Session``, and ``TLS::Callbacks``
   which provide RFC 7250 raw public keys as the encoded SubjectPublicKeyInfo
@@ -26,6 +27,22 @@ New APIs and Features
 
 * Add ``EC_AffinePoint::get_affine_x`` and ``EC_AffinePoint::get_affine_y``,
   to ease migrating applications from ``EC_Point``. (GH #6126)
+
+* Add ``EC_Group::Mul2Table::mul2``, which computes ``g*x + h*y`` in constant
+  time, and ``EC_Group::Mul2Table::for_fixed_h``, which precomputes a larger
+  table for a point ``h`` which is used repeatedly. (GH #6245)
+
+* Add ``botan_pk_signature_options_t`` to the FFI (GH #6211)
+
+* SLH-DSA now supports signature context strings (GH #6252)
+
+* Add ``HashFunction::save_state`` and ``HashFunction::restore_state``, which
+  like ``copy_state`` allow hashing several messages with a common prefix, but
+  without allocating a new object. This is currently implemented for SHA-1,
+  SHA-2, SHA-3, SM3, and several other hashes. (GH #6259)
+
+* Add ``HMAC_DRBG`` constructors taking the name of a hash function in place of
+  a ``MessageAuthenticationCode`` (GH #6257)
 
 * Continue preparing for DTLS 1.3, including epoch and record number tracking
   in the TLS 1.3 record layer, and threading the protocol flavor through the
@@ -61,6 +78,14 @@ Security and Hardening
   as P-224. SHA-1 signatures in the chain are also no longer accepted,
   regardless of ``minimum_signature_strength``. (GH #6170)
 
+* The default ``TLS::Callbacks::tls_verify_cert_chain`` now also requires that
+  each key which signed a certificate or OCSP response in the peer's chain is an
+  RSA, ECDSA, or ML-DSA key whose algorithm is included in ``allowed_signature_methods``.
+  A policy using static RSA must therefore list "RSA" as well as "IMPLICIT". In
+  addition, if ``acceptable_certificate_signature_schemes`` returns a list, the
+  signature on each certificate other than the trust anchor must use one of
+  those schemes. (GH #6191)
+
 * Fix a side channel in variable point elliptic curve multiplication,
   introduced in 3.14.0. If the input point was the identity element, a
   different code path was taken depending on some bits of the scalar. ECDH,
@@ -93,6 +118,14 @@ Security and Hardening
   low bit of the value being inverted. This function is not used by any
   algorithm within the library.
 
+* Constant time table lookups in Montgomery exponentiation, the legacy
+  ``EC_Point`` multiplication, and Classic McEliece encapsulation, as well as
+  constant time comparisons, now accumulate values in registers rather than in
+  memory, to reduce exposure to Apple's load value predictor. This cannot be
+  fully addressed in software, so the threat model now lists it as out of scope;
+  applications processing secrets on Apple processors should enable DIT.
+  (GH #6234)
+
 Behavior Changes
 ----------------------------------------
 
@@ -118,6 +151,16 @@ Behavior Changes
   the default policy, X25519/ML-KEM-768 and P-384), rather than only for X25519.
   (GH #6188)
 
+* When no group is specified, ECDSA, ECDH and similar now prefer using groups
+  of at least 384 bits. (GH #6191)
+
+* X25519 and Ed25519 keys now report an estimated strength of 127 bits, using
+  the same estimate as other elliptic curves, rather than 128. (GH #6191)
+
+* Signature schemes which allow specifying the hash to use reject checksums, MD4,
+  MD5, and hashes with a very short output. MD5 can still be used with RSA PKCS #1
+  v1.5 signatures. (GH #6257)
+
 * XMSS public keys and certificates now use the object identifier and public key
   encoding specified in RFC 9802. Older versions cannot load public keys or
   verify certificates written in this encoding. Keys and certificates using the
@@ -129,6 +172,15 @@ Behavior Changes
   XMSS and HSS signing operations improves by a factor of 100 or more. Private
   keys in the previous format are still accepted, but the new format is always
   written, and cannot be loaded by older versions. (GH #6164)
+
+* HSS-LMS private keys in the format written by versions before 3.15, which
+  require recomputing the top tree when loaded, are now rejected if this would
+  take more than 10 billion hash computations; this includes any key using a
+  tree of height 25. Loading such a key previously could take tens of minutes or
+  longer. Given the matching public key, ``src/scripts/convert_hss_lms_key.py``
+  converts such keys to the current format. The new
+  ``HSS_LMS_PrivateKey::tree_hash_count`` returns the number of hash
+  computations needed to build the trees of a key. (GH #6232)
 
 * Loading a public or private key whose algorithm identifier is a signature
   algorithm, such as ``sha256WithRSAEncryption``, now fails. Previously the key
@@ -169,6 +221,11 @@ Optimizations
   which made, among other things, AES/GCM encryption of short messages up to
   3x slower. (GH #6116)
 
+* Reduce overhead in HMAC computations, especially with keys used several times.
+  In particular, the cost of PBKDF2 is cut almost in half. (GH #6117 #6259 #6260)
+
+* Many optimizations for hash based signatures (GH #6167 #6184 #6204 #6228 #6259)
+
 * Avoid the modular inverse when setting up DH blinding for groups with a
   generator of 2, which includes all of the FFDHE and IPsec groups. A one-shot
   DH-2048 key agreement is about 5x faster. (GH #6139)
@@ -191,27 +248,10 @@ Optimizations
 
 * Use fixed length Montgomery-form arithmetic in more places. (GH #6128)
 
-* Add POWER8 support for parallel SHA-2 hashing, improving SLH-DSA by 3-5x,
-  XMSS by 1.5-2x, and HSS-LMS signing and key generation by 2-3x on POWER10.
-  (GH #6112)
+* Add POWER8 support for parallel SHA-2 hashing (GH #6112)
 
-* Add parallel hashing using the ARMv8 SHA-256, SHA-512, and SHA-3
-  instructions. On Cortex-A520 this improves SLH-DSA by 25-115%, XMSS by
-  20-100%, and HSS-LMS by 3-35%. (GH #6181)
-
-* Improve SLH-DSA signing by batch hashing the lower layers of the trees, which
-  makes the SHA-2 192 and 256 bit parameter sets 14-35% faster, and by reducing
-  the overhead of batch hashing, which improves signing by a further 5-20%.
-  (GH #6167 #6184)
-
-* Further optimize hash based signatures by making better use of batch hashing.
-  SLH-DSA verification improves by 25-115%, SLH-DSA signing and key generation
-  by 4-20%, XMSS by 4-20%, and HSS-LMS by 3-15%. (GH #6204)
-
-* XMSS and HSS-LMS key generation now computes entire subtrees in each thread,
-  rather than splitting up each batch of hashes. On a 4 core processor, HSS-LMS
-  key generation is 2-3x faster and XMSS key generation is 1.3-2x faster.
-  (GH #6228)
+* Add parallel hashing using the ARMv8 SHA-256, SHA-512, and SHA-3 instructions.
+  (GH #6181)
 
 * Optimizations improving Ed448 and X448, including ADX/BMI2 optimizations.
   (GH #6161 #6175)
@@ -221,15 +261,17 @@ Optimizations
   (GH #6209)
 
 * Add a faster reduction for secp384r1 on 64-bit processors, which improves ECDSA
-  verification, ECDH, and key generation by 15%, and ECDSA signing by 8%.
-  (GH #6212)
+  verification, ECDH, and key generation by 15%, and ECDSA signing by 8%. (GH #6212)
 
-* Optimize the SSWU map, improving hash to curve by 50-60% on most curves.
-  (GH #6218)
+* Optimize the SSWU map, improving hash to curve by 50-60% on most curves. (GH #6218)
 
-* Use shorter addition chains for scalar inversion with secp256r1, secp256k1, and
-  secp384r1, and improve table lookups during point multiplication.
-  (GH #6213 #6215 #6217)
+* Use shorter addition chains for scalar inversion with secp192r1, secp256r1,
+  secp256k1, secp384r1, secp521r1, and sm2p256v1, and improve table lookups
+  during point multiplication. (GH #6213 #6215 #6217 #6224)
+
+* Use SIMD instructions for the constant time table lookups in elliptic curve
+  point multiplication. With AVX2, base point multiplication improves by 10-20%
+  with GCC and 2-8% with Clang. (GH #6249)
 
 * Optimize the basecase multiplication and squaring routines. (GH #6177)
 
@@ -246,13 +288,22 @@ Optimizations
   With AVX-512, key generation and verification using a newly created
   ``PK_Verifier`` are 2-3x faster, and signing is 10-60% faster. (GH #6195)
 
+* The ML-KEM and ML-DSA rejection samplers no longer branch on whether each
+  candidate is accepted. ML-KEM key generation, and encapsulation to a newly
+  loaded public key, are 20-40% faster with Clang and 1.5-2x faster with GCC,
+  and ML-DSA key generation is up to 30% faster. (GH #6248)
+
 * Avoid redundant work in several places, including validation of ``EC_Group``
   parameters, decoding the public keys of the local certificate chain in TLS
-  1.3, DSA nonce generation, and some constant time operations.
-  (GH #6168 #6179 #6183 #6187)
+  1.3, DSA nonce generation, RSA private key validation, setup of Montgomery
+  parameters, and some constant time operations.
+  (GH #6168 #6179 #6183 #6187 #6244 #6246)
 
-* HMAC now defers hashing the inner padded key until it is actually needed,
-  rather than doing so eagerly after keying and after each message. (GH #6117)
+* Improve codegen for short memory XORs (GH #6240)
+
+* Improve the AVX-512 GHASH implementation (GH #6250)
+
+* Avoid false aliasing and store forwarding stalls in several places (GH #6261)
 
 * ``Memory_Pool`` now uses only buckets which are a multiple of 64 bytes, which
   on most systems avoids different threads sharing a cache line. (GH #6144)
@@ -324,10 +375,14 @@ Deprecations and Cleanups
 * Deprecate generating RSA keys with a public exponent other than 3, 17, or
   65537. (GH #6178)
 
-* Deprecate the header ``kyber.h`` and the types ``KyberMode``,
-  ``Kyber_PublicKey``, and ``Kyber_PrivateKey``. Use ``ML_KEM_Mode``,
-  ``ML_KEM_PublicKey``, and ``ML_KEM_PrivateKey`` from ``ml_kem.h``, which are
-  the same types. (GH #6197)
+* Headers or types naming Kyber, Dilithium, or SPHINCS+ are deprecated (GH #6197 #6198 #6237)
+
+* Deprecate combinations of algorithms which are unsafe or make little sense,
+  such as HMAC_DRBG with a MAC that is not HMAC. See ``deprecated.rst`` for the
+  complete list. (GH #6257)
+
+* Deprecate the ``HMAC_DRBG`` constructors taking a ``MessageAuthenticationCode``,
+  and the functions and constructors of ``pbkdf2.h``. (GH #6257)
 
 * Deprecate the ``commoncrypto`` module. (GH #6227)
 
@@ -353,6 +408,10 @@ Documentation
 
 * Improve the documentation and examples for loading ECC keys from raw values. (GH #6113)
 
+* Recommend P-384 rather than P-256 or X25519 in the documentation and
+  examples, and remove the hybrid TLS 1.3 key exchange example, since this is
+  now the default behavior. (GH #6191)
+
 Build and Infrastructure
 ----------------------------------------
 
@@ -360,9 +419,11 @@ Build and Infrastructure
   which cannot use inline asm at all must now explicitly request
   ``--ct-value-barrier-type=none`` (or ``volatile``). (GH #6134)
 
-* The ``kyber_common`` module has been merged into ``ml_kem``, which is now
-  required by the Kyber round 3 modules. The ``kyber_avx2`` module has been
-  renamed to ``ml_kem_avx2_ntt``. (GH #6197)
+* The Kyber/ML-KEM, Dilithium/ML-DSA, and SPHINCS+/SLH-DSA modules have been
+  reconfigured. Now the base module is the NIST standard algorithm, and the old
+  pre-standard (and now deprecated) versions are modules which depend on the
+  standard module. So it is not possible anymore to, for example, build a
+  library that supports Kyber R3 but not ML-KEM. (GH #6197 #6198 #6237)
 
 * Support platforms, such as z/OS, which have threads but not the
   ``thread_local`` keyword, by using the equivalent POSIX functions. (GH #6199)
@@ -378,6 +439,8 @@ Build and Infrastructure
 
 * Update the BoGo TLS test suite, and have the shim check the ``-expect-*``
   options rather than accepting and then ignoring them. (GH #6172)
+
+* Update the Wycheproof, x509-limbo, and ACVP test suites (GH #6247 #6252 #6254)
 
 * Fix various bugs in the fuzzers. (GH #6145)
 
