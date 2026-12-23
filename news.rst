@@ -301,6 +301,9 @@ Bug Fixes
 * ``TLS::Text_Policy`` lists may now be separated by tabs or runs of
   whitespace, and a trailing space no longer causes an exception. (GH #6174)
 
+* Loading a SEC1 "EC PRIVATE KEY" PEM file as a private key now fails with an
+  error explaining that the key must be converted to PKCS #8. (GH #3768)
+
 Deprecations and Cleanups
 ----------------------------------------
 
