@@ -30,6 +30,9 @@ class BOTAN_TEST_API CPUFeature final {
          SM4 = (1U << 23),
          RNG = (1U << 24),
 
+         // Not an ISA extension: set on cores where single-buffer SHA-3 beats scalar code
+         SHA3_FAST = (1U << 25),
+
          SIMD_4X32 = NEON,
          SIMD_2X64 = NEON,
          HW_AES = AES,

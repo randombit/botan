@@ -34,6 +34,8 @@ std::string CPUFeature::to_string() const {
          return "armv8sm4";
       case CPUFeature::Bit::RNG:
          return "armv8rng";
+      case CPUFeature::Bit::SHA3_FAST:
+         return "armv8sha3_fast";
    }
    throw Invalid_State("CPUFeature invalid bit");
 }
@@ -63,6 +65,8 @@ std::optional<CPUFeature> CPUFeature::from_string(std::string_view tok) {
       return CPUFeature::Bit::SM4;
    } else if(tok == "armv8rng") {
       return CPUFeature::Bit::RNG;
+   } else if(tok == "armv8sha3_fast") {
+      return CPUFeature::Bit::SHA3_FAST;
    } else {
       return {};
    }
