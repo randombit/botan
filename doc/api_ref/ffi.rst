@@ -1365,7 +1365,28 @@ Public Key Creation, Import and Export
 
    An opaque data type for a public key. Don't mess with it.
 
+.. cpp:function:: int botan_pubkey_load_der(botan_pubkey_t* key, const uint8_t der[], size_t der_len)
+
+   .. versionadded:: 3.15.0
+
+   Load a DER encoded SubjectPublicKeyInfo. The input must be exactly one
+   SubjectPublicKeyInfo, with no trailing data.
+
+.. cpp:function:: int botan_pubkey_load_pem(botan_pubkey_t* key, const char* pem, size_t pem_len)
+
+   .. versionadded:: 3.15.0
+
+   Load a PEM encoded SubjectPublicKeyInfo. The input need not be NUL
+   terminated. It must contain exactly one object with the label ``PUBLIC
+   KEY``. Text around it and other kinds of PEM object are ignored.
+
 .. cpp:function:: int botan_pubkey_load(botan_pubkey_t* key, const uint8_t bits[], size_t len)
+
+   Load a SubjectPublicKeyInfo in either DER or PEM, guessing which it was given.
+
+   .. deprecated:: 3.15.0
+
+      Use :cpp:func:`botan_pubkey_load_der` or :cpp:func:`botan_pubkey_load_pem`.
 
 .. cpp:function:: int botan_pubkey_export(botan_pubkey_t key, uint8_t out[], size_t* out_len, uint32_t flags)
 

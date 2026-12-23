@@ -1142,6 +1142,28 @@ ofvkP1EDmpx50fHLawIDAQAB
             pub = priv.get_public_key()
             self._pksign_roundtrips(priv, pub, "")
 
+    def test_pubkey_load_der_pem(self):
+        def read(name):
+            with open(test_data("src/tests/data/x509/misc/parse_file/" + name), 'rb') as f:
+                return f.read()
+
+        der = read("pub.der")
+        pem = read("pub.pem").decode('ascii')
+        cert_pem = read("cert.pem").decode('ascii')
+
+        self.assertEqual(botan.PublicKey.load_der(der).to_der(), der)
+        self.assertEqual(botan.PublicKey.load_pem(pem).to_der(), der)
+        self.assertEqual(botan.PublicKey.load_pem(pem.encode('utf-8')).to_der(), der)
+        self.assertEqual(botan.PublicKey.load_pem(cert_pem + "Some text\n" + pem).to_der(), der)
+
+        for fn, val in [(botan.PublicKey.load_pem, pem + pem),
+                        (botan.PublicKey.load_pem, cert_pem),
+                        (botan.PublicKey.load_pem, der),
+                        (botan.PublicKey.load_der, pem.encode('utf-8')),
+                        (botan.PublicKey.load_der, der + b'\x00')]:
+            with self.assertRaises(botan.BotanException):
+                fn(val)
+
     def test_certs(self):
         cert = botan.X509Cert(filename=test_data("src/tests/data/x509/ecc/isrg-root-x2.pem"))
         pubkey = cert.subject_public_key()

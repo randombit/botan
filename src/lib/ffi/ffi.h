@@ -2223,12 +2223,41 @@ typedef struct botan_pubkey_struct* botan_pubkey_t;
 
 /**
 * Load a public key from an X.509 SubjectPublicKeyInfo structure
+*
+* The input may be DER or PEM, and this function guesses which it was given.
+*
 * @param key the new object will be placed here
-* @param bits the DER encoding to load
+* @param bits the DER or PEM encoding to load
 * @param len length of bits in bytes
 * @return 0 on success, a negative value on failure
 */
+BOTAN_FFI_DEPRECATED("Use botan_pubkey_load_der or botan_pubkey_load_pem")
 BOTAN_FFI_EXPORT(2, 0) int botan_pubkey_load(botan_pubkey_t* key, const uint8_t bits[], size_t len);
+
+/**
+* Load a public key from a DER encoded X.509 SubjectPublicKeyInfo
+*
+* The input must be exactly one SubjectPublicKeyInfo, with no trailing data.
+*
+* @param key the new object will be placed here
+* @param der the DER encoding to load
+* @param der_len length of der in bytes
+* @return 0 on success, a negative value on failure
+*/
+BOTAN_FFI_EXPORT(3, 15) int botan_pubkey_load_der(botan_pubkey_t* key, const uint8_t der[], size_t der_len);
+
+/**
+* Load a public key from a PEM encoded X.509 SubjectPublicKeyInfo
+*
+* The input must contain exactly one PEM object with the label PUBLIC KEY.
+* Text around it and other kinds of PEM object are ignored.
+*
+* @param key the new object will be placed here
+* @param pem the PEM text to load, which need not be NUL terminated
+* @param pem_len length of pem in bytes
+* @return 0 on success, a negative value on failure
+*/
+BOTAN_FFI_EXPORT(3, 15) int botan_pubkey_load_pem(botan_pubkey_t* key, const char* pem, size_t pem_len);
 
 /**
 * Extract the public key associated with a private key

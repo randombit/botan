@@ -3146,6 +3146,63 @@ class FFI_Blockcipher_Test final : public FFI_Test {
       }
 };
 
+class FFI_PubKey_Load_Test final : public FFI_Test {
+   public:
+      std::string name() const override { return "FFI public key load"; }
+
+      bool skip_this_test() const override {
+   #if defined(BOTAN_HAS_ED25519)
+         return false;
+   #else
+         return true;
+   #endif
+      }
+
+      void ffi_test(Test::Result& result, botan_rng_t /*unused*/) override {
+         const std::string dir = "x509/misc/parse_file/";
+         const auto der = Test::read_binary_data_file(dir + "pub.der");
+         const auto pem = Test::read_data_file(dir + "pub.pem");
+         const auto cert_pem = Test::read_data_file(dir + "cert.pem");
+
+         botan_pubkey_t key;
+
+         const auto check_key = [&](const std::string& what) {
+            ViewBytesSink out;
+            TEST_FFI_OK(botan_pubkey_view_der, (key, out.delegate(), out.callback()));
+            result.test_bin_eq(what, out.get(), der);
+            TEST_FFI_OK(botan_pubkey_destroy, (key));
+         };
+
+         REQUIRE_FFI_OK(botan_pubkey_load_der, (&key, der.data(), der.size()));
+         check_key("load_der");
+
+         const std::string pem_and_more = cert_pem + "Some text\n" + pem + cert_pem;
+         REQUIRE_FFI_OK(botan_pubkey_load_pem, (&key, pem_and_more.data(), pem_and_more.size()));
+         check_key("load_pem ignores text and other objects");
+
+         const std::string two_keys = pem + pem;
+         REQUIRE_FFI_OK(botan_pubkey_load_pem, (&key, two_keys.data(), pem.size()));
+         check_key("load_pem reads only pem_len bytes");
+
+         TEST_FFI_RC(BOTAN_FFI_ERROR_INVALID_INPUT, botan_pubkey_load_pem, (&key, two_keys.data(), two_keys.size()));
+         TEST_FFI_RC(BOTAN_FFI_ERROR_INVALID_INPUT, botan_pubkey_load_pem, (&key, cert_pem.data(), cert_pem.size()));
+         TEST_FFI_RC(BOTAN_FFI_ERROR_INVALID_INPUT,
+                     botan_pubkey_load_pem,
+                     (&key, Botan::cast_uint8_ptr_to_char(der.data()), der.size()));
+         const std::vector<uint8_t> pem_bytes(pem.begin(), pem.end());
+         TEST_FFI_RC(BOTAN_FFI_ERROR_INVALID_INPUT, botan_pubkey_load_der, (&key, pem_bytes.data(), pem_bytes.size()));
+
+         auto der_and_more = der;
+         der_and_more.push_back(0);
+         TEST_FFI_RC(
+            BOTAN_FFI_ERROR_INVALID_INPUT, botan_pubkey_load_der, (&key, der_and_more.data(), der_and_more.size()));
+
+         TEST_FFI_RC(BOTAN_FFI_ERROR_NULL_POINTER, botan_pubkey_load_der, (nullptr, der.data(), der.size()));
+         TEST_FFI_RC(BOTAN_FFI_ERROR_NULL_POINTER, botan_pubkey_load_der, (&key, nullptr, 1));
+         TEST_FFI_RC(BOTAN_FFI_ERROR_NULL_POINTER, botan_pubkey_load_pem, (&key, nullptr, 1));
+      }
+};
+
 class FFI_ErrorHandling_Test final : public FFI_Test {
    public:
       std::string name() const override { return "FFI error handling"; }
@@ -6481,6 +6538,7 @@ BOTAN_REGISTER_TEST("ffi", "ffi_mac", FFI_MAC_Test);
 BOTAN_REGISTER_TEST("ffi", "ffi_scrypt", FFI_Scrypt_Test);
 BOTAN_REGISTER_TEST("ffi", "ffi_kdf", FFI_KDF_Test);
 BOTAN_REGISTER_TEST("ffi", "ffi_blockcipher", FFI_Blockcipher_Test);
+BOTAN_REGISTER_TEST("ffi", "ffi_pubkey_load", FFI_PubKey_Load_Test);
 BOTAN_REGISTER_TEST("ffi", "ffi_errorhandling", FFI_ErrorHandling_Test);
 BOTAN_REGISTER_TEST("ffi", "ffi_base64", FFI_Base64_Test);
 BOTAN_REGISTER_TEST("ffi", "ffi_hex", FFI_Hex_Test);
