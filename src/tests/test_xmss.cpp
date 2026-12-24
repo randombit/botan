@@ -105,21 +105,121 @@ class XMSS_Signature_Verify_Tests final : public PK_Signature_Verification_Test 
       }
 };
 
-class XMSS_Signature_Verify_Invalid_Tests final : public PK_Signature_NonVerification_Test {
+bool xmss_hash_available(const Botan::XMSS_Parameters& params) {
+   return Botan::HashFunction::create(params.hash_function_name()) != nullptr;
+}
+
+/**
+ * Checks that modifying any input of a successful verification causes rejection
+ */
+class XMSS_Signature_Verify_Invalid_Tests final : public Text_Based_Test {
    public:
       XMSS_Signature_Verify_Invalid_Tests() :
-            PK_Signature_NonVerification_Test(
-               "XMSS", "pubkey/xmss_invalid.vec", "Params,Msg,PublicKey,InvalidSignature") {}
+            Text_Based_Test("pubkey/xmss_verify.vec", "Params,Msg,PublicKey,Signature") {}
 
-      std::string default_padding(const VarMap& /*vars*/) const override { return ""; }
-
-      std::string printed_params(const VarMap& vars, const std::string& /*padding*/) const override {
-         return vars.get_req_str("Params");
+      bool skip_this_test(const std::string& /*header*/, const VarMap& vars) override {
+         return !xmss_hash_available(params_of(vars.get_req_bin("PublicKey")));
       }
 
-      std::unique_ptr<Botan::Public_Key> load_public_key(const VarMap& vars) override {
-         const std::vector<uint8_t> raw_key = vars.get_req_bin("PublicKey");
-         return std::make_unique<Botan::XMSS_PublicKey>(Botan::AlgorithmIdentifier(), raw_key);
+      Test::Result run_one_test(const std::string& /*header*/, const VarMap& vars) override {
+         Test::Result result("XMSS verify invalid signature");
+
+         const auto msg = vars.get_req_bin("Msg");
+         const auto raw_pk = vars.get_req_bin("PublicKey");
+         const auto sig = vars.get_req_bin("Signature");
+
+         const auto params = params_of(raw_pk);
+         const size_t n = params.element_size();
+
+         const Botan::XMSS_PublicKey pk(raw_pk);
+         Botan::PK_Verifier verifier(pk, Botan::PK_Signature_Options());
+
+         const auto rejects_sig = [&](std::string_view what, std::span<const uint8_t> bad_sig) {
+            result.test_is_false(what, verifier.verify_message(msg, bad_sig));
+         };
+
+         const auto rejects_msg = [&](std::string_view what, std::span<const uint8_t> bad_msg) {
+            result.test_is_false(what, verifier.verify_message(bad_msg, sig));
+         };
+
+         const auto rejects_key = [&](std::string_view what, std::span<const uint8_t> bad_pk) {
+            const Botan::XMSS_PublicKey other_pk(bad_pk);
+            Botan::PK_Verifier other_verifier(other_pk, Botan::PK_Signature_Options());
+            result.test_is_false(what, other_verifier.verify_message(msg, sig));
+         };
+
+         // A signature is index || randomness || WOTS+ signature || authentication path
+         const size_t randomness = 4;
+         const size_t wots_sig = randomness + n;
+         const size_t auth_path = wots_sig + params.len() * n;
+
+         rejects_sig("modified randomness", modify_byte(sig, randomness, n));
+         rejects_sig("modified WOTS+ signature", modify_byte(sig, wots_sig, params.len() * n));
+         rejects_sig("modified authentication path", modify_byte(sig, auth_path, params.tree_height() * n));
+
+         const auto with_index = [&](uint32_t index) {
+            auto bad_sig = sig;
+            Botan::store_be(index, bad_sig.data());
+            return bad_sig;
+         };
+
+         const auto leaves = static_cast<uint32_t>(params.total_number_of_signatures());
+         const auto index = Botan::load_be<uint32_t>(sig.data(), 0);
+         rejects_sig("index of the sibling leaf", with_index(index ^ 1));
+         rejects_sig("smallest out of range index", with_index(leaves));
+         rejects_sig("out of range index equal modulo the number of leaves", with_index(index + leaves));
+
+         const auto truncated = [&](size_t length) { return std::span(sig).first(length); };
+         rejects_sig("empty signature", {});
+         rejects_sig("incomplete index", truncated(3));
+         rejects_sig("only an index", truncated(4));
+         rejects_sig("missing authentication path", truncated(auth_path));
+         rejects_sig("missing last authentication path node", truncated(sig.size() - n));
+         rejects_sig("missing last byte", truncated(sig.size() - 1));
+         rejects_sig("missing first byte", std::span(sig).subspan(1));
+
+         for(const size_t extra : {size_t(1), n, 1 + Test::random_index(rng(), 500)}) {
+            const auto junk = rng().random_vec<std::vector<uint8_t>>(extra);
+            rejects_sig("added prefix", Botan::concat(junk, sig));
+            rejects_sig("added suffix", Botan::concat(sig, junk));
+         }
+
+         rejects_msg("extended message", Botan::concat(msg, std::vector<uint8_t>{0}));
+         if(!msg.empty()) {
+            rejects_msg("modified message", modify_byte(msg, 0, msg.size()));
+            rejects_msg("truncated message", std::span(msg).first(msg.size() - 1));
+            rejects_msg("empty message", {});
+         }
+
+         // A public key is algorithm id || root || public seed
+         rejects_key("modified root", modify_byte(raw_pk, 4, n));
+         rejects_key("modified public seed", modify_byte(raw_pk, 4 + n, n));
+
+         for(uint32_t id = 1; id <= Botan::XMSS_Parameters::XMSS_SHAKE256_20_192; ++id) {
+            const auto other =
+               Botan::XMSS_Parameters::from_id(static_cast<Botan::XMSS_Parameters::xmss_algorithm_t>(id));
+            const bool same_sizes = other.element_size() == n && other.tree_height() == params.tree_height();
+            if(same_sizes && !(other == params) && xmss_hash_available(other)) {
+               auto bad_pk = raw_pk;
+               Botan::store_be(id, bad_pk.data());
+               rejects_key(Botan::fmt("key claims to be {}", other.name()), bad_pk);
+            }
+         }
+
+         result.test_is_true("unmodified signature is accepted", verifier.verify_message(msg, sig));
+
+         return result;
+      }
+
+   private:
+      static Botan::XMSS_Parameters params_of(std::span<const uint8_t> raw_pk) {
+         const auto id = Botan::load_be(raw_pk.first<4>());
+         return Botan::XMSS_Parameters::from_id(static_cast<Botan::XMSS_Parameters::xmss_algorithm_t>(id));
+      }
+
+      std::vector<uint8_t> modify_byte(std::vector<uint8_t> v, size_t offset, size_t length) {
+         v.at(offset + Test::random_index(rng(), length)) ^= rng().next_nonzero_byte();
+         return v;
       }
 };
 
@@ -179,9 +279,8 @@ class XMSS_Keygen_Reference_Test final : public Text_Based_Test {
       bool skip_this_test(const std::string& /*header*/, const VarMap& vars) override {
          const std::string param_str = vars.get_req_str("Params");
          const auto params = Botan::XMSS_Parameters::from_name(param_str);
-         const bool hash_available = Botan::HashFunction::create(params.hash_function_name()) != nullptr;
          const bool fast_params = param_str == "XMSS-SHA2_10_256";
-         return !(hash_available && (fast_params || Test::run_long_tests()));
+         return !(xmss_hash_available(params) && (fast_params || Test::run_long_tests()));
       }
 };
 
@@ -276,6 +375,57 @@ std::vector<Test::Result> xmss_statefulness() {
               result.test_u64_eq("first signature used leaf 0", Botan::load_be<uint32_t>(sig1.data(), 0), 0);
               result.test_u64_eq("second signature used leaf 1", Botan::load_be<uint32_t>(sig2.data(), 0), 1);
            })};
+}
+
+Test::Result xmss_invalid_signatures() {
+   Test::Result result("XMSS invalid signatures");
+
+   auto rng = Test::new_rng(__func__);
+
+   const auto params = Botan::XMSS_Parameters::from_id(Botan::XMSS_Parameters::XMSS_SHA2_10_256);
+   const size_t n = params.element_size();
+   const std::vector<uint8_t> msg = {0xde, 0xad, 0xbe, 0xef};
+
+   const Botan::XMSS_PrivateKey sk(params.oid(), *rng);
+   Botan::PK_Signer signer(sk, *rng, Botan::PK_Signature_Options());
+   Botan::PK_Verifier verifier(sk, Botan::PK_Signature_Options());
+
+   // Signatures of the same message using sibling leaves
+   const auto sig0 = signer.sign_message(msg, *rng);
+   const auto sig1 = signer.sign_message(msg, *rng);
+
+   for(size_t bit = 0; bit != 32; ++bit) {
+      auto bad_sig = sig1;
+      bad_sig[bit / 8] ^= static_cast<uint8_t>(0x80 >> (bit % 8));
+      result.test_is_false(Botan::fmt("flipped bit {} of index", bit), verifier.verify_message(msg, bad_sig));
+   }
+
+   // The randomness, each WOTS+ chain and each authentication path node
+   const size_t elements = 1 + params.len() + params.tree_height();
+   result.test_sz_eq("signature size", sig1.size(), 4 + elements * n);
+   for(size_t i = 0; i != elements; ++i) {
+      auto bad_sig = sig1;
+      bad_sig[4 + i * n + Test::random_index(*rng, n)] ^= rng->next_nonzero_byte();
+      result.test_is_false(Botan::fmt("modified element {}", i), verifier.verify_message(msg, bad_sig));
+   }
+
+   // Every way of combining the index, randomness, WOTS+ signature and authentication path of both signatures
+   const std::array<size_t, 5> bounds = {0, 4, 4 + n, 4 + n + params.len() * n, sig0.size()};
+   for(size_t from_sig1 = 0b0001; from_sig1 != 0b1111; ++from_sig1) {
+      auto bad_sig = sig0;
+      for(size_t part = 0; part != 4; ++part) {
+         if(((from_sig1 >> part) & 1) == 1) {
+            const auto bytes = std::span(sig1).subspan(bounds[part], bounds[part + 1] - bounds[part]);
+            std::copy(bytes.begin(), bytes.end(), std::span(bad_sig).subspan(bounds[part]).begin());
+         }
+      }
+      result.test_is_false(Botan::fmt("combined signatures {}", from_sig1), verifier.verify_message(msg, bad_sig));
+   }
+
+   result.test_is_true("first signature is accepted", verifier.verify_message(msg, sig0));
+   result.test_is_true("second signature is accepted", verifier.verify_message(msg, sig1));
+
+   return result;
 }
 
 std::vector<Test::Result> xmss_legacy_private_key() {
@@ -1337,6 +1487,7 @@ BOTAN_REGISTER_TEST("pubkey", "xmss_keygen_reference", XMSS_Keygen_Reference_Tes
 BOTAN_REGISTER_TEST_FN("pubkey",
                        "xmss_unit_tests",
                        xmss_statefulness,
+                       xmss_invalid_signatures,
                        xmss_legacy_private_key,
                        xmss_key_decoding,
                        xmss_wots_derivation_method,
