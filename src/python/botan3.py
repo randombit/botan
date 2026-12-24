@@ -486,6 +486,8 @@ def _set_prototypes(dll):
 
     ffi_api(dll.botan_privkey_export_pubkey, [c_void_p, c_void_p])
     ffi_api(dll.botan_pubkey_load, [c_void_p, c_char_p, c_size_t])
+    ffi_api(dll.botan_pubkey_load_der, [c_void_p, c_char_p, c_size_t])
+    ffi_api(dll.botan_pubkey_load_pem, [c_void_p, c_char_p, c_size_t])
 
     ffi_api(dll.botan_pubkey_view_der, [c_void_p, c_void_p, _VIEW_BIN_CALLBACK])
     ffi_api(dll.botan_pubkey_view_pem, [c_void_p, c_void_p, _VIEW_STR_CALLBACK])
@@ -1827,10 +1829,28 @@ class PublicKey(_NonCopyable): # pylint: disable=invalid-name
 
     @classmethod
     def load(cls, val: str | bytes) -> PublicKey:
-        """Load a public key. The value should be a PEM or DER blob."""
+        """Load a public key. The value should be a PEM or DER blob, and the
+        format is guessed; ``load_der`` and ``load_pem`` do not guess."""
         pub = PublicKey()
         bits = _ctype_bits(val)
         _DLL.botan_pubkey_load(byref(pub._handle()), bits, len(bits))
+        return pub
+
+    @classmethod
+    def load_der(cls, der: bytes) -> PublicKey:
+        """Load a DER encoded SubjectPublicKeyInfo, which must be exactly one
+        key with no trailing data."""
+        pub = PublicKey()
+        _DLL.botan_pubkey_load_der(byref(pub._handle()), der, len(der))
+        return pub
+
+    @classmethod
+    def load_pem(cls, pem: str | bytes) -> PublicKey:
+        """Load a PEM encoded SubjectPublicKeyInfo. The input must contain exactly
+        one ``PUBLIC KEY`` object; text and other kinds of PEM object are ignored."""
+        pub = PublicKey()
+        bits = _ctype_bits(pem)
+        _DLL.botan_pubkey_load_pem(byref(pub._handle()), bits, len(bits))
         return pub
 
     @classmethod

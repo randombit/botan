@@ -133,6 +133,7 @@ int botan_pubkey_load(botan_pubkey_t* key, const uint8_t bits[], size_t bits_len
    }
 
    return ffi_guard_thunk(__func__, [=]() -> int {
+      // TODO(Botan4) uses a deprecated function, which guesses whether the input is DER or PEM
       Botan::DataSource_Memory src(bits, bits_len);
       std::unique_ptr<Botan::Public_Key> pubkey(Botan::X509::load_key(src));
 
@@ -142,6 +143,38 @@ int botan_pubkey_load(botan_pubkey_t* key, const uint8_t bits[], size_t bits_len
 
       ffi_new_object(key, std::move(pubkey));
       return BOTAN_FFI_SUCCESS;
+   });
+}
+
+int botan_pubkey_load_der(botan_pubkey_t* key, const uint8_t der[], size_t der_len) {
+   if(key == nullptr) {
+      return BOTAN_FFI_ERROR_NULL_POINTER;
+   }
+
+   *key = nullptr;
+
+   if(der == nullptr && der_len > 0) {
+      return BOTAN_FFI_ERROR_NULL_POINTER;
+   }
+
+   return ffi_guard_thunk(__func__, [=]() -> int {
+      return ffi_new_object(key, Botan::Public_Key::parse_der({der, der_len}));
+   });
+}
+
+int botan_pubkey_load_pem(botan_pubkey_t* key, const char* pem, size_t pem_len) {
+   if(key == nullptr) {
+      return BOTAN_FFI_ERROR_NULL_POINTER;
+   }
+
+   *key = nullptr;
+
+   if(pem == nullptr && pem_len > 0) {
+      return BOTAN_FFI_ERROR_NULL_POINTER;
+   }
+
+   return ffi_guard_thunk(__func__, [=]() -> int {
+      return ffi_new_object(key, Botan::Public_Key::parse_pem({pem, pem_len}));
    });
 }
 

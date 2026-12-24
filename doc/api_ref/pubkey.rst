@@ -835,17 +835,96 @@ keys from untrusted sources.
 Serializing Public Keys
 -----------------------------
 
-To import and export public keys, use:
+To parse a public key, use:
+
+.. cpp:function:: static std::unique_ptr<Public_Key> Public_Key::parse_der(std::span<const uint8_t> der)
+
+  .. versionadded:: 3.15.0
+
+  Parses a DER encoded SubjectPublicKeyInfo. The input must be exactly one
+  SubjectPublicKeyInfo, with no trailing data.
+
+.. cpp:function:: static std::unique_ptr<Public_Key> Public_Key::parse_pem(std::string_view pem)
+
+  .. versionadded:: 3.15.0
+
+  Parses a PEM encoded SubjectPublicKeyInfo. The input must contain exactly one
+  object with the label ``PUBLIC KEY``. Whitespace within the object, text
+  around it, and other kinds of PEM object, such as a certificate, are ignored.
+  An input with more than one public key is rejected, rather than returning the
+  first key and ignoring the rest.
+
+.. cpp:enum-class:: Encoding_Format : uint8_t
+
+  .. versionadded:: 3.15.0
+
+  The encoding of a file read by one of the ``parse_file`` functions, such as
+  :cpp:func:`Public_Key::parse_file`.
+
+  .. cpp:enumerator:: Der
+
+     The file is read as by ``parse_der``: it must be exactly one object, with
+     no trailing data.
+
+  .. cpp:enumerator:: Pem
+
+     The file is read as by ``parse_pem``: it must contain exactly one object of
+     the expected kind, and text and other kinds of PEM object are ignored.
+
+  .. cpp:enumerator:: DerOrPem
+
+     The file is DER if its first byte is a SEQUENCE tag (``0x30``), which every
+     DER encoded key or certificate starts with, and PEM otherwise. So a PEM
+     file whose text starts with the character ``0`` is read as DER, and
+     rejected. Use ``Der`` or ``Pem`` when the encoding is known.
+
+.. cpp:function:: static std::unique_ptr<Public_Key> Public_Key::parse_file(std::string_view path, \
+                  Encoding_Format format = Encoding_Format::DerOrPem)
+
+  .. versionadded:: 3.15.0
+
+  Read a SubjectPublicKeyInfo from a file holding either DER or PEM, as
+  :cpp:func:`Public_Key::parse_der` or :cpp:func:`Public_Key::parse_pem` would.
+  By default the encoding is guessed from the first byte of the file; see
+  :cpp:enum:`Encoding_Format`.
+
+  Throws ``Not_Implemented`` on systems without a filesystem.
+
+.. cpp:function:: std::string Public_Key::to_pem() const
+
+  .. versionadded:: 3.15.0
+
+  Return the SubjectPublicKeyInfo (as returned by ``subject_public_key``) PEM
+  encoded with the label ``PUBLIC KEY``. Note that when called on a private key
+  object, this still returns the encoding of the public key.
+
+  .. TODO(Botan4) remove the private key note above after key hierarchy is split
+
+The older import and export functions in ``x509_key.h`` are deprecated, as is
+the header itself:
 
 .. cpp:function:: std::vector<uint8_t> X509::BER_encode(const Public_Key& key)
 
+  .. deprecated:: 3.15.0
+
+     Use ``Public_Key::subject_public_key``, which this calls.
+
 .. cpp:function:: std::string X509::PEM_encode(const Public_Key& key)
+
+  .. deprecated:: 3.15.0
+
+     Use :cpp:func:`Public_Key::to_pem`, which this calls.
 
 .. cpp:function:: std::unique_ptr<Public_Key> X509::load_key(DataSource& in)
 
 .. cpp:function:: std::unique_ptr<Public_Key> X509::load_key(const secure_vector<uint8_t>& buffer)
 
-.. cpp:function:: std::unique_ptr<Public_Key> X509::load_key(const std::string& filename)
+.. cpp:function:: std::unique_ptr<Public_Key> X509::load_key(std::string_view filename)
+
+  .. deprecated:: 3.15.0
+
+     Use :cpp:func:`Public_Key::parse_der`, :cpp:func:`Public_Key::parse_pem`
+     or :cpp:func:`Public_Key::parse_file`.
 
   These functions operate in the same way as the ones described in
   :ref:`serializing_private_keys`, except that no encryption option is

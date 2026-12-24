@@ -12,5 +12,6 @@ base64
 </requires>
 
 <header:public>
+encoding_format.h
 pem.h
 </header:public>

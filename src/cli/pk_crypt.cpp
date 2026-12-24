@@ -119,7 +119,7 @@ class PK_Decrypt final : public Command {
          Botan::OID aead_oid;
 
          try {
-            Botan::DataSource_Stream input(get_arg("datafile"));
+            const std::string input = slurp_file_as_str(get_arg("datafile"));
 
             Botan::BER_Decoder(Botan::PEM_Code::decode_check_label(input, "PUBKEY ENCRYPTED MESSAGE"),
                                Botan::BER_Decoder::Limits::DER())
