@@ -107,7 +107,7 @@ def compress_kat(kat, mode):
     kat['CT']   = hash_fn(kat.pop('ct'))
 
     if mode == "ML-KEM":
-        kat['CT_N'] = kat.pop('ct_n')
+        del kat['ct_n'] # Generated from the seed by the test
         kat['SS_N'] = kat.pop('ss_n')
 
     return kat

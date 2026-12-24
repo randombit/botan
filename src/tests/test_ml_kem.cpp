@@ -124,7 +124,7 @@ namespace {
 
 class ML_KEM_KAT_Tests final : public PK_PQC_KEM_KAT_Test {
    public:
-      ML_KEM_KAT_Tests() : PK_PQC_KEM_KAT_Test("ML-KEM", "pubkey/ml_kem.vec", "CT_N,SS_N") {}
+      ML_KEM_KAT_Tests() : PK_PQC_KEM_KAT_Test("ML-KEM", "pubkey/ml_kem.vec", "SS_N") {}
 
    private:
       Botan::ML_KEM_Mode get_mode(const std::string& mode) const { return Botan::ML_KEM_Mode(mode); }
