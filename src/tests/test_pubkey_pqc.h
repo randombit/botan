@@ -139,7 +139,7 @@ class PK_PQC_KEM_KAT_Test : public PK_Test {
          result.test_bin_eq("Ciphertext",
                             map_value(params, encaped.encapsulated_shared_key(), VarType::Ciphertext),
                             vars.get_req_bin("CT"));
-         inspect_rng_after_encaps(params, rng_keygen, result);
+         inspect_rng_after_encaps(params, rng_encaps, result);
 
          // Decapsulation
          const auto sk2 = Botan::load_private_key(sk->algorithm_identifier(), sk->private_key_bits());
