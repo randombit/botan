@@ -139,7 +139,7 @@ class PK_PQC_KEM_KAT_Test : public PK_Test {
          result.test_bin_eq("Ciphertext",
                             map_value(params, encaped.encapsulated_shared_key(), VarType::Ciphertext),
                             vars.get_req_bin("CT"));
-         inspect_rng_after_encaps(params, rng_keygen, result);
+         inspect_rng_after_encaps(params, rng_encaps, result);
 
          // Decapsulation
          const auto sk2 = Botan::load_private_key(sk->algorithm_identifier(), sk->private_key_bits());
@@ -152,9 +152,11 @@ class PK_PQC_KEM_KAT_Test : public PK_Test {
          const auto shared_key = dec.decrypt(encaped.encapsulated_shared_key(), 0 /* no KDF */);
          result.test_bin_eq("Decaps. Shared Secret", shared_key, vars.get_req_bin("SS"));
 
-         if(vars.has_key("CT_N")) {
-            // Shared secret from invalid KEM ciphertext
-            const auto shared_key_invalid = dec.decrypt(vars.get_req_bin("CT_N"), 0 /* no KDF */);
+         if(vars.has_key("SS_N")) {
+            // Shared secret from invalid KEM ciphertext, which is the next output of the DRBG
+            const auto invalid_ct =
+               ctr_drbg->random_vec<std::vector<uint8_t>>(encaped.encapsulated_shared_key().size());
+            const auto shared_key_invalid = dec.decrypt(invalid_ct, 0 /* no KDF */);
             result.test_bin_eq("Decaps. Shared Secret Invalid", shared_key_invalid, vars.get_req_bin("SS_N"));
          }
 
