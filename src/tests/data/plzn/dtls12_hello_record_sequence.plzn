@@ -1,0 +1,67 @@
+# HelloVerifyRequest and the initial ServerHello use the record sequence
+# number of the ClientHello they answer (RFC 6347 section 4.2.1). This
+# avoids reusing record numbers across multiple rounds of cookie exchange.
+#
+# If every record arrives, a server counting from zero would also pass.
+# Both tests withhold the first ClientHello. Retransmitting it increments
+# record_seq to 1 while message_seq stays at 0.
+#
+# These checks are local to Botan pending review of the other plzn backends.
+# OpenSSL and LibreSSL send HelloVerifyRequest with record_seq 0 even here.
+
+# HelloVerifyRequest should match the retransmission (record_seq 1).
+plzn tls "botan/dtls12-hello-record-sequence/hello-verify-request" {
+  syntax 1.2
+  rfc 6347 section 4.2.1
+  chain: [ecdsa_p256]
+  uut server {
+    versions: [dtls12]
+  }
+  flow {
+    send ClientHello
+    hold_flight
+    retransmit_flight
+    recv HelloVerifyRequest { record_seq: 1, message_seq: 0 }
+    send ClientHello
+    recv ServerHello
+    recv ServerHelloDone
+    send ClientKeyExchange
+    send ChangeCipherSpec
+    send Finished
+    recv ChangeCipherSpec
+    recv Finished
+    send AppData
+    recv AppData
+  }
+  expect ok
+  assert no_duplicate_record_seqnums
+}
+
+# The ClientHello with the cookie is a new message (message_seq 1)
+# in the client's third record (record_seq 2).
+plzn tls "botan/dtls12-hello-record-sequence/server-hello" {
+  syntax 1.2
+  rfc 6347 section 4.2.1
+  chain: [ecdsa_p256]
+  uut server {
+    versions: [dtls12]
+  }
+  flow {
+    send ClientHello
+    hold_flight
+    retransmit_flight
+    recv HelloVerifyRequest
+    send ClientHello
+    recv ServerHello { record_seq: 2, message_seq: 1 }
+    recv ServerHelloDone
+    send ClientKeyExchange
+    send ChangeCipherSpec
+    send Finished
+    recv ChangeCipherSpec
+    recv Finished
+    send AppData
+    recv AppData
+  }
+  expect ok
+  assert no_duplicate_record_seqnums
+}

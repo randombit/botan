@@ -58,6 +58,10 @@ std::string TLS::Callbacks::tls_server_choose_app_protocol(const std::vector<std
    return "";
 }
 
+bool TLS::Callbacks::tls_dtls_peer_restarted(std::vector<uint8_t> /*unused*/) {  // NOLINT(*-unnecessary-value-param)
+   return true;
+}
+
 std::string TLS::Callbacks::tls_peer_network_identity() {
    return "";
 }

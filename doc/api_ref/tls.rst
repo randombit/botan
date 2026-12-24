@@ -205,6 +205,49 @@ additional information about the connection.
      (for example, by formatting the remote IP and port into a string).
      This is currently used to bind DTLS cookies to the network identity.
 
+ .. cpp:function:: bool tls_dtls_peer_restarted(std::vector<uint8_t> client_hello_record)
+
+     Optional. Called on a DTLS server whose policy both enables ``allow_dtls_epoch0_restart``
+     and disables ``dtls_epoch0_restart_in_place`` when the client of an established
+     association has started a new handshake from the same address and port and has
+     completed a cookie exchange for it (see RFC 6347 section 4.2.8).
+
+     The default implementation does nothing (discarding the new client hello),
+     and then returns true, which causes the current connection to become inactive.
+
+     The existing channel does not go on to conduct the new handshake. To accept
+     the client hello, create a new ``TLS::Server`` for this peer and pass the
+     provided *client_hello_record* to its ``received_data``, exactly as if it had
+     just arrived from the network.
+
+     If this returns true, the association is abandoned as soon as the call
+     returns. The channel is closed, its keys are destroyed, and it ignores
+     anything further it is given. No alert is sent to the peer.
+
+     If this returns false, the association is left as it was, and the application
+     decides when to give it up. This is useful where the client authenticates
+     itself (eg using certificates): the cookie exchange only shows that the sender
+     is capable of sending and receiving packets with the peer's network address,
+     while a completed handshake also checks the client's credentials.
+
+     Until the new handshake completes, there are two servers for one peer.
+     Everything that arrives from the peer's address can go to both, since each
+     server discards what is not for it. A ClientHello is reported once, however
+     often retransmissions of it reaches the old server. A report of a different
+     hello means the client has started over again, and a new server for it
+     replaces the one created by the earlier report. Once the new server is
+     active, the application must drop the old one to abandon the old association.
+
+     This callback is called from inside ``received_data`` of the server
+     reporting the restart, which must not be destroyed until that call has
+     returned. Keep the record (it is passed by value, and can be moved from)
+     and replace the server afterwards.
+
+     Passing the record on is optional. A client that gets no response will send
+     its ClientHello again, and a new server accepts that retransmission the
+     same way. The only cost here is the wait for the client's retransmission
+     timeout to expire.
+
  .. cpp:function:: void tls_inspect_handshake_msg(const Handshake_Message&)
 
      This callback is optional, and can be used to inspect all handshake messages
@@ -1156,6 +1199,70 @@ policy settings from a file.
      counted.
 
      Default: 32
+
+ .. cpp:function:: bool allow_dtls_epoch0_restart() const
+
+     If true, a DTLS server lets a client that has lost an association replace
+     it by starting a new handshake from the same address and port, as described
+     in RFC 6347 section 4.2.8. This is what a client does after a reboot if it
+     always uses the same source port, or if operating in an environment that
+     does not have source ports.
+
+     A new ClientHello arriving unprotected on an established association is
+     challenged with a cookie exchange, without otherwise affecting the
+     association. If the client completes the exchange, the server abandons the
+     association, unless ``Callbacks::tls_dtls_peer_restarted`` keeps it. Who
+     conducts the new handshake is decided by ``dtls_epoch0_restart_in_place``.
+
+     This mechanism requires that both ``Credentials_Manager::dtls_cookie_secret``
+     and ``Callbacks::tls_peer_network_identity`` be set. If they are not, the
+     ClientHello is simply ignored. The ClientHello must also fit in a single
+     record and be no larger than ``maximum_handshake_message_size``; one that is
+     fragmented or too large is ignored.
+
+     .. warning::
+
+        This mechanism exists only for certain specialized applications. You
+        should never enable this on a DTLS server exposed to the open internet.
+
+        The cookie exchange shows only that the sender of the ClientHello receives
+        what is sent to the client's address. That stops an attacker who cannot
+        observe the traffic from ending the association. An attacker who can both
+        observe and inject traffic can reset the connection; without client
+        authentication this is intrinsic to the mechanism, since such an attacker
+        is, from a capabilities perspective, indistinguishable from the
+        legitimate peer. Where the client authenticates, the application can keep
+        the association until the new handshake has completed; see
+        ``Callbacks::tls_dtls_peer_restarted``.
+
+     Default: false
+
+ .. cpp:function:: bool dtls_epoch0_restart_in_place() const
+
+     Decides what a DTLS server does once a client has completed the cookie
+     exchange for a restart (see ``allow_dtls_epoch0_restart``).
+
+     If true, the ``TLS::Server`` that held the old association also conducts
+     the new handshake, as servers did before Botan 3.15. The application is
+     not told that this happened: ``is_active`` turns false until the new
+     handshake completes, and ``Callbacks::tls_session_activated`` is called
+     again when it does. ``Callbacks::tls_dtls_peer_restarted`` is not called.
+     If the server refuses the new handshake, ``received_data`` throws and the
+     server is closed, as for any handshake that fails. Only DTLS 1.2 can be
+     negotiated this way.
+
+     If false, the channel reports the restart through
+     ``Callbacks::tls_dtls_peer_restarted``, which decides whether it closes.
+     The application carries on with a new ``TLS::Server``.
+
+     .. note::
+
+        This will be removed in Botan 4. A server will then always behave as
+        it does now when this returns false. New applications should return
+        false here, and either implement the callback or replace any server
+        that is closed.
+
+     Default: true
 
  .. cpp:function:: std::optional<std::chrono::seconds> dtls_cookie_lifetime() const
 
