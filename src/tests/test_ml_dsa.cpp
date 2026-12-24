@@ -61,6 +61,47 @@ BOTAN_REGISTER_TEST("pubkey", "ml_dsa_verify", ML_DSA_Verify_KAT_Tests);
 
 #endif
 
+#if defined(BOTAN_HAS_ML_DSA) && defined(BOTAN_HAS_SHA3)
+
+class ML_DSA_Sign_Edge_Case_Tests final : public Text_Based_Test {
+   public:
+      ML_DSA_Sign_Edge_Case_Tests() : Text_Based_Test("pubkey/ml_dsa_sign.vec", "Seed,Msg,HashSig") {}
+
+      bool clear_between_callbacks() const override { return false; }
+
+      bool skip_this_test(const std::string& mode, const VarMap& /*vars*/) override {
+         return !Botan::ML_DSA_Mode(mode).is_available();
+      }
+
+      Test::Result run_one_test(const std::string& mode_name, const VarMap& vars) override {
+         Test::Result result(mode_name + " signing edge cases");
+
+         const Botan::ML_DSA_Mode mode(mode_name);
+         const auto seed = vars.get_req_bin("Seed");
+         const auto msg = vars.get_req_bin("Msg");
+         const auto ref_sig_hash = vars.get_req_bin("HashSig");
+
+         const Botan::ML_DSA_PrivateKey priv_key(seed, mode);
+         Botan::PK_Signer signer(priv_key, this->rng(), Botan::PK_Signature_Options().with_deterministic_signature());
+         const auto signature = signer.sign_message(msg, this->rng());
+
+         auto sha3_256 = Botan::HashFunction::create_or_throw("SHA-3(256)");
+         result.test_bin_eq("generated expected signature hash", sha3_256->process(signature), ref_sig_hash);
+
+         const Botan::ML_DSA_PublicKey pub_key(priv_key.public_key_bits(), mode);
+         Botan::PK_Verifier verifier(pub_key, Botan::PK_Signature_Options());
+         result.test_is_true("signature verifies", verifier.verify_message(msg, signature));
+         result.test_is_false("modified signature rejected",
+                              verifier.verify_message(msg, Test::mutate_vec(signature, this->rng())));
+
+         return result;
+      }
+};
+
+BOTAN_REGISTER_TEST("pubkey", "ml_dsa_sign", ML_DSA_Sign_Edge_Case_Tests);
+
+#endif
+
 #if defined(BOTAN_HAS_ML_DSA) && defined(BOTAN_HAS_AES) && defined(BOTAN_HAS_SHA3)
 
 template <typename DerivedT>
