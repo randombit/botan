@@ -667,7 +667,7 @@ std::vector<uint8_t> Test::mutate_vec(const std::vector<uint8_t>& v,
    }
 
    if(r.size() > min_offset) {
-      const size_t offset = std::max<size_t>(min_offset, rng.next_byte() % r.size());
+      const size_t offset = min_offset + random_index(rng, r.size() - min_offset);
       const uint8_t perturb = rng.next_nonzero_byte();
       r[offset] ^= perturb;
    }
