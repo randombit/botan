@@ -6,6 +6,8 @@
 # `src/tests/data/pubkey/dilithium_[...].vec` test data from the *.rsp files of
 # the reference implementation.
 #
+# The seeds and messages are omitted as the test derives them from the count.
+#
 # (C) 2022,2023 Jack Lloyd
 # (C) 2022 René Meusel, Rohde & Schwarz Cybersecurity
 #
@@ -70,13 +72,13 @@ def sha3_256(v):
 
 def compress_kat(kat):
     first = kat['count'] == 0
-    del kat['count']
     del kat['smlen']
     del kat['mlen']
+    del kat['seed']
+    del kat['msg']
 
     # rename keys
-    kat['Seed'] = kat.pop('seed')
-    kat['Msg'] = kat.pop('msg')
+    kat['Count'] = kat.pop('count')
 
     kat['HashPk'] = sha3_256(kat.pop('pk'))
     kat['HashSk'] = sha3_256(kat.pop('sk'))
@@ -109,25 +111,23 @@ def main(args = None):
         args = sys.argv
 
     randomized = True
-    is_mldsa = True
 
     type = 'Randomized' if randomized else 'Deterministic'
-    name = 'ml-dsa' if is_mldsa else 'dilithium'
 
     for file in args[1:]:
         mode = map_mode(open(file).readline().strip()[2:])
 
         reader = KatReader(open(file))
 
-        output = open('src/tests/data/pubkey/%s_%s_%s.vec' % (name, mode, type), 'w')
+        output = open('src/tests/data/pubkey/dilithium_%s_%s.vec' % (mode, type), 'w')
 
         print("# See src/scripts/dev_tools/gen_dilithium_kat.py\n", file=output)
-        print("[%s_%s]" % (name.upper() if is_mldsa else name.capitalize(), mode), file=output)
+        print("[Dilithium_%s]" % (mode), file=output)
 
         for kat in reader.read_kats():
             kat = compress_kat(kat)
 
-            for key in ['Seed', 'Msg', 'HashPk', 'HashSk', 'Sig', 'HashSig']:
+            for key in ['Count', 'HashPk', 'HashSk', 'Sig', 'HashSig']:
                 if key in kat:
                     print(key, '=', kat[key], file=output)
             print("\n", file=output)

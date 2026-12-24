@@ -14,7 +14,9 @@
 #include "test_rng.h"
 #include "tests.h"
 
+#include <array>
 #include <memory>
+#include <numeric>
 #include <vector>
 
 #if defined(BOTAN_HAS_DILITHIUM) || defined(BOTAN_HAS_DILITHIUM_AES)
@@ -35,18 +37,39 @@ namespace {
 #if(defined(BOTAN_HAS_DILITHIUM) || defined(BOTAN_HAS_DILITHIUM_AES)) && defined(BOTAN_HAS_AES) && \
    defined(BOTAN_HAS_SHA3)
 
+struct Dilithium_R3_KAT_Input {
+      std::vector<uint8_t> seed;
+      std::vector<uint8_t> msg;
+};
+
+/**
+ * Generate the inputs of the NIST KATs, which are the same for all parameter sets
+ */
+std::vector<Dilithium_R3_KAT_Input> dilithium_r3_kat_inputs() {
+   std::array<uint8_t, 48> entropy_input{};
+   std::iota(entropy_input.begin(), entropy_input.end(), uint8_t(0));
+   CTR_DRBG_AES256 rng(entropy_input);
+
+   std::vector<Dilithium_R3_KAT_Input> inputs;
+   for(size_t count = 0; count != 100; ++count) {
+      auto seed = rng.random_vec<std::vector<uint8_t>>(48);
+      auto msg = rng.random_vec<std::vector<uint8_t>>(33 * (count + 1));
+      inputs.push_back({std::move(seed), std::move(msg)});
+   }
+   return inputs;
+}
+
 template <typename DerivedT>
 class Dilithium_R3_KAT_Tests : public Text_Based_Test {
    public:
       // NOLINTNEXTLINE(*crtp-constructor-accessibility)
-      Dilithium_R3_KAT_Tests() : Text_Based_Test(DerivedT::test_vector, "Seed,Msg,HashPk,HashSk,HashSig", "Sig") {}
+      Dilithium_R3_KAT_Tests() : Text_Based_Test(DerivedT::test_vector, "Count,HashPk,HashSk,HashSig", "Sig") {}
 
       Test::Result run_one_test(const std::string& name, const VarMap& vars) override {
          Test::Result result(name);
 
          // read input from test file
-         const auto ref_seed = vars.get_req_bin("Seed");
-         const auto ref_msg = vars.get_req_bin("Msg");
+         const auto& [ref_seed, ref_msg] = m_inputs.at(vars.get_req_sz("Count"));
          const auto ref_pk_hash = vars.get_req_bin("HashPk");
          const auto ref_sk_hash = vars.get_req_bin("HashSk");
          const auto ref_sig_hash = vars.get_req_bin("HashSig");
@@ -87,6 +110,9 @@ class Dilithium_R3_KAT_Tests : public Text_Based_Test {
 
          return result;
       }
+
+   private:
+      const std::vector<Dilithium_R3_KAT_Input> m_inputs = dilithium_r3_kat_inputs();
 };
 
    // NOLINTNEXTLINE(*-macro-usage)
