@@ -28,6 +28,8 @@ API Reference
    keywrap
    passhash
    cryptobox
+   oprf
+   opaque
    spake2p
    srp
    psk_db
