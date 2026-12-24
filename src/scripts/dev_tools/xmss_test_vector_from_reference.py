@@ -14,6 +14,7 @@ Botan is released under the Simplified BSD License (see license.txt)
 
 import asyncio
 import binascii
+import hashlib
 import sys
 import tempfile
 
@@ -75,7 +76,7 @@ class Keypair:
         self.secret_seed = secret_portion[4:n+4]
         self.secret_prf = secret_portion[n+4:]
         self.public_seed = self.public_key[n+4:n*2+4]
-        wots_derivation_method = "\x02" # WOTS+ derivation as described in NIST SP.800-208
+        wots_derivation_method = b"\x02" # WOTS+ derivation as described in NIST SP.800-208
         self.secret_key = self.public_key + self.idx + self.secret_prf + self.secret_seed + wots_derivation_method
 
     async def sign(self, message):
@@ -99,7 +100,7 @@ async def make_xmss_sig_vec_entry(xmss_param):
         out += f"Msg = {tohex(msg)}\n"
         out += f"PrivateKey = {tohex(kp.secret_key)}\n"
         sig = await kp.sign(msg)
-        out += f"Signature = {tohex(sig)}\n"
+        out += f"HashSig = {hashlib.sha256(sig).hexdigest()}\n"
         return out
 
     return await join([entry(msg) for msg in TEST_MESSAGES])
