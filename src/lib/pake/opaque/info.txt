@@ -1,0 +1,26 @@
+<defines>
+PAKE_OPAQUE -> 20261223
+</defines>
+
+<module_info>
+name -> "OPAQUE"
+brief -> "OPAQUE-3DH augmented password authenticated key exchange (RFC 9807)"
+</module_info>
+
+<header:public>
+opaque.h
+</header:public>
+
+<header:internal>
+opaque_internal.h
+</header:internal>
+
+<requires>
+argon2
+ec_group
+hkdf
+hmac
+oprf
+scrypt
+sha2_32
+</requires>

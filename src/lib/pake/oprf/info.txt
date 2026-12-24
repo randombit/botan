@@ -1,0 +1,22 @@
+<defines>
+PAKE_OPRF -> 20261223
+</defines>
+
+<module_info>
+name -> "OPRF"
+brief -> "Oblivious Pseudorandom Functions (RFC 9497)"
+</module_info>
+
+<header:public>
+oprf.h
+</header:public>
+
+<header:internal>
+oprf_internal.h
+</header:internal>
+
+<requires>
+ec_group
+sha2_32
+sha2_64
+</requires>

@@ -10,6 +10,11 @@ General Notes
 New APIs and Features
 ----------------------------------------
 
+* Add the OPRF, VOPRF and POPRF protocols of RFC 9497 for the P256-SHA256,
+  P384-SHA384 and P521-SHA512 ciphersuites, and the OPAQUE-3DH augmented
+  password authenticated key exchange of RFC 9807 in its P256-SHA256
+  configuration. (GH #5386)
+
 * Add support for ML-DSA signatures in TLS 1.3, using the code points from
   draft-ietf-tls-mldsa. ML-DSA is enabled in the default policy, and is
   preferred over ECDSA and RSA. (GH #4723 #6190)
