@@ -21,6 +21,7 @@
    #include "test_pubkey.h"
    #include <botan/ber_dec.h>
    #include <botan/data_src.h>
+   #include <botan/hash.h>
    #include <botan/hex.h>
    #include <botan/ml_kem.h>
    #include <botan/module_lattice_keys.h>
@@ -34,6 +35,7 @@
    #include <botan/internal/ml_kem_helpers.h>
    #include <botan/internal/ml_kem_polynomial.h>
    #include <algorithm>
+   #include <span>
 #endif
 
 namespace Botan_Tests {
@@ -119,6 +121,51 @@ class ML_KEM_Roundtrip_Tests final : public Test {
 };
 
 BOTAN_REGISTER_TEST("pubkey", "ml_kem_pairwise", ML_KEM_Roundtrip_Tests);
+
+std::vector<Test::Result> ml_kem_implicit_rejection() {
+   auto rng = Test::new_rng(__func__);
+   std::vector<Test::Result> results;
+
+   for(const Botan::ML_KEM_Mode mode :
+       {Botan::ML_KEM_Mode::ML_KEM_512, Botan::ML_KEM_Mode::ML_KEM_768, Botan::ML_KEM_Mode::ML_KEM_1024}) {
+      Test::Result result(mode.to_string() + " implicit rejection");
+
+      if(!mode.is_available()) {
+         result.note_missing(mode.to_string());
+         results.push_back(result);
+         continue;
+      }
+
+      const Botan::ML_KEM_PrivateKey priv_key(*rng, mode);
+      const auto kem = Botan::PK_KEM_Encryptor(priv_key, "Raw").encrypt(*rng);
+      Botan::PK_KEM_Decryptor dec(priv_key, *rng, "Raw");
+
+      // The seed is d || z, and a rejected ciphertext results in SHAKE-256(z || ciphertext)
+      const auto seed = priv_key.formatted_raw_private_key_bits(Botan::MlPrivateKeyFormat::Seed);
+      const auto z = std::span(seed).last(32);
+      auto shake = Botan::HashFunction::create_or_throw("SHAKE-256(256)");
+
+      auto ciphertext = kem.encapsulated_shared_key();
+      for(size_t i = 0; i != ciphertext.size(); ++i) {
+         const auto flip = static_cast<uint8_t>(1U << Test::random_index(*rng, 8));
+
+         ciphertext[i] ^= flip;
+         shake->update(z);
+         shake->update(ciphertext);
+         result.test_bin_eq(
+            Botan::fmt("bit flip in byte {} is rejected", i), dec.decrypt(ciphertext, 0 /* no KDF */), shake->final());
+         ciphertext[i] ^= flip;
+      }
+
+      result.test_bin_eq("unmodified ciphertext is accepted", dec.decrypt(ciphertext, 0), kem.shared_key());
+
+      results.push_back(result);
+   }
+
+   return results;
+}
+
+BOTAN_REGISTER_TEST_FN("pubkey", "ml_kem_implicit_rejection", ml_kem_implicit_rejection);
 
 namespace {
 
