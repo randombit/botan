@@ -55,36 +55,48 @@ namespace {
 
 #if defined(BOTAN_HAS_XMSS_RFC8391)
 
-class XMSS_Signature_Tests final : public PK_Signature_Generation_Test {
+bool xmss_hash_available(const Botan::XMSS_Parameters& params) {
+   return Botan::HashFunction::create(params.hash_function_name()) != nullptr;
+}
+
+class XMSS_Signature_Tests final : public Text_Based_Test {
    public:
-      XMSS_Signature_Tests() :
-            PK_Signature_Generation_Test("XMSS", "pubkey/xmss_sig.vec", "Params,Msg,PrivateKey,Signature") {}
+      XMSS_Signature_Tests() : Text_Based_Test("pubkey/xmss_sig.vec", "Params,Msg,PrivateKey,HashSig") {}
 
       bool skip_this_test(const std::string& /*header*/, const VarMap& vars) override {
-         if(Test::run_long_tests() == false) {
-            const std::string params = vars.get_req_str("Params");
+         const std::string param_str = vars.get_req_str("Params");
+         const auto params = Botan::XMSS_Parameters::from_name("XMSS-" + param_str);
+         const bool fast_params = param_str == "SHAKE_10_256" || param_str == "SHA2_10_192";
+         return !(xmss_hash_available(params) && (fast_params || Test::run_long_tests()));
+      }
 
-            if(params == "SHAKE_10_256" || params == "SHA2_10_192") {
-               return false;
-            }
+      Test::Result run_one_test(const std::string& /*header*/, const VarMap& vars) override {
+         Test::Result result("XMSS/" + vars.get_req_str("Params") + " signature generation");
 
-            return true;
+         auto sha256 = Botan::HashFunction::create("SHA-256");
+         if(sha256 == nullptr) {
+            result.note_missing("SHA-256");
+            return result;
          }
 
-         return false;
-      }
+         const auto msg = vars.get_req_bin("Msg");
+         const Botan::XMSS_PrivateKey priv_key(vars.get_req_bin("PrivateKey"));
 
-      std::string default_padding(const VarMap& /*vars*/) const override { return ""; }
+         Botan::PK_Signer signer(priv_key, this->rng(), Botan::PK_Signature_Options());
+         const auto signature = signer.sign_message(msg, this->rng());
 
-      std::string printed_params(const VarMap& vars, const std::string& /*padding*/) const override {
-         return vars.get_req_str("Params");
-      }
+         result.test_sz_eq("signature has the announced length", signature.size(), signer.signature_length());
+         result.test_bin_eq(
+            "generated expected signature hash", sha256->process(signature), vars.get_req_bin("HashSig"));
 
-      std::unique_ptr<Botan::Private_Key> load_private_key(const VarMap& vars) override {
-         const std::vector<uint8_t> raw_key = vars.get_req_bin("PrivateKey");
-         const Botan::secure_vector<uint8_t> sec_key(raw_key.begin(), raw_key.end());
+         const auto pub_key = Botan::X509::load_key(Botan::X509::BER_encode(*priv_key.public_key()));
+         Botan::PK_Verifier verifier(*pub_key, Botan::PK_Signature_Options());
+         result.test_is_true("signature verifies", verifier.verify_message(msg, signature));
+         result.test_is_false("modified signature rejected",
+                              verifier.verify_message(msg, Test::mutate_vec(signature, this->rng())));
+         result.test_is_true("signature still verifies", verifier.verify_message(msg, signature));
 
-         return std::make_unique<Botan::XMSS_PrivateKey>(Botan::AlgorithmIdentifier(), sec_key);
+         return result;
       }
 };
 
@@ -104,10 +116,6 @@ class XMSS_Signature_Verify_Tests final : public PK_Signature_Verification_Test 
          return std::make_unique<Botan::XMSS_PublicKey>(Botan::AlgorithmIdentifier(), raw_key);
       }
 };
-
-bool xmss_hash_available(const Botan::XMSS_Parameters& params) {
-   return Botan::HashFunction::create(params.hash_function_name()) != nullptr;
-}
 
 /**
  * Checks that modifying any input of a successful verification causes rejection
