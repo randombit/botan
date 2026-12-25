@@ -109,13 +109,6 @@ BigInt BigInt::from_bytes_with_max_bits(const uint8_t input[], size_t length, si
    return bn;
 }
 
-/*
-* Construct a BigInt from an encoded BigInt
-*/
-BigInt::BigInt(RandomNumberGenerator& rng, size_t bits, bool set_high_bit) {
-   randomize(rng, bits, set_high_bit);
-}
-
 uint8_t BigInt::byte_at(size_t n) const {
    return get_byte_var(sizeof(word) - (n % sizeof(word)) - 1, word_at(n / sizeof(word)));
 }

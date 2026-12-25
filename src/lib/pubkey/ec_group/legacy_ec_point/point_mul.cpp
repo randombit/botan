@@ -9,6 +9,7 @@
 #include <botan/exceptn.h>
 #include <botan/rng.h>
 #include <botan/internal/barrett.h>
+#include <botan/internal/big_rand.h>
 #include <botan/internal/bit_ops.h>
 #include <botan/internal/ct_utils.h>
 
@@ -22,7 +23,7 @@ size_t blinding_size(size_t order_bits) {
 
 BigInt blinding_mask(const BigInt& group_order, RandomNumberGenerator& rng) {
    if(rng.is_seeded()) {
-      BigInt mask(rng, blinding_size(group_order.bits()));
+      BigInt mask = random_bigint_of_length(rng, blinding_size(group_order.bits()));
       mask.set_bit(0);
       return mask;
    } else {

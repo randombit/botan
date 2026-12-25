@@ -12,6 +12,7 @@ bigint.h
 </header:public>
 
 <header:internal>
+big_rand.h
 divide.h
 </header:internal>
 

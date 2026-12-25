@@ -13,6 +13,7 @@
    #include <botan/exceptn.h>
    #include <botan/numthry.h>
    #include <botan/internal/barrett.h>
+   #include <botan/internal/big_rand.h>
    #include <botan/internal/concat_util.h>
    #include <botan/internal/ct_utils.h>
    #include <botan/internal/divide.h>
@@ -260,7 +261,7 @@ class BigInt_Unit_Tests final : public Test {
 
          auto rng = Test::new_rng("get_substring");
 
-         const Botan::BigInt r(*rng, rbits);
+         const Botan::BigInt r = Botan::random_bigint_of_length(*rng, rbits);
 
          for(size_t wlen = 1; wlen <= 32; ++wlen) {
             for(size_t offset = 0; offset != rbits + 64; ++offset) {
@@ -286,16 +287,18 @@ class BigInt_Unit_Tests final : public Test {
          const auto check_round_trip = [&](const BigInt& n) {
             const std::string dec = n.to_dec_string();
             result.test_bn_eq("decimal round trip", BigInt::from_radix_digits(dec, 10), n);
-            result.test_str_eq("negative decimal", (-n).to_dec_string(), "-" + dec);
+            if(n.is_nonzero()) {
+               result.test_str_eq("negative decimal", (-n).to_dec_string(), "-" + dec);
+            }
          };
 
          for(size_t bits = 1; bits <= 1024; ++bits) {
-            check_round_trip(BigInt(*rng, bits));
+            check_round_trip(Botan::random_bigint_of_length(*rng, bits));
             check_round_trip(BigInt::power_of_2(bits) - 1);
          }
 
          for(const size_t bits : {2048, 4096, 10000}) {
-            check_round_trip(BigInt(*rng, bits));
+            check_round_trip(Botan::random_bigint_of_length(*rng, bits));
          }
 
          return result;
@@ -560,19 +563,19 @@ class BigInt_CtDivide_Test final : public Test {
          Test::Result result("BigInt ct_divide");
 
          for(size_t y_bits = 1; y_bits <= 384; y_bits += 5) {
-            const BigInt y(rng(), y_bits, true);
+            const BigInt y = Botan::random_bigint_of_exact_length(rng(), y_bits);
 
             const size_t x_bit_choices[] = {1, y_bits / 2 + 1, y_bits, y_bits + 1, y_bits + 65, 2 * y_bits + 3};
 
             // Test some random inputs of varying sizes
             for(const size_t x_bits : x_bit_choices) {
-               const BigInt x(rng(), x_bits, false);
+               const BigInt x = Botan::random_bigint_of_length(rng(), x_bits);
                check_divide(result, x, y);
                check_divide(result, -x, y);
                check_divide(result, x, -y);
             }
 
-            const BigInt q(rng(), y_bits + 64, false);
+            const BigInt q = Botan::random_bigint_of_length(rng(), y_bits + 64);
             check_divide(result, q * y, y);            // Exact multiple
             check_divide(result, q * y + 1, y);        // Smallest non-zero remainder
             check_divide(result, q * y + (y - 1), y);  // Largest possible remainder
@@ -584,7 +587,7 @@ class BigInt_CtDivide_Test final : public Test {
             check_divide(result, y, y);
             check_divide(result, y + 1, y);
 
-            const BigInt x(rng(), y_bits + 130, false);
+            const BigInt x = Botan::random_bigint_of_length(rng(), y_bits + 130);
 
             // Power of 2 and all-1s divisors
             check_divide(result, x, BigInt::power_of_2(y_bits));
@@ -642,7 +645,7 @@ class BigInt_DivPow2k_Test final : public Test {
             const BigInt pow2k = BigInt::power_of_2(k);
 
             for(size_t y_bits = k / 2; y_bits <= (k + 2); ++y_bits) {
-               const BigInt y(rng(), y_bits, false);
+               const BigInt y = Botan::random_bigint_of_length(rng(), y_bits);
                if(y.is_zero()) {
                   continue;
                }
@@ -737,9 +740,7 @@ class Barrett_Redc_Test final : public Test {
                   } else if(t % 4 == 2) {
                      return BigInt::power_of_2(bits) + 1;
                   } else {
-                     Botan::BigInt b;
-                     b.randomize(rng(), bits, true);
-                     return b;
+                     return Botan::random_bigint_of_exact_length(rng(), bits);
                   }
                }
             }();
@@ -748,11 +749,7 @@ class Barrett_Redc_Test final : public Test {
             const auto barrett = Botan::Barrett_Reduction::for_public_modulus(mod);
 
             for(size_t i = 0; i != 10; ++i) {
-               const auto input = [&]() {
-                  Botan::BigInt b;
-                  b.randomize(rng(), 2 * mod_bits, false);
-                  return b;
-               }();
+               const auto input = Botan::random_bigint_of_length(rng(), 2 * mod_bits);
 
                const auto reduced_ref = input % mod;
                const auto reduced_barrett = barrett.reduce(input);
@@ -956,7 +953,7 @@ class BigInt_ModSmallPrimes_Test final : public Test {
          result.start_timer();
 
          for(const size_t bits : {1, 16, 17, 31, 64, 100, 256, 1024, 2048}) {
-            const Botan::BigInt n(this->rng(), bits);
+            const Botan::BigInt n = Botan::random_bigint_of_length(this->rng(), bits);
 
             for(const size_t num_primes : {100, 6541}) {
                const auto residues = Botan::mod_small_primes(n, num_primes);
@@ -1041,7 +1038,7 @@ class BigInt_IsSquare_Random_Test final : public Test {
          }
 
          for(size_t bits = 1; bits <= 400; ++bits) {
-            const BigInt r(this->rng(), bits);
+            const BigInt r = Botan::random_bigint_of_exact_length(this->rng(), bits);
             const BigInt x = r * r;
 
             result.test_bn_eq("is_perfect_square r^2", Botan::is_perfect_square(x), r);
@@ -1180,7 +1177,7 @@ class BigInt_InvMod_Random_Test final : public Test {
          for(const size_t bits : {8,   31,  32,  33,  63,   64,   65,   127,  128,  129,  255, 256,
                                   257, 511, 512, 513, 1023, 1024, 1025, 2047, 2048, 3072, 4096}) {
             for(size_t trial = 0; trial != 8; ++trial) {
-               Botan::BigInt mod(rng(), bits);
+               Botan::BigInt mod = Botan::random_bigint_of_length(rng(), bits);
                if(trial % 2 == 0) {
                   mod.set_bit(0);
                } else {
@@ -1194,7 +1191,7 @@ class BigInt_InvMod_Random_Test final : public Test {
                   Botan::BigInt::one(),
                   mod - 1,
                   mod >> 1,
-                  Botan::BigInt(rng(), bits) % mod,
+                  Botan::random_bigint_of_length(rng(), bits) % mod,
                };
 
                for(const auto& a : inputs) {

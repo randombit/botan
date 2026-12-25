@@ -7,6 +7,7 @@
 
 #include <botan/elgamal.h>
 
+#include <botan/internal/big_rand.h>
 #include <botan/internal/buffer_stuffer.h>
 #include <botan/internal/ct_utils.h>
 #include <botan/internal/dl_element.h>
@@ -149,7 +150,7 @@ std::vector<uint8_t> ElGamal_Encryption_Operation::raw_encrypt(std::span<const u
    See https://eprint.iacr.org/2021/923
    */
    const size_t k_bits = group.p_bits() - 1;
-   const BigInt k(rng, k_bits, false);
+   const BigInt k = random_bigint_of_length(rng, k_bits);
 
    const auto m_e = DL_Element::from_bigint(group, m);
    const auto scope = CT::scoped_poison(m_e, k);

@@ -10,6 +10,7 @@
 #include <botan/exceptn.h>
 #include <botan/numthry.h>
 #include <botan/rng.h>
+#include <botan/internal/big_rand.h>
 #include <botan/internal/bit_ops.h>
 #include <botan/internal/ct_utils.h>
 #include <botan/internal/divide.h>
@@ -234,7 +235,7 @@ BigInt random_prime_with_sieve(RandomNumberGenerator& rng,
    }
 
    while(true) {
-      BigInt p(rng, bits);
+      BigInt p = random_bigint_of_length(rng, bits);
 
       // Force lowest and two top bits on
       p.set_bit(bits - 1);
@@ -403,7 +404,7 @@ BigInt generate_rsa_prime(RandomNumberGenerator& keygen_rng,
    const bool coprime_is_prime = small_odd_is_prime(coprime_u64);
 
    while(true) {
-      BigInt p(keygen_rng, bits);
+      BigInt p = random_bigint_of_length(keygen_rng, bits);
 
       const auto scope = CT::scoped_poison(p);
 

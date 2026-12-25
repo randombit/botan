@@ -11,6 +11,7 @@
 #include <botan/dl_group.h>
 #include <botan/exceptn.h>
 #include <botan/hash.h>
+#include <botan/internal/big_rand.h>
 #include <botan/internal/ct_utils.h>
 #include <botan/internal/dl_element.h>
 #include <botan/internal/fmt.h>
@@ -130,7 +131,7 @@ std::pair<BigInt, SymmetricKey> srp6_client_agree(std::string_view identifier,
    const BigInt k = hash_seq(*hash_fn, p_bytes, p, g);
    BOTAN_ASSERT_NOMSG(!k.is_zero());
 
-   const BigInt a(rng, a_bits);
+   const BigInt a = random_bigint_of_length(rng, a_bits);
    CT::poison(a);
 
    const BigInt A = DL_Element::g_pow(group, a, a_bits).to_bigint();
@@ -215,7 +216,7 @@ BigInt SRP6_Server_Session::step1(
    const BigInt& p = m_group->get_p();
 
    m_v = v;
-   m_b = BigInt(rng, m_b_bits);
+   m_b = random_bigint_of_length(rng, m_b_bits);
    m_hash_id = hash_id;
 
    auto hash_fn = create_srp6_hash(hash_id, *m_group);

@@ -16,6 +16,7 @@
 namespace Botan {
 
 class Barrett_Reduction;
+class RandomNumberGenerator;
 
 /**
 * Parameters for Montgomery Reduction
@@ -153,6 +154,16 @@ class BOTAN_TEST_API Montgomery_Int final {
       * Wide reduction - input can be at most 2*bytes long
       */
       static Montgomery_Int from_wide_int(const Montgomery_Params& params, const BigInt& x);
+
+      /**
+      * Return a random integer in [1,p)
+      *
+      * This reduces a random value 128 bits longer than p, so the bias is
+      * negligible. The extra bytes are the high order ones, so an RNG which
+      * outputs 16 zero bytes followed by the big-endian encoding of some k
+      * in [1,p) causes k to be returned.
+      */
+      static Montgomery_Int random(const Montgomery_Params& params, RandomNumberGenerator& rng);
 
       std::vector<uint8_t> serialize() const;
 

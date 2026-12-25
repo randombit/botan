@@ -12,6 +12,7 @@
 #include <botan/exceptn.h>
 #include <botan/numthry.h>
 #include <botan/rng.h>
+#include <botan/internal/big_rand.h>
 #include <botan/internal/buffer_stuffer.h>
 #include <botan/internal/ct_utils.h>
 #include <botan/internal/ec_inner_data.h>
@@ -141,7 +142,7 @@ void EC_Point::randomize_repr(RandomNumberGenerator& rng, secure_vector<word>& w
 
    const auto& group = m_curve.group();
 
-   const BigInt mask = BigInt::random_integer(rng, BigInt::from_s32(2), group.p());
+   const BigInt mask = BigInt::from_word(2) + random_bigint_mod_n(rng, group.p() - 2);
 
    /*
    * No reason to convert this to Montgomery representation first,

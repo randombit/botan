@@ -13,6 +13,7 @@
 #include <botan/numthry.h>
 #include <botan/pem.h>
 #include <botan/internal/barrett.h>
+#include <botan/internal/big_rand.h>
 #include <botan/internal/divide.h>
 #include <botan/internal/dl_group_data.h>
 #include <botan/internal/fmt.h>
@@ -393,7 +394,7 @@ DL_Group::DL_Group(RandomNumberGenerator& rng, PrimeType type, size_t pbits, siz
       BigInt X;
       BigInt p;
       while(p.bits() != pbits || !is_prime_vartime(p, rng, 128, true)) {
-         X.randomize(rng, pbits);
+         X = random_bigint_of_exact_length(rng, pbits);
          // Variable time division is OK here since DH groups are public anyway
          p = X - (X % q2) + 1;
       }

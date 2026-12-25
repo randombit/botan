@@ -9,6 +9,7 @@
 #include <botan/ber_dec.h>
 #include <botan/der_enc.h>
 #include <botan/exceptn.h>
+#include <botan/internal/big_rand.h>
 #include <botan/internal/ct_utils.h>
 
 namespace Botan {
@@ -28,9 +29,9 @@ bool uses_short_exponents(const DL_Group& group) {
 
 BigInt generate_private_dl_key(const DL_Group& group, RandomNumberGenerator& rng) {
    if(uses_short_exponents(group)) {
-      return CT::driveby_poison(BigInt(rng, group.exponent_bits()));
+      return CT::driveby_poison(random_bigint_of_exact_length(rng, group.exponent_bits()));
    } else {
-      return CT::driveby_poison(BigInt::random_integer(rng, BigInt::from_s32(2), group.get_q()));
+      return CT::driveby_poison(BigInt::from_word(2) + random_bigint_mod_n(rng, group.get_q() - 2));
    }
 }
 
@@ -183,7 +184,7 @@ DL_PrivateKey_Exponentiation::Blinding DL_PrivateKey_Exponentiation::new_blindin
       if(auto g_inv = DL_Element::inverse_of_g(group)) {
          // With e = g^-r and d = y^r, (b*e)^x * d = b^x * g^-rx * g^rx = b^x
          const size_t r_bits = group.exponent_bits();
-         const BigInt r = CT::driveby_poison(BigInt(m_rng, r_bits));
+         const BigInt r = CT::driveby_poison(random_bigint_of_length(m_rng, r_bits));
          const auto y = DL_Element::from_bigint(group, m_key->public_key()->public_key());
          return {g_inv->pow(r, r_bits), y.pow(r, r_bits)};
       }

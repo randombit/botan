@@ -173,6 +173,7 @@ class BOTAN_PUBLIC_API(2, 0) BigInt final {
        *
        * @see randomize
        */
+      BOTAN_DEPRECATED("Use BigInt::random_integer")
       BigInt(RandomNumberGenerator& rng, size_t bits, bool set_high_bit = true);
 
       /**
@@ -765,6 +766,7 @@ class BOTAN_PUBLIC_API(2, 0) BigInt final {
        * @param bitsize number of bits the created random value should have
        * @param set_high_bit if true, the highest bit is always set
        */
+      BOTAN_DEPRECATED("Use BigInt::random_integer")
       void randomize(RandomNumberGenerator& rng, size_t bitsize, bool set_high_bit = true);
 
       /**

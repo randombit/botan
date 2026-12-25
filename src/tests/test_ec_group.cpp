@@ -19,6 +19,7 @@
    #include <botan/rng.h>
    #include <botan/x509_key.h>
    #include <botan/internal/barrett.h>
+   #include <botan/internal/big_rand.h>
    #include <botan/internal/ct_utils.h>
    #include <botan/internal/ec_inner_data.h>
    #include <array>
@@ -365,7 +366,7 @@ class EC_Group_Tests : public Test {
       void test_point_swap(Test::Result& result, const Botan::EC_Group& group) {
          const Botan::EC_Point a(create_random_point(this->rng(), group));
          Botan::EC_Point b(create_random_point(this->rng(), group));
-         b *= Botan::BigInt(this->rng(), 20);
+         b *= Botan::random_bigint_of_exact_length(this->rng(), 20);
 
          Botan::EC_Point c(a);
          Botan::EC_Point d(b);

@@ -66,6 +66,10 @@ class RSA_KEM_Tests final : public PK_KEM_Test {
       std::unique_ptr<Botan::Private_Key> load_private_key(const VarMap& vars) override {
          return load_rsa_private_key(vars);
       }
+
+      std::unique_ptr<Botan::RandomNumberGenerator> test_rng(const std::vector<uint8_t>& r) const override {
+         return std::make_unique<Fixed_Output_RNG>(rng_output_for_mod_n(r));
+      }
 };
 
 class RSA_Signature_KAT_Tests final : public PK_Signature_Generation_Test {

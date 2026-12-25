@@ -8,6 +8,7 @@
 
 #if defined(BOTAN_HAS_DSA)
    #include "test_pubkey.h"
+   #include "test_rng.h"
    #include <botan/bigint.h>
    #include <botan/dl_group.h>
    #include <botan/dsa.h>
@@ -40,6 +41,10 @@ class DSA_KAT_Tests final : public PK_Signature_Generation_Test {
       }
 
       std::string default_padding(const VarMap& vars) const override { return vars.get_req_str("Hash"); }
+
+      std::unique_ptr<Botan::RandomNumberGenerator> test_rng(const std::vector<uint8_t>& nonce) const override {
+         return std::make_unique<Fixed_Output_RNG>(rng_output_for_mod_n(nonce));
+      }
 };
 
    #if defined(BOTAN_HAS_RFC6979_GENERATOR)
