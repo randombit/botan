@@ -1,6 +1,6 @@
 # This test vector was generated from the reference implementation.
 # For further details see:
-#   src/scripts/xmss_test_vector_from_reference.py
+#   src/scripts/dev_tools/xmss_test_vector_from_reference.py
 
 Params = XMSS-SHA2_10_256
 SecretSeed = 1fda099cf85b9a0a7533e10ac6e167eb1328c516604256a64ca2acc810fea45d
