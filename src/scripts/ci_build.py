@@ -945,7 +945,7 @@ def main(args=None):
                 slow_tests = [
                     'argon2', 'bcrypt', 'bcrypt_pbkdf', 'compression_tests', 'cryptobox',
                     'dh_invalid', 'dh_kat', 'dh_keygen', 'dl_group_gen', 'dlies',
-                    'dsa_kat_verify', 'dsa_param', 'ecc_basemul', 'ecdsa_verify_wycheproof',
+                    'dsa_kat_verify', 'dsa_param', 'ec_point_arith', 'ecc_basemul', 'ecdsa_verify_wycheproof',
                     'ed25519_sign', 'elgamal_decrypt', 'elgamal_encrypt', 'elgamal_keygen',
                     'ffi_dh', 'ffi_dsa', 'ffi_elgamal', 'frodo_kat_tests', 'hash_nist_mc',
                     'hss_lms_keygen', 'hss_lms_sign', 'hss_lms_subtrees', 'mce_keygen', 'passhash9', 'pbkdf',
