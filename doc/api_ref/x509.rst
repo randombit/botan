@@ -546,6 +546,24 @@ provided by the application, not because of its (self-)signature.
 
    For the different flavors of ``x509_path_validate``, check ``x509path.h``.
 
+.. cpp:function:: Path_Validation_Result \
+   x509_path_validate(const std::vector<X509_Certificate>& end_certs, \
+   const Path_Validation_Policy& restrictions, \
+   const Certificate_Store& store, const std::string& hostname = "", \
+   Usage_Type usage = Usage_Type::UNSPECIFIED, \
+   std::chrono::system_clock::time_point validation_time = std::chrono::system_clock::now(), \
+   std::chrono::milliseconds ocsp_timeout = std::chrono::milliseconds(0), \
+   const std::vector<std::optional<OCSP::Response>>& ocsp_resp = std::vector<std::optional<OCSP::Response>>())
+
+   Same as above, except that ``end_certs[0]`` is the certificate to
+   validate, and any further certificates in ``end_certs`` are untrusted
+   certificates which may be used as intermediates while building the path
+   (for example, the intermediates sent by a TLS peer). They do not need to
+   form a chain, be in any particular order, or even be related to
+   ``end_certs[0]``; certificates which are not needed are ignored. The
+   hostname and key usage checks are applied to ``end_certs[0]``. Throws
+   ``Invalid_Argument`` if ``end_certs`` is empty.
+
 The result of the validation is returned as a class:
 
 .. cpp:class:: Path_Validation_Result
