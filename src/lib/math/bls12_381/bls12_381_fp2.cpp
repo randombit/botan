@@ -13,130 +13,133 @@ namespace Botan::BLS12_381 {
 
 namespace {
 
-// Addition chain for (p-11)/16, found using https://github.com/mmcloughlin/addchain
+// Addition chain for (p - 11) / 16 with 376 squarings and 64 multiplications
+// from https://github.com/verifyhash/ecc-addition-chains-sm2-nist-bls381
+// (doi:10.5281/zenodo.25151653)
 FieldElement2 pow_p_minus_11_over_16(const FieldElement2& x) {
-   auto t3 = x.square();
-   auto t4 = t3.square();
-   auto z = t4 * x;
-   auto t6 = t4.square();
-   auto t7 = t6 * x;
-   auto t9 = t3 * t7;
-   auto t25 = t6 * t7;
-   auto t1 = t7 * t9;
-   auto t18 = t1 * z;
-   auto t10 = t18 * x;
+   auto t0 = x.square();
+   auto t1 = t0 * x;
+   auto t2 = t1.square();
+   t2.square_n(3);
+   t2 *= t1;
+   auto t3 = t2.square();
+   auto t4 = t3 * t2;
+   auto t5 = t4 * t3;
+   auto t6 = t0 * t4;
+   auto t7 = t6 * t0;
+   auto t8 = t5;
+   t8.square_n(2);
+   t8 *= t1;
+   auto t9 = t0 * t2;
+   t3 *= t1;
+   auto t10 = t5 * t7;
+   t9 *= t0;
    auto t11 = t10.square();
-   auto t5 = t11 * t3;
-   auto t2 = t5 * x;
-   auto t23 = t11 * t18;
-   auto t15 = t23 * t3;
-   auto t0 = t23 * t6;
-   auto t21 = t0 * t6;
-   auto t12 = t10 * t23;
-   auto t20 = t12 * t3;
-   auto t17 = t10 * t21;
-   auto t8 = t17 * t4;
-   auto t13 = t0 * t11;
-   t10 *= t8;
-   auto t16 = t10 * t3;
-   t3 = t1 * t10;
-   auto t22 = t3 * t6;
-   t5 *= t13;
-   t11 = t4 * t5;
-   t6 = t25 * t5;
-   auto t19 = t1 * t11;
-   auto t14 = t25 * t6;
-   auto t24 = t14 * t4;
-   t4 = t1 * t19;
-   t6 = t1 * t14;
-   t1 *= t4;
-   auto t26 = t14 * t5;
-   t26.square_n(8);
-   t25 *= t26;
-   t25.square_n(11);
-   t25 *= t6;
-   t25.square_n(11);
-   t24 *= t25;
-   t24.square_n(8);
-   t24 *= t1;
-   t24.square_n(7);
-   t23 *= t24;
-   t23.square_n(9);
-   t23 *= t20;
-   t23.square_n(10);
-   t22 *= t23;
-   t22.square_n(7);
-   t21 *= t22;
-   t21.square_n(9);
-   t21 *= t8;
-   t21.square_n(6);
-   t21 *= t18;
-   t21.square_n(11);
-   t20 *= t21;
-   t20.square_n(9);
-   t20 *= t4;
-   t20.square_n(10);
-   t19 *= t20;
-   t19.square_n(6);
-   t18 *= t19;
-   t18.square_n(10);
-   t17 *= t18;
-   t17.square_n(9);
-   t16 *= t17;
-   t16.square_n(11);
-   t15 *= t16;
-   t15.square_n(10);
-   t14 *= t15;
-   t14.square_n(9);
-   t13 *= t14;
-   t13.square_n(9);
-   t13 *= t5;
-   t13.square_n(8);
-   t12 *= t13;
-   t12.square_n(10);
+   auto t12 = t11 * t7;
+   t10 *= t12;
+   t0 *= t9;
+   t11.square_n(3);
+   t11 *= x;
+   t11.square_n(4);
+   t11 *= t8;
+   t11.square_n(6);
+   t11 *= t3;
+   t11.square_n(5);
    t11 *= t12;
    t11.square_n(9);
-   t10 *= t11;
-   t10.square_n(12);
-   t10 *= t8;
-   t10.square_n(5);
-   t9 *= t10;
-   t9.square_n(11);
-   t8 *= t9;
-   t8.square_n(7);
-   t7 *= t8;
-   t7.square_n(13);
-   t6 *= t7;
-   t6.square_n(9);
-   t5 *= t6;
-   t5.square_n(8);
-   t5 *= t1;
-   t5.square_n(8);
-   t4 *= t5;
-   t4.square_n(11);
-   t3 *= t4;
-   t3.square_n(8);
-   t3 *= t1;
-   t3.square_n(8);
-   t3 *= t1;
-   t3.square_n(6);
-   t2 *= t3;
-   t2.square_n(10);
-   t2 *= t1;
-   t2.square_n(9);
-   t2 *= t1;
-   t2.square_n(8);
-   t2 *= t1;
-   t2.square_n(8);
-   t2 *= t1;
-   t2.square_n(8);
-   t1 *= t2;
-   t1.square_n(7);
-   t0 *= t1;
-   t0.square_n(4);
-   z *= t0;
-   z = z.square();
-   return z;
+   t11 *= t0;
+   t11.square_n(11);
+   t11 *= t8;
+   t11.square_n(9);
+   t11 *= t3;
+   t11.square_n(8);
+   t11 *= t6;
+   t11.square_n(4);
+   t11 *= t6;
+   t11.square_n(11);
+   t11 *= t7;
+   t11.square_n(4);
+   t11 *= t8;
+   t11.square_n(5);
+   t11 *= t4;
+   t11.square_n(6);
+   t11 *= t4;
+   t11.square_n(11);
+   t11 *= t3;
+   t11.square_n(7);
+   t11 *= t0;
+   t11.square_n(5);
+   t11 *= t0;
+   t11.square_n(8);
+   t11 *= t4;
+   t11.square_n(6);
+   t11 *= t10;
+   t11.square_n(7);
+   t11 *= t7;
+   t11.square_n(6);
+   t11 *= t2;
+   t11.square_n(5);
+   t11 *= t9;
+   t11.square_n(12);
+   t11 *= t6;
+   t11.square_n(4);
+   t11 *= t9;
+   t11.square_n(12);
+   t11 *= t7;
+   t11.square_n(5);
+   t11 *= t6;
+   t11.square_n(6);
+   t11 *= t8;
+   t11.square_n(10);
+   t11 *= t7;
+   t11.square_n(2);
+   t11 *= t8;
+   t11.square_n(11);
+   t11 *= t3;
+   t11.square_n(9);
+   t11 *= t4;
+   t11.square_n(7);
+   t11 *= t12;
+   t11.square_n(2);
+   t11 *= t4;
+   t11.square_n(3);
+   t11 *= t1;
+   t11.square_n(14);
+   t11 *= t12;
+   t11.square_n(4);
+   t11 *= t0;
+   t11.square_n(15);
+   t11 *= t12;
+   t11.square_n(9);
+   t11 *= t5;
+   t11.square_n(8);
+   t11 *= t5;
+   t11.square_n(8);
+   t11 *= t4;
+   t11.square_n(3);
+   t11 *= t4;
+   t11.square_n(6);
+   t11 *= t3;
+   t11.square_n(8);
+   t11 *= t5;
+   t11.square_n(8);
+   t11 *= t5;
+   t11.square_n(6);
+   t11 *= t9;
+   t11.square_n(10);
+   t11 *= t5;
+   t11.square_n(11);
+   t11 *= t8;
+   t11.square_n(10);
+   t11 *= t8;
+   t11.square_n(10);
+   t11 *= t8;
+   t11.square_n(6);
+   t11 *= t2;
+   t11.square_n(7);
+   t11 *= t12;
+   t11 = t11.square();
+   return t11;
 }
 
 }  // namespace
@@ -260,25 +263,8 @@ CT::Choice FieldElement2::_is_lexicographically_largest() const {
 CT::Option<FieldElement2> FieldElement2::sqrt() const {
    // Algorithm 9 of https://eprint.iacr.org/2012/685.pdf for q == 3 (mod 4)
 
-   constexpr auto FP2_P = hex_to_words<word>(
-      "1a0111ea397fe69a4b1ba7b6434bacd764774b84f38512bf6730d2a0f6b0f6241eabfffeb153ffffb9feffffffffaaab");
-
-   // (p-3)/4; since p == 3 (mod 4) this is p >> 2
-   constexpr auto FP2_SQRT_EXP = [FP2_P] {
-      auto x = FP2_P;
-      shift_right<2>(x);
-      return x;
-   }();
-
-   // (p-1)/2, ie p >> 1
-   constexpr auto FP2_P_HALF = [FP2_P] {
-      auto x = FP2_P;
-      shift_right<1>(x);
-      return x;
-   }();
-
    // a1 = x^((p-3)/4)
-   const auto a1 = pow_msb(*this, FP2_SQRT_EXP);
+   const auto a1 = pow_p_minus_3_over_4(*this);
 
    // alpha = a1^2 * x = x^((p-1)/2)
    const auto alpha = a1.square() * (*this);
@@ -287,9 +273,11 @@ CT::Option<FieldElement2> FieldElement2::sqrt() const {
    const auto x0 = a1 * (*this);
 
    // If alpha == -1 the square root is x0 * u; otherwise it is
-   // (1 + alpha)^((p-1)/2) * x0. In the first case 1 + alpha == 0 so the
-   // generic computation yields zero and is overridden in constant time.
-   auto candidate = pow_msb(alpha + FieldElement2::one(), FP2_P_HALF) * x0;
+   // (1 + alpha)^((p-1)/2) * x0, using (p-1)/2 = 2 * ((p-3)/4) + 1.
+   // In the first case 1 + alpha == 0 so the generic computation yields
+   // zero and is overridden in constant time.
+   const auto alpha_plus_one = alpha + FieldElement2::one();
+   auto candidate = (pow_p_minus_3_over_4(alpha_plus_one).square() * alpha_plus_one) * x0;
 
    const auto x0_u = FieldElement2(x0.c1().negate(), x0.c0());
    const auto alpha_is_neg_one = (alpha == FieldElement2::one().negate());
