@@ -22,7 +22,6 @@ class XMSS_Hash;
 class XMSS_PublicKey_Internal;
 class XMSS_PrivateKey_Internal;
 class XMSS_Verification_Operation;
-class XMSS_WOTS_PublicKey;
 class XMSS_WOTS_PrivateKey;
 
 /**

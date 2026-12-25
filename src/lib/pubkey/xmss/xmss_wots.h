@@ -18,55 +18,22 @@
 namespace Botan {
 
 class XMSS_Hash;
-class XMSS_WOTS_PrivateKey;
-
-typedef std::vector<secure_vector<uint8_t>> wots_keysig_t;
-
-class XMSS_WOTS_Base {
-   public:
-      explicit XMSS_WOTS_Base(XMSS_WOTS_Parameters params) : m_params(params) {}
-
-      XMSS_WOTS_Base(XMSS_WOTS_Parameters params, wots_keysig_t key_data) :
-            m_params(params), m_key_data(std::move(key_data)) {}
-
-      const wots_keysig_t& key_data() const { return m_key_data; }
-
-   protected:
-      XMSS_WOTS_Parameters m_params;  // NOLINT(*non-private-member-variable*)
-      wots_keysig_t m_key_data;       // NOLINT(*non-private-member-variable*)
-};
 
 /**
- * A Winternitz One Time Signature public key for use with Extended Hash-Based
- * Signatures.
- **/
-class XMSS_WOTS_PublicKey : public XMSS_WOTS_Base {
-   public:
-      /**
-       * Creates a XMSS_WOTS_PublicKey from a message and signature using
-       * Algorithm 6 WOTS_pkFromSig defined in the XMSS standard. This
-       * overload is used to verify a message using a public key.
-       *
-       * @param params      The WOTS parameters to use
-       * @param public_seed The public seed to derive the key with
-       * @param signature   A WOTS signature for msg.
-       * @param msg         A message.
-       * @param adrs        The address of the key to retrieve.
-       * @param hash        Instance of XMSS_Hash, that may only be used by the
-       *                    thread executing at.
-       */
-      XMSS_WOTS_PublicKey(XMSS_WOTS_Parameters params,
-                          std::span<const uint8_t> public_seed,
-                          wots_keysig_t signature,
-                          const secure_vector<uint8_t>& msg,
-                          XMSS_Address adrs,
-                          XMSS_Hash& hash);
-};
+ * Algorithm 6 (WOTS_pkFromSig). Recover a contiguous WOTS+ public key
+ * from the message and its encoded signature.
+ */
+std::vector<uint8_t> xmss_wots_public_key_from_signature(const XMSS_WOTS_Parameters& params,
+                                                         std::span<const uint8_t> public_seed,
+                                                         std::span<const uint8_t> signature,
+                                                         std::span<const uint8_t> msg,
+                                                         XMSS_Address adrs,
+                                                         XMSS_Hash& hash);
 
 /** A Winternitz One Time Signature private key for use with Extended Hash-Based
  * Signatures.
  **/
-class XMSS_WOTS_PrivateKey : public XMSS_WOTS_Base {
+class XMSS_WOTS_PrivateKey final {
    public:
       /**
        * Algorithm 3: "Generating a WOTS+ Private Key".
@@ -112,6 +79,8 @@ class XMSS_WOTS_PrivateKey : public XMSS_WOTS_Base {
                            XMSS_Address adrs,
                            XMSS_Hash& hash);
 
+      std::span<const uint8_t> key_data() const { return m_key_data; }
+
       /**
        * Algorithm 5: "WOTS_sign"
        * Generates a signature from a private key and a message.
@@ -120,19 +89,23 @@ class XMSS_WOTS_PrivateKey : public XMSS_WOTS_Base {
        * required to provide separate instances of XMSS_Hash to each
        * thread.
        *
+       * @param[out] signature The encoded WOTS+ signature, len * n bytes.
        * @param msg A message to sign.
        * @param public_seed The public seed to use for the signature
        * @param adrs An OTS hash address identifying the WOTS+ key pair
        *        used for signing.
        * @param hash Instance of XMSS_Hash, that may only be used by the
        *        thread executing sign.
-       *
-       * @return signature for msg.
        **/
-      wots_keysig_t sign(const secure_vector<uint8_t>& msg,
-                         std::span<const uint8_t> public_seed,
-                         XMSS_Address adrs,
-                         XMSS_Hash& hash);
+      void sign(std::span<uint8_t> signature,
+                std::span<const uint8_t> msg,
+                std::span<const uint8_t> public_seed,
+                XMSS_Address adrs,
+                XMSS_Hash& hash) &&;
+
+   private:
+      XMSS_WOTS_Parameters m_params;
+      secure_vector<uint8_t> m_key_data;
 };
 
 /**

@@ -24,18 +24,17 @@ bool XMSS_Verification_Operation::verify(const XMSS_Signature& sig,
    const auto& params = m_pub_key.xmss_parameters();
 
    secure_vector<uint8_t> index_bytes;
-   xmss_concat(index_bytes, sig.unused_leaf_index(), params.element_size());
+   xmss_concat(index_bytes, sig.leaf_index(), params.element_size());
    const secure_vector<uint8_t> msg_digest = m_hash.h_msg(sig.randomness(), public_key.root(), index_bytes, msg);
 
-   const secure_vector<uint8_t> node =
-      XMSS_Common_Ops::root_from_signature(static_cast<uint32_t>(sig.unused_leaf_index()),
-                                           sig.tree(),
-                                           msg_digest,
-                                           XMSS_Address(),
-                                           public_key.public_seed(),
-                                           m_hash,
-                                           params.wots_parameters(),
-                                           params.tree_height());
+   const secure_vector<uint8_t> node = XMSS_Common_Ops::root_from_signature(sig.leaf_index(),
+                                                                            sig.tree(),
+                                                                            msg_digest,
+                                                                            XMSS_Address(),
+                                                                            public_key.public_seed(),
+                                                                            m_hash,
+                                                                            params.wots_parameters(),
+                                                                            params.tree_height());
 
    return (node == public_key.root());
 }
@@ -59,7 +58,7 @@ bool XMSS_Verification_Operation::is_valid_signature(std::span<const uint8_t> si
 
 bool XMSS_Verification_Operation::is_valid_signature_of(std::span<const uint8_t> msg, std::span<const uint8_t> sig) {
    try {
-      const XMSS_Signature signature(m_pub_key.xmss_parameters().oid(), sig);
+      const XMSS_Signature signature(m_pub_key.xmss_parameters(), sig);
       return verify(signature, msg, m_pub_key);
    } catch(...) {
       return false;
