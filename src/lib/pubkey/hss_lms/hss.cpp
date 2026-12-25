@@ -792,7 +792,7 @@ bool HSS_LMS_PublicKeyInternal::verify_signature(std::span<const uint8_t> msg, c
 }
 
 HSS_Signature::Signed_Pub_Key::Signed_Pub_Key(LMS_Signature sig, LMS_PublicKey pub) :
-      m_sig(std::move(sig)), m_pub(std::move(pub)) {}
+      m_sig(sig), m_pub(std::move(pub)) {}
 
 HSS_Signature HSS_Signature::from_bytes_or_throw(std::span<const uint8_t> sig_bytes) {
    if(sig_bytes.size() < sizeof(uint32_t)) {
@@ -807,17 +807,17 @@ HSS_Signature HSS_Signature::from_bytes_or_throw(std::span<const uint8_t> sig_by
 
    std::vector<Signed_Pub_Key> signed_pub_keys;
    for(size_t i = 0; i < Nspk; ++i) {
-      LMS_Signature sig = LMS_Signature::from_bytes_or_throw(slicer);
+      const LMS_Signature sig = LMS_Signature::from_bytes_or_throw(slicer);
       LMS_PublicKey pub_key = LMS_PublicKey::from_bytes_or_throw(slicer);
-      signed_pub_keys.push_back(Signed_Pub_Key(std::move(sig), std::move(pub_key)));
+      signed_pub_keys.push_back(Signed_Pub_Key(sig, std::move(pub_key)));
    }
 
-   auto sig = LMS_Signature::from_bytes_or_throw(slicer);
+   const auto sig = LMS_Signature::from_bytes_or_throw(slicer);
 
    if(!slicer.empty()) {
       throw Decoding_Error("HSS-LMS signature contains more bytes than expected.");
    }
-   return HSS_Signature(std::move(signed_pub_keys), std::move(sig));
+   return HSS_Signature(std::move(signed_pub_keys), sig);
 }
 
 size_t HSS_Signature::size(const HSS_LMS_Params& params) {

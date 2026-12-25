@@ -14,6 +14,7 @@
 #include <botan/internal/buffer_stuffer.h>
 #include <botan/internal/concat_util.h>
 #include <botan/internal/hash_engine.h>
+#include <botan/internal/hss_lms_utils.h>
 #include <botan/internal/loadstor.h>
 #include <botan/internal/tree_hash.h>
 #include <memory>
@@ -307,10 +308,7 @@ LMS_Params LMS_Params::create_or_throw(std::string_view hash_name, uint8_t heigh
 }
 
 LMS_Params::LMS_Params(LMS_Algorithm_Type algorithm_type, std::string_view hash_name, uint8_t h) :
-      m_algorithm_type(algorithm_type), m_h(h), m_hash_name(hash_name) {
-   const auto hash = HashFunction::create_or_throw(m_hash_name);
-   m_m = hash->output_length();
-}
+      m_algorithm_type(algorithm_type), m_h(h), m_m(hss_lms_hash_output_length(hash_name)), m_hash_name(hash_name) {}
 
 LMS_PublicKey LMS_PrivateKey::sign_and_get_pk(StrongSpan<LMS_Signature_Bytes> out_sig,
                                               LMS_Tree_Node_Idx q,
@@ -414,7 +412,7 @@ LMS_Signature LMS_Signature::from_bytes_or_throw(BufferSlicer& slicer) {
    const auto q = load_be<LMS_Tree_Node_Idx>(slicer.take<sizeof(LMS_Tree_Node_Idx)>());
 
    // Alg. 6a 2.b.-e.
-   auto lmots_sig = LMOTS_Signature::from_bytes_or_throw(slicer);
+   const auto lmots_sig = LMOTS_Signature::from_bytes_or_throw(slicer);
    const LMOTS_Params lmots_params = LMOTS_Params::create_or_throw(lmots_sig.algorithm_type());
 
    if(slicer.remaining() < sizeof(LMS_Algorithm_Type)) {
@@ -430,9 +428,9 @@ LMS_Signature LMS_Signature::from_bytes_or_throw(BufferSlicer& slicer) {
    }
 
    // Alg. 6a 2.j.
-   auto auth_path = slicer.copy<LMS_AuthenticationPath>(lms_params.m() * lms_params.h());
+   const auto auth_path = slicer.take<LMS_AuthenticationPath>(lms_params.m() * lms_params.h());
 
-   return LMS_Signature(q, std::move(lmots_sig), lms_type, std::move(auth_path));
+   return LMS_Signature(q, lmots_sig, lms_type, auth_path);
 }
 
 LMS_PublicKey::LMS_PublicKey(const LMS_PrivateKey& sk) :

@@ -29,11 +29,6 @@ class Hash_Engine;
 using LMS_Seed = Strong<secure_vector<uint8_t>, struct LMS_SEED_>;
 
 /**
- * @brief One node within one LM-OTS hash chain.
- */
-using LMOTS_Node = Strong<secure_vector<uint8_t>, struct LMOTS_Node_>;
-
-/**
  * @brief The K value from the LM-OTS public key.
  */
 using LMOTS_K = Strong<std::vector<uint8_t>, struct LMOTS_K_>;
@@ -178,6 +173,8 @@ class BOTAN_TEST_API LMOTS_Params final {
 
 /**
  * @brief Representation of a LM-OTS signature.
+ *
+ * This is a view of the encoded signature, which must outlive it.
  */
 class BOTAN_TEST_API LMOTS_Signature final {
    public:
@@ -201,9 +198,9 @@ class BOTAN_TEST_API LMOTS_Signature final {
       std::span<const uint8_t> C() const { return m_C; }
 
       /**
-       * @brief Returns the part of the signature for @p chain_idx.
+       * @brief The n-byte nodes of all p chains, one after another.
        */
-      StrongSpan<const LMOTS_Node> y(uint16_t chain_idx) const;
+      std::span<const uint8_t> y() const { return m_y; }
 
       /**
        * @brief The expected size of the signature.
@@ -211,11 +208,12 @@ class BOTAN_TEST_API LMOTS_Signature final {
       static size_t size(const LMOTS_Params& params) { return 4 + params.n() * (params.p() + 1); }
 
    private:
-      LMOTS_Signature(LMOTS_Algorithm_Type lmots_type, std::vector<uint8_t> C, std::vector<uint8_t> y_buffer);
+      LMOTS_Signature(LMOTS_Algorithm_Type lmots_type, std::span<const uint8_t> C, std::span<const uint8_t> y) :
+            m_algorithm_type(lmots_type), m_C(C), m_y(y) {}
 
       LMOTS_Algorithm_Type m_algorithm_type;
-      std::vector<uint8_t> m_C;
-      std::vector<uint8_t> m_y_buffer;
+      std::span<const uint8_t> m_C;
+      std::span<const uint8_t> m_y;
 };
 
 /**
@@ -280,9 +278,9 @@ class BOTAN_TEST_API LMOTS_Private_Key final : public OTS_Instance {
                         Hash_Engine& engine);
 
       /**
-       * @brief The secret chain input at a given chain index. (x[] in RFC 8554 4.2).
+       * @brief The n-byte secret inputs of all p chains, one after another. (x[] in RFC 8554 4.2).
        */
-      const LMOTS_Node& chain_input(uint16_t chain_idx) const { return m_ots_sk.at(chain_idx); }
+      std::span<const uint8_t> chain_inputs() const { return m_ots_sk; }
 
       /**
        * @brief Generate a new LMOTS signature.
@@ -305,7 +303,7 @@ class BOTAN_TEST_API LMOTS_Private_Key final : public OTS_Instance {
       void derive_random_C(std::span<uint8_t> out, HashFunction& hash) const;
 
       LMS_Seed m_seed;
-      std::vector<LMOTS_Node> m_ots_sk;
+      secure_vector<uint8_t> m_ots_sk;
 };
 
 /**
