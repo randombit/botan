@@ -19,7 +19,7 @@ runs:
 
     - name: Read Repository Configuration into Environment Variables
       run: |
-        python3 ${{ github.action_path }}/../../../src/scripts/repo_config.py all >> $GITHUB_ENV
-        echo "REPO_CONFIG_LOADED=true" >> $GITHUB_ENV
+        python3 ${{ github.action_path }}/../../../src/scripts/repo_config.py all >> $env:GITHUB_ENV
+        echo "REPO_CONFIG_LOADED=true" >> $env:GITHUB_ENV
       shell: pwsh
       if: runner.os == 'Windows'

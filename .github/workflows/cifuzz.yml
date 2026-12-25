@@ -8,6 +8,7 @@ on: [pull_request]
 jobs:
   Fuzzing:
     runs-on: ubuntu-26.04
+    timeout-minutes: 60
     steps:
     - name: Build Fuzzers
       id: build
