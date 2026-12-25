@@ -798,6 +798,51 @@ MCowBQYDK2VwAyEAPUAXw+hDiVqStwqnTRt+vJyYLM8uxJaMwM1V8Sr0Zgw=
     test_cli("sign", ["--padding=PSS", "--salt-size=0", "--deterministic", rsa_priv, msg, "--output=%s" % (sig)], "")
     test_cli("verify", ["--padding=PSS", "--salt-size=0", rsa_pub, msg, sig], "Signature is valid")
 
+def cli_hqc_tests(tmp_dir):
+    # The module hqc is not part of a default build
+    probe = subprocess.run([CLI_PATH, 'keygen', '--algo=HQCr4', '--params=HQCr4-1'],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, check=False)
+    if b'unsupported or not available' in probe.stderr:
+        return
+
+    for (params, pub_len) in [('HQCr4-1', 2241), ('HQCr4-3', 4514), ('HQCr4-5', 7237)]:
+        priv_key = os.path.join(tmp_dir, '%s.pem' % (params))
+        pub_key = os.path.join(tmp_dir, '%s.pub' % (params))
+        pub_key_der = os.path.join(tmp_dir, '%s.pub.der' % (params))
+
+        test_cli("keygen", ["--algo=HQCr4", "--params=%s" % (params), "--output=%s" % (priv_key)], "")
+        check_private_file(priv_key)
+
+        test_cli("pkcs8", "--pub-out --output=%s %s" % (pub_key, priv_key), "")
+        test_cli("pkcs8", "--pub-out --der-out --output=%s %s" % (pub_key_der, priv_key), "")
+
+        # The public key is the raw encoding inside a SubjectPublicKeyInfo, the
+        # private key the 32 byte seed inside a PKCS #8 structure
+        with open(pub_key_der, 'rb') as f:
+            if len(f.read()) < pub_len:
+                logging.error("HQC public key of %s is shorter than its raw encoding", params)
+
+        # The fixed DRBG seed makes key generation reproducible, and the public
+        # key derived from the stored seed must not depend on the encoding path
+        priv_key2 = os.path.join(tmp_dir, '%s.2.pem' % (params))
+        pub_key2 = os.path.join(tmp_dir, '%s.2.pub' % (params))
+        test_cli("keygen", ["--algo=HQCr4", "--params=%s" % (params), "--output=%s" % (priv_key2)], "")
+        test_cli("pkcs8", "--pub-out --output=%s %s" % (pub_key2, priv_key2), "")
+        with open(pub_key, encoding='utf8') as f1, open(pub_key2, encoding='utf8') as f2:
+            if f1.read() != f2.read():
+                logging.error("HQC key generation for %s is not reproducible", params)
+
+        fingerprint = test_cli("fingerprint", ["--no-fsname", pub_key])
+        if fingerprint is None or len(fingerprint) == 0:
+            logging.error("No fingerprint for HQC public key of %s", params)
+
+    # Key encapsulation is exercised through the generic benchmark
+    output = test_cli("speed", ["--msec=1", "HQCr4"], None)
+    for params in ['HQCr4-1', 'HQCr4-3', 'HQCr4-5']:
+        for op in ['keygen', 'KEM encrypt', 'KEM decrypt']:
+            if output is None or re.search(r'%s .*%s' % (params, op), output) is None:
+                logging.error("Missing %s result for %s in speed output", op, params)
+
 def cli_xmss_sign_tests(tmp_dir):
     if os.linesep != '\n':
         # This test is hashing the PEM encoding of the XMSS private key which
@@ -2654,6 +2699,7 @@ def main(args=None):
         cli_pbkdf_tune_tests,
         cli_pk_encrypt_tests,
         cli_pk_sign_tests,
+        cli_hqc_tests,
         cli_pk_workfactor_tests,
         cli_pkcs12_tests,
         cli_psk_db_tests,
