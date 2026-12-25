@@ -86,7 +86,15 @@ secure_vector<uint8_t> PKCS8_decode(DataSource& source,
          }
       } else {
          std::string label;
-         key_data = PEM_Code::decode(source, label);
+         try {
+            key_data = PEM_Code::decode(source, label);
+         } catch(const Decoding_Error&) {
+            // Encrypted SEC1 keys have header lines which PEM_Code does not support.
+            // The label is already set, so this case is reported below
+            if(label != "EC PRIVATE KEY") {
+               throw;
+            }
+         }
 
          // todo remove autodetect for pem as well?
          if(label == "PRIVATE KEY") {
@@ -94,6 +102,10 @@ secure_vector<uint8_t> PKCS8_decode(DataSource& source,
          } else if(label == "ENCRYPTED PRIVATE KEY") {
             DataSource_Memory key_source(key_data);
             key_data = PKCS8_extract(key_source, pbe_alg_id);
+         } else if(label == "EC PRIVATE KEY" || label == "EC PARAMETERS") {
+            // OpenSSL writes these labels when generating an EC key using "openssl ecparam"
+            throw PKCS8_Exception(
+               fmt("PEM label '{}' is used in SEC1 private key files, which must be converted to PKCS #8", label));
          } else {
             throw PKCS8_Exception(fmt("Unknown PEM label '{}'", label));
          }
