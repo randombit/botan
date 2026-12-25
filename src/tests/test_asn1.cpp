@@ -582,6 +582,22 @@ Test::Result test_der_set_ordering() {
    return result;
 }
 
+Test::Result test_der_nested_elements() {
+   Test::Result result("DER nested elements");
+
+   // Only the middle three bytes belong to the SET. Sort the complete
+   // encodings, keeping each tag and length with its value.
+   const std::vector<uint8_t> bytes = {0xFF, 0x02, 0x01, 0x01, 0xFF};
+   const auto integer = std::span<const uint8_t>(bytes).subspan(1, 3);
+   std::vector<uint8_t> out;
+   Botan::DER_Encoder enc(out);
+   enc.start_sequence().encode_null().start_set().encode_null().raw_bytes(integer).end_cons().end_cons();
+   const std::vector<uint8_t> expected = {0x30, 0x09, 0x05, 0x00, 0x31, 0x05, 0x02, 0x01, 0x01, 0x05, 0x00};
+   result.test_bin_eq("nested SET sorts raw and encoded elements", out, expected);
+
+   return result;
+}
+
 Test::Result test_der_constructed_tag_17_not_sorted() {
    Test::Result result("DER constructed [17] is not SET-sorted");
 
@@ -1024,6 +1040,7 @@ class ASN1_Tests final : public Test {
          results.push_back(test_asn1_high_tag_number());
          results.push_back(test_asn1_negative_int_encoding());
          results.push_back(test_der_set_ordering());
+         results.push_back(test_der_nested_elements());
          results.push_back(test_der_constructed_tag_17_not_sorted());
          results.push_back(test_der_implicit_tagging_helpers());
          results.push_back(test_asn1_bitstring_helpers());
