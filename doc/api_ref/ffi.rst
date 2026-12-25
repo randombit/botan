@@ -1355,7 +1355,8 @@ Public Key Creation, Import and Export
 
 .. cpp:function:: int botan_privkey_stateful_operation(botan_privkey_t key, int* out)
 
-   Checks whether a key is stateful and set ``out`` to 1 if it is, 0 otherwise.
+   Sets ``out`` to 1 for a :ref:`stateful key <stateful_signatures>` and to 0
+   otherwise.
 
 .. cpp:function:: int botan_privkey_remaining_operations(botan_privkey_t key, uint64_t* out)
 
@@ -1728,6 +1729,13 @@ Signature Generation
 
    Produce a signature over all of the bytes passed to :cpp:func:`botan_pk_op_sign_update`.
    Afterwards, the sign operator is reset and may be used to sign a new message.
+
+   .. warning::
+
+      For a persistent :ref:`stateful key <stateful_signatures>`, keep the
+      private key handle so you can export the updated key after signing.
+      Save it durably before releasing the signature. If saving fails,
+      discard the signature.
 
    If ``sig_len`` is smaller than the length returned by
    :cpp:func:`botan_pk_op_sign_output_length`, no signature is created and

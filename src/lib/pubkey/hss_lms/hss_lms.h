@@ -86,11 +86,13 @@ BOTAN_DIAGNOSTIC_IGNORE_INHERITED_VIA_DOMINANCE
 /**
  * @brief An HSS/LMS private key.
  *
- * HSS/LMS is a statefule hash-based signature scheme. This means the private key must
- * be (securely) updated after using it for signing. Also, there is a maximal number
- * of signatures that can be created using one HSS/LMS key pair, which depends on
- * the number and size of LMS layers of the chosen HSS/LMS instance. For the selection
- * of a sensible parameter set, refer to RFC 8554 6.4.
+ * @warning Each signature consumes an LM-OTS key in the bottom layer. If you
+ * persist the private key, durably save its updated state before releasing
+ * the signature. Reusing a leaf can allow forgeries. See
+ * Private_Key::stateful_operation().
+ *
+ * The number and heights of the LMS trees determine how many signatures a
+ * key can produce. See RFC 8554 Section 6.4 for parameter selection.
  *
  * The format of the HSS/LMS private key is not defined in RFC 8554. We use the
  * following format (big endian), identified by the OID HSS-LMS-Private-Key
@@ -104,7 +106,8 @@ BOTAN_DIAGNOSTIC_IGNORE_INHERITED_VIA_DOMINANCE
  *              u32str(N) || Section[0] || ... || Section[N-1]
  *
  *  L: Number of LMS layers
- *  Idx: Number of signatures already created using this private key
+ *  idx: Next unused signing index, or the maximum signature count
+ *       if the key is exhausted
  *  HSS_SEED: Seed to derive LMS Seeds (see RFC 8554 Appendix A) like in SECRET_METHOD 2 of
  *            https://github.com/cisco/hash-sigs. As long as the hash functions output length.
  *  HSS_Identifier: 16 bytes long.

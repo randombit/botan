@@ -117,6 +117,14 @@ Public Key Cryptography
   Sign the data in *file* using the PKCS #8 private key *key*. If *key* is
   encrypted, the used passphrase must be passed as *passphrase*.
 
+  .. warning::
+
+     For XMSS and HSS-LMS, ``sign`` replaces the private key file
+     with the updated key before printing the signature. It does not lock
+     the file or guarantee that the update survives power loss. Never run
+     concurrent signing commands with the same key or restore an older
+     copy. See :ref:`stateful_signatures`.
+
   The options map onto the library's ``PK_Signature_Options``; an option that
   the key's signature scheme does not support is rejected rather than ignored.
 
@@ -201,6 +209,10 @@ Public Key Cryptography
 
 X.509
 ----------------------------------------------
+
+When signing a certificate or certificate request with XMSS or
+HSS-LMS, the CLI also replaces the signing key file. The same precautions
+for :ref:`stateful keys <stateful_signatures>` apply as for ``sign``.
 
 ``gen_pkcs10 key CN --country= --organization= --ca --path-limit=1 --email= --dns= --ext-ku= --key-pass= --hash=SHA-256 --padding=``
   Generate a PKCS #10 certificate signing request (CSR) using the passed PKCS #8

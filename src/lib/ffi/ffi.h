@@ -2376,9 +2376,9 @@ BOTAN_FFI_EXPORT(3, 8)
 int botan_privkey_oid(botan_asn1_oid_t* oid, botan_privkey_t key);
 
 /**
-* Checks whether a key is stateful and sets
+* Check whether signing advances the private key's state.
 * @param key the private key to check
-* @param out to 1 if it is, or 0 if the key is not stateful
+* @param out set to 1 for a stateful key, or 0 otherwise
 * @return 0 on success, a negative value on failure
 */
 BOTAN_FFI_EXPORT(3, 8) int botan_privkey_stateful_operation(botan_privkey_t key, int* out);
@@ -3454,6 +3454,10 @@ BOTAN_FFI_EXPORT(2, 0) int botan_pk_op_sign_update(botan_pk_op_sign_t op, const 
 
 /**
 * Produce a signature over the message, then reset for signing another message
+*
+* @warning For a persistent stateful key, keep the private key handle and
+* durably save the updated key before releasing the signature. If saving
+* fails, discard the signature. See botan_privkey_stateful_operation().
 *
 * If sig is smaller than botan_pk_op_sign_output_length, no signature is created
 * and the message is retained, so the call can be repeated with a larger buffer.
