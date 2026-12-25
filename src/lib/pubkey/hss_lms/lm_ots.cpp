@@ -315,32 +315,13 @@ LMOTS_Params LMOTS_Params::create_or_throw(std::string_view hash_name, uint8_t w
 }
 
 LMOTS_Params::LMOTS_Params(LMOTS_Algorithm_Type algorithm_type, std::string_view hash_name, uint8_t w) :
-      m_algorithm_type(algorithm_type), m_w(w), m_hash_name(hash_name) {
-   const auto hash = HashFunction::create_or_throw(m_hash_name);
-   m_n = hash->output_length();
+      m_algorithm_type(algorithm_type), m_n(hss_lms_hash_output_length(hash_name)), m_w(w), m_hash_name(hash_name) {
    // RFC 8553 Appendix B - Parameter Computation
    const auto u = ceil_division<size_t>(8 * m_n, m_w);  // ceil(8*n/w)
    const auto v =
       ceil_division<size_t>(high_bit(((1 << m_w) - 1) * u), m_w);  // ceil((floor(lg[(2^w - 1) * u]) + 1) / w)
    m_ls = checked_cast_to<uint8_t>(16 - (v * w));
    m_p = checked_cast_to<uint16_t>(u + v);
-}
-
-LMOTS_Signature::LMOTS_Signature(LMOTS_Algorithm_Type lmots_type,
-                                 std::vector<uint8_t> C,
-                                 std::vector<uint8_t> y_buffer) :
-      m_algorithm_type(lmots_type), m_C(std::move(C)), m_y_buffer(std::move(y_buffer)) {
-   const LMOTS_Params params = LMOTS_Params::create_or_throw(m_algorithm_type);
-
-   BOTAN_ASSERT_NOMSG(m_C.size() == params.n());
-   BOTAN_ASSERT_NOMSG(m_y_buffer.size() == params.p() * params.n());
-}
-
-StrongSpan<const LMOTS_Node> LMOTS_Signature::y(uint16_t chain_idx) const {
-   // C is n bytes long, as is each element of y
-   const size_t n = m_C.size();
-   BOTAN_ARG_CHECK((static_cast<size_t>(chain_idx) + 1) * n <= m_y_buffer.size(), "Invalid LM-OTS chain index");
-   return StrongSpan<const LMOTS_Node>(std::span(m_y_buffer).subspan(chain_idx * n, n));
 }
 
 LMOTS_Signature LMOTS_Signature::from_bytes_or_throw(BufferSlicer& slicer) {
@@ -360,11 +341,11 @@ LMOTS_Signature LMOTS_Signature::from_bytes_or_throw(BufferSlicer& slicer) {
    }
 
    // Alg. 4b. 2.d.
-   auto C = slicer.copy_as_vector(params.n());
+   const auto C = slicer.take(params.n());
    // Alg. 4b. 2.e.
-   auto m_y_buffer = slicer.copy_as_vector(params.p() * params.n());
+   const auto y = slicer.take(params.p() * params.n());
 
-   return LMOTS_Signature(algorithm_type, std::move(C), std::move(m_y_buffer));
+   return LMOTS_Signature(algorithm_type, C, y);
 }
 
 LMOTS_Private_Key::LMOTS_Private_Key(const LMOTS_Params& params,
@@ -378,17 +359,16 @@ LMOTS_Private_Key::LMOTS_Private_Key(const LMOTS_Params& params,
                                      LMS_Tree_Node_Idx q,
                                      const LMS_Seed& seed,
                                      Hash_Engine& engine) :
-      OTS_Instance(params, identifier, q), m_seed(seed) {
+      OTS_Instance(params, identifier, q), m_seed(seed), m_ots_sk(params.p() * params.n()) {
    const uint16_t p = params.p();
+   const size_t n = params.n();
 
-   m_ots_sk.reserve(p);
    std::vector<uint16_t> chains(p);
    std::vector<std::span<uint8_t>> outputs(p);
    std::vector<std::span<const uint8_t>> inputs(p);
    for(uint16_t i = 0; i < p; ++i) {
-      m_ots_sk.emplace_back(params.n());
       chains[i] = i;
-      outputs[i] = std::span<uint8_t>(m_ots_sk.back().get());
+      outputs[i] = std::span(m_ots_sk).subspan(i * n, n);
       inputs[i] = std::span<const uint8_t>(seed.get());
    }
 
@@ -412,14 +392,13 @@ void LMOTS_Private_Key::sign(StrongSpan<LMOTS_Signature_Bytes> out_sig, const LM
    const auto Q_with_cksm = gen_Q_with_cksm(params(), identifier(), q(), C, msg);
 
    const uint16_t p = params().p();
-   const size_t n = params().n();
-   const auto y = sig_stuffer.next(p * n);
+   const auto y = sig_stuffer.next(p * params().n());
    BOTAN_ASSERT_NOMSG(sig_stuffer.full());
+   copy_mem(y, chain_inputs());
 
    std::vector<uint8_t> a(p);
    for(uint16_t i = 0; i < p; ++i) {
       a[i] = coef(Q_with_cksm, i, params());
-      copy_mem(y.subspan(i * n, n), chain_input(i));
    }
 
    const auto engine = Hash_Engine::create_or_throw(params().hash_name());
@@ -445,13 +424,10 @@ LMOTS_Public_Key::LMOTS_Public_Key(const LMOTS_Private_Key& lmots_sk) :
 LMOTS_Public_Key::LMOTS_Public_Key(const LMOTS_Private_Key& lmots_sk, Hash_Engine& engine) :
       /* NOLINT(*-slicing) */ OTS_Instance(lmots_sk) {
    const uint16_t p = lmots_sk.params().p();
-   const size_t n = lmots_sk.params().n();
 
    // Walk all chains to the top
-   secure_vector<uint8_t> nodes(p * n);
-   for(uint16_t i = 0; i < p; ++i) {
-      copy_mem(std::span(nodes).subspan(i * n, n), lmots_sk.chain_input(i));
-   }
+   const auto x = lmots_sk.chain_inputs();
+   secure_vector<uint8_t> nodes(x.begin(), x.end());
 
    const std::vector<uint8_t> from(p, 0);
    const std::vector<uint8_t> to(p, lmots_sk.params().coef_max());
@@ -533,13 +509,11 @@ LMOTS_K lmots_compute_pubkey_from_sig(const LMOTS_Signature& sig,
    const auto Q_with_cksm = gen_Q_with_cksm(params, identifier, q, sig.C(), msg);
 
    const uint16_t p = params.p();
-   const size_t n = params.n();
 
-   secure_vector<uint8_t> nodes(p * n);
+   secure_vector<uint8_t> nodes(sig.y().begin(), sig.y().end());
    std::vector<uint8_t> a(p);
    for(uint16_t i = 0; i < p; ++i) {
       a[i] = coef(Q_with_cksm, i, params);
-      copy_mem(std::span(nodes).subspan(i * n, n), sig.y(i));
    }
 
    const auto engine = Hash_Engine::create_or_throw(params.hash_name());

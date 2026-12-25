@@ -484,6 +484,8 @@ class HSS_LMS_PublicKeyInternal final {
  *
  * Format according to RFC 8554:
  * u32str(Nspk) || sig[0] || pub[1] || ... || sig[Nspk-1] || pub[Nspk] || sig[Nspk]
+ *
+ * This is a view of the encoded signature, which must outlive it.
  */
 class BOTAN_TEST_API HSS_Signature final {
    public:
@@ -555,7 +557,7 @@ class BOTAN_TEST_API HSS_Signature final {
        * @brief Private constructor using the individual signature fields.
        */
       HSS_Signature(std::vector<Signed_Pub_Key> signed_pub_keys, LMS_Signature sig) :
-            m_signed_pub_keys(std::move(signed_pub_keys)), m_sig(std::move(sig)) {}
+            m_signed_pub_keys(std::move(signed_pub_keys)), m_sig(sig) {}
 
       std::vector<Signed_Pub_Key> m_signed_pub_keys;
       LMS_Signature m_sig;

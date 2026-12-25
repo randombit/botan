@@ -8,7 +8,20 @@
 
 #include <botan/internal/hss_lms_utils.h>
 
+#include <botan/exceptn.h>
+#include <botan/internal/fmt.h>
+
 namespace Botan {
+
+size_t hss_lms_hash_output_length(std::string_view hash_name) {
+   if(hash_name == "SHA-256" || hash_name == "SHAKE-256(256)") {
+      return 32;
+   }
+   if(hash_name == "Truncated(SHA-256,192)" || hash_name == "SHAKE-256(192)") {
+      return 24;
+   }
+   throw Invalid_Argument(fmt("Unsupported HSS-LMS hash function {}", hash_name));
+}
 
 // The magic numbers in the initializer list below reflect the structure of the
 // m_input_buffer member and must be updated if any of the pre-defined

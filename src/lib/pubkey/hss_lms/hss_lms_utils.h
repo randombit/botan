@@ -11,8 +11,14 @@
 
 #include <botan/hash.h>
 #include <botan/internal/loadstor.h>
+#include <string_view>
 
 namespace Botan {
+
+/**
+ * @brief The output length in bytes of one of the hash functions supported for HSS-LMS
+ */
+size_t hss_lms_hash_output_length(std::string_view hash_name);
 
 /**
  * @brief Helper class used to derive secret values based in the pseudorandom key generation

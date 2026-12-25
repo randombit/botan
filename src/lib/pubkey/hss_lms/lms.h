@@ -335,6 +335,8 @@ class BOTAN_TEST_API LMS_PublicKey final : public LMS_Instance {
  * @brief Container for LMS Signature data.
  *
  * Contains a method for secure signature parsing.
+ *
+ * This is a view of the encoded signature, which must outlive it.
  */
 class BOTAN_TEST_API LMS_Signature final {
    public:
@@ -382,13 +384,13 @@ class BOTAN_TEST_API LMS_Signature final {
       LMS_Signature(LMS_Tree_Node_Idx q,
                     LMOTS_Signature lmots_sig,
                     LMS_Algorithm_Type lms_type,
-                    LMS_AuthenticationPath auth_path) :
-            m_q(q), m_lmots_sig(std::move(lmots_sig)), m_lms_type(lms_type), m_auth_path(std::move(auth_path)) {}
+                    StrongSpan<const LMS_AuthenticationPath> auth_path) :
+            m_q(q), m_lmots_sig(lmots_sig), m_lms_type(lms_type), m_auth_path(auth_path) {}
 
       LMS_Tree_Node_Idx m_q;
       LMOTS_Signature m_lmots_sig;
       LMS_Algorithm_Type m_lms_type;
-      LMS_AuthenticationPath m_auth_path;
+      StrongSpan<const LMS_AuthenticationPath> m_auth_path;
 };
 
 }  // namespace Botan
