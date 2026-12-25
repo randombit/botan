@@ -59,26 +59,45 @@ Classic_McEliece_GF Classic_McEliece_GF::operator*(Classic_McEliece_GF other) co
    return Classic_McEliece_GF(internal_reduce(acc, m_modulus), m_modulus);
 }
 
+Classic_McEliece_GF Classic_McEliece_GF::square() const {
+   // Squaring in GF(2)[z] interleaves zero bits between coefficients:
+   // (sum a_i z^i)^2 = sum a_i z^(2i). m_elem fits in 13 bits.
+   uint32_t x = m_elem.get();
+   x = (x | (x << 8)) & 0x00FF00FF;
+   x = (x | (x << 4)) & 0x0F0F0F0F;
+   x = (x | (x << 2)) & 0x33333333;
+   x = (x | (x << 1)) & 0x55555555;
+   return Classic_McEliece_GF(internal_reduce(x, m_modulus), m_modulus);
+}
+
 Classic_McEliece_GF Classic_McEliece_GF::inv() const {
-   // Compute the inverse using fermat's little theorem: a^(q-1) = 1 => a^(q-2) = a^-1
-
-   // exponent = (q-2). This is public information, therefore the workflow is constant time.
-   size_t exponent = (size_t(1) << log_q()) - 2;
-   Classic_McEliece_GF base = *this;
-
-   // Compute base^exponent using the square-and-multiply algorithm
-   Classic_McEliece_GF result = {CmceGfElem(1), m_modulus};
-   while(exponent > 0) {
-      if(exponent % 2 == 1) {
-         // multiply
-         result = (result * base);
+   // Constant-time Itoh-Tsujii inversion computing a^(2^m - 2)
+   const auto square_n = [](Classic_McEliece_GF x, size_t n) {
+      for(size_t i = 0; i < n; ++i) {
+         x = x.square();
       }
-      // square
-      base = base.square();
-      exponent /= 2;
+      return x;
+   };
+
+   const size_t m = log_q();
+   if(m == 12) {
+      const auto a2 = this->square();
+      const auto a3 = a2 * (*this);                 // a^(2^2 - 1)
+      const auto a15 = square_n(a3, 2) * a3;        // a^(2^4 - 1)
+      const auto a31 = a15.square() * (*this);      // a^(2^5 - 1)
+      const auto a1023 = square_n(a31, 5) * a31;    // a^(2^10 - 1)
+      const auto a2047 = a1023.square() * (*this);  // a^(2^11 - 1)
+      return a2047.square();                        // a^(2^12 - 2)
+   } else if(m == 13) {
+      const auto a2 = this->square();
+      const auto a3 = a2 * (*this);               // a^(2^2 - 1)
+      const auto a7 = a3.square() * (*this);      // a^(2^3 - 1)
+      const auto a63 = square_n(a7, 3) * a7;      // a^(2^6 - 1)
+      const auto a4095 = square_n(a63, 6) * a63;  // a^(2^12 - 1)
+      return a4095.square();                      // a^(2^13 - 2)
    }
 
-   return result;
+   BOTAN_ASSERT_UNREACHABLE();
 }
 
 }  // namespace Botan
