@@ -30,6 +30,11 @@
    #include <botan/pkcs8.h>
    #include <botan/pubkey.h>
    #include <botan/internal/fmt.h>
+   #include <botan/internal/loadstor.h>
+   #include <botan/internal/ml_dsa_constants.h>
+   #include <botan/internal/ml_dsa_polynomial.h>
+   #include <algorithm>
+   #include <array>
 
    #if defined(BOTAN_HAS_X509) && defined(BOTAN_TARGET_OS_HAS_FILESYSTEM)
       #include <botan/pkix_enums.h>
@@ -711,7 +716,114 @@ class ML_DSA_Privkey_Format_Tests final : public Test {
       }
 };
 
+/**
+ * Checks the ML-DSA NTT and pointwise Montgomery multiplication
+ */
+std::vector<Test::Result> test_ml_dsa_ntt() {
+   using Traits = Botan::MlDsaPolyTraits;
+   using Poly = std::array<int32_t, Botan::MlDsaConstants::N>;
+   constexpr int64_t q = Botan::MlDsaConstants::Q;
+   constexpr int64_t R = (int64_t(1) << 32) % q;  // inverse_ntt leaves this Montgomery factor in
+
+   const auto modq = [](int64_t x) { return ((x % q) + q) % q; };
+
+   const auto random_poly = [](Botan::RandomNumberGenerator& rng) {
+      Poly p;
+      for(auto& c : p) {
+         const int32_t v = static_cast<int32_t>(Botan::load_le<uint32_t>(rng.random_array<4>()) % (2 * q - 1));
+         c = static_cast<int32_t>(v - (q - 1));
+      }
+      return p;
+   };
+
+   const auto in_range = [](const Poly& p, int64_t lo, int64_t hi) {
+      return std::all_of(p.begin(), p.end(), [&](int32_t c) { return c >= lo && c < hi; });
+   };
+
+   #if defined(BOTAN_HAS_ML_DSA_NTT_NEON)
+   const bool check_neon_range = Botan::CPUID::has(Botan::CPUID::Feature::NEON);
+   #else
+   const bool check_neon_range = false;
+   #endif
+
+   auto rng = Test::new_rng(__func__);
+   Test::Result result("ML-DSA NTT computation");
+
+   constexpr size_t runs = 1000;
+
+   for(size_t i = 0; i != runs; ++i) {
+      Poly p;
+      if(i == 0) {
+         p.fill(static_cast<int32_t>(q - 1));
+      } else if(i == 1) {
+         p.fill(static_cast<int32_t>(-(q - 1)));
+      } else if(i == 2) {
+         for(size_t j = 0; j < p.size(); ++j) {
+            p[j] = (j % 2 == 0) ? static_cast<int32_t>(q - 1) : static_cast<int32_t>(-(q - 1));
+         }
+      } else {
+         p = random_poly(*rng);
+      }
+
+      Poly c = p;
+      Traits::ntt(c);
+      if(check_neon_range) {
+         result.test_is_true("NEON ntt output is in (-q, q)", in_range(c, -q + 1, q));
+      }
+      Traits::inverse_ntt(c);
+      if(check_neon_range) {
+         result.test_is_true("NEON inverse_ntt output is in [0, q)", in_range(c, 0, q));
+      } else {
+         result.test_is_true("inverse_ntt output is in (-q, q)", in_range(c, -q + 1, q));
+      }
+
+      bool ok = true;
+      for(size_t j = 0; j < p.size(); ++j) {
+         ok &= (modq(c[j]) == modq(static_cast<int64_t>(p[j]) * R));
+      }
+      result.test_is_true("inverse_ntt(ntt(p)) == p * R", ok);
+   }
+
+   for(size_t i = 0; i != runs; ++i) {
+      const auto a = random_poly(*rng);
+      const auto b = random_poly(*rng);
+
+      // Schoolbook multiplication in Z_q[X] / (X^256 + 1)
+      std::array<int64_t, Botan::MlDsaConstants::N> expected{};
+      for(size_t j = 0; j < a.size(); ++j) {
+         for(size_t k = 0; k < b.size(); ++k) {
+            const int64_t prod = static_cast<int64_t>(a[j]) * b[k];
+            if(j + k < a.size()) {
+               expected[j + k] += prod;
+            } else {
+               expected[j + k - a.size()] -= prod;
+            }
+         }
+      }
+
+      Poly na = a;
+      Poly nb = b;
+      Traits::ntt(na);
+      Traits::ntt(nb);
+      Poly nc{};
+      Traits::poly_pointwise_montgomery(nc, na, nb);
+      if(check_neon_range) {
+         result.test_is_true("NEON pointwise output is in (-q, q)", in_range(nc, -q + 1, q));
+      }
+      Traits::inverse_ntt(nc);
+
+      bool ok = true;
+      for(size_t j = 0; j < nc.size(); ++j) {
+         ok &= (modq(nc[j]) == modq(expected[j]));
+      }
+      result.test_is_true("inverse_ntt(ntt(a) * ntt(b)) == a * b", ok);
+   }
+
+   return {result};
+}
+
 BOTAN_REGISTER_TEST("pubkey", "ml_dsa_private_key_formats", ML_DSA_Privkey_Format_Tests);
+BOTAN_REGISTER_TEST_FN("pubkey", "ml_dsa_ntt", test_ml_dsa_ntt);
 
 #endif
 

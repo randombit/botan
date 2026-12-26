@@ -15,6 +15,13 @@
 #include <botan/internal/ml_dsa_constants.h>
 #include <botan/internal/pqcrystals.h>
 
+#if defined(BOTAN_HAS_ML_DSA_NTT_NEON)
+   #include <botan/internal/cpuid.h>
+   #include <botan/internal/ml_dsa_neon.h>
+#endif
+
+#include <type_traits>
+
 namespace Botan {
 
 class MlDsaPolyTraits final : public CRYSTALS::Trait_Base<MlDsaConstants, MlDsaPolyTraits> {
@@ -34,6 +41,11 @@ class MlDsaPolyTraits final : public CRYSTALS::Trait_Base<MlDsaConstants, MlDsaP
       }
 
    public:
+      /// Constants shared with the SIMD kernels
+      static constexpr const std::array<T, N>& zeta_table() { return zetas; }
+
+      static constexpr T q_inverse() { return Q_inverse; }
+
       /**
        * NIST FIPS 204, Algorithm 41 (NTT)
        *
@@ -46,6 +58,11 @@ class MlDsaPolyTraits final : public CRYSTALS::Trait_Base<MlDsaConstants, MlDsaP
        * factors in the coefficients.
        */
       static constexpr void ntt(std::span<T, N> coeffs) {
+#if defined(BOTAN_HAS_ML_DSA_NTT_NEON)
+         if(!std::is_constant_evaluated() && CPUID::has(CPUID::Feature::NEON)) {
+            return ML_DSA_NEON::ntt(coeffs);
+         }
+#endif
          size_t j = 0;
          size_t k = 0;
 
@@ -74,6 +91,11 @@ class MlDsaPolyTraits final : public CRYSTALS::Trait_Base<MlDsaConstants, MlDsaP
        * factor of (2^32 mod q) added (!). See above.
        */
       static constexpr void inverse_ntt(std::span<T, N> coeffs) {
+#if defined(BOTAN_HAS_ML_DSA_NTT_NEON)
+         if(!std::is_constant_evaluated() && CPUID::has(CPUID::Feature::NEON)) {
+            return ML_DSA_NEON::inverse_ntt(coeffs);
+         }
+#endif
          size_t j = 0;
          size_t k = N;
          for(size_t len = 1; len < N; len <<= 1) {
@@ -103,6 +125,11 @@ class MlDsaPolyTraits final : public CRYSTALS::Trait_Base<MlDsaConstants, MlDsaP
       static constexpr void poly_pointwise_montgomery(std::span<T, N> result,
                                                       std::span<const T, N> lhs,
                                                       std::span<const T, N> rhs) {
+#if defined(BOTAN_HAS_ML_DSA_NTT_NEON)
+         if(!std::is_constant_evaluated() && CPUID::has(CPUID::Feature::NEON)) {
+            return ML_DSA_NEON::poly_pointwise_montgomery(result, lhs, rhs);
+         }
+#endif
          for(size_t i = 0; i < N; ++i) {
             result[i] = fqmul(lhs[i], rhs[i]);
          }
