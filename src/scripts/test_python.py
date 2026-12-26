@@ -1221,6 +1221,8 @@ ofvkP1EDmpx50fHLawIDAQAB
         self.assertEqual(botan.X509Cert.validation_status(0), 'Verified')
         self.assertEqual(botan.X509Cert.validation_status(3000), 'Certificate issuer not found')
         self.assertEqual(botan.X509Cert.validation_status(4008), 'Certificate does not match provided name')
+        self.assertEqual(botan.X509Cert.validation_status(12345), 'Unknown error')
+        self.assertEqual(botan.X509Cert.validation_status(-1), 'Unknown error')
 
         rootcrl = botan.X509CRL(test_data("src/tests/data/x509/nist/root.crl"))
 

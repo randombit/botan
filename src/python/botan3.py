@@ -3155,8 +3155,10 @@ class X509Cert(_NonCopyable): # pylint: disable=invalid-name
 
     @classmethod
     def validation_status(cls, error_code: int) -> str:
-        """Return an informative string associated with the verification return code."""
-        return _ctype_to_str(_DLL.botan_x509_cert_validation_status(c_int(error_code)))
+        """Return an informative string associated with the verification return code,
+        or "Unknown error" if the code is not known."""
+        status = _DLL.botan_x509_cert_validation_status(c_int(error_code))
+        return "Unknown error" if status is None else _ctype_to_str(status)
 
     def is_revoked(self, crl: X509CRL) -> bool:
         """Check if the certificate (``self``) is revoked on the given ``crl``."""
