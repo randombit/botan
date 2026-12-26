@@ -2408,6 +2408,11 @@ class BotanPythonZfecTests(unittest.TestCase):
             [b'abcdefgh', b'ijklmnop', b'qrstuvwX']
         )
 
+    def test_encode_rejects_bad_parameters(self):
+        for k, n in [(0, 0), (0, 3), (-1, 3), (2, -1), (3, 2), (2, 256)]:
+            with self.subTest(k=k, n=n), self.assertRaises(botan.BotanException):
+                botan.zfec_encode(k, n, b"abcdefgh")
+
     def test_encode_decode(self):
         """
         Simple round-trip tests.

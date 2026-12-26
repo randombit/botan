@@ -4434,6 +4434,9 @@ def zfec_encode(k: int, n: int, input_bytes: bytes) -> list[bytes]:
 
     :returns: n arrays of bytes, each one containing a single share
     """
+    if not 1 <= k <= n < 256:
+        raise BotanException('Invalid zfec parameters: require 1 <= k <= n < 256')
+
     input_size = len(input_bytes)
     # note: the C++ code checks that input_bytes is a multiple of k
     outsize = input_size // k
