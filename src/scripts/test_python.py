@@ -681,6 +681,61 @@ class BotanPythonTests(unittest.TestCase):
 
             self.assertEqual(decrypted, pt)
 
+    def test_cipher_split_message(self):
+        if not library_at_least(3, 10):
+            self.skipTest("Loaded library does not retain output if the buffer is too small")
+
+        def process(mode, encrypt, key, msg, split):
+            cipher = botan.SymmetricCipher(mode, encrypt=encrypt)
+            cipher.set_key(key)
+            cipher.start(bytes(cipher.default_nonce_length()))
+            output = b''
+            if split:
+                granularity = cipher.update_granularity()
+                # The final input must include the entire tag
+                min_final = max(1, cipher.tag_length())
+                while len(msg) >= granularity + min_final:
+                    output += cipher.update(msg[:granularity])
+                    msg = msg[granularity:]
+            return output + cipher.finish(msg)
+
+        for mode, key_len in [
+                ('AES-128/GCM', 16),
+                ('AES-128/OCB', 16),
+                ('AES-128/CBC/PKCS7', 16),
+                ('CBC(AES-128)', 16),
+                # These produce no output until the end of the message
+                ('AES-128/CCM', 16),
+                ('AES-128/GCM-SIV', 16),
+                ('AES-128/SIV', 32),
+        ]:
+            key = bytes(range(key_len))
+            for pt_len in [32, 53, 64, 200]:
+                with self.subTest(mode=mode, pt_len=pt_len):
+                    pt = bytes(i % 251 for i in range(pt_len))
+                    ct = process(mode, True, key, pt, split=False)
+                    self.assertGreater(len(ct), len(pt))
+                    self.assertEqual(process(mode, True, key, pt, split=True), ct)
+                    self.assertEqual(process(mode, False, key, ct, split=False), pt)
+                    self.assertEqual(process(mode, False, key, ct, split=True), pt)
+
+    def test_cipher_unaligned_update(self):
+        key = bytes(16)
+        iv = bytes(16)
+        pt = b'A' * 56
+
+        cipher = botan.SymmetricCipher('AES-128/CBC/PKCS7')
+        cipher.set_key(key)
+        cipher.start(iv)
+        ct = cipher.finish(pt)
+
+        cipher.start(iv)
+        for bad_len in [1, 15, 40]:
+            with self.assertRaises(botan.BotanException):
+                cipher.update(pt[:bad_len])
+
+        # The rejected updates did not affect the cipher state
+        self.assertEqual(cipher.update(pt[:32]) + cipher.finish(pt[32:]), ct)
 
     def test_mceliece(self):
         rng = botan.RandomNumberGenerator()

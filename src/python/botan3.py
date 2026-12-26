@@ -1591,7 +1591,7 @@ class SymmetricCipher(_NonCopyable):
         return length.value
 
     def update_granularity(self) -> int:
-        """Returns update block size. Call to update() must provide input of exactly this many bytes"""
+        """Returns update block size. Call to update() must provide input that is a multiple of this many bytes"""
         length = c_size_t(0)
         _DLL.botan_cipher_get_update_granularity(self.__obj, byref(length))
         return length.value
@@ -1666,6 +1666,12 @@ class SymmetricCipher(_NonCopyable):
 
         inp = txt if txt else ''
         bits = _ctype_bits(inp)
+
+        if not final:
+            granularity = self.update_granularity()
+            if len(bits) % granularity != 0:
+                raise BotanException("Cipher update input must be a multiple of %d bytes" % (granularity))
+
         inp_sz = c_size_t(len(bits))
         inp_consumed = c_size_t(0)
         extra_bytes = 0
@@ -1682,16 +1688,26 @@ class SymmetricCipher(_NonCopyable):
         out_written = c_size_t(0)
         flags = c_uint32(1 if final else 0)
 
-        _DLL.botan_cipher_update(self.__obj, flags,
-                                 out, out_sz, byref(out_written),
-                                 bits, inp_sz, byref(inp_consumed))
+        rc = _DLL.botan_cipher_update(self.__obj, flags,
+                                      out, out_sz, byref(out_written),
+                                      bits, inp_sz, byref(inp_consumed))
 
         # buffering not supported yet
         assert inp_consumed.value == inp_sz.value
+
+        if rc == -10:
+            # Modes such as SIV produce all of their output at the end. The cipher
+            # retains it until called again with a large enough buffer.
+            out = create_string_buffer(out_written.value)
+            _DLL.botan_cipher_update(self.__obj, flags,
+                                     out, c_size_t(len(out)), byref(out_written),
+                                     None, 0, byref(inp_consumed))
+
         return out.raw[0:int(out_written.value)]
 
     def update(self, txt: str | bytes):
-        """Consumes input text and returns output. Input text must be of update_granularity() length.
+        """Consumes input text and returns output. The length of the input text must be a multiple of
+        update_granularity(), otherwise an exception is raised and the input is not processed.
         Alternately, always call finish with the entire message, avoiding calls to update entirely"""
         return self._update(txt, False)
 
