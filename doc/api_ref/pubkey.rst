@@ -935,6 +935,32 @@ the header itself:
    In versions prior to 3.0, these functions returned a raw pointer instead of a
    ``unique_ptr``.
 
+SSH Public Keys
+-----------------------------
+
+.. versionadded:: 3.15.0
+
+Include ``<botan/ssh_key.h>`` to read and write the binary public key
+format in :rfc:`4253` section 6.6. Only ``ssh-rsa`` keys are supported.
+
+.. cpp:class:: SSH_PublicKey
+
+   .. cpp:function:: explicit SSH_PublicKey(std::span<const uint8_t> blob)
+
+      Decode one SSH public key. For an OpenSSH ``.pub`` line, pass the
+      Base64-decoded second field. The algorithm name at the start of
+      the line and any trailing comment are outside the blob.
+
+   .. cpp:function:: const Public_Key& public_key() const
+
+      Return a reference to the decoded key, valid for the lifetime of
+      this object.
+
+   .. cpp:function:: static std::vector<uint8_t> encode(const Public_Key& key)
+
+      Return the binary SSH public key blob. The blob contains the
+      algorithm name, the public exponent and the modulus, in that order.
+
 .. _dl_group:
 
 DL_Group
