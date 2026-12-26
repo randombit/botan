@@ -2379,7 +2379,8 @@ class PrivateKey(_NonCopyable):
         return oid
 
     def stateful_operation(self) -> bool:
-        """Return whether the key is stateful or not."""
+        """Return whether signing advances the private key's state.
+        See :ref:`stateful_signatures` for XMSS and HSS-LMS."""
         r = c_int(0)
         _DLL.botan_privkey_stateful_operation(self.__obj, byref(r))
         return r.value != 0
@@ -2605,7 +2606,12 @@ class PKSign(_NonCopyable): # pylint: disable=invalid-name
         _DLL.botan_pk_op_sign_update(self.__obj, bits, len(bits))
 
     def finish(self, rng_obj: RandomNumberGenerator) -> bytes:
-        """Returns the signature of the message provided so far, and resets for another message"""
+        """Return the signature of the message so far and reset for another message.
+
+        For a persistent :ref:`stateful key <stateful_signatures>`, durably save
+        the updated private key before releasing the signature. If saving fails,
+        discard the signature.
+        """
         outbuf_sz = c_size_t(0)
         _DLL.botan_pk_op_sign_output_length(self.__obj, byref(outbuf_sz))
         outbuf = create_string_buffer(outbuf_sz.value)

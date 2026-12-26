@@ -126,36 +126,14 @@ class XMSS_Hash final {
                                    std::span<const uint8_t> root,
                                    std::span<const uint8_t> index_bytes,
                                    std::span<const uint8_t> data) {
-         h_msg_init(randomness, root, index_bytes);
-         h_msg_update(data);
-         return m_msg_hash->final();
+         m_hash->update(m_zero_padding);
+         m_hash->update(0x02);
+         m_hash->update(randomness);
+         m_hash->update(root);
+         m_hash->update(index_bytes);
+         m_hash->update(data);
+         return m_hash->final();
       }
-
-      /**
-       * Initializes buffered h_msg computation with prefix data.
-       *
-       * @param randomness random n-byte value.
-       * @param root n-byte root node.
-       * @param index_bytes Index value padded with leading zeros.
-       **/
-      void h_msg_init(std::span<const uint8_t> randomness,
-                      std::span<const uint8_t> root,
-                      std::span<const uint8_t> index_bytes);
-
-      /**
-       * Adds a message block to buffered h_msg computation.
-       *
-       * @param data A message block
-       **/
-      void h_msg_update(std::span<const uint8_t> data);
-
-      /**
-       * Finalizes buffered h_msg computation and retrieves the result.
-       *
-       * @return Hash calculated using the prefix set by h_msg_init() and
-       *         message blocks provided through calls to h_msg_update().
-       **/
-      secure_vector<uint8_t> h_msg_final();
 
       /**
        * Batched variant of prf with a shared key: outputs[i] = prf(key, data[i])
@@ -241,7 +219,6 @@ class XMSS_Hash final {
       }
 
       std::unique_ptr<HashFunction> m_hash;
-      std::unique_ptr<HashFunction> m_msg_hash;
 
       /// Batch engines for prf, prf_keygen, f and h, created on first use.
       /// Note that these are not copied by the copy constructor.

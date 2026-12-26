@@ -16,6 +16,7 @@
 
 #include <botan/internal/xmss_signature_operation.h>
 
+#include <botan/internal/buffer_stuffer.h>
 #include <botan/internal/xmss_tools.h>
 #include <utility>
 
@@ -25,9 +26,7 @@ XMSS_Signature_Operation::XMSS_Signature_Operation(const XMSS_PrivateKey& privat
       m_priv_key(private_key), m_hash(private_key.xmss_parameters()), m_verifier(private_key) {}
 
 size_t XMSS_Signature_Operation::signature_length() const {
-   const auto& params = m_priv_key.xmss_parameters();
-   return sizeof(uint32_t) +  // size of leaf index
-          params.element_size() + params.len() * params.element_size() + params.tree_height() * params.element_size();
+   return XMSS_Signature::encoded_size(m_priv_key.xmss_parameters());
 }
 
 void XMSS_Signature_Operation::update(std::span<const uint8_t> input) {
@@ -42,41 +41,30 @@ std::vector<uint8_t> XMSS_Signature_Operation::sign(RandomNumberGenerator& /*rng
    const auto& params = m_priv_key.xmss_parameters();
    const size_t n = params.element_size();
 
-   // reserve leaf index so it can not be reused by another signature
-   // operation using the same private key.
-   std::vector<uint8_t> auth_path_bytes(params.tree_height() * n);
-   const auto leaf_idx = static_cast<uint32_t>(m_priv_key.reserve_leaf(auth_path_bytes, m_hash));
+   std::vector<uint8_t> sig_bytes(signature_length());
+   BufferStuffer sig(sig_bytes);
+   const auto encoded_idx = sig.next<sizeof(uint32_t)>();
+   const auto encoded_randomness = sig.next(n);
+   const auto wots_sig = sig.next(params.len() * n);
+
+   // Reserving the leaf also writes its authentication path.
+   const auto leaf_idx = static_cast<uint32_t>(m_priv_key.reserve_leaf(sig.next(params.tree_height() * n), m_hash));
 
    secure_vector<uint8_t> index_bytes;
    secure_vector<uint8_t> randomness;
-
-   // write prefix for message hashing into buffer.
    xmss_concat(index_bytes, leaf_idx, 32);
+   copy_mem(encoded_idx, std::span(index_bytes).last(encoded_idx.size()));
    m_hash.prf(randomness, m_priv_key.prf_value(), index_bytes);
+   copy_mem(encoded_randomness, randomness);
    index_bytes.clear();
-   xmss_concat(index_bytes, leaf_idx, params.element_size());
-   m_hash.h_msg_init(randomness, m_priv_key.root(), index_bytes);
-   m_hash.h_msg_update(msg);
-
-   const auto msg_hash = m_hash.h_msg_final();
-
-   wots_keysig_t auth_path(params.tree_height());
-   for(size_t j = 0; j < params.tree_height(); j++) {
-      const auto node = std::span(auth_path_bytes).subspan(j * n, n);
-      auth_path[j].assign(node.begin(), node.end());
-   }
+   xmss_concat(index_bytes, leaf_idx, n);
+   const auto msg_hash = m_hash.h_msg(randomness, m_priv_key.root(), index_bytes, msg);
 
    XMSS_Address adrs;
    adrs.set_type(XMSS_Address::Type::OTS_Hash_Address);
    adrs.set_ots_address(leaf_idx);
 
-   XMSS_Signature::TreeSignature tree_sig;
-   tree_sig.authentication_path = auth_path;
-   tree_sig.ots_signature =
-      m_priv_key.wots_private_key_for(adrs, m_hash).sign(msg_hash, m_priv_key.public_seed(), adrs, m_hash);
-
-   const XMSS_Signature sig(leaf_idx, randomness, tree_sig);
-   auto sig_bytes = sig.bytes();
+   m_priv_key.wots_private_key_for(adrs, m_hash).sign(wots_sig, msg_hash, m_priv_key.public_seed(), adrs, m_hash);
 
    if(!m_verifier.is_valid_signature_of(msg, sig_bytes)) {
       // Discard the cache so the next signature is computed from the seed alone

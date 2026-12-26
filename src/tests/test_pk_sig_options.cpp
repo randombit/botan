@@ -711,6 +711,10 @@ class PK_Signature_Options_Fixed_Hash_Test final : public Test {
          std::vector<Test::Result> results;
 
          for(const auto& scheme : schemes) {
+            if(Botan::HashFunction::create(scheme.expected_hash) == nullptr) {
+               continue;
+            }
+
             Test::Result result("PK_Signature_Options fixed hash " + scheme.key_params);
 
             auto key = Botan::create_private_key(scheme.algo, rng(), scheme.key_params);

@@ -136,9 +136,7 @@ void XMSS_Tree_Builder::wots_private_keys(std::span<uint8_t> sks,
       case WOTS_Derivation_Method::Botan2x: {
          for(size_t k = 0; k < count / len; ++k) {
             const XMSS_WOTS_PrivateKey sk(m_wots_params, m_private_seed, addrs[k * len], hash);
-            for(size_t i = 0; i < len; ++i) {
-               copy_mem(sks.subspan((k * len + i) * n, n), sk.key_data()[i]);
-            }
+            copy_mem(sks.subspan(k * len * n, len * n), sk.key_data());
          }
          return;
       }

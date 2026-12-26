@@ -9,15 +9,16 @@
 #include <botan/internal/xmss_common_ops.h>
 
 #include <botan/mem_ops.h>
+#include <botan/internal/buffer_slicer.h>
 #include <botan/internal/xmss_hash.h>
 #include <botan/internal/xmss_wots.h>
-#include <array>
+#include <vector>
 
 namespace Botan {
 
 void XMSS_Common_Ops::randomize_tree_hash(secure_vector<uint8_t>& result,
-                                          const secure_vector<uint8_t>& left,
-                                          const secure_vector<uint8_t>& right,
+                                          std::span<const uint8_t> left,
+                                          std::span<const uint8_t> right,
                                           XMSS_Address adrs,
                                           const secure_vector<uint8_t>& seed,
                                           XMSS_Hash& hash,
@@ -99,26 +100,6 @@ void XMSS_Common_Ops::randomize_tree_hashes(std::span<uint8_t> out,
       h_ins[p] = std::span(masked).subspan(2 * p * n, 2 * n);
    }
    hash.h_batch(h_outs, h_keys, h_ins);
-}
-
-void XMSS_Common_Ops::create_l_tree(secure_vector<uint8_t>& result,
-                                    const wots_keysig_t& pk,
-                                    XMSS_Address adrs,
-                                    const secure_vector<uint8_t>& seed,
-                                    XMSS_Hash& hash,
-                                    size_t element_size,
-                                    size_t wots_len) {
-   const size_t n = element_size;
-   BOTAN_ASSERT_NOMSG(pk.size() == wots_len);
-
-   secure_vector<uint8_t> flat(pk.size() * n);
-   for(size_t i = 0; i < pk.size(); ++i) {
-      BOTAN_ASSERT_NOMSG(pk[i].size() == n);
-      copy_mem(std::span(flat).subspan(i * n, n), pk[i]);
-   }
-
-   result.resize(n);
-   create_l_trees(result, flat, std::span(&adrs, 1), seed, hash, element_size, wots_len);
 }
 
 void XMSS_Common_Ops::create_l_trees(std::span<uint8_t> leaves,
@@ -220,8 +201,8 @@ void XMSS_Common_Ops::create_l_trees(std::span<uint8_t> leaves,
 }
 
 secure_vector<uint8_t> XMSS_Common_Ops::root_from_signature(uint32_t idx_leaf,
-                                                            const XMSS_TreeSignature& tree_sig,
-                                                            const secure_vector<uint8_t>& msg,
+                                                            std::span<const uint8_t> tree_sig,
+                                                            std::span<const uint8_t> msg,
                                                             XMSS_Address adrs,
                                                             const secure_vector<uint8_t>& seed,
                                                             XMSS_Hash& hash,
@@ -232,32 +213,35 @@ secure_vector<uint8_t> XMSS_Common_Ops::root_from_signature(uint32_t idx_leaf,
    adrs.set_type(XMSS_Address::Type::OTS_Hash_Address);
    adrs.set_ots_address(idx_leaf);
 
-   const XMSS_WOTS_PublicKey pub_key_ots(wots_params, seed, tree_sig.ots_signature, msg, adrs, hash);
+   BOTAN_ASSERT_NOMSG(tree_sig.size() == (wots_params.len() + tree_height) * element_size);
+   BufferSlicer signature(tree_sig);
+   const auto wots_sig = signature.take(wots_params.len() * element_size);
+   auto pk = xmss_wots_public_key_from_signature(wots_params, seed, wots_sig, msg, adrs, hash);
 
    adrs.set_type(XMSS_Address::Type::LTree_Address);
    adrs.set_ltree_address(idx_leaf);
 
-   std::array<secure_vector<uint8_t>, 2> node;
-   XMSS_Common_Ops::create_l_tree(node[0], pub_key_ots.key_data(), adrs, seed, hash, element_size, wots_params.len());
+   secure_vector<uint8_t> node(element_size);
+   create_l_trees(node, pk, std::span(&adrs, 1), seed, hash, element_size, wots_params.len());
 
    adrs.set_type(XMSS_Address::Type::Hash_Tree_Address);
    adrs.set_tree_index(idx_leaf);
 
+   secure_vector<uint8_t> parent;
    for(size_t k = 0; k < tree_height; k++) {
+      const auto sibling = signature.take(element_size);
       adrs.set_tree_height(static_cast<uint32_t>(k));
       if(((idx_leaf / (static_cast<size_t>(1) << k)) & 0x01) == 0) {
          adrs.set_tree_index(adrs.get_tree_index() >> 1);
-         XMSS_Common_Ops::randomize_tree_hash(
-            node[1], node[0], tree_sig.authentication_path[k], adrs, seed, hash, element_size);
+         randomize_tree_hash(parent, node, sibling, adrs, seed, hash, element_size);
       } else {
          adrs.set_tree_index((adrs.get_tree_index() - 1) >> 1);
-         XMSS_Common_Ops::randomize_tree_hash(
-            node[1], tree_sig.authentication_path[k], node[0], adrs, seed, hash, element_size);
+         randomize_tree_hash(parent, sibling, node, adrs, seed, hash, element_size);
       }
-      node[0] = node[1];
+      node.swap(parent);
    }
 
-   return node[0];
+   return node;
 }
 
 }  // namespace Botan

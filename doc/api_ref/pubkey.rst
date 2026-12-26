@@ -113,9 +113,9 @@ removed in a future major release.
 
    .. cpp:function:: bool stateful_operation() const;
 
-      Returns true if this keys operation is stateful, that is if updating the
-      key is required after each private operation. Currently the only stateful
-      schemes included are XMSS and LMS.
+      Returns true for XMSS and HSS-LMS. Signing with these keys
+      advances their state. See :ref:`stateful_signatures` for how to keep
+      a persistent key up to date.
 
    .. cpp:function:: std::optional<uint64_t> remaining_operations() const
 
@@ -325,36 +325,16 @@ Signature schemes based on a specific elliptic curve.
 XMSS
 ~~~~~~~~~
 
-A post-quantum secure signature scheme whose security is based (only) on the
-security of a hash function. Unfortunately XMSS is stateful, meaning the private
-key changes with each signature, and only a certain pre-specified number of
-signatures can be created. If the same state is ever used to generate two
-signatures, then the whole scheme becomes insecure, and signatures can be
-forged.
-
- .. warning::
-
-    Maintaining consistent state without replays is extremely difficult,
-    especially when multiple machines are involved. Even a single error will
-    compromise the entire signature scheme. XMSS should only be used in an
-    environment carefully designed to maintain consistent state. Prefer
-    the stateless SLH-DSA in new designs.
+XMSS is a stateful, hash-based post-quantum signature scheme. The height of
+its Merkle tree determines how many messages a key can sign. Read
+:ref:`stateful_signatures` before using XMSS.
 
 HSS-LMS
 ~~~~~~~
 
-A post-quantum secure hash-based signature scheme similar to XMSS. Contains
-support for multitrees. It is stateful, meaning the private key changes after
-each signature. If the same state is ever used to generate two signatures, then
-the whole scheme becomes insecure, and signatures can be forged.
-
- .. warning::
-
-    Maintaining consistent state without replays is extremely difficult,
-    especially when multiple machines are involved. Even a single error will
-    compromise the entire signature scheme. HSS-LMS should only be used in an
-    environment carefully designed to maintain consistent state. Prefer
-    the stateless SLH-DSA in new designs.
+HSS-LMS is a stateful, hash-based post-quantum signature scheme that supports
+one or more layers of LMS trees. Read :ref:`stateful_signatures` before
+using HSS-LMS.
 
 Depending on the parameters and hardware, computing the trees of an HSS-LMS key can
 take anywhere from milliseconds to days. ``HSS_LMS_PrivateKey::tree_hash_count``
@@ -1472,6 +1452,58 @@ Signatures are generated using :cpp:class:`PK_Signer` and verified using
 signature is formed: the hash function, any padding scheme, the signature
 encoding, and so on.
 
+.. _stateful_signatures:
+
+Managing Stateful Signature Keys
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+An XMSS or HSS-LMS private key can sign many messages. Each
+signature consumes a different one-time signing key. Botan keeps the
+index of the next unused key in memory. Even a failed signing attempt
+can advance this index. :cpp:func:`Private_Key::remaining_operations`
+tells you how many signatures the key can still produce.
+
+.. warning::
+
+   Reusing a one-time signing key can allow an attacker to forge signatures.
+   **If you keep the private key across restarts, durably save its updated
+   state before releasing each signature.** Otherwise a crash could leave
+   you with a key that will reuse the same index.
+
+Botan coordinates index allocation for copies of the same key within one
+process only. Never let separate processes or machines sign independently
+from copies of the same key. Your application must update the stored key.
+Even within one process, concurrent writes can overwrite a newer state
+with an older one.
+
+A simple way to manage a persistent key is to give one signer exclusive
+access for the entire operation.
+
+#. Load the latest private key and sign the message. Keep the signature
+   private for now.
+#. Serialize the updated key. :cpp:func:`Private_Key::private_key_info`
+   returns a complete, unencrypted PKCS #8 encoding. See
+   :ref:`serializing_private_keys` for encrypted storage.
+#. Atomically replace the stored key and ensure the update will survive a
+   crash or power loss. Only then return, publish or store the signature.
+
+If signing fails, save any change to the key state. If saving fails,
+discard the signature and stop signing until you can safely store the
+advanced state. Never resume signing from an old backup or a machine
+snapshot. If you cannot establish the latest state, retire the key.
+
+Prefer the stateless SLH-DSA for new designs. See :rfc:`8391` and
+:rfc:`8554` for the state requirements of XMSS and LMS respectively, and
+:rfc:`10033` for guidance on managing state and backups.
+
+.. note::
+
+   `NIST SP 800-208 <https://doi.org/10.6028/NIST.SP.800-208>`_ requires
+   key generation and signing inside a hardware cryptographic module that
+   prevents export of secret key material. Botan's software implementations
+   support parameter sets from this publication but do not meet that
+   hardware requirement.
+
 .. _pk_signature_options:
 
 Signature Options
@@ -1784,6 +1816,9 @@ Signature generation is performed using
 
       Creates the signature and returns it. The rng may or may not be used,
       depending on the scheme.
+
+      For persistent :ref:`stateful keys <stateful_signatures>`, save the
+      updated private key durably before releasing the signature.
 
    .. cpp:function:: std::vector<uint8_t> sign_message( \
       const uint8_t* in, size_t length, RandomNumberGenerator& rng)
@@ -2615,12 +2650,9 @@ is based on `RFC 8391 "XMSS: eXtended Merkle Signature Scheme"
 
 .. warning::
 
-   XMSS is stateful, meaning the private key updates after each signature
-   creation. Applications are responsible for updating their persistent secret
-   with the new output of ``Private_Key::private_key_bits()`` after each signature
-   creation. If the same private key is ever used to generate
-   two different signatures, then the scheme becomes insecure. For this reason,
-   it can be challenging to use XMSS securely.
+   Each XMSS signature consumes one WOTS+ key. If you store the private
+   key, :ref:`save its updated state <stateful_signatures>` durably before
+   releasing the signature. Reusing a WOTS+ key can allow forgeries.
 
 XMSS uses the Botan interfaces for public key cryptography.
 The following algorithms are implemented:
@@ -2686,12 +2718,10 @@ can be chosen for each tree layer. For a sensible selection of parameters refer 
 
 .. warning::
 
-   HSS-LMS is stateful, meaning the private key updates after each signature
-   creation. Applications are responsible for updating their persistent secret
-   with the new output of ``Private_Key::private_key_bits()`` after each signature
-   creation. If the same private key is ever used to generate
-   two different signatures, then the scheme becomes insecure. For this reason,
-   it can be challenging to use HSS-LMS securely.
+   Each HSS-LMS signature consumes one LM-OTS key in the bottom layer.
+   If you store the private key, :ref:`save its updated state <stateful_signatures>`
+   durably before releasing the signature. Reusing an LM-OTS key can allow
+   forgeries.
 
 HSS-LMS uses the Botan interfaces for public key cryptography. The ``params``
 argument of the HSS-LMS private key is used to define the parameter set.

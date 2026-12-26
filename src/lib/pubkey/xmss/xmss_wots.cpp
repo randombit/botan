@@ -14,6 +14,7 @@
 #include <botan/internal/xmss_wots.h>
 
 #include <botan/mem_ops.h>
+#include <botan/internal/buffer_stuffer.h>
 #include <botan/internal/hash_chain_rounds.h>
 #include <botan/internal/xmss_address.h>
 #include <botan/internal/xmss_hash.h>
@@ -77,28 +78,18 @@ secure_vector<uint8_t> base_w_with_checksum(const XMSS_WOTS_Parameters& params, 
  *             executing chains.
  **/
 void chains(const XMSS_WOTS_Parameters& params,
-            wots_keysig_t& nodes,
+            std::span<uint8_t> nodes,
             std::span<const uint8_t> from,
             std::span<const uint8_t> to,
             const XMSS_Address& adrs,
             std::span<const uint8_t> seed,
             XMSS_Hash& hash) {
-   const size_t len = nodes.size();
-   const size_t n = hash.output_length();
-
-   std::vector<XMSS_Address> addrs(len, adrs);
-   secure_vector<uint8_t> flat(len * n);
-   for(size_t i = 0; i < len; ++i) {
-      BOTAN_ASSERT_NOMSG(nodes[i].size() == n);
+   std::vector<XMSS_Address> addrs(params.len(), adrs);
+   for(size_t i = 0; i < addrs.size(); ++i) {
       addrs[i].set_chain_address(static_cast<uint32_t>(i));
-      copy_mem(std::span(flat).subspan(i * n, n), nodes[i]);
    }
 
-   xmss_wots_chains(params, flat, from, to, addrs, seed, hash);
-
-   for(size_t i = 0; i < len; ++i) {
-      copy_mem(nodes[i], std::span(flat).subspan(i * n, n));
-   }
+   xmss_wots_chains(params, nodes, from, to, addrs, seed, hash);
 }
 
 }  // namespace
@@ -216,30 +207,31 @@ void xmss_wots_chains(const XMSS_WOTS_Parameters& params,
    }
 }
 
-XMSS_WOTS_PublicKey::XMSS_WOTS_PublicKey(XMSS_WOTS_Parameters params,
-                                         std::span<const uint8_t> public_seed,
-                                         wots_keysig_t signature,
-                                         const secure_vector<uint8_t>& msg,
-                                         XMSS_Address adrs,
-                                         XMSS_Hash& hash) :
-      XMSS_WOTS_Base(params, std::move(signature)) {
-   const secure_vector<uint8_t> msg_digest = base_w_with_checksum(m_params, msg);
-   const std::vector<uint8_t> to(m_params.len(), static_cast<uint8_t>(m_params.wots_parameter() - 1));
-
-   chains(m_params, m_key_data, msg_digest, to, adrs, public_seed, hash);
+std::vector<uint8_t> xmss_wots_public_key_from_signature(const XMSS_WOTS_Parameters& params,
+                                                         std::span<const uint8_t> public_seed,
+                                                         std::span<const uint8_t> signature,
+                                                         std::span<const uint8_t> msg,
+                                                         XMSS_Address adrs,
+                                                         XMSS_Hash& hash) {
+   const auto msg_digest = base_w_with_checksum(params, msg);
+   const std::vector<uint8_t> to(params.len(), static_cast<uint8_t>(params.wots_parameter() - 1));
+   std::vector<uint8_t> pk(signature.begin(), signature.end());
+   chains(params, pk, msg_digest, to, adrs, public_seed, hash);
+   return pk;
 }
 
-wots_keysig_t XMSS_WOTS_PrivateKey::sign(const secure_vector<uint8_t>& msg,
-                                         std::span<const uint8_t> public_seed,
-                                         XMSS_Address adrs,
-                                         XMSS_Hash& hash) {
-   const secure_vector<uint8_t> msg_digest = base_w_with_checksum(m_params, msg);
-   auto sig = this->key_data();
-
+void XMSS_WOTS_PrivateKey::sign(std::span<uint8_t> signature,
+                                std::span<const uint8_t> msg,
+                                std::span<const uint8_t> public_seed,
+                                XMSS_Address adrs,
+                                XMSS_Hash& hash) && {
+   const auto msg_digest = base_w_with_checksum(m_params, msg);
    const std::vector<uint8_t> from(m_params.len(), 0);
-   chains(m_params, sig, from, msg_digest, adrs, public_seed, hash);
 
-   return sig;
+   // Transform the one-time key in secure memory. Only copy the completed
+   // signature to the caller's output buffer.
+   chains(m_params, m_key_data, from, msg_digest, adrs, public_seed, hash);
+   copy_mem(signature, m_key_data);
 }
 
 XMSS_WOTS_PrivateKey::XMSS_WOTS_PrivateKey(XMSS_WOTS_Parameters params,
@@ -247,14 +239,13 @@ XMSS_WOTS_PrivateKey::XMSS_WOTS_PrivateKey(XMSS_WOTS_Parameters params,
                                            std::span<const uint8_t> private_seed,
                                            XMSS_Address adrs,
                                            XMSS_Hash& hash) :
-      XMSS_WOTS_Base(params) {
+      m_params(params), m_key_data(params.len() * params.element_size()) {
    const size_t len = m_params.len();
-   const size_t n = hash.output_length();
-
-   m_key_data.resize(len);
+   const size_t n = m_params.element_size();
+   BOTAN_ASSERT_NOMSG(public_seed.size() == n && hash.output_length() == n);
 
    std::vector<XMSS_Address> addrs(len, adrs);
-   const size_t data_len = public_seed.size() + adrs.size();
+   const size_t data_len = n + adrs.size();
    std::vector<uint8_t> data_arena(len * data_len);
 
    std::vector<std::span<uint8_t>> outputs(len);
@@ -264,11 +255,11 @@ XMSS_WOTS_PrivateKey::XMSS_WOTS_PrivateKey(XMSS_WOTS_Parameters params,
       addrs[i].set_chain_address(static_cast<uint32_t>(i));
 
       const auto slot = std::span(data_arena).subspan(i * data_len, data_len);
-      copy_mem(slot.first(public_seed.size()), public_seed);
-      copy_mem(slot.subspan(public_seed.size()), addrs[i].bytes());
+      BufferStuffer input(slot);
+      input.append(public_seed);
+      input.append(addrs[i].bytes());
 
-      m_key_data[i].resize(n);
-      outputs[i] = std::span(m_key_data[i]);
+      outputs[i] = std::span(m_key_data).subspan(i * n, n);
       data[i] = slot;
    }
 
@@ -280,15 +271,18 @@ XMSS_WOTS_PrivateKey::XMSS_WOTS_PrivateKey(XMSS_WOTS_Parameters params,
                                            std::span<const uint8_t> private_seed,
                                            XMSS_Address adrs,
                                            XMSS_Hash& hash) :
-      XMSS_WOTS_Base(params) {
-   m_key_data.resize(m_params.len());
+      m_params(params), m_key_data(params.len() * params.element_size()) {
+   const size_t n = m_params.element_size();
 
    secure_vector<uint8_t> r;
    hash.prf(r, private_seed, adrs.bytes());
 
+   secure_vector<uint8_t> node;
    for(size_t i = 0; i < m_params.len(); ++i) {
-      xmss_concat<size_t>(m_key_data[i], i, 32);
-      hash.prf(m_key_data[i], r, m_key_data[i]);
+      node.clear();
+      xmss_concat(node, i, 32);
+      hash.prf(node, r, node);
+      copy_mem(std::span(m_key_data).subspan(i * n, n), node);
    }
 }
 

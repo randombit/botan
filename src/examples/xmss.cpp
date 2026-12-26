@@ -22,6 +22,9 @@ int main() {
    Botan::secure_vector<uint8_t> msg{0x01, 0x02, 0x03, 0x04};
    auto sig = signer.sign_message(msg, rng);
 
+   // This example discards the key on exit. If you keep the key across
+   // restarts, durably save its updated state here before releasing sig.
+
    // create Public Key Verifier using the public key
    Botan::PK_Verifier verifier(public_key);
 
