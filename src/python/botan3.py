@@ -3527,10 +3527,7 @@ class MPI:
             return False
 
     def __ne__(self, other: MPI | object) -> bool:
-        if isinstance(other, MPI):
-            return self.cmp(other) != 0
-        else:
-            return False
+        return not self == other
 
     def __lt__(self, other: MPI | object) -> bool:
         if isinstance(other, MPI):
@@ -3715,10 +3712,7 @@ class OID(_NonCopyable):
             return False
 
     def __ne__(self, other: OID | object) -> bool:
-        if isinstance(other, OID):
-            return self.cmp(other) != 0
-        else:
-            return False
+        return not self == other
 
     def __lt__(self, other: OID | object) -> bool:
         if isinstance(other, OID):

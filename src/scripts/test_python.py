@@ -1724,6 +1724,14 @@ iWtHjIcunpiq6+IiB8IVu7Ncu6uPKoFS/mWzTvjgdNusmgNle9p3OAbE
         gcd = twelve.gcd(eight)
         self.assertEqual(4, int(gcd))
 
+    def test_comparison_with_other_types(self):
+        for obj in [botan.MPI(5), botan.OID.from_string("1.2.3.4")]:
+            for other in [5, "1.2.3.4", None]:
+                self.assertFalse(obj == other)
+                self.assertTrue(obj != other)
+                self.assertFalse(other == obj)
+                self.assertTrue(other != obj)
+
     def test_mpi_hash(self):
         for value in [0, 5, -5, 2**521 - 1]:
             self.assertEqual(hash(botan.MPI(value)), hash(botan.MPI(value)))
