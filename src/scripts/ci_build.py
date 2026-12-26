@@ -931,8 +931,12 @@ def main(args=None):
 
             valgrind_script_options = ['--test-binary=%s' % (os.path.join(build_dir, 'botan-test')),
                                        '--verbose',
-                                       '--bunch',
-                                       '--track-origins']
+                                       '--bunch']
+
+            # On aarch64 origin tracking can exhaust Valgrind's register spill area,
+            # which crashes it. See https://bugs.kde.org/show_bug.cgi?id=490182
+            if platform.machine() != 'aarch64':
+                valgrind_script_options.append('--track-origins')
 
             # For finding memory bugs, we're enabling more features that add runtime
             # overhead which we don't need for the secret-dependent execution checks
