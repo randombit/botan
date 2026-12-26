@@ -1359,6 +1359,38 @@ ofvkP1EDmpx50fHLawIDAQAB
         with self.assertRaises(ValueError):
             cert.verify(trusted_path="/trusted/roots\0/attacker")
 
+    def test_x509_non_ascii_names(self):
+        for file, key, subject, issuer in [
+                # UTF8String
+                ("bde_v2.pem", "Name", "BANCO DE ESPAÑA-AC CORPORATIVA V2", "BANCO DE ESPAÑA-AC RAIZ V2"),
+                # BMPString
+                ("contains_bmpstring.pem", "Organization", "neχϵniω", "neχϵniω"),
+                # TeletexString
+                ("teletex_dn.der", "Name",
+                 "neam Gesellschaft für Kommunikationslösungen mbH",
+                 "neam Gesellschaft für Kommunikationslösungen mbH"),
+        ]:
+            cert = botan.X509Cert(filename=test_data("src/tests/data/x509/misc/" + file))
+            self.assertEqual(cert.subject_dn(key, 0), subject)
+            self.assertEqual(cert.issuer_dn(key, 0), issuer)
+            self.assertIn(subject, cert.to_string())
+
+    def test_x509_crl_issuer_with_embedded_nul(self):
+        if not library_at_least(3, 14):
+            self.skipTest("CRL issuer DN not supported by the loaded library")
+
+        crl = botan.X509CRL(filename=test_data("src/tests/data/x509/misc/crl_issuer_embedded_nul.crl"))
+        self.assertEqual(crl.issuer_dn("Name", 0), "Good CA\0 operated by Mallory")
+
+    def test_non_ascii_exception_message(self):
+        # The error message includes the unexpected PEM label
+        for label in ["CERTIFICATÉ".encode(), b"CERTIFICATE\xff"]:
+            pem = b"-----BEGIN %s-----\nAAAA\n-----END %s-----\n" % (label, label)
+            with self.assertRaises(botan.BotanException) as cm:
+                botan.X509Cert(buf=pem)
+            self.assertNotEqual(cm.exception.error_code(), 0)
+            self.assertIn(label.decode("utf-8", errors="backslashreplace"), str(cm.exception))
+
     def test_x509_extensions(self):
         no_ext_cert = botan.X509Cert(filename=test_data("src/tests/data/x509/x509test/root.pem"))
         ip_addr_blocks_cert = botan.X509Cert(filename=test_data("src/tests/data/x509/rfc3779/ip_safi.pem"))

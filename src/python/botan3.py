@@ -79,7 +79,8 @@ class BotanException(Exception):
         if rc == 0:
             super().__init__(message)
         else:
-            exn_msg = _DLL.botan_error_last_exception_message().decode('ascii')
+            # The message can quote rejected input, so might not be valid UTF-8
+            exn_msg = _DLL.botan_error_last_exception_message().decode('utf-8', errors='backslashreplace')
             err_descr = _DLL.botan_error_description(rc).decode('ascii')
 
             formatted_msg = "%s: %d (%s)" % (message, rc, err_descr)
@@ -185,7 +186,8 @@ class _FFISymbolResolver:
             return stub
 
 _VIEW_BIN_CALLBACK = CFUNCTYPE(c_int, c_void_p, POINTER(c_char), c_size_t)
-_VIEW_STR_CALLBACK = CFUNCTYPE(c_int, c_void_p, c_char_p, c_size_t)
+# Not c_char_p, which ctypes would truncate at the first embedded NUL
+_VIEW_STR_CALLBACK = CFUNCTYPE(c_int, c_void_p, POINTER(c_char), c_size_t)
 _RNG_GET_CALLBACK = CFUNCTYPE(c_int, c_void_p, POINTER(c_uint8), c_size_t)
 _RNG_ADD_ENTROPY_CALLBACK = CFUNCTYPE(c_int, c_void_p, POINTER(c_uint8), c_size_t)
 _RNG_DESTROY_CALLBACK = CFUNCTYPE(None, c_void_p)
@@ -873,10 +875,9 @@ def _call_fn_returning_vec_pair(guess1, guess2, fn) -> tuple[bytes, bytes]:
     return (buf1.raw[0:int(buf1_len.value)], buf2.raw[0:int(buf2_len.value)])
 
 def _call_fn_returning_str(guess, fn):
-    # Assumes that anything called with this is returning plain ASCII strings
-    # (base64 data, algorithm names, etc)
+    # The returned length includes the terminating NUL
     v = _call_fn_returning_vec(guess, fn)
-    return v.decode('ascii')[:-1]
+    return _ctype_to_str(v[:-1])
 
 def _call_fn_viewing_vec(fn) -> bytes:
     # The viewer callback and its output holder are call-local so that
@@ -898,14 +899,15 @@ def _call_fn_viewing_str(fn) -> str:
     output = []
 
     @_VIEW_STR_CALLBACK
-    def viewer(_ctx, str_val, _str_len):
-        output.append(str_val)
+    def viewer(_ctx, str_val, str_len):
+        # The length includes the terminating NUL
+        output.append(str_val[0:str_len - 1])
         return 0
 
     fn(None, viewer)
     if not output:
         raise BotanException('View callback was not invoked')
-    return output[0].decode('utf8')
+    return _ctype_to_str(output[0])
 
 def _x509_values(handle, value_type, count_fn, view_fn, viewer) -> list:
     # Enumerate the values of a generic X.509 getter. The count function already
