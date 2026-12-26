@@ -178,7 +178,7 @@ class BotanPythonTests(unittest.TestCase):
 
         self.assertEqual(pbkdf, cmp_pbkdf)
 
-        for ms_to_run in [-1, 2**32, 2**32 + 10]:
+        for ms_to_run in [2**32, 2**32 + 10, -1]:
             with self.assertRaises(botan.BotanException):
                 botan.pbkdf_timed('PBKDF2(SHA-256)', 'xyz', 32, ms_to_run)
 
