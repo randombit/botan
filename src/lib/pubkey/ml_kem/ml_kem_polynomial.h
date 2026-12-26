@@ -20,6 +20,11 @@
    #include <botan/internal/ml_kem_avx2.h>
 #endif
 
+#if defined(BOTAN_HAS_ML_KEM_NTT_NEON)
+   #include <botan/internal/cpuid.h>
+   #include <botan/internal/ml_kem_neon.h>
+#endif
+
 #include <type_traits>
 
 namespace Botan {
@@ -64,6 +69,11 @@ class MlKemPolyTraits final : public CRYSTALS::Trait_Base<MlKemConstants, MlKemP
             return ML_KEM_AVX2::ntt(p);
          }
 #endif
+#if defined(BOTAN_HAS_ML_KEM_NTT_NEON)
+         if(!std::is_constant_evaluated() && CPUID::has(CPUID::Feature::NEON)) {
+            return ML_KEM_NEON::ntt(p);
+         }
+#endif
 
          for(size_t len = N / 2, i = 0; len >= 2; len /= 2) {
             for(size_t start = 0, j = 0; start < N; start = j + len) {
@@ -96,6 +106,11 @@ class MlKemPolyTraits final : public CRYSTALS::Trait_Base<MlKemConstants, MlKemP
             return ML_KEM_AVX2::inverse_ntt(p);
          }
 #endif
+#if defined(BOTAN_HAS_ML_KEM_NTT_NEON)
+         if(!std::is_constant_evaluated() && CPUID::has(CPUID::Feature::NEON)) {
+            return ML_KEM_NEON::inverse_ntt(p);
+         }
+#endif
 
          for(size_t len = 2, i = 127; len <= N / 2; len *= 2) {
             for(size_t start = 0, j = 0; start < N; start = j + len) {
@@ -125,6 +140,11 @@ class MlKemPolyTraits final : public CRYSTALS::Trait_Base<MlKemConstants, MlKemP
 #if defined(BOTAN_HAS_ML_KEM_NTT_AVX2)
          if(!std::is_constant_evaluated() && CPUID::has(CPUID::Feature::AVX2)) {
             return ML_KEM_AVX2::poly_pointwise_montgomery(result, lhs, rhs);
+         }
+#endif
+#if defined(BOTAN_HAS_ML_KEM_NTT_NEON)
+         if(!std::is_constant_evaluated() && CPUID::has(CPUID::Feature::NEON)) {
+            return ML_KEM_NEON::poly_pointwise_montgomery(result, lhs, rhs);
          }
 #endif
 

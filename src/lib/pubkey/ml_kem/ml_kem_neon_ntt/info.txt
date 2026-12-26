@@ -1,0 +1,29 @@
+<internal_defines>
+ML_KEM_NTT_NEON -> 20261226
+</internal_defines>
+
+<module_info>
+name -> "ML-KEM NEON NTT"
+brief -> "ML-KEM polynomial arithmetic using AArch64 NEON"
+type -> "Internal"
+</module_info>
+
+<isa>
+neon
+</isa>
+
+<arch>
+arm64
+</arch>
+
+<cc>
+!msvc
+</cc>
+
+<requires>
+cpuid
+</requires>
+
+<header:internal>
+ml_kem_neon.h
+</header:internal>
