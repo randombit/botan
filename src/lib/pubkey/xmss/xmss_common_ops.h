@@ -12,25 +12,10 @@
 #include <botan/xmss_parameters.h>
 #include <botan/internal/xmss_address.h>
 #include <span>
-#include <vector>
 
 namespace Botan {
 
 class XMSS_Hash;
-
-typedef std::vector<secure_vector<uint8_t>> wots_keysig_t;
-
-/**
- * Bundles the WOTS+ signature and the authentication path of a single XMSS
- * tree. For XMSS this makes up the entire signature (together with the leaf
- * index and randomness), while an XMSS^MT signature contains one such
- * "reduced signature" per hypertree layer.
- **/
-struct XMSS_TreeSignature final {
-   public:
-      wots_keysig_t ots_signature;
-      wots_keysig_t authentication_path;
-};
 
 /**
  * Operations shared by XMSS signature generation and verification operations.
@@ -56,8 +41,8 @@ class XMSS_Common_Ops {
         * @param[in] element_size Size of each node in bytes, the parameter "n"
         **/
       static void randomize_tree_hash(secure_vector<uint8_t>& result,
-                                      const secure_vector<uint8_t>& left,
-                                      const secure_vector<uint8_t>& right,
+                                      std::span<const uint8_t> left,
+                                      std::span<const uint8_t> right,
                                       XMSS_Address adrs,
                                       const secure_vector<uint8_t>& seed,
                                       XMSS_Hash& hash,
@@ -83,32 +68,6 @@ class XMSS_Common_Ops {
                                         std::span<const uint8_t> seed,
                                         XMSS_Hash& hash,
                                         size_t element_size);
-
-      /**
-       * Algorithm 8: "ltree"
-       * Create an L-tree used to compute the leaves of the binary hash tree.
-       * Takes a WOTS+ public key and compresses it to a single n-byte value.
-       *
-       * This overload is used in multithreaded scenarios, where it is
-       * required to provide separate instances of XMSS_Hash to each thread.
-       *
-       * @param[out] result Public key compressed to a single n-byte value
-       *             pk[0].
-       * @param[in] pk Winternitz One Time Signatures+ public key.
-       * @param[in] adrs Address encoding the address of the L-Tree
-       * @param[in] seed The seed generated during the public key generation.
-       * @param[in] hash Instance of XMSS_Hash, that may only be used by the
-       *            thread executing create_l_tree.
-       * @param[in] element_size Size of each node in bytes, the parameter "n"
-       * @param[in] wots_len Number of WOTS+ chains, the parameter "len"
-      **/
-      static void create_l_tree(secure_vector<uint8_t>& result,
-                                const wots_keysig_t& pk,
-                                XMSS_Address adrs,
-                                const secure_vector<uint8_t>& seed,
-                                XMSS_Hash& hash,
-                                size_t element_size,
-                                size_t wots_len);
 
       /**
        * Algorithm 8: "ltree", applied to many WOTS+ public keys at once,
@@ -140,7 +99,7 @@ class XMSS_Common_Ops {
        *
        * @param[in] idx_leaf Index of the WOTS+ key pair (the leaf) within the
        *            tree.
-       * @param[in] tree_sig The WOTS+ signature and authentication path.
+       * @param[in] tree_sig The encoded WOTS+ signature followed by the authentication path.
        * @param[in] msg The signed message (for XMSS^MT layers above the
        *            lowest: the root node of the tree below).
        * @param[in] adrs Address of the tree. The caller presets the layer and
@@ -155,8 +114,8 @@ class XMSS_Common_Ops {
        *         defined by the input parameters.
        **/
       static secure_vector<uint8_t> root_from_signature(uint32_t idx_leaf,
-                                                        const XMSS_TreeSignature& tree_sig,
-                                                        const secure_vector<uint8_t>& msg,
+                                                        std::span<const uint8_t> tree_sig,
+                                                        std::span<const uint8_t> msg,
                                                         XMSS_Address adrs,
                                                         const secure_vector<uint8_t>& seed,
                                                         XMSS_Hash& hash,

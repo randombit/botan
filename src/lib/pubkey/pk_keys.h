@@ -436,8 +436,12 @@ class BOTAN_PUBLIC_API(2, 0) Private_Key : public virtual Public_Key {
       virtual AlgorithmIdentifier pkcs8_algorithm_identifier() const { return algorithm_identifier(); }
 
       /**
-      * Indicates if this key is stateful, ie that performing a private
-      * key operation requires updating the key storage.
+      * Returns true if signing advances the private key's state.
+      *
+      * @warning For a persistent stateful key, durably save the updated key
+      * before releasing each signature. If saving fails, discard the signature.
+      * Even a failed signing attempt can advance the state. Never resume
+      * signing from an older copy of the key.
       */
       virtual bool stateful_operation() const { return false; }
 

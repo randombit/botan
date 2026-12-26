@@ -22,7 +22,6 @@ class XMSS_Hash;
 class XMSS_PublicKey_Internal;
 class XMSS_PrivateKey_Internal;
 class XMSS_Verification_Operation;
-class XMSS_WOTS_PublicKey;
 class XMSS_WOTS_PrivateKey;
 
 /**
@@ -171,6 +170,10 @@ enum class WOTS_Derivation_Method : uint8_t {
 /**
  * An XMSS: Extended Hash-Based Signature private key.
  *
+ * @warning Each signature consumes a WOTS+ key. If you persist the private
+ * key, durably save its updated state before releasing the signature.
+ * Reusing a leaf can allow forgeries. See Private_Key::stateful_operation().
+ *
  * The format of an XMSS private key is not standardized. We use the following
  * format (big endian), identified by the OID XMSS-Private-Key
  * (1.3.6.1.4.1.25258.1.20):
@@ -270,11 +273,8 @@ class BOTAN_PUBLIC_API(2, 0) XMSS_PrivateKey final : public virtual XMSS_PublicK
       std::unique_ptr<Public_Key> public_key() const override;
 
       /**
-       * Retrieves the last unused leaf index of the private key. Reusing a leaf
-       * by utilizing leaf indices lower than the last unused leaf index will
-       * compromise security.
-       *
-       * @return Index of the last unused leaf.
+       * @return Index of the next unused leaf, or the number of leaves if
+       *         the key is exhausted.
        **/
       BOTAN_DEPRECATED("Use remaining_operations()") size_t unused_leaf_index() const;
 
