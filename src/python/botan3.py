@@ -2437,11 +2437,11 @@ class PKEncrypt(_NonCopyable):
 
     def encrypt(self, msg: bytes, rng_obj: RandomNumberGenerator) -> bytes:
         """Encrypt a message, returning the ciphertext"""
-        outbuf_sz = c_size_t(0)
-        _DLL.botan_pk_op_encrypt_output_length(self.__obj, len(msg), byref(outbuf_sz))
-        outbuf = create_string_buffer(outbuf_sz.value)
-        _DLL.botan_pk_op_encrypt(self.__obj, rng_obj._handle(), outbuf, byref(outbuf_sz), msg, len(msg))
-        return outbuf.raw[0:int(outbuf_sz.value)]
+        ctext_len = _call_fn_returning_sz(
+            lambda sz: _DLL.botan_pk_op_encrypt_output_length(self.__obj, len(msg), sz))
+        return _call_fn_returning_vec(
+            ctext_len,
+            lambda b, bl: _DLL.botan_pk_op_encrypt(self.__obj, rng_obj._handle(), b, bl, msg, len(msg)))
 
 
 class PKDecrypt(_NonCopyable):
@@ -2458,12 +2458,12 @@ class PKDecrypt(_NonCopyable):
 
     def decrypt(self, msg: bytes) -> bytes:
         """Decrypt a ciphertext, returning the plaintext"""
-        outbuf_sz = c_size_t(0)
-        _DLL.botan_pk_op_decrypt_output_length(self.__obj, len(msg), byref(outbuf_sz))
-        outbuf = create_string_buffer(outbuf_sz.value)
         bits = _ctype_bits(msg)
-        _DLL.botan_pk_op_decrypt(self.__obj, outbuf, byref(outbuf_sz), bits, len(bits))
-        return outbuf.raw[0:int(outbuf_sz.value)]
+        ptext_len = _call_fn_returning_sz(
+            lambda sz: _DLL.botan_pk_op_decrypt_output_length(self.__obj, len(bits), sz))
+        return _call_fn_returning_vec(
+            ptext_len,
+            lambda b, bl: _DLL.botan_pk_op_decrypt(self.__obj, b, bl, bits, len(bits)))
 
 class PKSignatureOptions(_NonCopyable): # pylint: disable=invalid-name
     """Options controlling public key signature generation and verification."""

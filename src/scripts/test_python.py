@@ -1094,6 +1094,17 @@ ofvkP1EDmpx50fHLawIDAQAB
             pub5 = botan.PublicKey.load_sm2(ec_group.get_curve_oid().to_name(), x, y)
             self._pksign_roundtrips(priv, pub5, hash_fn)
 
+    def test_sm2_encryption(self):
+        rng = botan.RandomNumberGenerator()
+        key = botan.PrivateKey.create('SM2', 'sm2p256v1', rng)
+        enc = botan.PKEncrypt(key.get_public_key(), 'SM3')
+        dec = botan.PKDecrypt(key, 'SM3')
+
+        # With the longer message the ciphertext exceeds the length estimated by the library
+        for msg_len in [1, 32, 70000]:
+            msg = b'A' * msg_len
+            self.assertEqual(dec.decrypt(enc.encrypt(msg, rng)), msg)
+
     def test_ecdh(self):
         a_rng = botan.RandomNumberGenerator('user')
         b_rng = botan.RandomNumberGenerator('user')
