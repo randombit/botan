@@ -12,6 +12,7 @@ import copy
 import functools
 import gc
 import hashlib
+import operator
 import os
 import platform
 import sys
@@ -1731,6 +1732,12 @@ iWtHjIcunpiq6+IiB8IVu7Ncu6uPKoFS/mWzTvjgdNusmgNle9p3OAbE
                 self.assertTrue(obj != other)
                 self.assertFalse(other == obj)
                 self.assertTrue(other != obj)
+
+                for op in [operator.lt, operator.le, operator.gt, operator.ge]:
+                    with self.assertRaises(TypeError):
+                        op(obj, other)
+                    with self.assertRaises(TypeError):
+                        op(other, obj)
 
     def test_mpi_hash(self):
         for value in [0, 5, -5, 2**521 - 1]:

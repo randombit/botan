@@ -3533,25 +3533,25 @@ class MPI:
         if isinstance(other, MPI):
             return self.cmp(other) < 0
         else:
-            return False
+            return NotImplemented
 
     def __le__(self, other: MPI | object) -> bool:
         if isinstance(other, MPI):
             return self.cmp(other) <= 0
         else:
-            return False
+            return NotImplemented
 
     def __gt__(self, other: MPI | object) -> bool:
         if isinstance(other, MPI):
             return self.cmp(other) > 0
         else:
-            return False
+            return NotImplemented
 
     def __ge__(self, other: MPI | object) -> bool:
         if isinstance(other, MPI):
             return self.cmp(other) >= 0
         else:
-            return False
+            return NotImplemented
 
     def __add__(self, other: MPI):
         r = MPI()
@@ -3718,25 +3718,25 @@ class OID(_NonCopyable):
         if isinstance(other, OID):
             return self.cmp(other) < 0
         else:
-            return False
+            return NotImplemented
 
     def __le__(self, other: OID | object) -> bool:
         if isinstance(other, OID):
             return self.cmp(other) <= 0
         else:
-            return False
+            return NotImplemented
 
     def __gt__(self, other: OID | object) -> bool:
         if isinstance(other, OID):
             return self.cmp(other) > 0
         else:
-            return False
+            return NotImplemented
 
     def __ge__(self, other: OID | object) -> bool:
         if isinstance(other, OID):
             return self.cmp(other) >= 0
         else:
-            return False
+            return NotImplemented
 
 
 class ECGroup(_NonCopyable):
