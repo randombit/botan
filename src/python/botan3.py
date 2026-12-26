@@ -2998,7 +2998,7 @@ class X509Cert(_NonCopyable): # pylint: disable=invalid-name
         for u in usage_list:
             if u not in usage_values:
                 return False
-            usage += usage_values[u]
+            usage |= usage_values[u]
 
         rc = _DLL.botan_x509_cert_allowed_usage(self.__obj, c_uint(usage))
         return rc == 0

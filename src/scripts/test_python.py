@@ -1199,6 +1199,10 @@ ofvkP1EDmpx50fHLawIDAQAB
         self.assertFalse(cert.allowed_usage(["DIGITAL_SIGNATURE"]))
         self.assertFalse(cert.allowed_usage(["DIGITAL_SIGNATURE", "CRL_SIGN"]))
 
+        # Repeating a usage has no effect
+        self.assertTrue(cert.allowed_usage(["KEY_CERT_SIGN", "KEY_CERT_SIGN"]))
+        self.assertFalse(cert.allowed_usage(["ENCIPHER_ONLY", "ENCIPHER_ONLY"]))
+
         root = botan.X509Cert(test_data("src/tests/data/x509/nist/root.crt"))
 
         int09 = botan.X509Cert(test_data("src/tests/data/x509/nist/test09/int.crt"))
