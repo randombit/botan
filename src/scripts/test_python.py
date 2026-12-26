@@ -1690,6 +1690,15 @@ iWtHjIcunpiq6+IiB8IVu7Ncu6uPKoFS/mWzTvjgdNusmgNle9p3OAbE
         gcd = twelve.gcd(eight)
         self.assertEqual(4, int(gcd))
 
+    def test_mpi_hash(self):
+        for value in [0, 5, -5, 2**521 - 1]:
+            self.assertEqual(hash(botan.MPI(value)), hash(botan.MPI(value)))
+
+        table = {botan.MPI(5): 'five', botan.MPI(-5): 'negative five'}
+        self.assertEqual(table[botan.MPI(5)], 'five')
+        self.assertEqual(table[botan.MPI(-5)], 'negative five')
+        self.assertNotIn(botan.MPI(6), table)
+
     def test_mpi_random(self):
         rng = botan.RandomNumberGenerator()
 

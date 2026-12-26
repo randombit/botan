@@ -3501,7 +3501,7 @@ class MPI:
         return r.value
 
     def __hash__(self):
-        return hash(self.to_bytes())
+        return hash(int(self))
 
     def __eq__(self, other: MPI | object) -> bool:
         if isinstance(other, MPI):
