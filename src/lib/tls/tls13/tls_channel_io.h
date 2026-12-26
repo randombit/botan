@@ -21,6 +21,7 @@ class Alert;
 class Record_Layer;
 class Handshake_Layer;
 class Cipher_State;
+class Channel_Impl_13;
 struct RecordNumber;
 
 /**
@@ -51,8 +52,11 @@ class BOTAN_TEST_API Channel_IO {
                                                 std::shared_ptr<Callbacks> callbacks);
 
    protected:
-      Channel_IO(Connection_Side side, std::shared_ptr<const Policy> policy, std::shared_ptr<Callbacks> callbacks) :
-            m_policy(std::move(policy)), m_callbacks(std::move(callbacks)), m_side(side) {}
+      Channel_IO(Connection_Side side,
+                 TLS_Flavor flavor,
+                 std::shared_ptr<const Policy> policy,
+                 std::shared_ptr<Callbacks> callbacks) :
+            m_policy(std::move(policy)), m_callbacks(std::move(callbacks)), m_side(side), m_flavor(flavor) {}
 
    public:
       Channel_IO(const Channel_IO&) = delete;
@@ -179,9 +183,10 @@ class BOTAN_TEST_API Channel_IO {
        * DTLS only: if a flight is not acknowledged within the timeout, it must
        * be retransmitted. If no timeout is armed, this returns std::nullopt.
        *
-       * Note that this also reports the timeout for the next ACK timer, if any.
-       * However, it does not report internal housekeeping timers (e.g. for
-       * deferred epoch pruning).
+       * Note that this also reports the timeout for the next ACK timer, if any,
+       * as well as the deadline of the blanket flight timeout, which may remain
+       * armed after retransmissions have stopped. It does not report internal
+       * housekeeping timers (e.g. for deferred epoch pruning).
        */
       virtual std::optional<std::chrono::milliseconds> next_retransmission_timeout() const = 0;
 
@@ -211,6 +216,12 @@ class BOTAN_TEST_API Channel_IO {
          notify_closed_for_writing();
       }
 
+      bool is_closed_for_reading() const { return m_closed_for_reading; }
+
+      bool is_closed_for_writing() const { return m_closed_for_writing; }
+
+      virtual void init(const std::shared_ptr<Channel_Impl_13>& channel) { BOTAN_UNUSED(channel); }
+
       void set_cipher_state(std::weak_ptr<Cipher_State> cipher_state) { m_cipher_state = std::move(cipher_state); }
 
       void set_record_size_limits(uint16_t out, uint16_t in);
@@ -224,6 +235,7 @@ class BOTAN_TEST_API Channel_IO {
       void send_dummy_change_cipher_spec();
 
       virtual void process(const Handshake_Record& record) = 0;
+      virtual void process(const ACK_Record& ack_record) = 0;
       virtual void validate(const TransparentRecord& record) = 0;
 
       virtual void send_data(Record_Type record_type, std::span<const uint8_t> payload, Cipher_State* cipher_state) = 0;
@@ -237,7 +249,8 @@ class BOTAN_TEST_API Channel_IO {
       virtual void send_flight(std::vector<Flight::Message> flight, Expected_Response expected) = 0;
 
       /// Marshalls and sends the given KeyUpdate message, then advances the
-      /// write epoch.
+      /// write epoch. Note that DTLS 1.3 defers advancing the write epoch
+      /// until the KeyUpdate is acknowledged (RFC 9147 8).
       virtual void send_key_update(const Key_Update& msg) = 0;
 
       virtual Record_Layer& record_layer() = 0;
@@ -255,6 +268,8 @@ class BOTAN_TEST_API Channel_IO {
 
       Callbacks& callbacks() const { return *m_callbacks; }
 
+      std::shared_ptr<Callbacks> shared_callbacks() const { return m_callbacks; }
+
    private:
       void maybe_send_opportunistic_key_update();
 
@@ -267,6 +282,12 @@ class BOTAN_TEST_API Channel_IO {
        * See RFC 9846 6.1.
        */
       bool m_closed_for_reading = false;
+
+      /**
+       * True once we sent close_notify (or shut down) and
+       * notify_closed_for_writing() was called.
+       */
+      bool m_closed_for_writing = false;
 
       /**
        * True if a dummy CCS record has been sent to the peer already.
@@ -292,6 +313,7 @@ class BOTAN_TEST_API Channel_IO {
       std::shared_ptr<const Policy> m_policy;
       std::shared_ptr<Callbacks> m_callbacks;
       Connection_Side m_side;
+      TLS_Flavor m_flavor;
 };
 
 }  // namespace Botan::TLS

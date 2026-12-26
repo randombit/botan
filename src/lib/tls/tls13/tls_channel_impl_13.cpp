@@ -55,14 +55,16 @@ Channel_Impl_13::Channel_Impl_13(const std::shared_ptr<Callbacks>& callbacks,
       m_session_manager(session_manager),
       m_credentials_manager(credentials_manager),
       m_rng(rng),
-      m_policy(policy),
-      m_can_read(true),
-      m_can_write(true) {
+      m_policy(policy) {
    BOTAN_ASSERT_NONNULL(m_callbacks);
    BOTAN_ASSERT_NONNULL(m_session_manager);
    BOTAN_ASSERT_NONNULL(m_credentials_manager);
    BOTAN_ASSERT_NONNULL(m_rng);
    BOTAN_ASSERT_NONNULL(m_policy);
+}
+
+void Channel_Impl_13::init() {
+   m_channel_io->init(std::dynamic_pointer_cast<Channel_Impl_13>(shared_from_this()));
 }
 
 Cipher_State& Channel_Impl_13::setup_cipher_state(std::unique_ptr<Cipher_State> cipher_state) {
@@ -79,7 +81,7 @@ size_t Channel_Impl_13::from_peer(std::span<const uint8_t> data) {
 
    // RFC 8446 6.1
    //    Any data received after a closure alert has been received MUST be ignored.
-   if(!m_can_read) {
+   if(is_closed_for_reading()) {
       return 0;
    }
 
@@ -101,7 +103,7 @@ size_t Channel_Impl_13::from_peer(std::span<const uint8_t> data) {
          //    Any data received after a closure alert has been received MUST be ignored.
          //
          // ... this data might already be in the record layer's read buffer.
-         if(!m_can_read) {
+         if(is_closed_for_reading()) {
             return 0;
          }
 
@@ -168,7 +170,7 @@ void Channel_Impl_13::send_alert(const Alert& alert) {
       return;
    }
 
-   if(m_can_write) {
+   if(!is_closed_for_writing()) {
       // RFC 8446 6.
       //    All the alerts listed in Section 6.2 MUST be sent with
       //    AlertLevel=fatal [...]
@@ -184,8 +186,7 @@ void Channel_Impl_13::send_alert(const Alert& alert) {
    //    Each party MUST send a "close_notify" alert before closing its write
    //    side of the connection, unless it has already sent some error alert.
    //    This does not have any effect on its read side of the connection.
-   if(is_close_notify_alert(alert) && m_can_write) {
-      m_can_write = false;
+   if(is_close_notify_alert(alert) && !is_closed_for_writing()) {
       if(m_cipher_state) {
          m_cipher_state->clear_write_keys();
       }
@@ -197,9 +198,17 @@ void Channel_Impl_13::send_alert(const Alert& alert) {
    }
 }
 
+bool Channel_Impl_13::is_closed_for_reading() const {
+   return m_channel_io->is_closed_for_reading();
+}
+
+bool Channel_Impl_13::is_closed_for_writing() const {
+   return m_channel_io->is_closed_for_writing();
+}
+
 bool Channel_Impl_13::is_active() const {
    return m_cipher_state != nullptr && m_cipher_state->can_encrypt_application_traffic()  // handshake done
-          && m_can_write;                                                                 // close() hasn't been called
+          && !is_closed_for_writing();                                                    // close() hasn't been called
 }
 
 SymmetricKey Channel_Impl_13::key_material_export(std::string_view label,
@@ -247,6 +256,9 @@ bool Channel_Impl_13::timeout_check() {
       return false;
    }
 
+   // timeout_check() is deprecated and will be removed with Botan4. Users of
+   // DTLS 1.2 that now enabled DTLS 1.3 will need to migrate their code to use
+   // TLS::Callbacks::tls_register_deferred_operation() before Botan4.
    throw Not_Implemented(
       "timeout_check() is not implemented for DTLS 1.3, please implement "
       "TLS::Callbacks::tls_register_deferred_operation() instead");
@@ -267,7 +279,7 @@ SecretLoggerFn Channel_Impl_13::secret_logger() const {
 void Channel_Impl_13::send_flight(std::vector<Flight::Message> flight, Expected_Response expected) {
    BOTAN_STATE_CHECK(!flight.empty());
    BOTAN_STATE_CHECK(!is_downgrading());
-   BOTAN_STATE_CHECK(m_can_write);
+   BOTAN_STATE_CHECK(!is_closed_for_writing());
 
    m_channel_io->send(std::move(flight), expected);
 }
@@ -306,7 +318,6 @@ void Channel_Impl_13::process(const Alert_Record& alert_record) {
    const Alert alert(alert_record.payload);
 
    if(is_close_notify_alert(alert)) {
-      m_can_read = false;
       if(m_cipher_state) {
          m_cipher_state->clear_read_keys();
       }
@@ -345,7 +356,15 @@ void Channel_Impl_13::process(const Alert_Record& alert_record) {
    const bool is_fatal_error_alert = is_error_alert(alert) && alert.is_fatal();
 
    if(!is_close_notify_alert(alert) && !is_fatal_error_alert) {
-      note_useless_record(policy());
+      // RFC 9147 Section 4.5.2
+      //    In general, invalid records SHOULD be silently discarded [...].
+      //
+      // Plaintext (epoch 0) records are unauthenticated. They neither trip nor
+      // reset the limit of useless records, so that an off-path attacker
+      // cannot tear down an association with forged warning alerts.
+      if(!alert_record.epoch.has_value() || alert_record.epoch->is_protected()) {
+         note_useless_record(policy());
+      }
    }
 
    if(is_fatal_error_alert) {
@@ -361,9 +380,21 @@ void Channel_Impl_13::process(const Alert_Record& alert_record) {
 }
 
 void Channel_Impl_13::process(const ChangeCipherSpec_Record& ccs_record) {
-   BOTAN_UNUSED(ccs_record);
+   // A more graceful check was already performed in the Record_Layer.
+   BOTAN_ASSERT_IMPLICATION(ccs_record.epoch.has_value(),
+                            ccs_record.epoch->is_unprotected(),
+                            "CCS records are always unprotected in DTLS 1.3");
+
    process_dummy_change_cipher_spec();
-   note_useless_record(policy());
+
+   // In TLS 1.3, a dummy CCS record is a "compatibility" artefact and does not
+   // carry any further value, thereby counting towards the useless record
+   // limit. In DTLS 1.3, it may only occur during a downgrade to DTLS 1.2, but
+   // unprotected records in DTLS don't count towards this limit in the first
+   // place because they may come from an off-path attacker.
+   if(m_flavor.is_streaming()) {
+      note_useless_record(policy());
+   }
 }
 
 void Channel_Impl_13::process(const ApplicationData_Record& record) {
@@ -386,8 +417,6 @@ void Channel_Impl_13::shutdown() {
    // RFC 8446 6.2
    //    Upon transmission or receipt of a fatal alert message, both
    //    parties MUST immediately close the connection.
-   m_can_read = false;
-   m_can_write = false;
    m_cipher_state.reset();
    m_active_state.reset();
    // Drop any records of the peer that are still buffered

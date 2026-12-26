@@ -112,11 +112,19 @@
 #include <botan/internal/stl_util.h>
 #include <botan/internal/tls_channel_impl_13.h>
 
+#if defined(BOTAN_HAS_DTLS_13)
+   #include <botan/internal/tls_cipher_state_dtls13.h>
+#endif
+
 namespace Botan::TLS {
 
 std::unique_ptr<Cipher_State> Cipher_State::create(Connection_Side side, TLS_Flavor flavor, std::string_view prf_algo) {
    if(flavor.is_datagram()) {
-      throw Not_Implemented("DTLS 1.3 is not yet supported");
+#if defined(BOTAN_HAS_DTLS_13)
+      return std::make_unique<DTLS_Cipher_State>(side, prf_algo);
+#else
+      throw Not_Implemented("DTLS 1.3 is not enabled in this build of Botan");
+#endif
    } else {
       return std::make_unique<TLS_Cipher_State>(side, prf_algo);
    }
@@ -466,11 +474,7 @@ std::array<uint8_t, NONCE_LENGTH> current_nonce(const uint64_t seq_no, std::span
 size_t Cipher_State::protected_record_length(Epoch& epoch, size_t payload_length, size_t padding_bytes) {
    BOTAN_ASSERT_NONNULL(epoch.cipher);
 
-   // RFC 8446 5.2
-   //    type:  The TLSPlaintext.type value containing the content type of the record.
-   constexpr size_t content_type_tag_length = 1;
-
-   const size_t plaintext_length = payload_length + content_type_tag_length + padding_bytes;
+   const size_t plaintext_length = payload_length + CONTENT_TYPE_TAG_LENGTH + padding_bytes;
    return epoch.cipher->output_length(plaintext_length);
 }
 
@@ -688,6 +692,7 @@ Cipher_State::Epoch Cipher_State::create_epoch(EpochNumber epoch_number,
       }(),
       .iv = hkdf_expand_label(traffic_secret, "iv", {}, NONCE_LENGTH),
       .sequence_number = 0,
+      .deprotection_failures = 0,
       .traffic_secret = traffic_secret,
       .finished_key = [&]() -> std::optional<secure_vector<uint8_t>> {
          if(epoch_number.is_handshake_traffic()) {
@@ -797,6 +802,10 @@ uint64_t Cipher_State::current_read_sequence_number() const {
    return latest_read_epoch().sequence_number;
 }
 
+uint64_t Cipher_State::current_read_epoch_deprotection_failures() const {
+   return latest_read_epoch().deprotection_failures;
+}
+
 EpochNumber Cipher_State::current_write_epoch_number() const {
    return has_write_epoch() ? latest_write_epoch().number : EpochNumber::unprotected();
 }
@@ -820,9 +829,6 @@ RecordNumber TLS_Cipher_State::protect_record(Record_Type type,
 
    // RFC 8446 5.3
    //    Sequence numbers MUST NOT wrap.
-   // RFC 9147 4.2.1
-   //    Implementations MUST either abandon an association or rekey prior to
-   //    allowing the sequence number to wrap.
    if(m_write_epoch->sequence_number == std::numeric_limits<uint64_t>::max()) {
       throw Invalid_State("TLS write sequence number overflow");
    }
