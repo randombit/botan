@@ -1819,7 +1819,10 @@ def argon2(variant: str, out_len: int, password: str, salt: str | bytes, m: int 
 
     The ``variant`` should be "Argon2i", "Argon2d", or "Argon2id".
     ``m`` specifies the memory used during processing, in kibibytes,
-    ``t`` the number of passes, and ``p`` the parallelism."""
+    ``t`` the number of passes, and ``p`` the parallelism.
+
+    The default parameters are too weak for hashing passwords, and are retained
+    only for compatibility. Always specify ``m``, ``t``, and ``p``."""
     out_buf = create_string_buffer(out_len)
     passbits = _ctype_bits(password)
     saltbits = _ctype_bits(salt)
