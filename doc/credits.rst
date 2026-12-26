@@ -90,6 +90,10 @@ snail-mail address (S), and Bitcoin address (B).
   D: Bzip2 compression module
   S: Colorado, USA
 
+  N: Jeremy Justus
+  W: https://github.com/jeremyjpj0916
+  D: SSH public key format support
+
   N: Justin Karneges
   D: Qt support modules (mutexes and types), X.509 API design
 

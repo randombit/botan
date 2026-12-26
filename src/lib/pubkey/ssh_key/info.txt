@@ -1,0 +1,16 @@
+<defines>
+SSH_KEY -> 20261225
+</defines>
+
+<module_info>
+name -> "SSH Public Keys"
+brief -> "SSH public key blob encoding (RFC 4253)"
+</module_info>
+
+<requires>
+rsa
+</requires>
+
+<header:public>
+ssh_key.h
+</header:public>
