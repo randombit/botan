@@ -1070,10 +1070,11 @@ class TPM2Context(TPM2Object):
     def enable_botan_crypto_backend(self, rng: RandomNumberGenerator):
         """Enables the Botan-based crypto backend.
         The passed rng MUST NOT be dependent on the TPM."""
+        _DLL.botan_tpm2_ctx_enable_crypto_backend(self._handle(), rng._handle())
         # By keeping a reference to the passed-in RNG object, we make sure
         # that the underlying object lives at least as long as this context.
+        # If enabling failed then any RNG set previously is still in use.
         self.rng_ = rng
-        _DLL.botan_tpm2_ctx_enable_crypto_backend(self._handle(), self.rng_._handle())
 
 class TPM2Session(TPM2Object):
     """Basic TPM 2.0 Session object, typically users will instantiate a derived class."""

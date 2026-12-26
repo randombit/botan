@@ -538,6 +538,31 @@ class BotanPythonTests(unittest.TestCase):
             del session
             gc.collect()
 
+    def test_tpm2_failed_enable_retains_previous_rng(self):
+        tpm2_ctx = self._tpm2_context()
+
+        if not tpm2_ctx.supports_botan_crypto_backend():
+            self.skipTest("No TPM2 crypto backend support in this build")
+
+        requests = []
+
+        def get_random(length):
+            requests.append(length)
+            return os.urandom(length)
+
+        tpm2_ctx.enable_botan_crypto_backend(botan.RandomNumberGenerator("custom", get_callback=get_random))
+
+        # The backend can only be enabled once
+        with self.assertRaises(botan.BotanException):
+            tpm2_ctx.enable_botan_crypto_backend(botan.RandomNumberGenerator("user"))
+        gc.collect()
+
+        requests.clear()
+        session = botan.TPM2UnauthenticatedSession(tpm2_ctx)
+        tpm2_rng = botan.RandomNumberGenerator("tpm2", tpm2_context=tpm2_ctx, tpm2_sessions=session)
+        self.assertEqual(len(tpm2_rng.get(32)), 32)
+        self.assertNotEqual(requests, [])
+
     def test_tpm2_context_outlived_by_rng(self):
         tpm2_ctx = self._tpm2_context()
 
