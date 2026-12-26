@@ -19,7 +19,7 @@
 * The version encoding used by JENT_VERSION and jent_version() is
 * major * 1000000 + minor * 10000 + patchlevel * 100.
 */
-#define BOTAN_JITTER_RNG_NTG1_MIN_VERSION 3070000
+#define BOTAN_JITTER_RNG_NTG1_MIN_VERSION 3070000  // NOLINT(*-macro-usage)
 
 #if defined(JENT_NTG1) && JENT_VERSION >= BOTAN_JITTER_RNG_NTG1_MIN_VERSION
    #define BOTAN_JITTER_RNG_HAS_NTG1

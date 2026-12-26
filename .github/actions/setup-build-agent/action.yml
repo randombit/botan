@@ -26,12 +26,14 @@ inputs:
 runs:
   using: composite
   steps:
+    # The setup script saves PATH for later steps, so on Windows it must run under
+    # pwsh: bash adds the Git tools to PATH, including a link.exe that is not the linker
     - name: Setup Build Agent (Windows)
-      run: ${{ github.action_path }}/../../../src/scripts/ci/setup_gh_actions.ps1 "${{ inputs.target }}" "${{ inputs.compiler }}" "${{ inputs.arch }}"
+      run: python3 "${{ github.action_path }}/../../../src/scripts/ci/setup_gh_actions.py" tools "${{ inputs.target }}" --compiler="${{ inputs.compiler }}" --arch="${{ inputs.arch }}"
       shell: pwsh
       if: runner.os == 'Windows'
     - name: Setup Build Agent (Unix-like)
-      run: ${{ github.action_path }}/../../../src/scripts/ci/setup_gh_actions.sh "${{ inputs.target }}" "${{ inputs.compiler }}" "${{ inputs.arch }}"
+      run: python3 "${{ github.action_path }}/../../../src/scripts/ci/setup_gh_actions.py" tools "${{ inputs.target }}" --compiler="${{ inputs.compiler }}" --arch="${{ inputs.arch }}"
       shell: bash
       if: runner.os != 'Windows'
 
@@ -52,19 +54,19 @@ runs:
     - name: Setup Visual Studio Environment
       uses: egor-tensin/vs-shell@v2
       with:
-        arch: ${{ env.VSENV_ARCH }} # set by setup_gh_actions.ps1
+        arch: ${{ env.VSENV_ARCH }} # set by setup_gh_actions.py
       if: runner.os == 'Windows'
 
     - name: Install Build Dependencies # after setting up Visual Studio Environment
-      run: ${{ github.action_path }}/../../../src/scripts/ci/setup_gh_actions_after_vcvars.ps1 ${{ inputs.target }}
+      run: python3 "${{ github.action_path }}/../../../src/scripts/ci/setup_gh_actions.py" deps "${{ inputs.target }}"
       shell: pwsh
       if: runner.os == 'Windows'
     - name: Install Build Dependencies # after setting up the compiler cache infrastructure
-      run: ${{ github.action_path }}/../../../src/scripts/ci/setup_gh_actions_after_ccache.sh ${{ inputs.target }}
+      run: python3 "${{ github.action_path }}/../../../src/scripts/ci/setup_gh_actions.py" deps "${{ inputs.target }}"
       shell: bash
       if: runner.os != 'Windows'
 
     - name: Start TPM 2.0 Simulator
-      run: ${{ github.action_path }}/../../../src/scripts/ci/start_tpm2_simulator.sh "${{ github.workspace }}/tpm2_simulator_state"
+      run: python3 "${{ github.action_path }}/../../../src/scripts/ci/start_tpm2_simulator.py" "${{ github.workspace }}/tpm2_simulator_state"
       shell: bash
       if: runner.os != 'Windows' && env.BOTAN_TPM2_ENABLED == 'test'

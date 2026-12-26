@@ -31,7 +31,7 @@ class ESDM_Context final {
       ESDM_Context() = default;
 
       [[nodiscard]] std::shared_ptr<void> acquire() {
-         std::scoped_lock lk(m_mutex);
+         const std::scoped_lock lk(m_mutex);
          if(m_refs == 0) {
             if(esdm_rpcc_init_unpriv_service(nullptr) != 0) {
                throw Botan::System_Error("unable to initialize ESDM unprivileged service");
@@ -42,7 +42,7 @@ class ESDM_Context final {
       }
 
       void release() {
-         std::scoped_lock lk(m_mutex);
+         const std::scoped_lock lk(m_mutex);
          if(m_refs-- == 1) {
             esdm_rpcc_fini_unpriv_service();
          }
@@ -66,8 +66,6 @@ void ESDM_RNG::fill_bytes_with_input(std::span<uint8_t> out, std::span<const uin
    ssize_t ret = 0;
 
    if(!in.empty()) {
-      ret = 0;
-
       /*
       * take additional input, but do not account entropy for it,
       * as this information is not included in the API
@@ -82,8 +80,6 @@ void ESDM_RNG::fill_bytes_with_input(std::span<uint8_t> out, std::span<const uin
    }
 
    if(!out.empty()) {
-      ret = 0;
-
       if(m_prediction_resistance) {
          esdm_invoke(esdm_rpcc_get_random_bytes_pr(out.data(), out.size()));
       } else {
