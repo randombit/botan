@@ -1766,19 +1766,32 @@ def pbkdf(algo: str, password: str, out_len: int, iterations: int = 100000, salt
 def pbkdf_timed(algo: str, password: str, out_len: int, ms_to_run: int = 300, salt: bytes | None = None) -> tuple[bytes, int, bytes]:
     """Runs for as many iterations as needed to consumed ms_to_run
     milliseconds on whatever we're running on. Returns tuple of salt,
-    iterations, and psk"""
+    iterations, and psk
+
+    Only algorithms where the iteration count is the sole parameter are
+    supported; this excludes Scrypt and Argon2."""
+    if not 0 <= ms_to_run < 2**32:
+        raise BotanException("Invalid ms_to_run value for pbkdf_timed")
+
     if salt is None:
         salt = RandomNumberGenerator().get(12)
 
     out_buf = create_string_buffer(out_len)
     iterations = c_size_t(0)
+    parallelism = c_size_t(0)
+    memory = c_size_t(0)
 
     passbits = _ctype_bits(password)
     _DLL.botan_pwdhash_timed(_ctype_str(algo), c_uint32(ms_to_run),
-                             byref(iterations), None, None,
+                             byref(iterations), byref(parallelism), byref(memory),
                              out_buf, out_len,
                              passbits, len(passbits),
                              salt, len(salt))
+
+    if parallelism.value != 0 or memory.value != 0:
+        # The caller would be unable to derive the same output again
+        raise BotanException("pbkdf_timed does not support %s" % (algo))
+
     return (salt, iterations.value, out_buf.raw)
 
 #

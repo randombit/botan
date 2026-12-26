@@ -178,6 +178,15 @@ class BotanPythonTests(unittest.TestCase):
 
         self.assertEqual(pbkdf, cmp_pbkdf)
 
+        for ms_to_run in [-1, 2**32, 2**32 + 10]:
+            with self.assertRaises(botan.BotanException):
+                botan.pbkdf_timed('PBKDF2(SHA-256)', 'xyz', 32, ms_to_run)
+
+        # These have parameters which pbkdf_timed does not return
+        for algo in ['Scrypt', 'Argon2id']:
+            with self.assertRaises(botan.BotanException):
+                botan.pbkdf_timed(algo, 'xyz', 32, 10)
+
     def test_argon2i(self):
         m = 8
         p = 1
