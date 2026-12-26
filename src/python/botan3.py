@@ -45,7 +45,6 @@ from ctypes import (
 from datetime import datetime
 from enum import IntEnum
 from sys import platform
-from time import mktime, strptime
 from time import time as system_time
 from typing import Any, Callable, Union
 
@@ -2843,6 +2842,19 @@ class X509ValueType(IntEnum):
     #: The URLs where the certificate of the issuing CA can be retrieved, as strings
     CA_ISSUERS_URLS = 402
 
+def _parse_x509_time(time_str: str) -> datetime:
+    if len(time_str) == 13:
+        # RFC 5280 Section 4.1.2.5.1
+        #   Where YY is greater than or equal to 50, the year SHALL be
+        #   interpreted as 19YY; and
+        #
+        #   Where YY is less than 50, the year SHALL be interpreted as 20YY.
+        time_str = ("19" if int(time_str[0:2]) >= 50 else "20") + time_str
+    elif len(time_str) != 15:
+        raise BotanException("Unexpected date/time format for X.509 time")
+
+    return datetime.strptime(time_str, "%Y%m%d%H%M%SZ")
+
 class X509Cert(_NonCopyable): # pylint: disable=invalid-name
     """Class representing an X.509 certificate.
 
@@ -2858,38 +2870,22 @@ class X509Cert(_NonCopyable): # pylint: disable=invalid-name
         _DLL.botan_x509_cert_destroy(self.__obj)
 
     def time_starts(self) -> datetime:
-        """Return the time the certificate becomes valid, as a string in form
-        "YYYYMMDDHHMMSSZ" where Z is a literal character reflecting that this time is
-        relative to UTC."""
-        starts = _call_fn_returning_str(
-            16, lambda b, bl: _DLL.botan_x509_cert_get_time_starts(self.__obj, b, bl))
-        if len(starts) == 13:
-            # UTC time
-            struct_time = strptime(starts, "%y%m%d%H%M%SZ")
-        elif len(starts) == 15:
-            # Generalized time
-            struct_time = strptime(starts, "%Y%m%d%H%M%SZ")
-        else:
-            raise BotanException("Unexpected date/time format for x509 start time")
+        """Return the time the certificate becomes valid, as a ``datetime`` in UTC.
 
-        return datetime.fromtimestamp(mktime(struct_time))
+        The returned value is naive (it has no ``tzinfo``), so methods which assume
+        local time, such as ``datetime.timestamp``, will misinterpret it. Use
+        ``not_before`` to get the time as seconds since the epoch."""
+        return _parse_x509_time(_call_fn_returning_str(
+            16, lambda b, bl: _DLL.botan_x509_cert_get_time_starts(self.__obj, b, bl)))
 
     def time_expires(self) -> datetime:
-        """Return the time the certificate expires, as a string in form
-        "YYYYMMDDHHMMSSZ" where Z is a literal character reflecting that this time is
-        relative to UTC."""
-        expires = _call_fn_returning_str(
-            16, lambda b, bl: _DLL.botan_x509_cert_get_time_expires(self.__obj, b, bl))
-        if len(expires) == 13:
-            # UTC time
-            struct_time = strptime(expires, "%y%m%d%H%M%SZ")
-        elif len(expires) == 15:
-            # Generalized time
-            struct_time = strptime(expires, "%Y%m%d%H%M%SZ")
-        else:
-            raise BotanException("Unexpected date/time format for x509 expire time")
+        """Return the time the certificate expires, as a ``datetime`` in UTC.
 
-        return datetime.fromtimestamp(mktime(struct_time))
+        The returned value is naive (it has no ``tzinfo``), so methods which assume
+        local time, such as ``datetime.timestamp``, will misinterpret it. Use
+        ``not_after`` to get the time as seconds since the epoch."""
+        return _parse_x509_time(_call_fn_returning_str(
+            16, lambda b, bl: _DLL.botan_x509_cert_get_time_expires(self.__obj, b, bl)))
 
     def to_string(self) -> str:
         """Format the certificate as a free-form string."""

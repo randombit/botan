@@ -17,6 +17,7 @@ import platform
 import sys
 import time
 import unittest
+from datetime import datetime
 from itertools import permutations
 
 # Starting with Python 3.8 DLL search locations are more restricted on Windows.
@@ -1358,6 +1359,37 @@ ofvkP1EDmpx50fHLawIDAQAB
 
         with self.assertRaises(ValueError):
             cert.verify(trusted_path="/trusted/roots\0/attacker")
+
+    def test_x509_validity_times(self):
+        for file, starts, expires in [
+                ("ecc/isrg-root-x2.pem", datetime(2020, 9, 4), datetime(2040, 9, 17, 16)),
+                # UTCTime years in the 1950s
+                ("nist/test07/end.crt", datetime(1950, 1, 1, 12, 1), datetime(2048, 1, 1, 12, 1)),
+                ("nist/test11/end.crt", datetime(1998, 1, 1, 12, 1), datetime(1950, 7, 1, 12, 1)),
+                # GeneralizedTime
+                ("nist/test12/end.crt", datetime(1998, 1, 1, 12, 1), datetime(2050, 1, 1, 12, 1)),
+        ]:
+            cert = botan.X509Cert(filename=test_data("src/tests/data/x509/" + file))
+            self.assertEqual(cert.time_starts(), starts)
+            self.assertEqual(cert.time_expires(), expires)
+
+    @unittest.skipUnless(hasattr(time, "tzset"), "Requires time.tzset")
+    def test_x509_validity_times_ignore_local_timezone(self):
+        cert = botan.X509Cert(filename=test_data("src/tests/data/x509/ecc/isrg-root-x2.pem"))
+
+        prev_tz = os.environ.get("TZ")
+        try:
+            # Daylight savings starts just as the certificate becomes valid, so
+            # 2020-09-04 00:00 does not exist in this timezone
+            os.environ["TZ"] = "AAA0BBB,J247/0,J300/0"
+            time.tzset()
+            self.assertEqual(cert.time_starts(), datetime(2020, 9, 4))
+        finally:
+            if prev_tz is None:
+                del os.environ["TZ"]
+            else:
+                os.environ["TZ"] = prev_tz
+            time.tzset()
 
     def test_x509_non_ascii_names(self):
         for file, key, subject, issuer in [
