@@ -1332,6 +1332,12 @@ support it directly, such as RSA or ElGamal; these use the EME class:
          decrypted key is not of the expected length, then it returns a random
          string of the expected length. This hides the PKCS1v1.5 oracle.
 
+   .. cpp:function:: secure_vector<uint8_t> decrypt_or_random(std::span<const uint8_t> in, \
+                                               size_t expected_pt_len, \
+                                               RandomNumberGenerator& rng) const
+
+         As the previous function, taking the ciphertext as a span.
+
    .. cpp:function:: secure_vector<uint8_t> decrypt_or_random(const uint8_t in[], \
                                                size_t length, \
                                                size_t expected_pt_len, \

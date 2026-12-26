@@ -10,6 +10,11 @@ General Notes
 New APIs and Features
 ----------------------------------------
 
+* Add Cryptographic Message Syntax (CMS) support for attached and detached
+  signatures and encryption to one or more recipients. The C++ API in
+  ``botan/cms.h`` and the ``cms_sign``, ``cms_verify``, ``cms_encrypt`` and
+  ``cms_decrypt`` commands support both traditional and post-quantum keys.
+
 * Add support for ML-DSA signatures in TLS 1.3, using the code points from
   draft-ietf-tls-mldsa. ML-DSA is enabled in the default policy, and is
   preferred over ECDSA and RSA. (GH #4723 #6190)
