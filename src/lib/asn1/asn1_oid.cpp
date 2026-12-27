@@ -156,8 +156,7 @@ bool OID::registered_oid() const {
 }
 
 bool OID::matches(std::initializer_list<uint32_t> other) const {
-   // TODO: once all target compilers support it, use std::ranges::equal
-   return std::equal(m_id.begin(), m_id.end(), other.begin(), other.end());
+   return std::ranges::equal(m_id, other);
 }
 
 uint64_t OID::hash_code() const {
