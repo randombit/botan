@@ -335,10 +335,7 @@ FrodoMatrix FrodoMatrix::sub(const FrodoKEMConstants& constants, const FrodoMatr
 
 CT::Mask<uint8_t> FrodoMatrix::constant_time_compare(const FrodoMatrix& other) const {
    BOTAN_ASSERT_NOMSG(dimensions() == other.dimensions());
-   // TODO: Possibly use range-based comparison after #3715 is merged
-   return CT::is_equal(reinterpret_cast<const uint8_t*>(m_elements.data()),
-                       reinterpret_cast<const uint8_t*>(other.m_elements.data()),
-                       sizeof(decltype(m_elements)::value_type) * m_elements.size());
+   return CT::Mask<uint8_t>(CT::is_equal<uint16_t>(m_elements, other.m_elements));
 }
 
 FrodoMatrix FrodoMatrix::mul_bs(const FrodoKEMConstants& constants, const FrodoMatrix& b, const FrodoMatrix& s) {
