@@ -117,16 +117,30 @@ Test::Result test_add_and_lookup() {
    return result;
 }
 
+Test::Result test_oid_matches() {
+   Test::Result result("OID::matches");
+   const Botan::OID oid{1, 3, 6, 1, 4, 1, 25258, 1000, 1};
+
+   result.test_is_true("Same components match", oid.matches({1, 3, 6, 1, 4, 1, 25258, 1000, 1}));
+   result.test_is_true("Shorter list does not match", !oid.matches({1, 3, 6, 1, 4}));
+   result.test_is_true("Longer list does not match", !oid.matches({1, 3, 6, 1, 4, 1, 25258, 1000, 1, 1, 3, 6}));
+   result.test_is_true("Different component does not match", !oid.matches({1, 3, 6, 1, 4, 1, 25258, 1000, 2}));
+
+   return result;
+}
+
 class OID_Tests final : public Test {
    public:
       std::vector<Test::Result> run() override {
-         std::vector<Test::Result> results;
-
-         std::vector<std::function<Test::Result()>> fns = {
+         const std::vector<std::function<Test::Result()>> fns = {
             test_OID_to_string,
             test_oid_registration,
             test_add_and_lookup,
+            test_oid_matches,
          };
+
+         std::vector<Test::Result> results;
+         results.reserve(fns.size());
 
          for(size_t i = 0; i != fns.size(); ++i) {
             try {
