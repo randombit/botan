@@ -706,7 +706,7 @@ std::vector<Test::Result> test_tpm2_rsa() {
 
                // make sure that the ciphertext estimate tallies
                const auto ciphertext_estimate = enc.ciphertext_length(plaintext.size());
-               result.test_sz_lte("ciphertext length estimate", ciphertext.size(), ciphertext_estimate);
+               result.test_sz_eq("ciphertext length estimate", ciphertext.size(), ciphertext_estimate);
 
                // decrypt the message using the TPM's private RSA key
                const Botan::PK_Decryptor_EME dec(*sk, null_rng, "OAEP(SHA-256)");

@@ -364,7 +364,7 @@ class RSA_Encryption_Operation final : public PK_Ops::Encryption {
       }
 
       size_t ciphertext_length(size_t /* ptext_len */) const override {
-         return m_key_handle._public_info(m_sessions, TPM2_ALG_RSA).pub->publicArea.parameters.rsaDetail.keyBits - 1;
+         return m_key_handle._public_info(m_sessions, TPM2_ALG_RSA).pub->publicArea.parameters.rsaDetail.keyBits / 8;
       }
 
    private:
