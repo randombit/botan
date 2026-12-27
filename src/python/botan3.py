@@ -45,7 +45,6 @@ from ctypes import (
 from datetime import datetime
 from enum import IntEnum
 from sys import platform
-from time import mktime, strptime
 from time import time as system_time
 from typing import Any, Callable, Union
 
@@ -79,7 +78,8 @@ class BotanException(Exception):
         if rc == 0:
             super().__init__(message)
         else:
-            exn_msg = _DLL.botan_error_last_exception_message().decode('ascii')
+            # The message can quote rejected input, so might not be valid UTF-8
+            exn_msg = _DLL.botan_error_last_exception_message().decode('utf-8', errors='backslashreplace')
             err_descr = _DLL.botan_error_description(rc).decode('ascii')
 
             formatted_msg = "%s: %d (%s)" % (message, rc, err_descr)
@@ -185,7 +185,8 @@ class _FFISymbolResolver:
             return stub
 
 _VIEW_BIN_CALLBACK = CFUNCTYPE(c_int, c_void_p, POINTER(c_char), c_size_t)
-_VIEW_STR_CALLBACK = CFUNCTYPE(c_int, c_void_p, c_char_p, c_size_t)
+# Not c_char_p, which ctypes would truncate at the first embedded NUL
+_VIEW_STR_CALLBACK = CFUNCTYPE(c_int, c_void_p, POINTER(c_char), c_size_t)
 _RNG_GET_CALLBACK = CFUNCTYPE(c_int, c_void_p, POINTER(c_uint8), c_size_t)
 _RNG_ADD_ENTROPY_CALLBACK = CFUNCTYPE(c_int, c_void_p, POINTER(c_uint8), c_size_t)
 _RNG_DESTROY_CALLBACK = CFUNCTYPE(None, c_void_p)
@@ -873,10 +874,9 @@ def _call_fn_returning_vec_pair(guess1, guess2, fn) -> tuple[bytes, bytes]:
     return (buf1.raw[0:int(buf1_len.value)], buf2.raw[0:int(buf2_len.value)])
 
 def _call_fn_returning_str(guess, fn):
-    # Assumes that anything called with this is returning plain ASCII strings
-    # (base64 data, algorithm names, etc)
+    # The returned length includes the terminating NUL
     v = _call_fn_returning_vec(guess, fn)
-    return v.decode('ascii')[:-1]
+    return _ctype_to_str(v[:-1])
 
 def _call_fn_viewing_vec(fn) -> bytes:
     # The viewer callback and its output holder are call-local so that
@@ -898,14 +898,15 @@ def _call_fn_viewing_str(fn) -> str:
     output = []
 
     @_VIEW_STR_CALLBACK
-    def viewer(_ctx, str_val, _str_len):
-        output.append(str_val)
+    def viewer(_ctx, str_val, str_len):
+        # The length includes the terminating NUL
+        output.append(str_val[0:str_len - 1])
         return 0
 
     fn(None, viewer)
     if not output:
         raise BotanException('View callback was not invoked')
-    return output[0].decode('utf8')
+    return _ctype_to_str(output[0])
 
 def _x509_values(handle, value_type, count_fn, view_fn, viewer) -> list:
     # Enumerate the values of a generic X.509 getter. The count function already
@@ -1069,10 +1070,11 @@ class TPM2Context(TPM2Object):
     def enable_botan_crypto_backend(self, rng: RandomNumberGenerator):
         """Enables the Botan-based crypto backend.
         The passed rng MUST NOT be dependent on the TPM."""
+        _DLL.botan_tpm2_ctx_enable_crypto_backend(self._handle(), rng._handle())
         # By keeping a reference to the passed-in RNG object, we make sure
         # that the underlying object lives at least as long as this context.
+        # If enabling failed then any RNG set previously is still in use.
         self.rng_ = rng
-        _DLL.botan_tpm2_ctx_enable_crypto_backend(self._handle(), self.rng_._handle())
 
 class TPM2Session(TPM2Object):
     """Basic TPM 2.0 Session object, typically users will instantiate a derived class."""
@@ -1590,7 +1592,7 @@ class SymmetricCipher(_NonCopyable):
         return length.value
 
     def update_granularity(self) -> int:
-        """Returns update block size. Call to update() must provide input of exactly this many bytes"""
+        """Returns update block size. Call to update() must provide input that is a multiple of this many bytes"""
         length = c_size_t(0)
         _DLL.botan_cipher_get_update_granularity(self.__obj, byref(length))
         return length.value
@@ -1665,6 +1667,12 @@ class SymmetricCipher(_NonCopyable):
 
         inp = txt if txt else ''
         bits = _ctype_bits(inp)
+
+        if not final:
+            granularity = self.update_granularity()
+            if len(bits) % granularity != 0:
+                raise BotanException("Cipher update input must be a multiple of %d bytes" % (granularity))
+
         inp_sz = c_size_t(len(bits))
         inp_consumed = c_size_t(0)
         extra_bytes = 0
@@ -1681,16 +1689,26 @@ class SymmetricCipher(_NonCopyable):
         out_written = c_size_t(0)
         flags = c_uint32(1 if final else 0)
 
-        _DLL.botan_cipher_update(self.__obj, flags,
-                                 out, out_sz, byref(out_written),
-                                 bits, inp_sz, byref(inp_consumed))
+        rc = _DLL.botan_cipher_update(self.__obj, flags,
+                                      out, out_sz, byref(out_written),
+                                      bits, inp_sz, byref(inp_consumed))
 
         # buffering not supported yet
         assert inp_consumed.value == inp_sz.value
+
+        if rc == -10:
+            # Modes such as SIV produce all of their output at the end. The cipher
+            # retains it until called again with a large enough buffer.
+            out = create_string_buffer(out_written.value)
+            _DLL.botan_cipher_update(self.__obj, flags,
+                                     out, c_size_t(len(out)), byref(out_written),
+                                     None, 0, byref(inp_consumed))
+
         return out.raw[0:int(out_written.value)]
 
     def update(self, txt: str | bytes):
-        """Consumes input text and returns output. Input text must be of update_granularity() length.
+        """Consumes input text and returns output. The length of the input text must be a multiple of
+        update_granularity(), otherwise an exception is raised and the input is not processed.
         Alternately, always call finish with the entire message, avoiding calls to update entirely"""
         return self._update(txt, False)
 
@@ -1748,19 +1766,32 @@ def pbkdf(algo: str, password: str, out_len: int, iterations: int = 100000, salt
 def pbkdf_timed(algo: str, password: str, out_len: int, ms_to_run: int = 300, salt: bytes | None = None) -> tuple[bytes, int, bytes]:
     """Runs for as many iterations as needed to consumed ms_to_run
     milliseconds on whatever we're running on. Returns tuple of salt,
-    iterations, and psk"""
+    iterations, and psk
+
+    Only algorithms where the iteration count is the sole parameter are
+    supported; this excludes Scrypt and Argon2."""
+    if not 0 <= ms_to_run < 2**32:
+        raise BotanException("Invalid ms_to_run value for pbkdf_timed")
+
     if salt is None:
         salt = RandomNumberGenerator().get(12)
 
     out_buf = create_string_buffer(out_len)
     iterations = c_size_t(0)
+    parallelism = c_size_t(0)
+    memory = c_size_t(0)
 
     passbits = _ctype_bits(password)
     _DLL.botan_pwdhash_timed(_ctype_str(algo), c_uint32(ms_to_run),
-                             byref(iterations), None, None,
+                             byref(iterations), byref(parallelism), byref(memory),
                              out_buf, out_len,
                              passbits, len(passbits),
                              salt, len(salt))
+
+    if parallelism.value != 0 or memory.value != 0:
+        # The caller would be unable to derive the same output again
+        raise BotanException("pbkdf_timed does not support %s" % (algo))
+
     return (salt, iterations.value, out_buf.raw)
 
 #
@@ -1788,7 +1819,10 @@ def argon2(variant: str, out_len: int, password: str, salt: str | bytes, m: int 
 
     The ``variant`` should be "Argon2i", "Argon2d", or "Argon2id".
     ``m`` specifies the memory used during processing, in kibibytes,
-    ``t`` the number of passes, and ``p`` the parallelism."""
+    ``t`` the number of passes, and ``p`` the parallelism.
+
+    The default parameters are too weak for hashing passwords, and are retained
+    only for compatibility. Always specify ``m``, ``t``, and ``p``."""
     out_buf = create_string_buffer(out_len)
     passbits = _ctype_bits(password)
     saltbits = _ctype_bits(salt)
@@ -2420,11 +2454,11 @@ class PKEncrypt(_NonCopyable):
 
     def encrypt(self, msg: bytes, rng_obj: RandomNumberGenerator) -> bytes:
         """Encrypt a message, returning the ciphertext"""
-        outbuf_sz = c_size_t(0)
-        _DLL.botan_pk_op_encrypt_output_length(self.__obj, len(msg), byref(outbuf_sz))
-        outbuf = create_string_buffer(outbuf_sz.value)
-        _DLL.botan_pk_op_encrypt(self.__obj, rng_obj._handle(), outbuf, byref(outbuf_sz), msg, len(msg))
-        return outbuf.raw[0:int(outbuf_sz.value)]
+        ctext_len = _call_fn_returning_sz(
+            lambda sz: _DLL.botan_pk_op_encrypt_output_length(self.__obj, len(msg), sz))
+        return _call_fn_returning_vec(
+            ctext_len,
+            lambda b, bl: _DLL.botan_pk_op_encrypt(self.__obj, rng_obj._handle(), b, bl, msg, len(msg)))
 
 
 class PKDecrypt(_NonCopyable):
@@ -2441,12 +2475,12 @@ class PKDecrypt(_NonCopyable):
 
     def decrypt(self, msg: bytes) -> bytes:
         """Decrypt a ciphertext, returning the plaintext"""
-        outbuf_sz = c_size_t(0)
-        _DLL.botan_pk_op_decrypt_output_length(self.__obj, len(msg), byref(outbuf_sz))
-        outbuf = create_string_buffer(outbuf_sz.value)
         bits = _ctype_bits(msg)
-        _DLL.botan_pk_op_decrypt(self.__obj, outbuf, byref(outbuf_sz), bits, len(bits))
-        return outbuf.raw[0:int(outbuf_sz.value)]
+        ptext_len = _call_fn_returning_sz(
+            lambda sz: _DLL.botan_pk_op_decrypt_output_length(self.__obj, len(bits), sz))
+        return _call_fn_returning_vec(
+            ptext_len,
+            lambda b, bl: _DLL.botan_pk_op_decrypt(self.__obj, b, bl, bits, len(bits)))
 
 class PKSignatureOptions(_NonCopyable): # pylint: disable=invalid-name
     """Options controlling public key signature generation and verification."""
@@ -2841,6 +2875,19 @@ class X509ValueType(IntEnum):
     #: The URLs where the certificate of the issuing CA can be retrieved, as strings
     CA_ISSUERS_URLS = 402
 
+def _parse_x509_time(time_str: str) -> datetime:
+    if len(time_str) == 13:
+        # RFC 5280 Section 4.1.2.5.1
+        #   Where YY is greater than or equal to 50, the year SHALL be
+        #   interpreted as 19YY; and
+        #
+        #   Where YY is less than 50, the year SHALL be interpreted as 20YY.
+        time_str = ("19" if int(time_str[0:2]) >= 50 else "20") + time_str
+    elif len(time_str) != 15:
+        raise BotanException("Unexpected date/time format for X.509 time")
+
+    return datetime.strptime(time_str, "%Y%m%d%H%M%SZ")
+
 class X509Cert(_NonCopyable): # pylint: disable=invalid-name
     """Class representing an X.509 certificate.
 
@@ -2856,38 +2903,22 @@ class X509Cert(_NonCopyable): # pylint: disable=invalid-name
         _DLL.botan_x509_cert_destroy(self.__obj)
 
     def time_starts(self) -> datetime:
-        """Return the time the certificate becomes valid, as a string in form
-        "YYYYMMDDHHMMSSZ" where Z is a literal character reflecting that this time is
-        relative to UTC."""
-        starts = _call_fn_returning_str(
-            16, lambda b, bl: _DLL.botan_x509_cert_get_time_starts(self.__obj, b, bl))
-        if len(starts) == 13:
-            # UTC time
-            struct_time = strptime(starts, "%y%m%d%H%M%SZ")
-        elif len(starts) == 15:
-            # Generalized time
-            struct_time = strptime(starts, "%Y%m%d%H%M%SZ")
-        else:
-            raise BotanException("Unexpected date/time format for x509 start time")
+        """Return the time the certificate becomes valid, as a ``datetime`` in UTC.
 
-        return datetime.fromtimestamp(mktime(struct_time))
+        The returned value is naive (it has no ``tzinfo``), so methods which assume
+        local time, such as ``datetime.timestamp``, will misinterpret it. Use
+        ``not_before`` to get the time as seconds since the epoch."""
+        return _parse_x509_time(_call_fn_returning_str(
+            16, lambda b, bl: _DLL.botan_x509_cert_get_time_starts(self.__obj, b, bl)))
 
     def time_expires(self) -> datetime:
-        """Return the time the certificate expires, as a string in form
-        "YYYYMMDDHHMMSSZ" where Z is a literal character reflecting that this time is
-        relative to UTC."""
-        expires = _call_fn_returning_str(
-            16, lambda b, bl: _DLL.botan_x509_cert_get_time_expires(self.__obj, b, bl))
-        if len(expires) == 13:
-            # UTC time
-            struct_time = strptime(expires, "%y%m%d%H%M%SZ")
-        elif len(expires) == 15:
-            # Generalized time
-            struct_time = strptime(expires, "%Y%m%d%H%M%SZ")
-        else:
-            raise BotanException("Unexpected date/time format for x509 expire time")
+        """Return the time the certificate expires, as a ``datetime`` in UTC.
 
-        return datetime.fromtimestamp(mktime(struct_time))
+        The returned value is naive (it has no ``tzinfo``), so methods which assume
+        local time, such as ``datetime.timestamp``, will misinterpret it. Use
+        ``not_after`` to get the time as seconds since the epoch."""
+        return _parse_x509_time(_call_fn_returning_str(
+            16, lambda b, bl: _DLL.botan_x509_cert_get_time_expires(self.__obj, b, bl)))
 
     def to_string(self) -> str:
         """Format the certificate as a free-form string."""
@@ -3000,7 +3031,7 @@ class X509Cert(_NonCopyable): # pylint: disable=invalid-name
         for u in usage_list:
             if u not in usage_values:
                 return False
-            usage += usage_values[u]
+            usage |= usage_values[u]
 
         rc = _DLL.botan_x509_cert_allowed_usage(self.__obj, c_uint(usage))
         return rc == 0
@@ -3157,8 +3188,10 @@ class X509Cert(_NonCopyable): # pylint: disable=invalid-name
 
     @classmethod
     def validation_status(cls, error_code: int) -> str:
-        """Return an informative string associated with the verification return code."""
-        return _ctype_to_str(_DLL.botan_x509_cert_validation_status(c_int(error_code)))
+        """Return an informative string associated with the verification return code,
+        or "Unknown error" if the code is not known."""
+        status = _DLL.botan_x509_cert_validation_status(c_int(error_code))
+        return "Unknown error" if status is None else _ctype_to_str(status)
 
     def is_revoked(self, crl: X509CRL) -> bool:
         """Check if the certificate (``self``) is revoked on the given ``crl``."""
@@ -3485,7 +3518,7 @@ class MPI:
         return r.value
 
     def __hash__(self):
-        return hash(self.to_bytes())
+        return hash(int(self))
 
     def __eq__(self, other: MPI | object) -> bool:
         if isinstance(other, MPI):
@@ -3494,34 +3527,31 @@ class MPI:
             return False
 
     def __ne__(self, other: MPI | object) -> bool:
-        if isinstance(other, MPI):
-            return self.cmp(other) != 0
-        else:
-            return False
+        return not self == other
 
     def __lt__(self, other: MPI | object) -> bool:
         if isinstance(other, MPI):
             return self.cmp(other) < 0
         else:
-            return False
+            return NotImplemented
 
     def __le__(self, other: MPI | object) -> bool:
         if isinstance(other, MPI):
             return self.cmp(other) <= 0
         else:
-            return False
+            return NotImplemented
 
     def __gt__(self, other: MPI | object) -> bool:
         if isinstance(other, MPI):
             return self.cmp(other) > 0
         else:
-            return False
+            return NotImplemented
 
     def __ge__(self, other: MPI | object) -> bool:
         if isinstance(other, MPI):
             return self.cmp(other) >= 0
         else:
-            return False
+            return NotImplemented
 
     def __add__(self, other: MPI):
         r = MPI()
@@ -3682,34 +3712,31 @@ class OID(_NonCopyable):
             return False
 
     def __ne__(self, other: OID | object) -> bool:
-        if isinstance(other, OID):
-            return self.cmp(other) != 0
-        else:
-            return False
+        return not self == other
 
     def __lt__(self, other: OID | object) -> bool:
         if isinstance(other, OID):
             return self.cmp(other) < 0
         else:
-            return False
+            return NotImplemented
 
     def __le__(self, other: OID | object) -> bool:
         if isinstance(other, OID):
             return self.cmp(other) <= 0
         else:
-            return False
+            return NotImplemented
 
     def __gt__(self, other: OID | object) -> bool:
         if isinstance(other, OID):
             return self.cmp(other) > 0
         else:
-            return False
+            return NotImplemented
 
     def __ge__(self, other: OID | object) -> bool:
         if isinstance(other, OID):
             return self.cmp(other) >= 0
         else:
-            return False
+            return NotImplemented
 
 
 class ECGroup(_NonCopyable):
@@ -4418,6 +4445,9 @@ def zfec_encode(k: int, n: int, input_bytes: bytes) -> list[bytes]:
 
     :returns: n arrays of bytes, each one containing a single share
     """
+    if not 1 <= k <= n < 256:
+        raise BotanException('Invalid zfec parameters: require 1 <= k <= n < 256')
+
     input_size = len(input_bytes)
     # note: the C++ code checks that input_bytes is a multiple of k
     outsize = input_size // k

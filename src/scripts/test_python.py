@@ -12,11 +12,13 @@ import copy
 import functools
 import gc
 import hashlib
+import operator
 import os
 import platform
 import sys
 import time
 import unittest
+from datetime import datetime
 from itertools import permutations
 
 # Starting with Python 3.8 DLL search locations are more restricted on Windows.
@@ -176,6 +178,15 @@ class BotanPythonTests(unittest.TestCase):
         cmp_pbkdf = botan.pbkdf('PBKDF2(SHA-256)', 'xyz', 32, iterations, salt)[2]
 
         self.assertEqual(pbkdf, cmp_pbkdf)
+
+        for ms_to_run in [2**32, 2**32 + 10, -1]:
+            with self.assertRaises(botan.BotanException):
+                botan.pbkdf_timed('PBKDF2(SHA-256)', 'xyz', 32, ms_to_run)
+
+        # These have parameters which pbkdf_timed does not return
+        for algo in ['Scrypt', 'Argon2id']:
+            with self.assertRaises(botan.BotanException):
+                botan.pbkdf_timed(algo, 'xyz', 32, 10)
 
     def test_argon2i(self):
         m = 8
@@ -537,6 +548,31 @@ class BotanPythonTests(unittest.TestCase):
             del session
             gc.collect()
 
+    def test_tpm2_failed_enable_retains_previous_rng(self):
+        tpm2_ctx = self._tpm2_context()
+
+        if not tpm2_ctx.supports_botan_crypto_backend():
+            self.skipTest("No TPM2 crypto backend support in this build")
+
+        requests = []
+
+        def get_random(length):
+            requests.append(length)
+            return os.urandom(length)
+
+        tpm2_ctx.enable_botan_crypto_backend(botan.RandomNumberGenerator("custom", get_callback=get_random))
+
+        # The backend can only be enabled once
+        with self.assertRaises(botan.BotanException):
+            tpm2_ctx.enable_botan_crypto_backend(botan.RandomNumberGenerator("user"))
+        gc.collect()
+
+        requests.clear()
+        session = botan.TPM2UnauthenticatedSession(tpm2_ctx)
+        tpm2_rng = botan.RandomNumberGenerator("tpm2", tpm2_context=tpm2_ctx, tpm2_sessions=session)
+        self.assertEqual(len(tpm2_rng.get(32)), 32)
+        self.assertNotEqual(requests, [])
+
     def test_tpm2_context_outlived_by_rng(self):
         tpm2_ctx = self._tpm2_context()
 
@@ -680,6 +716,61 @@ class BotanPythonTests(unittest.TestCase):
 
             self.assertEqual(decrypted, pt)
 
+    def test_cipher_split_message(self):
+        if not library_at_least(3, 10):
+            self.skipTest("Loaded library does not retain output if the buffer is too small")
+
+        def process(mode, encrypt, key, msg, split):
+            cipher = botan.SymmetricCipher(mode, encrypt=encrypt)
+            cipher.set_key(key)
+            cipher.start(bytes(cipher.default_nonce_length()))
+            output = b''
+            if split:
+                granularity = cipher.update_granularity()
+                # The final input must include the entire tag
+                min_final = max(1, cipher.tag_length())
+                while len(msg) >= granularity + min_final:
+                    output += cipher.update(msg[:granularity])
+                    msg = msg[granularity:]
+            return output + cipher.finish(msg)
+
+        for mode, key_len in [
+                ('AES-128/GCM', 16),
+                ('AES-128/OCB', 16),
+                ('AES-128/CBC/PKCS7', 16),
+                ('CBC(AES-128)', 16),
+                # These produce no output until the end of the message
+                ('AES-128/CCM', 16),
+                ('AES-128/GCM-SIV', 16),
+                ('AES-128/SIV', 32),
+        ]:
+            key = bytes(range(key_len))
+            for pt_len in [32, 53, 64, 200]:
+                with self.subTest(mode=mode, pt_len=pt_len):
+                    pt = bytes(i % 251 for i in range(pt_len))
+                    ct = process(mode, True, key, pt, split=False)
+                    self.assertGreater(len(ct), len(pt))
+                    self.assertEqual(process(mode, True, key, pt, split=True), ct)
+                    self.assertEqual(process(mode, False, key, ct, split=False), pt)
+                    self.assertEqual(process(mode, False, key, ct, split=True), pt)
+
+    def test_cipher_unaligned_update(self):
+        key = bytes(16)
+        iv = bytes(16)
+        pt = b'A' * 56
+
+        cipher = botan.SymmetricCipher('AES-128/CBC/PKCS7')
+        cipher.set_key(key)
+        cipher.start(iv)
+        ct = cipher.finish(pt)
+
+        cipher.start(iv)
+        for bad_len in [1, 15, 40]:
+            with self.assertRaises(botan.BotanException):
+                cipher.update(pt[:bad_len])
+
+        # The rejected updates did not affect the cipher state
+        self.assertEqual(cipher.update(pt[:32]) + cipher.finish(pt[32:]), ct)
 
     def test_mceliece(self):
         rng = botan.RandomNumberGenerator()
@@ -1038,6 +1129,17 @@ ofvkP1EDmpx50fHLawIDAQAB
             pub5 = botan.PublicKey.load_sm2(ec_group.get_curve_oid().to_name(), x, y)
             self._pksign_roundtrips(priv, pub5, hash_fn)
 
+    def test_sm2_encryption(self):
+        rng = botan.RandomNumberGenerator()
+        key = botan.PrivateKey.create('SM2', 'sm2p256v1', rng)
+        enc = botan.PKEncrypt(key.get_public_key(), 'SM3')
+        dec = botan.PKDecrypt(key, 'SM3')
+
+        # With the longer message the ciphertext exceeds the length estimated by the library
+        for msg_len in [1, 32, 70000]:
+            msg = b'A' * msg_len
+            self.assertEqual(dec.decrypt(enc.encrypt(msg, rng)), msg)
+
     def test_ecdh(self):
         a_rng = botan.RandomNumberGenerator('user')
         b_rng = botan.RandomNumberGenerator('user')
@@ -1198,6 +1300,10 @@ ofvkP1EDmpx50fHLawIDAQAB
         self.assertFalse(cert.allowed_usage(["DIGITAL_SIGNATURE"]))
         self.assertFalse(cert.allowed_usage(["DIGITAL_SIGNATURE", "CRL_SIGN"]))
 
+        # Repeating a usage has no effect
+        self.assertTrue(cert.allowed_usage(["KEY_CERT_SIGN", "KEY_CERT_SIGN"]))
+        self.assertFalse(cert.allowed_usage(["ENCIPHER_ONLY", "ENCIPHER_ONLY"]))
+
         root = botan.X509Cert(test_data("src/tests/data/x509/nist/root.crt"))
 
         int09 = botan.X509Cert(test_data("src/tests/data/x509/nist/test09/int.crt"))
@@ -1216,6 +1322,8 @@ ofvkP1EDmpx50fHLawIDAQAB
         self.assertEqual(botan.X509Cert.validation_status(0), 'Verified')
         self.assertEqual(botan.X509Cert.validation_status(3000), 'Certificate issuer not found')
         self.assertEqual(botan.X509Cert.validation_status(4008), 'Certificate does not match provided name')
+        self.assertEqual(botan.X509Cert.validation_status(12345), 'Unknown error')
+        self.assertEqual(botan.X509Cert.validation_status(-1), 'Unknown error')
 
         rootcrl = botan.X509CRL(test_data("src/tests/data/x509/nist/root.crl"))
 
@@ -1358,6 +1466,69 @@ ofvkP1EDmpx50fHLawIDAQAB
 
         with self.assertRaises(ValueError):
             cert.verify(trusted_path="/trusted/roots\0/attacker")
+
+    def test_x509_validity_times(self):
+        for file, starts, expires in [
+                ("ecc/isrg-root-x2.pem", datetime(2020, 9, 4), datetime(2040, 9, 17, 16)),
+                # UTCTime years in the 1950s
+                ("nist/test07/end.crt", datetime(1950, 1, 1, 12, 1), datetime(2048, 1, 1, 12, 1)),
+                ("nist/test11/end.crt", datetime(1998, 1, 1, 12, 1), datetime(1950, 7, 1, 12, 1)),
+                # GeneralizedTime
+                ("nist/test12/end.crt", datetime(1998, 1, 1, 12, 1), datetime(2050, 1, 1, 12, 1)),
+        ]:
+            cert = botan.X509Cert(filename=test_data("src/tests/data/x509/" + file))
+            self.assertEqual(cert.time_starts(), starts)
+            self.assertEqual(cert.time_expires(), expires)
+
+    @unittest.skipUnless(hasattr(time, "tzset"), "Requires time.tzset")
+    def test_x509_validity_times_ignore_local_timezone(self):
+        cert = botan.X509Cert(filename=test_data("src/tests/data/x509/ecc/isrg-root-x2.pem"))
+
+        prev_tz = os.environ.get("TZ")
+        try:
+            # Daylight savings starts just as the certificate becomes valid, so
+            # 2020-09-04 00:00 does not exist in this timezone
+            os.environ["TZ"] = "AAA0BBB,J247/0,J300/0"
+            time.tzset()
+            self.assertEqual(cert.time_starts(), datetime(2020, 9, 4))
+        finally:
+            if prev_tz is None:
+                del os.environ["TZ"]
+            else:
+                os.environ["TZ"] = prev_tz
+            time.tzset()
+
+    def test_x509_non_ascii_names(self):
+        for file, key, subject, issuer in [
+                # UTF8String
+                ("bde_v2.pem", "Name", "BANCO DE ESPAÑA-AC CORPORATIVA V2", "BANCO DE ESPAÑA-AC RAIZ V2"),
+                # BMPString
+                ("contains_bmpstring.pem", "Organization", "neχϵniω", "neχϵniω"),
+                # TeletexString
+                ("teletex_dn.der", "Name",
+                 "neam Gesellschaft für Kommunikationslösungen mbH",
+                 "neam Gesellschaft für Kommunikationslösungen mbH"),
+        ]:
+            cert = botan.X509Cert(filename=test_data("src/tests/data/x509/misc/" + file))
+            self.assertEqual(cert.subject_dn(key, 0), subject)
+            self.assertEqual(cert.issuer_dn(key, 0), issuer)
+            self.assertIn(subject, cert.to_string())
+
+    def test_x509_crl_issuer_with_embedded_nul(self):
+        if not library_at_least(3, 14):
+            self.skipTest("CRL issuer DN not supported by the loaded library")
+
+        crl = botan.X509CRL(filename=test_data("src/tests/data/x509/misc/crl_issuer_embedded_nul.crl"))
+        self.assertEqual(crl.issuer_dn("Name", 0), "Good CA\0 operated by Mallory")
+
+    def test_non_ascii_exception_message(self):
+        # The error message includes the unexpected PEM label
+        for label in ["CERTIFICATÉ".encode(), b"CERTIFICATE\xff"]:
+            pem = b"-----BEGIN %s-----\nAAAA\n-----END %s-----\n" % (label, label)
+            with self.assertRaises(botan.BotanException) as cm:
+                botan.X509Cert(buf=pem)
+            self.assertNotEqual(cm.exception.error_code(), 0)
+            self.assertIn(label.decode("utf-8", errors="backslashreplace"), str(cm.exception))
 
     def test_x509_extensions(self):
         no_ext_cert = botan.X509Cert(filename=test_data("src/tests/data/x509/x509test/root.pem"))
@@ -1553,6 +1724,29 @@ iWtHjIcunpiq6+IiB8IVu7Ncu6uPKoFS/mWzTvjgdNusmgNle9p3OAbE
         self.assertEqual(one, gcd)
         gcd = twelve.gcd(eight)
         self.assertEqual(4, int(gcd))
+
+    def test_comparison_with_other_types(self):
+        for obj in [botan.MPI(5), botan.OID.from_string("1.2.3.4")]:
+            for other in [5, "1.2.3.4", None]:
+                self.assertFalse(obj == other)
+                self.assertTrue(obj != other)
+                self.assertFalse(other == obj)
+                self.assertTrue(other != obj)
+
+                for op in [operator.lt, operator.le, operator.gt, operator.ge]:
+                    with self.assertRaises(TypeError):
+                        op(obj, other)
+                    with self.assertRaises(TypeError):
+                        op(other, obj)
+
+    def test_mpi_hash(self):
+        for value in [0, 5, -5, 2**521 - 1]:
+            self.assertEqual(hash(botan.MPI(value)), hash(botan.MPI(value)))
+
+        table = {botan.MPI(5): 'five', botan.MPI(-5): 'negative five'}
+        self.assertEqual(table[botan.MPI(5)], 'five')
+        self.assertEqual(table[botan.MPI(-5)], 'negative five')
+        self.assertNotIn(botan.MPI(6), table)
 
     def test_mpi_random(self):
         rng = botan.RandomNumberGenerator()
@@ -2262,6 +2456,11 @@ class BotanPythonZfecTests(unittest.TestCase):
             output_shares,
             [b'abcdefgh', b'ijklmnop', b'qrstuvwX']
         )
+
+    def test_encode_rejects_bad_parameters(self):
+        for k, n in [(0, 0), (0, 3), (-1, 3), (2, -1), (3, 2), (2, 256)]:
+            with self.subTest(k=k, n=n), self.assertRaises(botan.BotanException):
+                botan.zfec_encode(k, n, b"abcdefgh")
 
     def test_encode_decode(self):
         """
