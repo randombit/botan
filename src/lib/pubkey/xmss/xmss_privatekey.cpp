@@ -24,6 +24,7 @@
 #include <botan/rng.h>
 #include <botan/internal/buffer_slicer.h>
 #include <botan/internal/concat_util.h>
+#include <botan/internal/ct_utils.h>
 #include <botan/internal/int_utils.h>
 #include <botan/internal/loadstor.h>
 #include <botan/internal/merkle_tree.h>
@@ -380,6 +381,10 @@ class XMSS_PrivateKey_Internal final {
 
       const secure_vector<uint8_t>& private_seed() const { return m_private_seed; }
 
+      void _const_time_poison() const { CT::poison_all(m_private_seed, m_prf); }
+
+      void _const_time_unpoison() const { CT::unpoison_all(m_private_seed, m_prf); }
+
       const XMSS_WOTS_Parameters& wots_parameters() const { return m_wots_params; }
 
       WOTS_Derivation_Method wots_derivation_method() const { return m_wots_derivation_method; }
@@ -595,6 +600,14 @@ std::optional<uint64_t> XMSS_PrivateKey::remaining_operations() const {
 
 const secure_vector<uint8_t>& XMSS_PrivateKey::prf_value() const {
    return m_private->prf_value();
+}
+
+void XMSS_PrivateKey::_const_time_poison() const {
+   m_private->_const_time_poison();
+}
+
+void XMSS_PrivateKey::_const_time_unpoison() const {
+   m_private->_const_time_unpoison();
 }
 
 secure_vector<uint8_t> XMSS_PrivateKey::raw_private_key() const {

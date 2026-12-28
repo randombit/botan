@@ -300,6 +300,24 @@ class BOTAN_PUBLIC_API(2, 0) XMSS_PrivateKey final : public virtual XMSS_PublicK
 
       WOTS_Derivation_Method wots_derivation_method() const;
 
+      /**
+       * Mark the private seed and the PRF key as secret for constant-time
+       * checking (see CT::poison). This has no effect unless the library was
+       * built with valgrind support and is running under valgrind.
+       *
+       * @warning this is an implementation detail which is not for
+       * public use and not covered by SemVer.
+       */
+      void _const_time_poison() const;
+
+      /**
+       * Mark the private seed and the PRF key as no longer secret
+       *
+       * @warning this is an implementation detail which is not for
+       * public use and not covered by SemVer.
+       */
+      void _const_time_unpoison() const;
+
    private:
       friend class XMSS_Signature_Operation;
 

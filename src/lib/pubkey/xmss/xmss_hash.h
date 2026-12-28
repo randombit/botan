@@ -12,7 +12,6 @@
 #include <botan/internal/ct_utils.h>
 #include <botan/internal/hash_engine.h>
 
-#include <algorithm>
 #include <span>
 
 namespace Botan {

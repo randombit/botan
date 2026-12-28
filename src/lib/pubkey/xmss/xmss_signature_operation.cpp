@@ -17,6 +17,7 @@
 #include <botan/internal/xmss_signature_operation.h>
 
 #include <botan/internal/buffer_stuffer.h>
+#include <botan/internal/ct_utils.h>
 #include <botan/internal/xmss_tools.h>
 #include <utility>
 
@@ -36,6 +37,8 @@ void XMSS_Signature_Operation::update(std::span<const uint8_t> input) {
 }
 
 std::vector<uint8_t> XMSS_Signature_Operation::sign(RandomNumberGenerator& /*rng*/) {
+   const auto scope = CT::scoped_poison(m_priv_key);
+
    const std::vector<uint8_t> msg = std::exchange(m_msg_buffer, {});
 
    const auto& params = m_priv_key.xmss_parameters();
@@ -55,6 +58,8 @@ std::vector<uint8_t> XMSS_Signature_Operation::sign(RandomNumberGenerator& /*rng
    xmss_concat(index_bytes, leaf_idx, 32);
    copy_mem(encoded_idx, std::span(index_bytes).last(encoded_idx.size()));
    m_hash.prf(randomness, m_priv_key.prf_value(), index_bytes);
+   // The randomness is written into the signature, so it becomes public with it
+   CT::unpoison(randomness);
    copy_mem(encoded_randomness, randomness);
    index_bytes.clear();
    xmss_concat(index_bytes, leaf_idx, n);
@@ -65,6 +70,8 @@ std::vector<uint8_t> XMSS_Signature_Operation::sign(RandomNumberGenerator& /*rng
    adrs.set_ots_address(leaf_idx);
 
    m_priv_key.wots_private_key_for(adrs, m_hash).sign(wots_sig, msg_hash, m_priv_key.public_seed(), adrs, m_hash);
+
+   CT::unpoison(sig_bytes);  // the signature is public output
 
    if(!m_verifier.is_valid_signature_of(msg, sig_bytes)) {
       // Discard the cache so the next signature is computed from the seed alone
