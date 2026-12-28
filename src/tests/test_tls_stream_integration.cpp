@@ -121,18 +121,20 @@ class Peer {
 
       std::string message() const { return std::string(m_data); }
 
-      // This is a CompletionCondition for net::async_read().
+      // This is a CompletionCondition for net::read() and async_read().
       // Our toy protocol always expects a single \0-terminated string.
-      std::size_t received_zero_byte(const boost::system::error_code& error, std::size_t bytes_transferred) {
-         if(error) {
-            return 0;
-         }
+      auto until_zero_byte() {
+         return [this](const error_code& error, std::size_t bytes_transferred) -> std::size_t {
+            if(error) {
+               return 0;
+            }
 
-         if(bytes_transferred > 0 && m_data[bytes_transferred - 1] == '\0') {
-            return 0;
-         }
+            if(bytes_transferred > 0 && m_data[bytes_transferred - 1] == '\0') {
+               return 0;
+            }
 
-         return MAX_MSG_LENGTH - bytes_transferred;
+            return MAX_MSG_LENGTH - bytes_transferred;
+         };
       }
 
       void on_timeout(std::function<void(const std::string&)> cb) { m_on_timeout = std::move(cb); }
@@ -317,10 +319,7 @@ class Server : public Peer,
       void handle_write(const error_code& ec) {
          m_result.expect_success("send_response", ec);
          reset_timeout("read_message");
-         net::async_read(stream(),
-                         buffer(),
-                         std::bind(&Server::received_zero_byte, shared_from_this(), _1, _2),
-                         std::bind(&Server::handle_read, shared_from_this(), _1, _2));
+         stream().async_read(buffer(), until_zero_byte(), std::bind(&Server::handle_read, shared_from_this(), _1, _2));
       }
 
       void handle_read(const error_code& ec, size_t bytes_transferred = 0) {
@@ -355,8 +354,7 @@ class Server : public Peer,
          }
 
          reset_timeout("send_response");
-         net::async_write(
-            stream(), buffer(bytes_transferred), std::bind(&Server::handle_write, shared_from_this(), _1));
+         stream().async_write(buffer(bytes_transferred), std::bind(&Server::handle_write, shared_from_this(), _1));
       }
 
       void handle_shutdown(const error_code& ec) {
@@ -453,6 +451,24 @@ class TestBase {
       Result_Wrapper m_result;
 };
 
+/**
+ * A test whose client is a coroutine: each asynchronous operation is started
+ * with resume() as its handler, which continues run() after the operation.
+ */
+class Coroutine_Test : public TestBase,
+                       public net::coroutine,
+                       public std::enable_shared_from_this<Coroutine_Test> {
+   public:
+      using TestBase::TestBase;
+
+      virtual void run(const error_code& ec) = 0;
+
+   protected:
+      auto resume() {
+         return [self = shared_from_this()](const error_code& ec, const auto&... /*result*/) { self->run(ec); };
+      }
+};
+
 class Synchronous_Test : public TestBase {
    public:
       using TestBase::TestBase;
@@ -485,52 +501,44 @@ class Synchronous_Test : public TestBase {
  * expected to receive a close_notify and complete its shutdown with an error_code Success, the client is expected to
  * receive a close_notify and complete its shutdown with an error_code EOF.
  */
-class Test_Conversation : public TestBase,
-                          public net::coroutine,
-                          public std::enable_shared_from_this<Test_Conversation> {
+class Test_Conversation : public Coroutine_Test {
    public:
       Test_Conversation(net::io_context& ioc,
                         const std::string& config_name,
                         const std::shared_ptr<const Botan::TLS::Policy>& client_policy,
                         const std::shared_ptr<const Botan::TLS::Policy>& server_policy,
                         const std::string& test_name = "Test Conversation") :
-            TestBase(ioc, client_policy, server_policy, test_name, config_name) {}
+            Coroutine_Test(ioc, client_policy, server_policy, test_name, config_name) {}
 
-      void run(const error_code& ec) {
-         static const auto test_case = &Test_Conversation::run;
+      void run(const error_code& ec) override {
          const std::string message("Time is an illusion. Lunchtime doubly so.");
 
          reenter(*this) {
             client()->reset_timeout("connect");
-            yield net::async_connect(
-               client()->stream().lowest_layer(), k_endpoints, std::bind(test_case, shared_from_this(), _1));
+            yield net::async_connect(client()->stream().lowest_layer(), k_endpoints, resume());
             result().expect_success("connect", ec);
 
             client()->reset_timeout("handshake");
-            yield client()->stream().async_handshake(Botan::TLS::Connection_Side::Client,
-                                                     std::bind(test_case, shared_from_this(), _1));
+            yield client()->stream().async_handshake(Botan::TLS::Connection_Side::Client, resume());
             result().expect_success("handshake", ec);
 
             client()->reset_timeout("send_message");
-            yield net::async_write(client()->stream(),
-                                   net::buffer(message.c_str(), message.size() + 1),  // including \0 termination
-                                   std::bind(test_case, shared_from_this(), _1));
+            yield client()->stream().async_write(
+               net::buffer(message.c_str(), message.size() + 1),  // including \0 termination
+               resume());
             result().expect_success("send_message", ec);
 
             client()->reset_timeout("receive_response");
-            yield net::async_read(client()->stream(),
-                                  client()->buffer(),
-                                  std::bind(&Client::received_zero_byte, client().get(), _1, _2),
-                                  std::bind(test_case, shared_from_this(), _1));
+            yield client()->stream().async_read(client()->buffer(), client()->until_zero_byte(), resume());
             result().expect_success("receive_response", ec);
             result().test_str_eq("correct message", client()->message(), message);
 
             client()->reset_timeout("shutdown");
-            yield client()->stream().async_shutdown(std::bind(test_case, shared_from_this(), _1));
+            yield client()->stream().async_shutdown(resume());
             result().expect_success("shutdown", ec);
 
             client()->reset_timeout("await close_notify");
-            yield net::async_read(client()->stream(), client()->buffer(), std::bind(test_case, shared_from_this(), _1));
+            yield client()->stream().async_read(client()->buffer(), resume());
             result().test_is_true("received close_notify", client()->stream().shutdown_received());
             result().expect_ec("closed with EOF", net::error::eof, ec);
 
@@ -565,8 +573,7 @@ class Test_Conversation_Sync : public Synchronous_Test {
                     ec);
          result().expect_success("send_message", ec);
 
-         net::read(
-            client()->stream(), client()->buffer(), std::bind(&Client::received_zero_byte, client().get(), _1, _2), ec);
+         net::read(client()->stream(), client()->buffer(), client()->until_zero_byte(), ec);
          result().expect_success("receive_response", ec);
          result().test_str_eq("correct message", client()->message(), message);
 
@@ -585,31 +592,26 @@ class Test_Conversation_Sync : public Synchronous_Test {
  * closing the socket. Accordingly, it will not receive the server's close_notify alert. Instead, the async_read
  * operation will be aborted. The server should be able to successfully shutdown nonetheless.
  */
-class Test_Eager_Close : public TestBase,
-                         public net::coroutine,
-                         public std::enable_shared_from_this<Test_Eager_Close> {
+class Test_Eager_Close : public Coroutine_Test {
    public:
       Test_Eager_Close(net::io_context& ioc,
                        const std::string& config_name,
                        const std::shared_ptr<const Botan::TLS::Policy>& client_policy,
                        const std::shared_ptr<const Botan::TLS::Policy>& server_policy) :
-            TestBase(ioc, client_policy, server_policy, "Test Eager Close", config_name) {}
+            Coroutine_Test(ioc, client_policy, server_policy, "Test Eager Close", config_name) {}
 
-      void run(const error_code& ec) {
-         static const auto test_case = &Test_Eager_Close::run;
+      void run(const error_code& ec) override {
          reenter(*this) {
             client()->reset_timeout("connect");
-            yield net::async_connect(
-               client()->stream().lowest_layer(), k_endpoints, std::bind(test_case, shared_from_this(), _1));
+            yield net::async_connect(client()->stream().lowest_layer(), k_endpoints, resume());
             result().expect_success("connect", ec);
 
             client()->reset_timeout("handshake");
-            yield client()->stream().async_handshake(Botan::TLS::Connection_Side::Client,
-                                                     std::bind(test_case, shared_from_this(), _1));
+            yield client()->stream().async_handshake(Botan::TLS::Connection_Side::Client, resume());
             result().expect_success("handshake", ec);
 
             client()->reset_timeout("shutdown");
-            yield client()->stream().async_shutdown(std::bind(test_case, shared_from_this(), _1));
+            yield client()->stream().async_shutdown(resume());
             result().expect_success("shutdown", ec);
 
             client()->close_socket();
@@ -650,43 +652,35 @@ class Test_Eager_Close_Sync : public Synchronous_Test {
 /* In this test case the client closes the socket without properly shutting down the connection.
  * The server should see a StreamTruncated error.
  */
-class Test_Close_Without_Shutdown : public TestBase,
-                                    public net::coroutine,
-                                    public std::enable_shared_from_this<Test_Close_Without_Shutdown> {
+class Test_Close_Without_Shutdown : public Coroutine_Test {
    public:
       Test_Close_Without_Shutdown(net::io_context& ioc,
                                   const std::string& config_name,
                                   const std::shared_ptr<const Botan::TLS::Policy>& client_policy,
                                   const std::shared_ptr<const Botan::TLS::Policy>& server_policy) :
-            TestBase(ioc, client_policy, server_policy, "Test Close Without Shutdown", config_name) {}
+            Coroutine_Test(ioc, client_policy, server_policy, "Test Close Without Shutdown", config_name) {}
 
-      void run(const error_code& ec) {
-         static const auto test_case = &Test_Close_Without_Shutdown::run;
+      void run(const error_code& ec) override {
          reenter(*this) {
             client()->reset_timeout("connect");
-            yield net::async_connect(
-               client()->stream().lowest_layer(), k_endpoints, std::bind(test_case, shared_from_this(), _1));
+            yield net::async_connect(client()->stream().lowest_layer(), k_endpoints, resume());
             result().expect_success("connect", ec);
 
             client()->reset_timeout("handshake");
-            yield client()->stream().async_handshake(Botan::TLS::Connection_Side::Client,
-                                                     std::bind(test_case, shared_from_this(), _1));
+            yield client()->stream().async_handshake(Botan::TLS::Connection_Side::Client, resume());
             result().expect_success("handshake", ec);
 
             // send the control message to configure the server to expect a short-read
             client()->reset_timeout("send expect_short_read message");
-            yield net::async_write(client()->stream(),
-                                   net::buffer(EXPECT_SHORT_READ_MESSAGE.c_str(),
-                                               EXPECT_SHORT_READ_MESSAGE.size() + 1),  // including \0 termination
-                                   std::bind(test_case, shared_from_this(), _1));
+            yield client()->stream().async_write(
+               net::buffer(EXPECT_SHORT_READ_MESSAGE.c_str(),
+                           EXPECT_SHORT_READ_MESSAGE.size() + 1),  // including \0 termination
+               resume());
             result().expect_success("send expect_short_read message", ec);
 
             // read the confirmation of the control message above
             client()->reset_timeout("receive_response");
-            yield net::async_read(client()->stream(),
-                                  client()->buffer(),
-                                  std::bind(&Client::received_zero_byte, client().get(), _1, _2),
-                                  std::bind(test_case, shared_from_this(), _1));
+            yield client()->stream().async_read(client()->buffer(), client()->until_zero_byte(), resume());
             result().expect_success("receive_response", ec);
 
             client()->close_socket();
@@ -727,42 +721,35 @@ class Test_Close_Without_Shutdown_Sync : public Synchronous_Test {
  * client consumes the server's alert from the next layer directly.
  * The server should see a short-read error.
  */
-class Test_No_Shutdown_Response : public TestBase,
-                                  public net::coroutine,
-                                  public std::enable_shared_from_this<Test_No_Shutdown_Response> {
+class Test_No_Shutdown_Response : public Coroutine_Test {
    public:
       Test_No_Shutdown_Response(net::io_context& ioc,
                                 const std::string& config_name,
                                 const std::shared_ptr<const Botan::TLS::Policy>& client_policy,
                                 const std::shared_ptr<const Botan::TLS::Policy>& server_policy) :
-            TestBase(ioc, client_policy, server_policy, "Test No Shutdown Response", config_name) {}
+            Coroutine_Test(ioc, client_policy, server_policy, "Test No Shutdown Response", config_name) {}
 
-      void run(const error_code& ec) {
-         static const auto test_case = &Test_No_Shutdown_Response::run;
+      void run(const error_code& ec) override {
          reenter(*this) {
             client()->reset_timeout("connect");
-            yield net::async_connect(
-               client()->stream().lowest_layer(), k_endpoints, std::bind(test_case, shared_from_this(), _1));
+            yield net::async_connect(client()->stream().lowest_layer(), k_endpoints, resume());
             result().expect_success("connect", ec);
 
             client()->reset_timeout("handshake");
-            yield client()->stream().async_handshake(Botan::TLS::Connection_Side::Client,
-                                                     std::bind(test_case, shared_from_this(), _1));
+            yield client()->stream().async_handshake(Botan::TLS::Connection_Side::Client, resume());
             result().expect_success("handshake", ec);
 
             // send a control message to make the server shut down
             client()->reset_timeout("send shutdown message");
-            yield net::async_write(
-               client()->stream(),
+            yield client()->stream().async_write(
                net::buffer(PREPARE_SHUTDOWN_NO_RESPONSE_MESSAGE.c_str(),
                            PREPARE_SHUTDOWN_NO_RESPONSE_MESSAGE.size() + 1),  // including \0 termination
-               std::bind(test_case, shared_from_this(), _1));
+               resume());
             result().expect_success("send shutdown message", ec);
 
             // wait for the server's close-notify message without processing it
             client()->reset_timeout("read close_notify");
-            yield client()->stream().next_layer().async_read_some(client()->buffer(),
-                                                                  std::bind(test_case, shared_from_this(), _1));
+            yield client()->stream().next_layer().async_read_some(client()->buffer(), resume());
             result().expect_success("read close_notify record", ec);
             result().test_is_true("did not process close_notify", !client()->stream().shutdown_received());
 
@@ -812,52 +799,42 @@ class Test_No_Shutdown_Response_Sync : public Synchronous_Test {
  * handler. The read is expected to complete with operation_aborted. The client then closes the socket, so the server
  * should see a short-read error.
  */
-class Test_Read_Cancellation : public TestBase,
-                               public net::coroutine,
-                               public std::enable_shared_from_this<Test_Read_Cancellation> {
+class Test_Read_Cancellation : public Coroutine_Test {
    public:
       Test_Read_Cancellation(net::io_context& ioc,
                              const std::string& config_name,
                              const std::shared_ptr<const Botan::TLS::Policy>& client_policy,
                              const std::shared_ptr<const Botan::TLS::Policy>& server_policy) :
-            TestBase(ioc, client_policy, server_policy, "Test Read Cancellation", config_name) {}
+            Coroutine_Test(ioc, client_policy, server_policy, "Test Read Cancellation", config_name) {}
 
-      void run(const error_code& ec) {
-         static const auto test_case = &Test_Read_Cancellation::run;
+      void run(const error_code& ec) override {
          reenter(*this) {
             client()->reset_timeout("connect");
-            yield net::async_connect(
-               client()->stream().lowest_layer(), k_endpoints, std::bind(test_case, shared_from_this(), _1));
+            yield net::async_connect(client()->stream().lowest_layer(), k_endpoints, resume());
             result().expect_success("connect", ec);
 
             client()->reset_timeout("handshake");
-            yield client()->stream().async_handshake(Botan::TLS::Connection_Side::Client,
-                                                     std::bind(test_case, shared_from_this(), _1));
+            yield client()->stream().async_handshake(Botan::TLS::Connection_Side::Client, resume());
             result().expect_success("handshake", ec);
 
             // send the control message to configure the server to expect a short-read
             client()->reset_timeout("send expect_short_read message");
-            yield net::async_write(client()->stream(),
-                                   net::buffer(EXPECT_SHORT_READ_MESSAGE.c_str(),
-                                               EXPECT_SHORT_READ_MESSAGE.size() + 1),  // including \0 termination
-                                   std::bind(test_case, shared_from_this(), _1));
+            yield client()->stream().async_write(
+               net::buffer(EXPECT_SHORT_READ_MESSAGE.c_str(),
+                           EXPECT_SHORT_READ_MESSAGE.size() + 1),  // including \0 termination
+               resume());
             result().expect_success("send expect_short_read message", ec);
 
             // read the confirmation of the control message above
             client()->reset_timeout("receive_response");
-            yield net::async_read(client()->stream(),
-                                  client()->buffer(),
-                                  std::bind(&Client::received_zero_byte, client().get(), _1, _2),
-                                  std::bind(test_case, shared_from_this(), _1));
+            yield client()->stream().async_read(client()->buffer(), client()->until_zero_byte(), resume());
             result().expect_success("receive_response", ec);
 
             // nothing more will arrive; cancel the pending read via the handler's cancellation slot
             client()->reset_timeout("cancel read");
             yield {
-               net::async_read(
-                  client()->stream(),
-                  client()->buffer(),
-                  net::bind_cancellation_slot(m_cancel.slot(), std::bind(test_case, shared_from_this(), _1)));
+               client()->stream().async_read(client()->buffer(),
+                                             net::bind_cancellation_slot(m_cancel.slot(), resume()));
                m_cancel.emit(net::cancellation_type::terminal);
             }
             result().expect_ec("read was cancelled", net::error::operation_aborted, ec);
@@ -889,30 +866,25 @@ class Test_Conversation_With_Move : public Test_Conversation {
  * This is a regression test for #3778: Alerts during handshakes resulted in an
  * immediate closure of the socket without transmitting the Alert message first.
  */
-class Test_Handshake_Failure : public TestBase,
-                               public net::coroutine,
-                               public std::enable_shared_from_this<Test_Handshake_Failure> {
+class Test_Handshake_Failure : public Coroutine_Test {
    public:
       Test_Handshake_Failure(net::io_context& ioc,
                              const std::string& config_name,
                              const std::shared_ptr<const Botan::TLS::Policy>& client_policy,
                              const std::shared_ptr<const Botan::TLS::Policy>& server_policy) :
-            TestBase(ioc, client_policy, server_policy, "Test Handshake Failure", config_name) {
+            Coroutine_Test(ioc, client_policy, server_policy, "Test Handshake Failure", config_name) {
          server()->fail_on_handshake_message(Botan::TLS::Handshake_Type::ClientHello,
                                              Botan::TLS::Alert::HandshakeFailure);
       }
 
-      void run(const error_code& ec) {
-         static const auto test_case = &Test_Handshake_Failure::run;
+      void run(const error_code& ec) override {
          reenter(*this) {
             client()->reset_timeout("connect");
-            yield net::async_connect(
-               client()->stream().lowest_layer(), k_endpoints, std::bind(test_case, shared_from_this(), _1));
+            yield net::async_connect(client()->stream().lowest_layer(), k_endpoints, resume());
             result().expect_success("connect", ec);
 
             client()->reset_timeout("handshake");
-            yield client()->stream().async_handshake(Botan::TLS::Connection_Side::Client,
-                                                     std::bind(test_case, shared_from_this(), _1));
+            yield client()->stream().async_handshake(Botan::TLS::Connection_Side::Client, resume());
             result().expect_ec("handshake", Botan::TLS::Alert::HandshakeFailure, ec);
 
             client()->close_socket();

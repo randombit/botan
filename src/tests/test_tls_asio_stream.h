@@ -26,7 +26,9 @@ namespace Botan_Tests {
  * of Botan::TLS::Stream and hand it every completion handler as the same type.
  * Otherwise the stream's operations, and the ones they start on the next
  * layer, are compiled again for every lambda and bind expression a test
- * passes, which is most of what compiling these tests costs.
+ * passes, which is most of what compiling these tests costs. For the same
+ * reason async_read() and async_write() are to be used instead of the free
+ * functions in boost::asio.
  *
  * Only completion handlers are accepted, no other completion tokens, and they
  * have to be copyable. The executor and the cancellation slot bound to a
@@ -56,6 +58,31 @@ class Test_TLS_Stream : public Botan::TLS::Stream<NextLayer, ChannelT> {
       template <typename ConstBufferSequence, typename HandlerT>
       void async_write_some(const ConstBufferSequence& buffers, HandlerT&& handler) {
          Base::async_write_some(buffers, erased<Transfer>(std::forward<HandlerT>(handler)));
+      }
+
+      /**
+       * boost::asio::async_read(), which reads until @p buffers are full
+       */
+      template <typename MutableBufferSequence, typename HandlerT>
+      void async_read(const MutableBufferSequence& buffers, HandlerT&& handler) {
+         boost::asio::async_read(*this, buffers, erased<Transfer>(std::forward<HandlerT>(handler)));
+      }
+
+      /**
+       * boost::asio::async_read(), which reads until @p condition is met
+       */
+      template <typename MutableBufferSequence, typename CompletionConditionT, typename HandlerT>
+      void async_read(const MutableBufferSequence& buffers, CompletionConditionT condition, HandlerT&& handler) {
+         boost::asio::async_read(
+            *this, buffers, std::move(condition), erased<Transfer>(std::forward<HandlerT>(handler)));
+      }
+
+      /**
+       * boost::asio::async_write(), which writes all of @p buffers
+       */
+      template <typename ConstBufferSequence, typename HandlerT>
+      void async_write(const ConstBufferSequence& buffers, HandlerT&& handler) {
+         boost::asio::async_write(*this, buffers, erased<Transfer>(std::forward<HandlerT>(handler)));
       }
 
    private:
