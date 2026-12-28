@@ -156,15 +156,9 @@ PlaintextHeader_DTLS PlaintextHeader_DTLS::parse(BufferSlicer& bs) {
    }
 
    // - - - - - -  - - - - - -  - - - - - -  - - - - - -  - - - - - -  - - - - -
-   // After this point we're sure that the input buffer contained something that
-   // roughly resembles a DTLSPlaintext record. Below we're checking the
-   // semantics of the record header's fields as far as we can.
-   //
-   // * Any of the Decode_Errors above would lead to the input datagram being
-   //   discarded by the DTLS_Record_Layer, and
-   // * Any other errors below would lead to the connection being terminated
-   //   with an alert.
-   //
+   // Below we validate the DTLSPlaintext header fields. Any exception thrown
+   // here causes DTLS_Record_Layer::copy_data() to silently discard the entire
+   // datagram per RFC 9147 Section 4.5.2.
 
    // RFC 9147 Figure 2 DTLSPlaintext
    if(epoch.is_protected()) {
@@ -173,25 +167,9 @@ PlaintextHeader_DTLS PlaintextHeader_DTLS::parse(BufferSlicer& bs) {
 
    // RFC 9846 5.1
    //    The length (in bytes) of the following TLSPlaintext.fragment. The
-   //    length MUST NOT exceed 2^14 bytes. An endpoint that receives a record
-   //    that exceeds this length MUST terminate the connection with a
-   //    "record_overflow" alert.
+   //    length MUST NOT exceed 2^14 bytes.
    if(MAX_PLAINTEXT_SIZE < length) {
       throw TLS_Exception(AlertType::RecordOverflow, "Received DTLSPlaintext with too much plaintext data");
-   }
-
-   // RFC 8446 5.1
-   //    Implementations MUST NOT send zero-length fragments of Handshake
-   //    types, even if those fragments contain padding.
-   //
-   //    Zero-length fragments of Application Data MAY be sent, as they are
-   //    potentially useful as a traffic analysis countermeasure.
-   //
-   // Hence, the payload length must always be non-null. Even for application
-   // data, the protected payload would contain at least the authentication
-   // tag and won't ever be empty either.
-   if(length == 0) {
-      throw TLS_Exception(AlertType::IllegalParameter, "Received DTLSPlaintext with empty payload");
    }
 
    // The legacy major version is essentially ossified to 0xFE and anything
@@ -213,6 +191,19 @@ PlaintextHeader_DTLS PlaintextHeader_DTLS::parse(BufferSlicer& bs) {
       type != Record_Type::ACK) {
       throw TLS_Exception(AlertType::UnexpectedMessage,
                           fmt("Received DTLSPlaintext with unexpected content type: {}", static_cast<uint32_t>(type)));
+   }
+
+   // RFC 8446 5.1
+   //    Implementations MUST NOT send zero-length fragments of Handshake
+   //    types, even if those fragments contain padding.
+   //
+   //    Zero-length fragments of Application Data MAY be sent, as they are
+   //    potentially useful as a traffic analysis countermeasure.
+   //
+   // Plaintext records cannot carry Application Data, so their payload length
+   // must always be non-zero.
+   if(length == 0) {
+      throw TLS_Exception(AlertType::IllegalParameter, "Received DTLSPlaintext with empty payload");
    }
 
    return {

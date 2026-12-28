@@ -192,16 +192,15 @@ std::vector<Test::Result> read_clienthello_record() {
 
       CHECK("legacy_record_version",
             [&](Test::Result& result) {
-               // Semantically invalid datagrams abort the connection attempt
-               // (throw) as long as no cryptographic association exists, but
-               // are silently discarded once one was established
+               // Invalid datagrams are silently discarded per RFC 9147 4.5.2,
+               // regardless of whether a cryptographic association exists yet.
                auto bad_record = client_hello_record;
                bad_record[1] = 0x03;  // Invalid version
                bad_record[2] = 0x03;
 
                TLS::DTLS_Record_Layer rl{*policy};
-               result.test_throws<TLS::TLS_Exception>("bad record version throws without association",
-                                                      [&] { rl.copy_data(bad_record, false); });
+               result.test_is_false("bad record version is discarded without association",
+                                    rl.copy_data(bad_record, false));
                result.test_is_false("bad record version is discarded with association", rl.copy_data(bad_record, true));
                result.test_is_true("nothing to read", std::holds_alternative<TLS::BytesNeeded>(rl.next_record()));
 
@@ -223,8 +222,57 @@ std::vector<Test::Result> read_clienthello_record() {
                //
                // I.e., we also must not reject such a record. It may even come from an
                // off-path attacker in DTLS.
-               result.test_no_throw("dtls10 record is not early-rejected in strict mode",
-                                    [&] { rl2.copy_data(dtls10_record, false); });
+               result.test_is_true("dtls10 record is accepted in strict mode", rl2.copy_data(dtls10_record, false));
+            }),
+
+      CHECK("invalid plaintext records are silently discarded",
+            [&](Test::Result& result) {
+               // RFC 9147 Section 4.1 & 4.5.2: invalid unauthenticated records
+               // must be silently discarded rather than aborting the handshake.
+               TLS::DTLS_Record_Layer rl{*policy};
+
+               // Non-zero epoch in DTLSPlaintext (e.g. stale DTLS 1.2 epoch-1 record)
+               auto epoch1_handshake = client_hello_record;
+               epoch1_handshake[3] = 0x00;
+               epoch1_handshake[4] = 0x01;
+               result.test_is_false("epoch != 0 handshake record is discarded", rl.copy_data(epoch1_handshake, false));
+
+               auto epoch1_appdata = epoch1_handshake;
+               epoch1_appdata[0] = static_cast<uint8_t>(TLS::Record_Type::ApplicationData);
+               result.test_is_false("epoch != 0 appdata record is discarded", rl.copy_data(epoch1_appdata, false));
+
+               // Unknown content type (RFC 9147 4.1: rejected as failed deprotection)
+               auto unknown_type = client_hello_record;
+               unknown_type[0] = 99;
+               result.test_is_false("unknown content type is discarded", rl.copy_data(unknown_type, false));
+
+               // Unprotected ApplicationData at epoch 0 (non-empty and empty)
+               auto plaintext_appdata = client_hello_record;
+               plaintext_appdata[0] = static_cast<uint8_t>(TLS::Record_Type::ApplicationData);
+               result.test_is_false("unprotected appdata is discarded", rl.copy_data(plaintext_appdata, false));
+
+               const auto empty_appdata = Botan::hex_decode("17 fefd 0000 000000000000 0000");
+               result.test_is_false("empty unprotected appdata is discarded", rl.copy_data(empty_appdata, false));
+
+               // Zero-length Handshake record
+               const auto empty_handshake = Botan::hex_decode("16 fefd 0000 ffffffffffff 0000");
+               result.test_is_false("empty handshake record is discarded", rl.copy_data(empty_handshake, false));
+
+               // Oversized DTLSPlaintext payload (> 2^14 bytes)
+               constexpr uint16_t oversized_length = Botan::TLS::MAX_PLAINTEXT_SIZE + 1;
+               const auto oversized_plaintext = Botan::concat<std::vector<uint8_t>>(
+                  TLS::PlaintextHeader_DTLS{
+                     .type = TLS::Record_Type::Handshake,
+                     .legacy_version = TLS::Protocol_Version::DTLS_V12,
+                     .sequence_number = 0,
+                     .length = oversized_length,
+                  }
+                     .serialize(),
+                  std::vector<uint8_t>(oversized_length, 0xAA));
+               result.test_is_false("oversized plaintext record is discarded",
+                                    rl.copy_data(oversized_plaintext, false));
+
+               result.test_is_true("nothing to read", std::holds_alternative<TLS::BytesNeeded>(rl.next_record()));
             }),
 
       CHECK("epoch 0 round-trip",
@@ -905,25 +953,26 @@ std::vector<Test::Result> protected_records() {
                                    std::holds_alternative<TLS::BytesNeeded>(rl_in.next_record(nullptr)));
             }),
 
-      CHECK("oversized protected record triggers record overflow",
-            [&](Test::Result& result) {
-               TLS::DTLS_Record_Layer rl{*policy};
+        CHECK(
+           "oversized protected record is discarded",
+           [&](Test::Result& result) {
+              TLS::DTLS_Record_Layer rl{*policy};
 
-               // (epoch_bits=2, no CID, 16-bit seq_no, length present)
-               constexpr uint16_t advertised_length = 20000;
-               const auto wire = Botan::concat<std::vector<uint8_t>>(
-                  std::array<uint8_t, 5>{0b00101110,
-                                         0x00,
-                                         0x00,
-                                         static_cast<uint8_t>(advertised_length >> 8),
-                                         static_cast<uint8_t>(advertised_length & 0xFF)},
-                  std::vector<uint8_t>(advertised_length, 0xAA));
+              // (epoch_bits=2, no CID, 16-bit seq_no, length present)
+              constexpr uint16_t advertised_length = 20000;
+              const auto wire = Botan::concat<std::vector<uint8_t>>(
+                 std::array<uint8_t, 5>{0b00101110,
+                                        0x00,
+                                        0x00,
+                                        static_cast<uint8_t>(advertised_length >> 8),
+                                        static_cast<uint8_t>(advertised_length & 0xFF)},
+                 std::vector<uint8_t>(advertised_length, 0xAA));
 
-               result.test_throws<TLS::TLS_Exception>("record overflow is fatal without association",
-                                                      "exceeds maximum size",
-                                                      [&] { rl.copy_data(wire, false); });
-               result.test_is_false("record overflow is discarded with association", rl.copy_data(wire, true));
-            }),
+              result.test_is_false("oversized protected record is discarded without association",
+                                   rl.copy_data(wire, false));
+              result.test_is_false("oversized protected record is discarded with association", rl.copy_data(wire, true));
+              result.test_is_true("nothing to read", std::holds_alternative<TLS::BytesNeeded>(rl.next_record(nullptr)));
+           }),
 
       CHECK("record size limit depends on the protection epoch",
             [&](Test::Result& result) {

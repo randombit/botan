@@ -349,7 +349,7 @@ std::vector<Received_Datagram> decode_datagrams(Test::Result& result,
    for(const auto& datagram : datagrams) {
       auto& received = decoded.emplace_back(Received_Datagram{.length = datagram.size(), .records = {}});
       for(const auto& raw_record : split_records(datagram)) {
-         result.require("peer accepts the record", peer.copy_data(raw_record.bytes, false /* fail loudly */));
+         result.require("peer accepts the record", peer.copy_data(raw_record.bytes, false));
          auto record = peer.next_record(raw_record.is_protected ? peer_cipher_state : nullptr);
 
          if(const auto* handshake_record = std::get_if<TLS::Handshake_Record>(&record)) {

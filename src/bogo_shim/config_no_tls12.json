@@ -332,6 +332,8 @@
         "DTLS-Retransmit-Client-TLS13*": "Without DTLS 1.2 the client knows the version from the start, hence it processes the ACK of its first ClientHello, which BoGo expects to be ignored",
         "DTLS-Retransmit-PartialProgress-Client-TLS13*": "Without DTLS 1.2 the client knows the version from the start, hence it ACKs/does not retransmit its ClientHello as BoGo expects",
         "SendInvalidRecordType-DTLS": "Botan silently discards DTLS records of an unknown type (RFC 6347 4.1.2.7)",
+        "AppDataBeforeHandshake-DTLS": "Botan silently discards unprotected DTLS ApplicationData records (RFC 9147 4.1, 4.5.2)",
+        "AppDataBeforeHandshake-DTLS-Empty": "Botan silently discards unprotected DTLS ApplicationData records (RFC 9147 4.1, 4.5.2)",
         "PSK-Server-DoNotRequestClientCertificate-DTLS": "Botan declines external PSKs when client certificates are required",
         "ExtensionTrailingData-TrustAnchors-ClientHello-Server-DTLS-TLS13": "No TrustAnchors extension support"
     },

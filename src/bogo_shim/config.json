@@ -279,6 +279,8 @@
         "Client-Sign-RSA_PKCS1_SHA512-TLS13": "Botan sends an empty Certificate if no requested signature scheme suits its credentials (RFC 5246 7.4.6, RFC 8446 4.4.2)",
         "Client-SignDefault-RSA_PKCS1_SHA512-TLS13": "Botan sends an empty Certificate if no requested signature scheme suits its credentials (RFC 5246 7.4.6, RFC 8446 4.4.2)",
         "SendInvalidRecordType-DTLS": "Botan silently discards DTLS records of an unknown type (RFC 6347 4.1.2.7)",
+        "AppDataBeforeHandshake-DTLS": "Botan silently discards unprotected DTLS ApplicationData records (RFC 9147 4.1, 4.5.2)",
+        "AppDataBeforeHandshake-DTLS-Empty": "Botan silently discards unprotected DTLS ApplicationData records (RFC 9147 4.1, 4.5.2)",
         "ClientCertificateType-Server-*-TLS12": "Botan does not support RPK certificate type negotiation in TLS 1.2",
         "ClientCertificateType-Client-*-TLS12*": "Botan does not support RPK certificate type negotiation in TLS 1.2",
         "ServerCertificateType-Server-*-TLS12*": "Botan does not support RPK certificate type negotiation in TLS 1.2",

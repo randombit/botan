@@ -46,49 +46,22 @@ DTLS_Record_Layer::DTLS_Record_Layer(const Policy& policy) :
       m_deprotection_failure_limit(policy.dtls_maximum_deprotection_failures()) {}
 
 bool DTLS_Record_Layer::copy_data(std::span<const uint8_t> data_from_peer, bool has_cryptographic_association) {
+   BOTAN_UNUSED(has_cryptographic_association);
+
    try {
       return read_datagram(data_from_peer);
-   } catch(const TLS_Exception& ex) {
+   } catch(const TLS_Exception&) {
       // RFC 9147 Section 4.5.2
       //    Unlike TLS, DTLS is resilient in the face of invalid records
       //    (e.g., invalid formatting, length, MAC, etc.). In general,
       //    invalid records SHOULD be silently discarded, thus preserving the
       //    association [...].
       //
-      // If low-level record parsing failed (i.e., the incoming data looked
-      // syntactically invalid, e.g. truncated), we discard the datagram
-      // regardless of the status of the cryptographic association.
-      //
-      // When the records were syntactically valid, but semantically invalid
-      // (e.g., unknown record type, epoch>0 in unprotected record, etc.), we
-      // might still discard the record, if and only if this connection already
-      // established a cryptographic association. Otherwise, there is nothing
-      // to preserve in the sense of the RFC quote above and we rethrow.
-      //
-      // All of the above are checks that can be performed without access to the
-      // cryptographic key material. Any further checks (e.g., MAC verification)
-      // or checks on the deprotected plaintext are done in `next_record()` and
-      // beyond.
-
-      if(ex.type() == AlertType::DecodeError) {
-         // The incoming data was syntactically invalid => discard.
-         return false;
-      }
-
-      // Note that `has_cryptographic_association` might turn from true to false
-      // when we close our write end on the connection. But once we received any
-      // protected record from the peer, we always treat them as 'authenticated'.
-      if(has_cryptographic_association || m_authenticated_protected_record_received) {
-         // Any records recognizable as semantically invalid even before
-         // deprotection are considered an active attack and discarded.
-         return false;
-      }
-
-      // We don't have a cryptographic association yet and the incoming data was
-      // syntactically valid but semantically invalid. So there is nothing
-      // to preserve in the sense of the RFC quote above and we abort the
-      // connection attempt.
-      throw;
+      // All low-level record header and framing checks performed here operate
+      // on unauthenticated data. Silently discard any invalid datagram. Further
+      // checks (e.g., MAC verification or checks on the deprotected plaintext)
+      // are done in `next_record()` and beyond.
+      return false;
    }
 }
 
@@ -163,23 +136,12 @@ ProtectedRecord_DTLS DTLS_Record_Layer::read_protected_record(BufferSlicer& bs) 
       throw TLS_Exception(Alert::DecodeError, "Received an encrypted record that is too short");
    }
 
-   // - - - - - -  - - - - - -  - - - - - -  - - - - - -  - - - - - -  - - - - -
-   // After this point we're sure that the input buffer contained something that
-   // roughly resembles a DTLSCiphertext record. Below we're checking the
-   // semantics of the record header's fields as far as we can.
-   //
-   // * Any of the Decode_Errors above would lead to the input datagram being
-   //   discarded by the DTLS_Record_Layer, and
-   // * Any other errors below would lead to the connection being terminated
-   //   with an alert.
-   //
-
    // RFC 8449 Section 4
    //    a DTLS endpoint that receives a record larger than its advertised
    //    limit MAY either generate a fatal "record_overflow" alert or
    //    discard the record.
    //
-   // We reject records that would exceed the maximum allowed size after
+   // Discard records that would exceed the maximum allowed size after
    // deprotection for sure (the AEAD can only add up to 255 bytes).
    if(fragment_length + unified_header.serialized_byte_length() >
       incoming_record_size_limit() + MAX_AEAD_EXPANSION_SIZE_TLS13) {
