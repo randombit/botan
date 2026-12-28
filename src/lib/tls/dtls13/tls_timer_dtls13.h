@@ -234,9 +234,9 @@ class SingleshotTimer final {
  * responding with a partial flight) but then does not complete its flight.
  *
  * The user can cancel and restart the timer as needed. The retransmission timer
- * can be cancelled without cancelling the blanket flight timeout in exactly the
- * scenario described above. If the timer object is destroyed, both timers are
- * automatically cancelled.
+ * can be omitted when starting or cancelled independently without cancelling
+ * the blanket flight timeout in the scenarios described above. If the timer
+ * object is destroyed, both timers are automatically cancelled.
  */
 class RetransmissionTimer final {
    public:
@@ -360,16 +360,23 @@ class RetransmissionTimer final {
        * counter to zero. Optionally starts the blanket flight timer if it is
        * configured.
        *
-       * The operation @p on_retransmission will be executed consecutively
+       * If @p on_retransmission is provided, it will be executed consecutively
        * with an exponential backoff until the configured maximum retransmission
-       * count is reached or the timer is cancelled.
+       * count is reached or the timer is cancelled. If @p on_retransmission is
+       * not provided (std::nullopt), no retransmission timer is armed (any
+       * previously armed retransmission timer is cancelled) and only the
+       * blanket flight timer is started, if configured.
        *
        * If the optional flight timeout is reached, retransmissions will be
        * stopped as well.
        */
-      void start(DeferredOperation on_retransmission) {
-         reset_retransmission_timer(std::move(on_retransmission));
-         set_retransmission_timer(m_token);
+      void start(std::optional<DeferredOperation> on_retransmission = {}) {
+         if(on_retransmission.has_value()) {
+            start_retransmission_timer(std::move(on_retransmission).value());
+         } else {
+            reset_retransmission_timer();
+         }
+
          set_flight_timer();
       }
 
@@ -395,6 +402,12 @@ class RetransmissionTimer final {
          m_token->retransmissions = 0;
          m_token->next_timeout = m_token->initial_timeout;
          m_token->retransmission_timer.cancel();
+      }
+
+      void start_retransmission_timer(DeferredOperation on_retransmission) {
+         BOTAN_ARG_CHECK(on_retransmission, "Retransmission callback must be callable");
+         reset_retransmission_timer(std::move(on_retransmission));
+         set_retransmission_timer(m_token);
       }
 
       static void set_retransmission_timer(const std::shared_ptr<Token>& token) {

@@ -1013,6 +1013,153 @@ std::vector<Test::Result> retransmission_timer() {
                result.test_u32_eq("no further retransmission was emitted", op, 1);
                result.test_u32_eq("timeout handler not called after cancellation", timeout_op, 0);
             }),
+
+      CHECK("starting without a retransmission operation arms only the flight timer",
+            [&](Test::Result& result) {
+               auto cb = std::make_shared<Timer_Callbacks>();
+               Timer_Operation timeout_op;
+
+               RetransmissionTimer timer(Retransmission_Test_Policy(100ms, 250ms, 350ms, 3), cb);
+               timer.set_timeout_handler(timeout_op.callback());
+
+               timer.start(std::nullopt);
+               result.test_is_false("retransmission timer is not armed", timer.retransmissions_armed());
+               result.test_is_true("flight timer is armed", timer.flight_timeout_armed());
+               result.test_u64_eq(
+                  "next timeout is the flight timeout", timer.next_timeout().value_or(-1ms).count(), 350);
+
+               // Advancing past the retransmission schedule does not trigger
+               // anything until the flight timeout deadline is reached.
+               result.test_no_throw("no retransmission fires before the flight timeout", [&] { cb->advance(349ms); });
+               result.test_is_false("retransmission timer stays disarmed", timer.retransmissions_armed());
+               result.test_is_true("flight timer is still armed", timer.flight_timeout_armed());
+               result.test_u64_eq(
+                  "one millisecond before the flight timeout", timer.next_timeout().value_or(-1ms).count(), 1);
+               result.test_u32_eq("timeout handler not called before the flight timeout", timeout_op, 0);
+
+               result.test_throws<TLS_Exception>(
+                  "flight timeout fired at the scheduled deadline",
+                  "DTLS (post-)handshake message exchange timed out: flight timeout exceeded",
+                  [&] { cb->advance(1ms); });
+               result.test_u32_eq("timeout handler was called when the flight timeout was reached", timeout_op, 1);
+               result.test_is_false("flight timer is no longer armed", timer.flight_timeout_armed());
+               result.test_is_false("no next timeout after the flight timeout", timer.next_timeout().has_value());
+
+               result.test_no_throw("no further timer activity after the flight timeout", [&] { cb->advance(1000ms); });
+               result.test_u32_eq("timeout handler was called only once", timeout_op, 1);
+            }),
+
+      CHECK("starting without a retransmission operation is a no-op when no flight timeout is configured",
+            [&](Test::Result& result) {
+               auto cb = std::make_shared<Timer_Callbacks>();
+               Timer_Operation timeout_op;
+
+               RetransmissionTimer timer(Retransmission_Test_Policy(100ms, 250ms, {}, 3), cb);
+               timer.set_timeout_handler(timeout_op.callback());
+
+               timer.start();
+               result.test_is_false("retransmission timer is not armed", timer.retransmissions_armed());
+               result.test_is_false("flight timer is not armed", timer.flight_timeout_armed());
+               result.test_is_false("no next timeout is armed", timer.next_timeout().has_value());
+
+               result.test_no_throw("no timer fires", [&] { cb->advance(1000ms); });
+               result.test_u32_eq("timeout handler was not called", timeout_op, 0);
+            }),
+
+      CHECK("cancelling a flight-only timer disarms it while stop_retransmissions leaves it armed",
+            [&](Test::Result& result) {
+               auto cb = std::make_shared<Timer_Callbacks>();
+               Timer_Operation timeout_op;
+
+               RetransmissionTimer timer(Retransmission_Test_Policy(100ms, 250ms, 300ms, {}), cb);
+               timer.set_timeout_handler(timeout_op.callback());
+
+               timer.start(std::nullopt);
+               result.test_is_false("retransmission timer is not armed", timer.retransmissions_armed());
+               result.test_is_true("flight timer is armed", timer.flight_timeout_armed());
+
+               cb->advance(100ms);
+               timer.stop_retransmissions();
+               result.test_is_false("retransmission timer stays disarmed", timer.retransmissions_armed());
+               result.test_is_true("flight timer is still armed", timer.flight_timeout_armed());
+               result.test_u64_eq(
+                  "next timeout is the remaining flight timeout", timer.next_timeout().value_or(-1ms).count(), 200);
+
+               timer.cancel();
+               result.test_is_false("flight timer is no longer armed after cancellation", timer.flight_timeout_armed());
+               result.test_is_false("no next timeout after cancellation", timer.next_timeout().has_value());
+
+               result.test_no_throw("flight timer does not fire after cancellation", [&] { cb->advance(1000ms); });
+               result.test_u32_eq("timeout handler not called after cancellation", timeout_op, 0);
+            }),
+
+      CHECK("restarting with and without a retransmission operation switches modes and refreshes the flight timer",
+            [&](Test::Result& result) {
+               auto cb = std::make_shared<Timer_Callbacks>();
+               Timer_Operation op;
+               Timer_Operation timeout_op;
+
+               RetransmissionTimer timer(Retransmission_Test_Policy(100ms, 250ms, 280ms, {}), cb);
+               timer.set_timeout_handler(timeout_op.callback());
+
+               // Start with retransmissions, then switch to flight-only mode.
+               timer.start(op.callback());
+               cb->advance(100ms);
+               result.test_u32_eq("first retransmission ran", op, 1);
+
+               cb->advance(150ms);
+               timer.start(std::nullopt);
+               result.test_is_false("retransmission timer was disarmed", timer.retransmissions_armed());
+               result.test_is_true("flight timer is armed with a fresh budget", timer.flight_timeout_armed());
+               result.test_u64_eq(
+                  "next timeout is the fresh flight timeout", timer.next_timeout().value_or(-1ms).count(), 280);
+
+               // Past the original flight deadline (280ms) and old retransmission
+               // deadline (300ms): neither fires.
+               cb->advance(100ms);
+               result.test_u32_eq("previous retransmission operation was not invoked again", op, 1);
+               result.test_u32_eq("previous flight timer did not fire", timeout_op, 0);
+
+               // Switch back to retransmission mode while the flight-only timer
+               // is still running; both timers start fresh.
+               cb->advance(150ms);
+               timer.start(op.callback());
+               result.test_is_true("retransmission timer is armed again", timer.retransmissions_armed());
+               result.test_is_true("flight timer is armed with a fresh budget", timer.flight_timeout_armed());
+               result.test_u64_eq(
+                  "next timeout is the initial retransmission timeout", timer.next_timeout().value_or(-1ms).count(), 100);
+
+               // Past the flight-only deadline (30ms remaining): must not fire.
+               cb->advance(99ms);
+               result.test_u32_eq("flight-only timer did not fire", timeout_op, 0);
+               result.test_u32_eq("did not retransmit before the initial timeout", op, 1);
+
+               cb->advance(1ms);
+               result.test_u32_eq("retransmission ran after the initial timeout", op, 2);
+               result.test_u64_eq(
+                  "next timeout is the remaining fresh flight timeout", timer.next_timeout().value_or(-1ms).count(), 180);
+
+               cb->advance(179ms);
+               result.test_throws<TLS_Exception>(
+                  "flight timeout fired at the deadline of the restarted flight",
+                  "DTLS (post-)handshake message exchange timed out: flight timeout exceeded",
+                  [&] { cb->advance(1ms); });
+               result.test_u32_eq("timeout handler was called when the flight timeout was reached", timeout_op, 1);
+               result.test_u32_eq("no further retransmission was emitted", op, 2);
+            }),
+
+      CHECK("starting with an empty retransmission callback is rejected",
+            [&](Test::Result& result) {
+               auto cb = std::make_shared<Timer_Callbacks>();
+               RetransmissionTimer timer(Retransmission_Test_Policy(100ms, 250ms, 300ms, 3), cb);
+
+               result.test_throws<Invalid_Argument>(
+                  "empty retransmission callback is rejected",
+                  "Retransmission callback must be callable",
+                  [&] { timer.start(RetransmissionTimer::DeferredOperation{}); });
+               result.test_is_false("retransmission timer is not armed", timer.retransmissions_armed());
+               result.test_is_false("flight timer is not armed", timer.flight_timeout_armed());
+            }),
    };
 }
 
