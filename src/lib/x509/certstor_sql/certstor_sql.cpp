@@ -240,7 +240,7 @@ bool Certificate_Store_In_SQL::insert_key(const X509_Certificate& cert, const Pr
    const auto stmt1 = m_database->upsert(m_db_keys_table, {"fingerprint", "key"});
 
    stmt1->bind(1, fprint);
-   stmt1->bind(2, pkcs8.data(), pkcs8.size());
+   stmt1->bind_blob(2, pkcs8);
    stmt1->spin();
 
    const auto stmt2 =

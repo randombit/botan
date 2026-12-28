@@ -50,6 +50,9 @@ New APIs and Features
   itself is not yet available. (GH #6055 #6062 #6104 #6115 #6127 #6132 #6074
   #6088 #6166 #6169)
 
+* Add ``SQL_Database::Statement::bind_blob`` to bind a byte span directly,
+  including a view returned by ``get_blob``. (GH #3318)
+
 Security and Hardening
 ----------------------------------------
 

@@ -47,6 +47,10 @@
    #include <botan/internal/poly_dbl.h>
 #endif
 
+#if defined(BOTAN_HAS_SQLITE3)
+   #include <botan/sqlite3.h>
+#endif
+
 #if defined(BOTAN_HAS_UUID)
    #include <botan/uuid.h>
 #endif
@@ -1856,6 +1860,37 @@ class CPUID_Tests final : public Test {
 };
 
 BOTAN_REGISTER_SERIALIZED_TEST("utils", "cpuid", CPUID_Tests);
+
+#endif
+
+#if defined(BOTAN_HAS_SQLITE3)
+
+Test::Result test_sqlite_blob_binding() {
+   Test::Result result("SQLite blob binding");
+   Botan::Sqlite3_Database db(":memory:");
+   const std::vector<uint8_t> bytes = {1, 2, 0, 3, 4};
+   const auto view = std::span{bytes}.subspan(1, 3);
+
+   const auto stmt = db.new_statement("SELECT ?1, ?2, typeof(?3), typeof(?4)");
+   stmt->bind_blob(1, view);
+   stmt->bind(2, {bytes.begin(), bytes.end()});
+   stmt->bind_blob(3, view.first(0));
+   stmt->bind_blob(4, {});
+   result.require("got row", stmt->step());
+   result.test_bin_eq("subspan", stmt->get_blob(0), view);
+   result.test_bin_eq("vector from iterator pair", stmt->get_blob(1), bytes);
+   result.test_is_true("non-null empty span", stmt->get_str(2) == "blob");
+   result.test_is_true("null span", stmt->get_str(3) == "null");
+
+   const auto copy = db.new_statement("SELECT ?1");
+   copy->bind_blob(1, stmt->get_blob(0));
+   result.test_is_false("no more rows", stmt->step());
+   result.require("got copied row", copy->step());
+   result.test_bin_eq("rebound blob", copy->get_blob(0), view);
+   return result;
+}
+
+BOTAN_REGISTER_TEST_FN("utils", "sqlite_blob_binding", test_sqlite_blob_binding);
 
 #endif
 

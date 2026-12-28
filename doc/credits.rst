@@ -203,3 +203,6 @@ snail-mail address (S), and Bitcoin address (B).
   E: daniel.wyatt@ribose.com
   W: https://www.ribose.com/
   D: SM3, Streebog, various minor contributions
+
+  N: xxwtiancai
+  D: SQL statement blob binding with std::span

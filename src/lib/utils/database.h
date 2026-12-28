@@ -101,6 +101,14 @@ class BOTAN_PUBLIC_API(2, 0) SQL_Database /* NOLINT(*-special-member-functions) 
             virtual void bind(int column, const uint8_t* data, size_t len) = 0;
 
             /**
+            * Bind a byte range, such as a view returned by get_blob().
+            * The data pointer and length are forwarded unchanged to the backend.
+            * @param column the 1-based index of the parameter
+            * @param blob the bytes to bind
+            */
+            void bind_blob(int column, std::span<const uint8_t> blob) { bind(column, blob.data(), blob.size()); }
+
+            /**
             * Bind SQL NULL to a statement parameter
             * @param column the 1-based index of the parameter
             */
