@@ -79,6 +79,7 @@ std::optional<EpochNumber> epoch_for_handshake_type(Handshake_Type handshake_typ
 Flight::Message_Info make_message_info(const Handshake_Message& message, const Flight::PostHandshake post_handshake) {
    auto serialized_message = Handshake_Layer::serialize(message);
    return {
+      .type = message.type(),
       .wire_type = message.wire_type(),
       .epoch = epoch_for_handshake_type(message.type(), post_handshake),
       .header = TLS_Handshake_Layer::prepare_header(message.wire_type(), serialized_message.size()),

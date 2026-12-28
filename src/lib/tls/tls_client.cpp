@@ -45,11 +45,6 @@ Client::Client(const std::shared_ptr<Callbacks>& callbacks,
    if(offer_version.is_tls_13_or_later()) {
       const auto flavor = offer_version.flavor();
 
-      if(flavor.is_datagram()) {
-         // DTLS 1.3 is not yet supported.
-         throw Not_Implemented("DTLS 1.3 is not yet supported");
-      }
-
       m_impl = Client_Impl_13::create(
          callbacks, session_manager, creds, policy, rng, flavor, std::move(info), next_protocols);
 
@@ -99,14 +94,12 @@ size_t Client::downgrade() {
    auto info = m_impl->extract_downgrade_info();
    m_impl = Client_Impl_12::create_for_downgrade(*info);
 
-   if(!info->peer_transcript.empty()) {
-      // replay peer data received so far
-      return m_impl->from_peer(info->peer_transcript);
-   } else {
-      // the downgrade happened due to a resumable TLS 1.2 session
-      // before any data was transferred
-      return 0;
+   // Replay peer data received so far, preserving chunk/datagram boundaries.
+   size_t read = 0;
+   for(const auto& chunk : info->peer_transcript) {
+      read = m_impl->from_peer(chunk);
    }
+   return read;
 }
 
 #endif

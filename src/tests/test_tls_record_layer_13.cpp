@@ -97,7 +97,7 @@ std::vector<Test::Result> record_size_boundaries() {
       // influences the sending compat mode. Hence, a single run of this suite is
       // sufficient (arbitrarily hardcoded to server).
       auto rl = Botan::TLS::TLS_Record_Layer(TLS::Connection_Side::Server);
-      rl.copy_data(data, true);
+      rl.copy_data(data);
       return rl.next_record(cs);
    };
 
@@ -129,7 +129,7 @@ std::vector<Test::Result> read_fragmented_records() {
 
    auto wait_for_more_bytes =
       [](Botan::TLS::BytesNeeded bytes_needed, auto& record_layer, std::vector<uint8_t> bytes, auto& result) {
-         record_layer.copy_data(bytes, true);
+         record_layer.copy_data(bytes);
          const auto rlr = record_layer.next_record();
          if(result.test_is_true("waiting for bytes", std::holds_alternative<TLS::BytesNeeded>(rlr))) {
             result.test_sz_eq("right amount", std::get<TLS::BytesNeeded>(rlr), bytes_needed);
@@ -146,7 +146,7 @@ std::vector<Test::Result> read_fragmented_records() {
                     wait_for_more_bytes(1, rl, {'\x00'}, result);
                     wait_for_more_bytes(1, rl, {'\x01'}, result);
 
-                    rl.copy_data(std::vector<uint8_t>{'\x01'}, true);
+                    rl.copy_data(std::vector<uint8_t>{'\x01'});
                     auto res1 = rl.next_record();
                     result.require("received something 1", !std::holds_alternative<TLS::BytesNeeded>(res1));
 
@@ -159,7 +159,7 @@ std::vector<Test::Result> read_fragmented_records() {
            CHECK("two change cipher specs in several pieces", [&](auto& result) {
               wait_for_more_bytes(1, rl, {'\x14', '\x03', '\x03', '\x00'}, result);
 
-              rl.copy_data(std::vector<uint8_t>{'\x01', '\x01', /* second CCS starts here */ '\x14', '\x03'}, true);
+              rl.copy_data(std::vector<uint8_t>{'\x01', '\x01', /* second CCS starts here */ '\x14', '\x03'});
 
               auto res2 = rl.next_record();
               result.require("received something 2", !std::holds_alternative<TLS::BytesNeeded>(res2));
@@ -169,7 +169,7 @@ std::vector<Test::Result> read_fragmented_records() {
 
               wait_for_more_bytes(2, rl, {'\x03'}, result);
 
-              rl.copy_data(std::vector<uint8_t>{'\x00', '\x01', '\x01'}, true);
+              rl.copy_data(std::vector<uint8_t>{'\x00', '\x01', '\x01'});
               auto res3 = rl.next_record();
               result.require("received something 3", !std::holds_alternative<TLS::BytesNeeded>(res3));
 
@@ -201,7 +201,7 @@ std::vector<Test::Result> record_size_limits() {
 
                const auto css = rfc8448_rtt1_appdata_traffic(Botan::TLS::Connection_Side::Server);
                auto rls = Botan::TLS::TLS_Record_Layer(Botan::TLS::Connection_Side::Server);
-               rls.copy_data(rec1, true);
+               rls.copy_data(rec1);
 
                result.test_sz_eq("correct length record",
                                  record_length(result, rls.next_record(css.get())),
@@ -303,7 +303,7 @@ std::vector<Test::Result> record_size_limits() {
 
                rlc.set_record_size_limits(Botan::TLS::MAX_PLAINTEXT_SIZE + 1, 95 + 1);
 
-               rlc.copy_data(Botan::concat(Botan::hex_decode("16 03 03 00 80"), std::vector<uint8_t>(128)), true);
+               rlc.copy_data(Botan::concat(Botan::hex_decode("16 03 03 00 80"), std::vector<uint8_t>(128)));
                result.test_sz_eq("correct length record", record_length(result, rlc.next_record()), 128);
             }),
 
@@ -315,23 +315,23 @@ std::vector<Test::Result> record_size_limits() {
                auto rls = Botan::TLS::TLS_Record_Layer(Botan::TLS::Connection_Side::Server);
 
                rls.set_record_size_limits(Botan::TLS::MAX_PLAINTEXT_SIZE + 1, message_length + 1);
-               rls.copy_data(Botan::hex_decode("170303007a7b18af30323eb7a60629f6364a69807a966207008d04809355"
-                                               "4e5b37c28b8595e493bc95dedae341d7cbddbe469ac2f92b513dc244a8df"
-                                               "f73587f0a879345c2966189820edc5a58873188a4de5f6e98d0b180725f9"
-                                               "2beec3b27a30c395ce53653f6278c30dc2a7379ed78be6d0362924a2cb8d"
-                                               "c9b3daf435ae6e"),
-                             true);
+               rls.copy_data(
+                  Botan::hex_decode("170303007a7b18af30323eb7a60629f6364a69807a966207008d04809355"
+                                    "4e5b37c28b8595e493bc95dedae341d7cbddbe469ac2f92b513dc244a8df"
+                                    "f73587f0a879345c2966189820edc5a58873188a4de5f6e98d0b180725f9"
+                                    "2beec3b27a30c395ce53653f6278c30dc2a7379ed78be6d0362924a2cb8d"
+                                    "c9b3daf435ae6e"));
 
                result.test_sz_eq(
                   "correct length record", record_length(result, rls.next_record(css.get())), message_length);
 
-               rls.copy_data(Botan::hex_decode("17030300987b18af30323eb7a60629f6364a69807a966207008d04809355"
-                                               "4e5b37c28b8595e493bc95dedae341d7cbddbe469ac2f92b513dc244a8df"
-                                               "f73587f0a879345c2966189820edc5a58873188a4de5f6e98d0b180725f9"
-                                               "2beec3b27a30c395ce53653f6278c30dc2a7379ee00af947d947e1dccf47"
-                                               "165c507c6c70682342aefce4cc9330b9808613f45cf792d31a16e2533c58"
-                                               "795473aea6c700"),
-                             true);
+               rls.copy_data(
+                  Botan::hex_decode("17030300987b18af30323eb7a60629f6364a69807a966207008d04809355"
+                                    "4e5b37c28b8595e493bc95dedae341d7cbddbe469ac2f92b513dc244a8df"
+                                    "f73587f0a879345c2966189820edc5a58873188a4de5f6e98d0b180725f9"
+                                    "2beec3b27a30c395ce53653f6278c30dc2a7379ee00af947d947e1dccf47"
+                                    "165c507c6c70682342aefce4cc9330b9808613f45cf792d31a16e2533c58"
+                                    "795473aea6c700"));
 
                result.test_throws("overflow detected",
                                   "Received an encrypted record that exceeds maximum plaintext size",
@@ -716,7 +716,7 @@ class TLS_13_Record_Layer_KAT final : public Text_Based_Test {
          if(!compat_mode(vars)) {
             record_layer.disable_receiving_compat_mode();
          }
-         record_layer.copy_data(vars.get_opt_bin("Input"), true);
+         record_layer.copy_data(vars.get_opt_bin("Input"));
 
          for(size_t records_read = 0;; ++records_read) {
             const auto read =
@@ -791,6 +791,7 @@ class TLS_13_Record_Layer_KAT final : public Text_Based_Test {
                [&](const TLS::Alert_Record& r) { return with_type(TLS::Record_Type::Alert, r); },
                [&](const TLS::Handshake_Record& r) { return with_type(TLS::Record_Type::Handshake, r); },
                [&](const TLS::ApplicationData_Record& r) { return with_type(TLS::Record_Type::ApplicationData, r); },
+               [&](const TLS::ACK_Record& r) { return with_type(TLS::Record_Type::ACK, r); },
                [](TLS::BytesNeeded) { return std::vector<uint8_t>(); },
             },
             read);

@@ -37,6 +37,7 @@ namespace TLS {
 
 class Client;
 class Server;
+class DTLS_Channel_IO;
 
 class Channel_Impl : public std::enable_shared_from_this<Channel_Impl> {
    protected:
@@ -254,8 +255,10 @@ class Channel_Impl : public std::enable_shared_from_this<Channel_Impl> {
             /// The client hello message including the handshake header bytes as transferred to the peer.
             std::optional<Client_Hello_13> client_hello;
 
-            /// The full data transcript received from the peer. This will contain the server hello message that forced us to downgrade.
-            std::vector<uint8_t> peer_transcript;
+            /// The peer data received so far, containing the message(s) that forced us to downgrade.
+            /// For DTLS, each element corresponds to one received datagram so datagram boundaries are preserved
+            /// across downgrade replay; for stream TLS, all chunks are coalesced into a single buffer.
+            std::vector<std::vector<uint8_t>> peer_transcript;
 
             /// The TLS 1.2 session information found by a TLS 1.3 client that
             /// caused it to initiate a downgrade before even sending a client hello.
@@ -281,7 +284,18 @@ class Channel_Impl : public std::enable_shared_from_this<Channel_Impl> {
 
       void preserve_peer_transcript(std::span<const uint8_t> input) {
          BOTAN_STATE_CHECK(m_downgrade_info);
-         m_downgrade_info->peer_transcript.insert(m_downgrade_info->peer_transcript.end(), input.begin(), input.end());
+
+         if(input.empty()) {
+            return;
+         }
+
+         if(m_downgrade_info->flavor.is_datagram() || m_downgrade_info->peer_transcript.empty()) {
+            m_downgrade_info->peer_transcript.emplace_back(input.begin(), input.end());
+         } else {
+            BOTAN_ASSERT_NOMSG(m_downgrade_info->peer_transcript.size() == 1);
+            auto& buf = m_downgrade_info->peer_transcript.back();
+            buf.insert(buf.end(), input.begin(), input.end());
+         }
       }
 
       void preserve_client_hello(Client_Hello_13 client_hello) {
@@ -330,6 +344,8 @@ class Channel_Impl : public std::enable_shared_from_this<Channel_Impl> {
       std::unique_ptr<Downgrade_Information> extract_downgrade_info() { return std::exchange(m_downgrade_info, {}); }
 
 #endif
+
+      friend class DTLS_Channel_IO;
 
       /**
        * Indicates whether a downgrade to TLS 1.2 or lower is in progress

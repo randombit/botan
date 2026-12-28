@@ -115,8 +115,11 @@ size_t Server::from_peer(std::span<const uint8_t> data) {
       auto info = m_impl->extract_downgrade_info();
       m_impl = Server_Impl_12::create_for_downgrade(*info);
 
-      // replay peer data received so far
-      read = m_impl->from_peer(info->peer_transcript);
+      // Replay peer data received so far, preserving chunk/datagram boundaries.
+      read = 0;
+      for(const auto& chunk : info->peer_transcript) {
+         read = m_impl->from_peer(chunk);
+      }
    }
 #endif
 
