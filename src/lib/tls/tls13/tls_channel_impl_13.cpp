@@ -84,14 +84,14 @@ size_t Channel_Impl_13::from_peer(std::span<const uint8_t> data) {
    }
 
    try {
+      // First, ingest all incoming data...
+      [[maybe_unused]] const bool data_accepted = m_channel_io->copy_data(data);
+
 #if defined(BOTAN_HAS_TLS_DOWNGRADE_SUPPORT)
       if(expects_downgrade()) {
          preserve_peer_transcript(data);
       }
 #endif
-
-      // First, ingest all incoming data...
-      m_channel_io->copy_data(data);
 
       // ... then, process all pending events (i.e. decoded handshake messages,
       // alerts, application data, etc.) until we either run out of events and

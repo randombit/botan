@@ -68,8 +68,11 @@ class BOTAN_TEST_API Channel_IO {
       /**
        * Ingests incoming data from the network and processes it into a stream
        * of events. @sa next_pending_event().
+       *
+       * @return true if the incoming data was accepted by the record layer,
+       *         false if it was discarded (e.g., an invalid DTLS datagram)
        */
-      void copy_data(std::span<const uint8_t> data);
+      bool copy_data(std::span<const uint8_t> data);
 
       /**
        * Retrieves the next pending event from the processed incoming data. If
