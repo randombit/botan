@@ -336,23 +336,23 @@ std::vector<Test::Result> read_clienthello_record() {
                                    !std::holds_alternative<TLS::BytesNeeded>(rl_in.next_record()));
             }),
 
-      CHECK("records from a partially invalid datagram are dropped entirely",
-            [&](Test::Result& result) {
-               // Records are committed to the read buffer only once the
-               // entire datagram was parsed successfully
-               TLS::DTLS_Record_Layer rl_out{*policy};
-               TLS::DTLS_Record_Layer rl_in{*policy};
+      CHECK(
+         "records from a partially invalid datagram are dropped entirely",
+         [&](Test::Result& result) {
+            // Records are committed to the read buffer only once the
+            // entire datagram was parsed successfully
+            TLS::DTLS_Record_Layer rl_out{*policy};
+            TLS::DTLS_Record_Layer rl_in{*policy};
 
-               const auto valid_record = prepare_handshake_record(rl_out, *policy, Botan::hex_decode("deadbeef"));
+            const auto valid_record = prepare_handshake_record(rl_out, *policy, Botan::hex_decode("deadbeef"));
 
-               // A truncated record header trails the valid record, rendering
-               // the entire datagram syntactically invalid.
-               const auto datagram =
-                  Botan::concat<std::vector<uint8_t>>(valid_record, std::array<uint8_t, 2>{0x16, 0xFE});
-               result.test_is_false("partially invalid datagram is discarded", rl_in.copy_data(datagram));
-               result.test_is_true("valid record was not committed either",
-                                   std::holds_alternative<TLS::BytesNeeded>(rl_in.next_record()));
-            }),
+            // A truncated record header trails the valid record, rendering
+            // the entire datagram syntactically invalid.
+            const auto datagram = Botan::concat<std::vector<uint8_t>>(valid_record, std::array<uint8_t, 2>{0x16, 0xFE});
+            result.test_is_false("partially invalid datagram is discarded", rl_in.copy_data(datagram));
+            result.test_is_true("valid record was not committed either",
+                                std::holds_alternative<TLS::BytesNeeded>(rl_in.next_record()));
+         }),
    };
 }
 
@@ -949,26 +949,25 @@ std::vector<Test::Result> protected_records() {
                                    std::holds_alternative<TLS::BytesNeeded>(rl_in.next_record(nullptr)));
             }),
 
-        CHECK(
-           "oversized protected record is discarded",
-           [&](Test::Result& result) {
-              TLS::DTLS_Record_Layer rl{*policy};
+      CHECK("oversized protected record is discarded",
+            [&](Test::Result& result) {
+               TLS::DTLS_Record_Layer rl{*policy};
 
-              // (epoch_bits=2, no CID, 16-bit seq_no, length present)
-              constexpr uint16_t advertised_length = 20000;
-              const auto wire = Botan::concat<std::vector<uint8_t>>(
-                 std::array<uint8_t, 5>{0b00101110,
-                                        0x00,
-                                        0x00,
-                                        static_cast<uint8_t>(advertised_length >> 8),
-                                        static_cast<uint8_t>(advertised_length & 0xFF)},
-                 std::vector<uint8_t>(advertised_length, 0xAA));
+               // (epoch_bits=2, no CID, 16-bit seq_no, length present)
+               constexpr uint16_t advertised_length = 20000;
+               const auto wire = Botan::concat<std::vector<uint8_t>>(
+                  std::array<uint8_t, 5>{0b00101110,
+                                         0x00,
+                                         0x00,
+                                         static_cast<uint8_t>(advertised_length >> 8),
+                                         static_cast<uint8_t>(advertised_length & 0xFF)},
+                  std::vector<uint8_t>(advertised_length, 0xAA));
 
-              result.test_is_false("oversized protected record is discarded without association",
-                                   rl.copy_data(wire));
-              result.test_is_false("oversized protected record is discarded with association", rl.copy_data(wire));
-              result.test_is_true("nothing to read", std::holds_alternative<TLS::BytesNeeded>(rl.next_record(nullptr)));
-           }),
+               result.test_is_false("oversized protected record is discarded without association", rl.copy_data(wire));
+               result.test_is_false("oversized protected record is discarded with association", rl.copy_data(wire));
+               result.test_is_true("nothing to read",
+                                   std::holds_alternative<TLS::BytesNeeded>(rl.next_record(nullptr)));
+            }),
 
       CHECK("record size limit depends on the protection epoch",
             [&](Test::Result& result) {
@@ -1194,15 +1193,13 @@ std::vector<Test::Result> protected_records() {
                   BOTAN_ASSERT_NOMSG(std::get<TLS::ApplicationData_Record>(out_record).payload[1] == payload[1]);
                };
 
-               const auto suites = std::array{
-                  "AES_128_GCM_SHA256",
-                  "AES_256_GCM_SHA384",
+               const auto suites = std::array {
+                  "AES_128_GCM_SHA256", "AES_256_GCM_SHA384",
    #if defined(BOTAN_HAS_AEAD_CCM)
-                  "AES_128_CCM_SHA256",
-                  "AES_128_CCM_8_SHA256",
+                     "AES_128_CCM_SHA256", "AES_128_CCM_8_SHA256",
    #endif
    #if defined(BOTAN_HAS_AEAD_CHACHA20_POLY1305)
-                  "CHACHA20_POLY1305_SHA256",
+                     "CHACHA20_POLY1305_SHA256",
    #endif
                };
 
