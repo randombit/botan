@@ -26,7 +26,6 @@
       #include <functional>
       #include <limits>
       #include <memory>
-      #include <random>
       #include <stdexcept>
       #include <string>
       #include <utility>
@@ -328,11 +327,11 @@ class FailingReceiveMockChannel : public MockChannel {
  */
 class NumberedMockChannel : public MockChannel {
    public:
-      NumberedMockChannel(std::shared_ptr<Botan::TLS::Callbacks> core, std::mt19937& rng) :
+      NumberedMockChannel(std::shared_ptr<Botan::TLS::Callbacks> core, Botan::RandomNumberGenerator& rng) :
             MockChannel(core), m_core(std::move(core)), m_rng(rng) {}
 
       std::size_t received_data(std::span<const uint8_t> /*data*/) override {
-         switch(m_rng() % 3) {
+         switch(m_rng.next_byte() % 3) {
             case 0:
                emit_record();
                break;
@@ -360,7 +359,7 @@ class NumberedMockChannel : public MockChannel {
    private:
       void emit_record() {
          // 2 to 63 bytes, starting with the record number
-         std::vector<uint8_t> record(2 + m_rng() % 62, static_cast<uint8_t>(m_records));
+         std::vector<uint8_t> record(2 + m_rng.next_byte() % 62, static_cast<uint8_t>(m_records));
          record[0] = static_cast<uint8_t>(m_records >> 8);
          record[1] = static_cast<uint8_t>(m_records);
          ++m_records;
@@ -370,7 +369,7 @@ class NumberedMockChannel : public MockChannel {
       }
 
       std::shared_ptr<Botan::TLS::Callbacks> m_core;
-      std::mt19937& m_rng;
+      Botan::RandomNumberGenerator& m_rng;
       std::vector<uint8_t> m_emitted;
       std::size_t m_last_send_end = 0;
       uint16_t m_records = 0;
@@ -547,11 +546,12 @@ static_assert(std::is_move_assignable_v<Botan::TLS::Stream<TestStream>>);
  * The underlying network socket, claiming it read / wrote a number of bytes.
  */
 class Asio_Stream_Tests final : public Test {
+   private:
       // use memcmp to check if the data in a is a prefix of the data in b
-      bool contains(const void* a, const void* b, const std::size_t size) { return memcmp(a, b, size) == 0; }
+      static bool contains(const void* a, const void* b, const std::size_t size) { return memcmp(a, b, size) == 0; }
 
       // everything that was written to the given stream
-      std::vector<uint8_t> received_by(TestStream& remote) {
+      static std::vector<uint8_t> received_by(TestStream& remote) {
          const auto s = remote.str();
          return std::vector<uint8_t>(s.begin(), s.end());
       }
@@ -562,7 +562,7 @@ class Asio_Stream_Tests final : public Test {
        * active and idle.
        */
       template <typename StreamT>
-      void activate(StreamT& ssl) {
+      static void activate(StreamT& ssl) {
          ssl.handshake(Botan::TLS::Connection_Side::Client);
          uint8_t buf[TEST_DATA_SIZE];
          ssl.read_some(net::buffer(buf));
@@ -592,7 +592,7 @@ class Asio_Stream_Tests final : public Test {
          }
       }
 
-      boost::string_view test_data() const {
+      static boost::string_view test_data() {
          return boost::string_view(reinterpret_cast<const char*>(TEST_DATA), TEST_DATA_SIZE);
       }
 
@@ -693,7 +693,7 @@ class Asio_Stream_Tests final : public Test {
             [&](auto handler) { ssl.async_write_some(buffers, std::move(handler)); });
       }
 
-      void test_handshake(std::vector<Test::Result>& results, Mode mode) {
+      static Test::Result test_handshake(Mode mode) {
          Test::Result result(to_string(mode) + " TLS handshake");
          net::io_context ioc;
          TestStream remote{ioc};
@@ -707,10 +707,10 @@ class Asio_Stream_Tests final : public Test {
          result.test_is_true("reads from socket", ssl.next_layer().nread() > 0);
          result.test_is_true("writes from socket", ssl.next_layer().nwrite() > 0);
          result.test_is_true("feeds data into channel until active", ssl.native_handle()->is_active());
-         results.push_back(result);
+         return result;
       }
 
-      void test_handshake_error(std::vector<Test::Result>& results, Mode mode) {
+      static Test::Result test_handshake_error(Mode mode) {
          Test::Result result(to_string(mode) + " TLS handshake error");
          net::io_context ioc;
          TestStream remote{ioc};
@@ -724,10 +724,10 @@ class Asio_Stream_Tests final : public Test {
 
          result.test_is_false("does not activate channel", ssl.native_handle()->is_active());
          result.test_is_true("propagates error code", ec == net::error::no_recovery);
-         results.push_back(result);
+         return result;
       }
 
-      void test_handshake_cancellation(std::vector<Test::Result>& results, Mode mode) {
+      static Test::Result test_handshake_cancellation(Mode mode) {
          Test::Result result(to_string(mode) + " TLS handshake cancellation");
          net::io_context ioc;
          TestStream remote{ioc};
@@ -741,10 +741,10 @@ class Asio_Stream_Tests final : public Test {
          result.test_is_false("does not activate channel", ssl.native_handle()->is_active());
          result.test_is_false("does not finish handshake", ssl.native_handle()->is_handshake_complete());
          result.test_is_true("cancelled handshake means EOF", ec == net::error::eof);
-         results.push_back(result);
+         return result;
       }
 
-      void test_handshake_throw(std::vector<Test::Result>& results, Mode mode) {
+      static Test::Result test_handshake_throw(Mode mode) {
          Test::Result result(to_string(mode) + " TLS handshake throw");
          net::io_context ioc;
          TestStream remote{ioc};
@@ -755,10 +755,10 @@ class Asio_Stream_Tests final : public Test {
 
          result.test_is_false("does not activate channel", ssl.native_handle()->is_active());
          result.test_is_true("propagates error code", ec == ThrowingMockChannel::expected_ec());
-         results.push_back(result);
+         return result;
       }
 
-      void test_read_some_success(std::vector<Test::Result>& results, Mode mode) {
+      static Test::Result test_read_some_success(Mode mode) {
          Test::Result result(to_string(mode) + " read_some success");
          net::io_context ioc;
          TestStream remote{ioc};
@@ -771,10 +771,10 @@ class Asio_Stream_Tests final : public Test {
          result.test_is_true("reads the correct data", contains(buf, TEST_DATA, sizeof(buf)));
          result.test_sz_eq("reads the correct amount of data", bytes_transferred, sizeof(buf));
          result.test_is_true("does not report an error", !ec);
-         results.push_back(result);
+         return result;
       }
 
-      void test_read_some_buffer_sequence(std::vector<Test::Result>& results, Mode mode) {
+      static Test::Result test_read_some_buffer_sequence(Mode mode) {
          Test::Result result(to_string(mode) + " read_some buffer sequence");
          net::io_context ioc;
          TestStream remote{ioc};
@@ -790,10 +790,10 @@ class Asio_Stream_Tests final : public Test {
                                 contains(buf2, TEST_DATA + TEST_DATA_SIZE / 2, TEST_DATA_SIZE / 2));
          result.test_sz_eq("reads the correct amount of data", bytes_transferred, TEST_DATA_SIZE);
          result.test_is_true("does not report an error", !ec);
-         results.push_back(result);
+         return result;
       }
 
-      void test_read_some_error(std::vector<Test::Result>& results, Mode mode) {
+      static Test::Result test_read_some_error(Mode mode) {
          Test::Result result(to_string(mode) + " read_some error");
          net::io_context ioc;
          TestStream remote{ioc};
@@ -806,10 +806,10 @@ class Asio_Stream_Tests final : public Test {
 
          result.test_sz_eq("didn't transfer anything", bytes_transferred, 0);
          result.test_is_true("propagates error code", ec == net::error::no_recovery);
-         results.push_back(result);
+         return result;
       }
 
-      void test_read_some_throw(std::vector<Test::Result>& results, Mode mode) {
+      static Test::Result test_read_some_throw(Mode mode) {
          Test::Result result(to_string(mode) + " read_some throw");
          net::io_context ioc;
          TestStream remote{ioc};
@@ -821,10 +821,10 @@ class Asio_Stream_Tests final : public Test {
 
          result.test_sz_eq("didn't transfer anything", bytes_transferred, 0);
          result.test_is_true("propagates error code", ec == ThrowingMockChannel::expected_ec());
-         results.push_back(result);
+         return result;
       }
 
-      void test_read_zero_buffer(std::vector<Test::Result>& results, Mode mode) {
+      static Test::Result test_read_zero_buffer(Mode mode) {
          Test::Result result(to_string(mode) + " read_some into zero-size buffer");
          net::io_context ioc;
          TestStream remote{ioc};
@@ -842,10 +842,10 @@ class Asio_Stream_Tests final : public Test {
          result.test_is_true("does not report an error", !ec);
          result.test_sz_eq("does not read from the next layer", ssl.next_layer().nread(), 0);
          result.test_sz_eq("does not write to the next layer", ssl.next_layer().nwrite(), 0);
-         results.push_back(result);
+         return result;
       }
 
-      void test_read_some_sends_emitted_data(std::vector<Test::Result>& results, Mode mode) {
+      static Test::Result test_read_some_sends_emitted_data(Mode mode) {
          Test::Result result(to_string(mode) + " read_some sends records emitted by the TLS layer");
          net::io_context ioc;
          TestStream remote{ioc};
@@ -863,10 +863,10 @@ class Asio_Stream_Tests final : public Test {
          result.test_sz_eq("reads the correct amount of data", bytes_transferred, TEST_DATA_SIZE);
          result.test_is_true("reads the correct data", contains(buf, TEST_DATA, TEST_DATA_SIZE));
          result.test_bin_eq("emitted record was sent", received_by(remote), record);
-         results.push_back(result);
+         return result;
       }
 
-      void test_read_some_sends_alert(std::vector<Test::Result>& results, Mode mode) {
+      static Test::Result test_read_some_sends_alert(Mode mode) {
          Test::Result result(to_string(mode) + " read_some sends the alert generated for a processing error");
          net::io_context ioc;
          TestStream remote{ioc};
@@ -880,10 +880,10 @@ class Asio_Stream_Tests final : public Test {
          result.test_is_true("propagates error code", ec == AlertingMockChannel::expected_ec());
          result.test_bin_eq(
             "alert was sent before reporting the error", received_by(remote), AlertingMockChannel::alert_record());
-         results.push_back(result);
+         return result;
       }
 
-      void test_read_after_output_failure(std::vector<Test::Result>& results, Mode mode) {
+      static Test::Result test_read_after_output_failure(Mode mode) {
          Test::Result result(to_string(mode) + " read_some discards the reply after an output failure");
          net::io_context ioc;
          TestStream remote{ioc};
@@ -903,10 +903,10 @@ class Asio_Stream_Tests final : public Test {
          result.test_is_true("read reports the close_notify", ec == net::error::eof);
          result.test_sz_eq("read didn't transfer anything", bytes_transferred, 0);
          result.test_is_true("nothing was written", remote.str().empty());
-         results.push_back(result);
+         return result;
       }
 
-      void test_write_some_success(std::vector<Test::Result>& results, Mode mode) {
+      static Test::Result test_write_some_success(Mode mode) {
          Test::Result result(to_string(mode) + " write_some success");
          net::io_context ioc;
          TestStream remote{ioc};
@@ -917,10 +917,10 @@ class Asio_Stream_Tests final : public Test {
          result.test_is_true("writes the correct data", remote.str() == test_data());
          result.test_sz_eq("writes the correct amount of data", bytes_transferred, TEST_DATA_SIZE);
          result.test_is_true("does not report an error", !ec);
-         results.push_back(result);
+         return result;
       }
 
-      void test_write_some_buffer_sequence(std::vector<Test::Result>& results, Mode mode) {
+      static Test::Result test_write_some_buffer_sequence(Mode mode) {
          Test::Result result(to_string(mode) + " write_some buffer sequence");
          net::io_context ioc;
          TestStream remote{ioc};
@@ -946,10 +946,10 @@ class Asio_Stream_Tests final : public Test {
          result.test_bin_eq("writes the correct data", received_by(remote), random_data);
          result.test_sz_eq("correct number of writes", ssl.next_layer().nwrite(), 2);
          result.test_is_true("does not report an error", !ec);
-         results.push_back(result);
+         return result;
       }
 
-      void test_write_some_error(std::vector<Test::Result>& results, Mode mode) {
+      static Test::Result test_write_some_error(Mode mode) {
          Test::Result result(to_string(mode) + " write_some error");
          net::io_context ioc;
          TestStream remote{ioc};
@@ -961,10 +961,10 @@ class Asio_Stream_Tests final : public Test {
 
          result.test_sz_eq("committed the data to the core", bytes_transferred, TEST_DATA_SIZE);
          result.test_is_true("propagates error code", ec == net::error::no_recovery);
-         results.push_back(result);
+         return result;
       }
 
-      void test_write_some_throw(std::vector<Test::Result>& results, Mode mode) {
+      static Test::Result test_write_some_throw(Mode mode) {
          Test::Result result(to_string(mode) + " write_some throw");
          net::io_context ioc;
          TestStream remote{ioc};
@@ -975,10 +975,10 @@ class Asio_Stream_Tests final : public Test {
 
          result.test_sz_eq("didn't transfer anything", bytes_transferred, 0);
          result.test_is_true("propagates error code", ec == ThrowingMockChannel::expected_ec());
-         results.push_back(result);
+         return result;
       }
 
-      void test_write_zero_buffer(std::vector<Test::Result>& results, Mode mode) {
+      static Test::Result test_write_zero_buffer(Mode mode) {
          Test::Result result(to_string(mode) + " write_some from zero-size buffer");
          net::io_context ioc;
          TestStream remote{ioc};
@@ -994,10 +994,10 @@ class Asio_Stream_Tests final : public Test {
          result.test_is_true("does not report an error", !ec);
          result.test_sz_eq("does not write to the next layer", ssl.next_layer().nwrite(), 0);
          result.test_is_true("nothing was written", remote.str().empty());
-         results.push_back(result);
+         return result;
       }
 
-      void test_sync_stale_error_code(std::vector<Test::Result>& results) {
+      static Test::Result test_sync_stale_error_code() {
          net::io_context ioc;
          TestStream remote{ioc};
 
@@ -1027,10 +1027,10 @@ class Asio_Stream_Tests final : public Test {
          result.test_is_true("shutdown does not report an error", !ec);
          result.test_sz_eq("shutdown wrote the close_notify", remote.str().size(), TEST_DATA_SIZE + 7);
 
-         results.push_back(result);
+         return result;
       }
 
-      void test_move_assignment(std::vector<Test::Result>& results) {
+      static Test::Result test_move_assignment() {
          net::io_context ioc;
          TestStream remote{ioc};
          TestStream unused{ioc};
@@ -1049,10 +1049,10 @@ class Asio_Stream_Tests final : public Test {
          result.test_sz_eq("reads the correct amount of data", bytes_transferred, TEST_DATA_SIZE);
          result.test_is_true("reads the correct data", contains(buf, TEST_DATA, TEST_DATA_SIZE));
 
-         results.push_back(result);
+         return result;
       }
 
-      void test_callbacks_reuse(std::vector<Test::Result>& results) {
+      static Test::Result test_callbacks_reuse() {
          net::io_context ioc;
          const auto ctx = get_context();
          const auto callbacks = std::make_shared<Botan::TLS::StreamCallbacks>();
@@ -1075,10 +1075,10 @@ class Asio_Stream_Tests final : public Test {
          result.test_no_throw("accepts the instance once the previous stream is gone",
                               [&] { const Botan::TLS::Stream<TestStream> third(ctx, callbacks, ioc); });
 
-         results.push_back(result);
+         return result;
       }
 
-      void test_null_arguments(std::vector<Test::Result>& results) {
+      static Test::Result test_null_arguments() {
          net::io_context ioc;
          const auto creds = std::make_shared<Botan::Credentials_Manager>();
          const auto rng = std::make_shared<Botan::Null_RNG>();
@@ -1109,10 +1109,10 @@ class Asio_Stream_Tests final : public Test {
                get_context(), std::shared_ptr<Botan::TLS::StreamCallbacks>(), ioc);
          });
 
-         results.push_back(result);
+         return result;
       }
 
-      void test_async_read_write_overlap(std::vector<Test::Result>& results) {
+      static Test::Result test_async_read_write_overlap() {
          net::io_context ioc;
          TestStream remote{ioc};
 
@@ -1153,10 +1153,10 @@ class Asio_Stream_Tests final : public Test {
          const auto expected = Botan::concat(test_bytes(), record);
          result.test_bin_eq("records were written intact and in order", received_by(remote), expected);
 
-         results.push_back(result);
+         return result;
       }
 
-      void test_async_write_waits_for_read_flush(std::vector<Test::Result>& results) {
+      static Test::Result test_async_write_waits_for_read_flush() {
          net::io_context ioc;
          TestStream remote{ioc};
 
@@ -1199,10 +1199,10 @@ class Asio_Stream_Tests final : public Test {
          expected.insert(expected.end(), TEST_DATA, TEST_DATA + TEST_DATA_SIZE);
          result.test_bin_eq("records were written in order", received_by(remote), expected);
 
-         results.push_back(result);
+         return result;
       }
 
-      void test_async_write_cancellation(std::vector<Test::Result>& results) {
+      static Test::Result test_async_write_cancellation() {
          net::io_context ioc;
          TestStream remote{ioc};
 
@@ -1247,10 +1247,10 @@ class Asio_Stream_Tests final : public Test {
          result.test_is_true("write completed", write_done);
          result.test_bin_eq("application data was never encrypted", received_by(remote), record);
 
-         results.push_back(result);
+         return result;
       }
 
-      void test_async_read_waits_for_stalled_write(std::vector<Test::Result>& results) {
+      static Test::Result test_async_read_waits_for_stalled_write() {
          net::io_context ioc;
          TestStream remote{ioc};
 
@@ -1302,10 +1302,10 @@ class Asio_Stream_Tests final : public Test {
          }
          result.test_bin_eq("records were written in order", received_by(remote), expected);
 
-         results.push_back(result);
+         return result;
       }
 
-      void test_async_read_error_waits_for_stalled_write(std::vector<Test::Result>& results) {
+      static Test::Result test_async_read_error_waits_for_stalled_write() {
          net::io_context ioc;
          TestStream remote{ioc};
 
@@ -1344,10 +1344,10 @@ class Asio_Stream_Tests final : public Test {
          result.test_is_true("read completed", read_done);
          result.test_is_true("write completed", write_done);
 
-         results.push_back(result);
+         return result;
       }
 
-      void test_async_shutdown_reports_write_error(std::vector<Test::Result>& results) {
+      static Test::Result test_async_shutdown_reports_write_error() {
          net::io_context ioc;
          TestStream remote{ioc};
 
@@ -1391,10 +1391,10 @@ class Asio_Stream_Tests final : public Test {
          result.test_is_true("shutdown completed", shutdown_done);
          result.test_bin_eq("close_notify did not reach the peer", received_by(remote), reply);
 
-         results.push_back(result);
+         return result;
       }
 
-      void test_async_read_reply_survives_failed_write(std::vector<Test::Result>& results) {
+      static Test::Result test_async_read_reply_survives_failed_write() {
          net::io_context ioc;
          TestStream remote{ioc};
 
@@ -1438,10 +1438,10 @@ class Asio_Stream_Tests final : public Test {
          result.test_is_true("read completed", read_done);
          result.test_is_true("second write completed", second_write_done);
 
-         results.push_back(result);
+         return result;
       }
 
-      void test_async_read_reply_sent_by_shutdown(std::vector<Test::Result>& results) {
+      static Test::Result test_async_read_reply_sent_by_shutdown() {
          net::io_context ioc;
          TestStream remote{ioc};
 
@@ -1484,10 +1484,10 @@ class Asio_Stream_Tests final : public Test {
          result.test_is_true("read completed", read_done);
          result.test_is_true("shutdown completed", shutdown_done);
 
-         results.push_back(result);
+         return result;
       }
 
-      void test_async_read_hands_out_data_before_sending_reply(std::vector<Test::Result>& results) {
+      static Test::Result test_async_read_hands_out_data_before_sending_reply() {
          net::io_context ioc;
          TestStream remote{ioc};
 
@@ -1524,10 +1524,10 @@ class Asio_Stream_Tests final : public Test {
          ioc.run();
          result.test_is_true("next read completed", next_read_done);
 
-         results.push_back(result);
+         return result;
       }
 
-      void test_async_write_sends_reply_of_completed_read(std::vector<Test::Result>& results) {
+      static Test::Result test_async_write_sends_reply_of_completed_read() {
          net::io_context ioc;
          TestStream remote{ioc};
 
@@ -1567,10 +1567,10 @@ class Asio_Stream_Tests final : public Test {
          const auto expected = Botan::concat(test_bytes(), reply);
          result.test_bin_eq("reply was sent by the write", received_by(remote), expected);
 
-         results.push_back(result);
+         return result;
       }
 
-      void test_async_read_waits_for_reply_of_earlier_read(std::vector<Test::Result>& results) {
+      static Test::Result test_async_read_waits_for_reply_of_earlier_read() {
          net::io_context ioc;
          TestStream remote{ioc};
 
@@ -1624,10 +1624,10 @@ class Asio_Stream_Tests final : public Test {
          result.test_is_true("write completed", write_done);
          result.test_is_true("second read completed", second_read_done);
 
-         results.push_back(result);
+         return result;
       }
 
-      void test_async_read_retries_reply_left_by_earlier_read(std::vector<Test::Result>& results) {
+      static Test::Result test_async_read_retries_reply_left_by_earlier_read() {
          net::io_context ioc;
          TestStream remote{ioc};
 
@@ -1679,10 +1679,10 @@ class Asio_Stream_Tests final : public Test {
          result.test_is_true("last read completed", last_read_done);
          result.test_bin_eq("reply was written once", received_by(remote), MockChannel::close_notify_record());
 
-         results.push_back(result);
+         return result;
       }
 
-      void test_sync_read_hands_out_data_before_sending_reply(std::vector<Test::Result>& results) {
+      static Test::Result test_sync_read_hands_out_data_before_sending_reply() {
          net::io_context ioc;
          // the first operation (the read) succeeds, every operation after it fails
          FailCount fc{2, net::error::connection_reset};
@@ -1707,10 +1707,10 @@ class Asio_Stream_Tests final : public Test {
          result.test_is_true("next read reports the failed write", ec == net::error::connection_reset);
          result.test_sz_eq("next read didn't transfer anything", next, 0);
 
-         results.push_back(result);
+         return result;
       }
 
-      void test_async_write_retries_remainder_of_failed_write(std::vector<Test::Result>& results) {
+      static Test::Result test_async_write_retries_remainder_of_failed_write() {
          net::io_context ioc;
          TestStream remote{ioc};
 
@@ -1751,10 +1751,10 @@ class Asio_Stream_Tests final : public Test {
          const auto expected = Botan::concat(test_bytes(), test_bytes());
          result.test_bin_eq("records were written once and in order", received_by(remote), expected);
 
-         results.push_back(result);
+         return result;
       }
 
-      void test_sync_read_sends_remainder_of_failed_write(std::vector<Test::Result>& results) {
+      static Test::Result test_sync_read_sends_remainder_of_failed_write() {
          net::io_context ioc;
          TestStream remote{ioc};
 
@@ -1789,7 +1789,7 @@ class Asio_Stream_Tests final : public Test {
          result.test_is_true("reads the correct data", contains(data, TEST_DATA, TEST_DATA_SIZE));
          result.test_bin_eq("records were written once and in order", received_by(remote), test_bytes());
 
-         results.push_back(result);
+         return result;
       }
 
       /**
@@ -1800,10 +1800,8 @@ class Asio_Stream_Tests final : public Test {
        * completes only once its records are written, and the write flag is
        * clear while no operation is outstanding.
        */
-      Test::Result random_interleaving(uint32_t seed) {
-         Test::Result result("randomized interleaving of reads, writes and transport events (seed " +
-                             std::to_string(seed) + ")");
-         std::mt19937 rng(seed);
+      static Test::Result test_random_interleaving(Botan::RandomNumberGenerator& rng) {
+         Test::Result result("randomized interleaving of reads, writes and transport events");
 
          net::io_context ioc;
          TestStream remote{ioc};
@@ -1842,7 +1840,7 @@ class Asio_Stream_Tests final : public Test {
 
          // Written by the peer (unlike append(), this wakes up a pending read)
          const auto feed_input = [&] {
-            const std::string chunk(1 + rng() % 100, 'i');
+            const std::string chunk(1 + rng.next_byte() % 100, 'i');
             error_code feed_ec;
             remote.write_some(net::buffer(chunk), feed_ec);
             if(feed_ec) {
@@ -1854,7 +1852,7 @@ class Asio_Stream_Tests final : public Test {
          for(size_t step = 0; step < steps; ++step) {
             const std::string when = "after step " + std::to_string(step);
 
-            switch(rng() % 8) {
+            switch(rng.next_byte() % 8) {
                case 0:
                case 1:
                   if(!read_outstanding) {
@@ -1900,12 +1898,12 @@ class Asio_Stream_Tests final : public Test {
                   break;
                case 5:
                   if(ssl.next_layer().write_pending()) {
-                     switch(rng() % 4) {
+                     switch(rng.next_byte() % 4) {
                         case 0:
                            ssl.next_layer().complete_write(net::error::connection_reset);
                            break;
                         case 1:
-                           ssl.next_layer().complete_write({}, 1 + rng() % 16);
+                           ssl.next_layer().complete_write({}, 1 + rng.next_byte() % 16);
                            break;
                         default:
                            ssl.next_layer().complete_write();
@@ -1914,7 +1912,7 @@ class Asio_Stream_Tests final : public Test {
                   }
                   break;
                case 6:
-                  if(rng() % 2 == 0) {
+                  if(rng.next_byte() % 2 == 0) {
                      read_cancel.emit(net::cancellation_type::terminal);
                   } else {
                      write_cancel.emit(net::cancellation_type::terminal);
@@ -1955,13 +1953,7 @@ class Asio_Stream_Tests final : public Test {
          return result;
       }
 
-      void test_random_interleaving(std::vector<Test::Result>& results) {
-         for(uint32_t seed = 1; seed <= 8; ++seed) {
-            results.push_back(random_interleaving(seed));
-         }
-      }
-
-      void test_operations_before_handshake(std::vector<Test::Result>& results) {
+      static Test::Result test_operations_before_handshake() {
          net::io_context ioc;
          TestStream remote{ioc};
 
@@ -2023,10 +2015,10 @@ class Asio_Stream_Tests final : public Test {
          result.test_sz_eq("read_some reads the correct amount of data", bytes_transferred, TEST_DATA_SIZE);
          result.test_is_true("read_some reads the correct data", contains(buf, TEST_DATA, TEST_DATA_SIZE));
 
-         results.push_back(result);
+         return result;
       }
 
-      void test_sync_write_some_partial_failure(std::vector<Test::Result>& results) {
+      static Test::Result test_sync_write_some_partial_failure() {
          net::io_context ioc;
          TestStream remote{ioc};
 
@@ -2057,10 +2049,10 @@ class Asio_Stream_Tests final : public Test {
          result.test_is_true("shutdown reports the error again", ec == Botan::ErrorType::InternalError);
          result.test_is_true("still nothing was written", remote.str().empty());
 
-         results.push_back(result);
+         return result;
       }
 
-      void test_sync_write_some_before_handshake(std::vector<Test::Result>& results) {
+      static Test::Result test_sync_write_some_before_handshake() {
          net::io_context ioc;
          TestStream remote{ioc};
 
@@ -2082,10 +2074,10 @@ class Asio_Stream_Tests final : public Test {
          result.test_sz_eq("write after the handshake transfers the data", bytes_transferred, TEST_DATA_SIZE);
          result.test_bin_eq("the data was written", received_by(remote), test_bytes());
 
-         results.push_back(result);
+         return result;
       }
 
-      void test_async_write_partial_failure(std::vector<Test::Result>& results) {
+      static Test::Result test_async_write_partial_failure() {
          net::io_context ioc;
          TestStream remote{ioc};
 
@@ -2116,10 +2108,10 @@ class Asio_Stream_Tests final : public Test {
          result.test_is_true("write completed", write_done);
          result.test_is_true("shutdown completed", shutdown_done);
 
-         results.push_back(result);
+         return result;
       }
 
-      void test_cancellation_after_completion(std::vector<Test::Result>& results) {
+      static Test::Result test_cancellation_after_completion() {
          net::io_context ioc;
          net::cancellation_signal read_signal;
          net::cancellation_signal write_signal;
@@ -2167,10 +2159,10 @@ class Asio_Stream_Tests final : public Test {
          write_signal.emit(net::cancellation_type::terminal);
          result.test_success("late cancellation is ignored");
 
-         results.push_back(result);
+         return result;
       }
 
-      void test_sync_read_sends_reply_left_by_async_read(std::vector<Test::Result>& results) {
+      static Test::Result test_sync_read_sends_reply_left_by_async_read() {
          net::io_context ioc;
          TestStream remote{ioc};
 
@@ -2201,10 +2193,10 @@ class Asio_Stream_Tests final : public Test {
          result.test_sz_eq("sync read didn't transfer anything", next, 0);
          result.test_bin_eq("reply was written", received_by(remote), MockChannel::close_notify_record());
 
-         results.push_back(result);
+         return result;
       }
 
-      void test_async_read_cancelled_while_sending_reply(std::vector<Test::Result>& results) {
+      static Test::Result test_async_read_cancelled_while_sending_reply() {
          net::io_context ioc;
          TestStream remote{ioc};
 
@@ -2247,10 +2239,10 @@ class Asio_Stream_Tests final : public Test {
          result.test_is_true("next read completed", next_read_done);
          result.test_bin_eq("reply was written once", received_by(remote), MockChannel::close_notify_record());
 
-         results.push_back(result);
+         return result;
       }
 
-      void test_async_write_cancelled_while_sending_read_reply(std::vector<Test::Result>& results) {
+      static Test::Result test_async_write_cancelled_while_sending_read_reply() {
          net::io_context ioc;
          TestStream remote{ioc};
 
@@ -2303,10 +2295,10 @@ class Asio_Stream_Tests final : public Test {
          const auto expected = Botan::concat(test_bytes(), reply);
          result.test_bin_eq("records were written once and in order", received_by(remote), expected);
 
-         results.push_back(result);
+         return result;
       }
 
-      void test_sync_operations_while_async_write_in_flight(std::vector<Test::Result>& results) {
+      static Test::Result test_sync_operations_while_async_write_in_flight() {
          net::io_context ioc;
          TestStream remote{ioc};
 
@@ -2355,10 +2347,10 @@ class Asio_Stream_Tests final : public Test {
          const auto expected = Botan::concat(test_bytes(), reply);
          result.test_bin_eq("the reply was sent after the write", received_by(remote), expected);
 
-         results.push_back(result);
+         return result;
       }
 
-      void test_write_after_failed_read_is_refused(std::vector<Test::Result>& results) {
+      static Test::Result test_write_after_failed_read_is_refused() {
          net::io_context ioc;
          TestStream remote{ioc};
 
@@ -2381,10 +2373,10 @@ class Asio_Stream_Tests final : public Test {
          result.test_sz_eq("write didn't transfer anything", written, 0);
          result.test_is_true("nothing was written", remote.str().empty());
 
-         results.push_back(result);
+         return result;
       }
 
-      void test_sync_write_some_flatten_failure(std::vector<Test::Result>& results) {
+      static Test::Result test_sync_write_some_flatten_failure() {
          net::io_context ioc;
          TestStream remote{ioc};
 
@@ -2405,10 +2397,10 @@ class Asio_Stream_Tests final : public Test {
          result.test_sz_eq("next write transfers the data", bytes_transferred, TEST_DATA_SIZE);
          result.test_bin_eq("the data was written", received_by(remote), test_bytes());
 
-         results.push_back(result);
+         return result;
       }
 
-      void test_swallowed_alert_emit_failure(std::vector<Test::Result>& results) {
+      static Test::Result test_swallowed_alert_emit_failure() {
          net::io_context ioc;
          TestStream remote{ioc};
 
@@ -2433,10 +2425,10 @@ class Asio_Stream_Tests final : public Test {
          result.test_sz_eq("write didn't transfer anything", written, 0);
          result.test_is_true("nothing was written", remote.str().empty());
 
-         results.push_back(result);
+         return result;
       }
 
-      void test_sync_shutdown_swallowed_emit_failure(std::vector<Test::Result>& results) {
+      static Test::Result test_sync_shutdown_swallowed_emit_failure() {
          net::io_context ioc;
          TestStream remote{ioc};
 
@@ -2457,10 +2449,10 @@ class Asio_Stream_Tests final : public Test {
          result.test_is_true("another shutdown reports the failure again", ec == first_ec);
          result.test_is_true("still nothing was written", remote.str().empty());
 
-         results.push_back(result);
+         return result;
       }
 
-      void test_sync_no_handshake(std::vector<Test::Result>& results) {
+      static Test::Result test_sync_no_handshake() {
          net::io_context ioc;
          TestStream remote{ioc};
 
@@ -2474,67 +2466,81 @@ class Asio_Stream_Tests final : public Test {
          Test::Result result("sync write_some without handshake fails gracefully");
          result.test_is_true("reports an error", ec.failed());
 
-         results.push_back(result);
+         return result;
       }
 
    public:
       std::vector<Test::Result> run() override {
          std::vector<Test::Result> results;
 
+         // TODO(Botan4) std::source_location
+         auto run_test = [&](std::string_view fn_name, const std::function<Test::Result()>& fn) {
+            try {
+               results.push_back(fn());
+            } catch(std::exception& e) {
+               results.push_back(Test::Result::Failure(fn_name, e.what()));
+            }
+         };
+
          for(const auto mode : {Mode::Sync, Mode::Async}) {
-            test_handshake(results, mode);
-            test_handshake_error(results, mode);
-            test_handshake_cancellation(results, mode);
-            test_handshake_throw(results, mode);
-            test_read_some_success(results, mode);
-            test_read_some_buffer_sequence(results, mode);
-            test_read_some_error(results, mode);
-            test_read_some_throw(results, mode);
-            test_read_zero_buffer(results, mode);
-            test_read_some_sends_emitted_data(results, mode);
-            test_read_some_sends_alert(results, mode);
-            test_read_after_output_failure(results, mode);
-            test_write_some_success(results, mode);
-            test_write_some_buffer_sequence(results, mode);
-            test_write_some_error(results, mode);
-            test_write_some_throw(results, mode);
-            test_write_zero_buffer(results, mode);
+            run_test("test_handshake", [mode]() { return test_handshake(mode); });
+            run_test("test_handshake_error", [mode]() { return test_handshake_error(mode); });
+            run_test("test_handshake_cancellation", [mode]() { return test_handshake_cancellation(mode); });
+            run_test("test_handshake_throw", [mode]() { return test_handshake_throw(mode); });
+            run_test("test_read_some_success", [mode]() { return test_read_some_success(mode); });
+            run_test("test_read_some_buffer_sequence", [mode]() { return test_read_some_buffer_sequence(mode); });
+            run_test("test_read_some_error", [mode]() { return test_read_some_error(mode); });
+            run_test("test_read_some_throw", [mode]() { return test_read_some_throw(mode); });
+            run_test("test_read_zero_buffer", [mode]() { return test_read_zero_buffer(mode); });
+            run_test("test_read_some_sends_emitted_data", [mode]() { return test_read_some_sends_emitted_data(mode); });
+            run_test("test_read_some_sends_alert", [mode]() { return test_read_some_sends_alert(mode); });
+            run_test("test_read_after_output_failure", [mode]() { return test_read_after_output_failure(mode); });
+            run_test("test_write_some_success", [mode]() { return test_write_some_success(mode); });
+            run_test("test_write_some_buffer_sequence", [mode]() { return test_write_some_buffer_sequence(mode); });
+            run_test("test_write_some_error", [mode]() { return test_write_some_error(mode); });
+            run_test("test_write_some_throw", [mode]() { return test_write_some_throw(mode); });
+            run_test("test_write_zero_buffer", [mode]() { return test_write_zero_buffer(mode); });
          }
 
-         test_sync_no_handshake(results);
-         test_sync_stale_error_code(results);
-         test_move_assignment(results);
-         test_callbacks_reuse(results);
-         test_null_arguments(results);
-         test_async_read_write_overlap(results);
-         test_async_write_waits_for_read_flush(results);
-         test_async_write_cancellation(results);
-         test_async_read_waits_for_stalled_write(results);
-         test_async_read_error_waits_for_stalled_write(results);
-         test_async_shutdown_reports_write_error(results);
-         test_async_read_reply_survives_failed_write(results);
-         test_async_read_reply_sent_by_shutdown(results);
-         test_async_read_hands_out_data_before_sending_reply(results);
-         test_async_write_sends_reply_of_completed_read(results);
-         test_async_read_waits_for_reply_of_earlier_read(results);
-         test_async_read_retries_reply_left_by_earlier_read(results);
-         test_sync_read_hands_out_data_before_sending_reply(results);
-         test_async_write_retries_remainder_of_failed_write(results);
-         test_sync_read_sends_remainder_of_failed_write(results);
-         test_operations_before_handshake(results);
-         test_random_interleaving(results);
-         test_sync_write_some_partial_failure(results);
-         test_sync_write_some_before_handshake(results);
-         test_async_write_partial_failure(results);
-         test_cancellation_after_completion(results);
-         test_sync_read_sends_reply_left_by_async_read(results);
-         test_async_read_cancelled_while_sending_reply(results);
-         test_async_write_cancelled_while_sending_read_reply(results);
-         test_sync_operations_while_async_write_in_flight(results);
-         test_write_after_failed_read_is_refused(results);
-         test_sync_write_some_flatten_failure(results);
-         test_swallowed_alert_emit_failure(results);
-         test_sync_shutdown_swallowed_emit_failure(results);
+         run_test("test_sync_no_handshake", test_sync_no_handshake);
+         run_test("test_sync_stale_error_code", test_sync_stale_error_code);
+         run_test("test_move_assignment", test_move_assignment);
+         run_test("test_callbacks_reuse", test_callbacks_reuse);
+         run_test("test_null_arguments", test_null_arguments);
+         run_test("test_async_read_write_overlap", test_async_read_write_overlap);
+         run_test("test_async_write_waits_for_read_flush", test_async_write_waits_for_read_flush);
+         run_test("test_async_write_cancellation", test_async_write_cancellation);
+         run_test("test_async_read_waits_for_stalled_write", test_async_read_waits_for_stalled_write);
+         run_test("test_async_read_error_waits_for_stalled_write", test_async_read_error_waits_for_stalled_write);
+         run_test("test_async_shutdown_reports_write_error", test_async_shutdown_reports_write_error);
+         run_test("test_async_read_reply_survives_failed_write", test_async_read_reply_survives_failed_write);
+         run_test("test_async_read_reply_sent_by_shutdown", test_async_read_reply_sent_by_shutdown);
+         run_test("test_async_read_hands_out_data_before_sending_reply",
+                  test_async_read_hands_out_data_before_sending_reply);
+         run_test("test_async_write_sends_reply_of_completed_read", test_async_write_sends_reply_of_completed_read);
+         run_test("test_async_read_waits_for_reply_of_earlier_read", test_async_read_waits_for_reply_of_earlier_read);
+         run_test("test_async_read_retries_reply_left_by_earlier_read",
+                  test_async_read_retries_reply_left_by_earlier_read);
+         run_test("test_sync_read_hands_out_data_before_sending_reply",
+                  test_sync_read_hands_out_data_before_sending_reply);
+         run_test("test_async_write_retries_remainder_of_failed_write",
+                  test_async_write_retries_remainder_of_failed_write);
+         run_test("test_sync_read_sends_remainder_of_failed_write", test_sync_read_sends_remainder_of_failed_write);
+         run_test("test_operations_before_handshake", test_operations_before_handshake);
+         run_test("test_random_interleaving", [&]() { return test_random_interleaving(rng()); });
+         run_test("test_sync_write_some_partial_failure", test_sync_write_some_partial_failure);
+         run_test("test_sync_write_some_before_handshake", test_sync_write_some_before_handshake);
+         run_test("test_async_write_partial_failure", test_async_write_partial_failure);
+         run_test("test_cancellation_after_completion", test_cancellation_after_completion);
+         run_test("test_sync_read_sends_reply_left_by_async_read", test_sync_read_sends_reply_left_by_async_read);
+         run_test("test_async_read_cancelled_while_sending_reply", test_async_read_cancelled_while_sending_reply);
+         run_test("test_async_write_cancelled_while_sending_read_reply",
+                  test_async_write_cancelled_while_sending_read_reply);
+         run_test("test_sync_operations_while_async_write_in_flight", test_sync_operations_while_async_write_in_flight);
+         run_test("test_write_after_failed_read_is_refused", test_write_after_failed_read_is_refused);
+         run_test("test_sync_write_some_flatten_failure", test_sync_write_some_flatten_failure);
+         run_test("test_swallowed_alert_emit_failure", test_swallowed_alert_emit_failure);
+         run_test("test_sync_shutdown_swallowed_emit_failure", test_sync_shutdown_swallowed_emit_failure);
 
          return results;
       }
