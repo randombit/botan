@@ -13,6 +13,7 @@
 #include <botan/internal/buffer_slicer.h>
 #include <botan/internal/buffer_stuffer.h>
 #include <botan/internal/concat_util.h>
+#include <botan/internal/ct_utils.h>
 #include <botan/internal/fmt.h>
 #include <botan/internal/int_utils.h>
 #include <botan/internal/pk_ops_impl.h>
@@ -124,6 +125,10 @@ class SLH_DSA_PrivateKeyInternal final {
       const SlhDsaSecretPRF& prf() const { return m_prf; }
 
       secure_vector<uint8_t> key_bits() const { return concat<secure_vector<uint8_t>>(m_secret_seed, m_prf); }
+
+      constexpr void _const_time_poison() const { CT::poison_all(m_secret_seed, m_prf); }
+
+      constexpr void _const_time_unpoison() const { CT::unpoison_all(m_secret_seed, m_prf); }
 
    private:
       SlhDsaSecretSeed m_secret_seed;
@@ -347,7 +352,10 @@ SLH_DSA_PrivateKey::SLH_DSA_PrivateKey(RandomNumberGenerator& rng, SLH_DSA_Param
 
    auto pub_seed = rng.random_vec<SlhDsaPublicSeed>(params.n());
    auto hashes = SLH_DSA_Hash_Functions::create(params, pub_seed);
+
+   const auto scope = CT::scoped_poison(*m_private);
    auto root = xmss_gen_root(params, m_private->seed(), *hashes);
+   CT::unpoison(root);  // part of the public key
 
    m_public = std::make_shared<SLH_DSA_PublicKeyInternal>(params, std::move(pub_seed), std::move(root));
 }
@@ -402,6 +410,8 @@ class SLH_DSA_Signature_Operation final : public PK_Ops::Signature {
       }
 
       std::vector<uint8_t> sign(RandomNumberGenerator& rng) override {
+         const auto scope = CT::scoped_poison(*m_private);
+
          std::optional<SlhDsaOptionalRandomness> addrnd = std::nullopt;
          if(m_randomized) {
             addrnd = rng.random_vec<SlhDsaOptionalRandomness>(m_public->parameters().n());
@@ -409,6 +419,7 @@ class SLH_DSA_Signature_Operation final : public PK_Ops::Signature {
          const auto internal_msg = prepare_message(std::exchange(m_msg_buffer, {}), m_public->parameters(), m_context);
 
          auto sig = slh_sign_internal(internal_msg, addrnd);
+         CT::unpoison(sig);  // the signature is public output
 
          // Verification is cheap relative to signing. This fails if the key is
          // inconsistent, or if an error occurred while computing the signature.
@@ -443,6 +454,8 @@ class SLH_DSA_Signature_Operation final : public PK_Ops::Signature {
 
          const auto msg_random_s = sig.next<SlhDsaMessageRandomness>(p.n());
          m_hashes->PRF_msg(msg_random_s, m_private->prf(), opt_rand, message);
+         // R is written into the signature, so it becomes public with it
+         CT::unpoison(msg_random_s);
 
          // Derive the message digest and leaf index from R, PK and M.
          auto [mhash, tree_idx, leaf_idx] = m_hashes->H_msg(msg_random_s, m_public->root(), message);
@@ -452,6 +465,8 @@ class SLH_DSA_Signature_Operation final : public PK_Ops::Signature {
          fors_addr.set_tree_address(tree_idx).set_keypair_address(leaf_idx);
          const auto fors_root = fors_sign_and_pkgen(
             sig.next<ForsSignature>(p.fors_signature_bytes()), mhash, m_private->seed(), fors_addr, p, *m_hashes);
+         // The verifier recomputes this root from the (public) FORS signature
+         CT::unpoison(fors_root);
 
          // Compute and append the XMSS hypertree signature
          ht_sign(sig.next<SlhDsaHypertreeSignature>(p.ht_signature_bytes()),

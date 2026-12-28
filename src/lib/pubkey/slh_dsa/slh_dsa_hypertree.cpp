@@ -11,6 +11,7 @@
 #include <botan/slh_dsa.h>
 #include <botan/internal/buffer_slicer.h>
 #include <botan/internal/buffer_stuffer.h>
+#include <botan/internal/ct_utils.h>
 #include <botan/internal/slh_dsa_address.h>
 #include <botan/internal/slh_dsa_hash.h>
 #include <botan/internal/slh_dsa_treehash.h>
@@ -50,6 +51,9 @@ void ht_sign(StrongSpan<SlhDsaHypertreeSignature> out_sig,
                                       idx_leaf,
                                       params,
                                       hashes);
+
+      // Each XMSS root is recomputed by the verifier from the signature
+      CT::unpoison(xmss_root);
 
       // Update the indices for the next layer.
       idx_leaf = TreeNodeIndex(tree_index_in_layer.get() & ((1 << params.xmss_tree_height()) - 1));
