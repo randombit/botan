@@ -426,6 +426,10 @@ class DeferredWriteStream {
 
       //! Complete the pending write, with @p ec as its result, accepting at most @p max_bytes
       void complete_write(error_code ec = {}, std::size_t max_bytes = std::numeric_limits<std::size_t>::max()) {
+         if(!m_pending_write) {
+            throw std::logic_error("no write to the next layer is pending");
+         }
+
          auto complete = std::move(m_pending_write);
          m_pending_write = nullptr;
          complete(ec, max_bytes);
@@ -578,10 +582,11 @@ class Asio_Stream_Tests final : public Test {
 
       static std::vector<uint8_t> test_bytes() { return std::vector<uint8_t>(TEST_DATA, TEST_DATA + TEST_DATA_SIZE); }
 
-      //! Run the handlers that are ready
+      //! Run the handlers that are ready, including those made ready by the handlers that ran
       static void poll(net::io_context& ioc) {
          ioc.restart();
-         ioc.poll();
+         // A single call can return while handlers are still ready
+         while(ioc.poll() > 0) {}
       }
 
       //! Let the writes stalled in the next layer complete one by one, running what each makes ready
@@ -1284,7 +1289,7 @@ class Asio_Stream_Tests final : public Test {
          });
 
          // While the write is stalled, the read must not consume more input
-         ioc.poll();
+         poll(ioc);
          result.test_is_true("[precondition] write is stalled", ssl.next_layer().write_pending());
          result.test_sz_eq("one request was processed", channel.records_received(), 1);
          result.test_is_false("read did not complete", read_done);
@@ -1335,7 +1340,7 @@ class Asio_Stream_Tests final : public Test {
             result.test_bin_eq("alert was sent before reporting the error", received_by(remote), expected);
          });
 
-         ioc.poll();
+         poll(ioc);
          result.test_is_true("[precondition] write is stalled", ssl.next_layer().write_pending());
          result.test_is_false("read did not complete while its alert is queued", read_done);
 
@@ -1371,8 +1376,8 @@ class Asio_Stream_Tests final : public Test {
          });
 
          // The read operation is now sending the emitted record
-         ioc.poll();
-         result.test_is_true("[precondition] read operation is writing", ssl.writing());
+         poll(ioc);
+         result.require("[precondition] read operation is writing", ssl.writing());
 
          ssl.async_shutdown([&](const error_code& ec) {
             shutdown_done = true;
@@ -1382,7 +1387,7 @@ class Asio_Stream_Tests final : public Test {
          // The read's write completes; the shutdown then sends close_notify, which fails
          ssl.next_layer().complete_write();
          poll(ioc);
-         result.test_is_true("[precondition] close_notify is being sent", ssl.next_layer().write_pending());
+         result.require("[precondition] close_notify is being sent", ssl.next_layer().write_pending());
 
          ssl.next_layer().complete_write(net::error::connection_reset);
          poll(ioc);
@@ -1429,7 +1434,7 @@ class Asio_Stream_Tests final : public Test {
             result.test_bin_eq("close_notify reply was sent before reporting EOF", received_by(remote), expected);
          });
 
-         ioc.poll();
+         poll(ioc);
          result.test_is_true("[precondition] write is stalled", ssl.next_layer().write_pending());
          result.test_is_false("read did not complete while its reply is queued", read_done);
 
@@ -1475,7 +1480,7 @@ class Asio_Stream_Tests final : public Test {
             result.test_bin_eq("close_notify reply was sent exactly once", received_by(remote), expected);
          });
 
-         ioc.poll();
+         poll(ioc);
          result.test_is_true("[precondition] write is stalled", ssl.next_layer().write_pending());
          result.test_is_false("read did not complete while its reply is queued", read_done);
 
@@ -1555,7 +1560,7 @@ class Asio_Stream_Tests final : public Test {
          });
 
          // The data is handed out right away; the stalled write will send the reply
-         ioc.poll();
+         poll(ioc);
          result.test_is_true("[precondition] write is stalled", ssl.next_layer().write_pending());
          result.test_is_true("read completed without waiting for the write", read_done);
 
@@ -1597,13 +1602,13 @@ class Asio_Stream_Tests final : public Test {
             result.test_sz_eq("first read reads the correct amount of data", bytes_transferred, TEST_DATA_SIZE);
          });
 
-         ioc.poll();
+         poll(ioc);
          result.test_is_true("first read completed", first_read_done);
 
          // The write completes and takes the reply into flight
          ssl.next_layer().complete_write();
          poll(ioc);
-         result.test_is_true("[precondition] reply is in flight", ssl.next_layer().write_pending());
+         result.require("[precondition] reply is in flight", ssl.next_layer().write_pending());
 
          const auto reply = MockChannel::close_notify_record();
          const auto expected = Botan::concat(test_bytes(), reply);
@@ -1647,7 +1652,7 @@ class Asio_Stream_Tests final : public Test {
             result.test_is_true("reads the correct data", contains(data, TEST_DATA, TEST_DATA_SIZE));
          });
 
-         ioc.poll();
+         poll(ioc);
          result.test_is_true("read completed", read_done);
          result.test_is_false("read did not write to the next layer", ssl.next_layer().write_pending());
 
@@ -1660,7 +1665,7 @@ class Asio_Stream_Tests final : public Test {
          });
 
          poll(ioc);
-         result.test_is_true("[precondition] reply is being sent", ssl.next_layer().write_pending());
+         result.require("[precondition] reply is being sent", ssl.next_layer().write_pending());
          ssl.next_layer().complete_write(net::error::connection_reset);
          poll(ioc);
          result.test_is_true("next read completed", next_read_done);
@@ -1673,7 +1678,7 @@ class Asio_Stream_Tests final : public Test {
          });
 
          poll(ioc);
-         result.test_is_true("[precondition] reply is being sent again", ssl.next_layer().write_pending());
+         result.require("[precondition] reply is being sent again", ssl.next_layer().write_pending());
          ssl.next_layer().complete_write();
          poll(ioc);
          result.test_is_true("last read completed", last_read_done);
@@ -1729,10 +1734,10 @@ class Asio_Stream_Tests final : public Test {
          });
 
          // The next layer accepts part of the records, then fails
-         result.test_is_true("[precondition] write is stalled", ssl.next_layer().write_pending());
+         result.require("[precondition] write is stalled", ssl.next_layer().write_pending());
          ssl.next_layer().complete_write({}, TEST_DATA_SIZE / 3);
-         ioc.poll();
-         result.test_is_true("[precondition] the rest is being written", ssl.next_layer().write_pending());
+         poll(ioc);
+         result.require("[precondition] the rest is being written", ssl.next_layer().write_pending());
          ssl.next_layer().complete_write(net::error::connection_reset);
          poll(ioc);
          result.test_is_true("first write completed", first_write_done);
@@ -1773,10 +1778,10 @@ class Asio_Stream_Tests final : public Test {
          });
 
          // The next layer accepts part of the records, then fails
-         result.test_is_true("[precondition] write is stalled", ssl.next_layer().write_pending());
+         result.require("[precondition] write is stalled", ssl.next_layer().write_pending());
          ssl.next_layer().complete_write({}, TEST_DATA_SIZE / 3);
-         ioc.poll();
-         result.test_is_true("[precondition] the rest is being written", ssl.next_layer().write_pending());
+         poll(ioc);
+         result.require("[precondition] the rest is being written", ssl.next_layer().write_pending());
          ssl.next_layer().complete_write(net::error::connection_reset);
          poll(ioc);
          result.test_is_true("write completed", write_done);
@@ -2181,7 +2186,7 @@ class Asio_Stream_Tests final : public Test {
             result.test_sz_eq("async read reads the correct amount of data", bytes_transferred, TEST_DATA_SIZE);
          });
 
-         ioc.poll();
+         poll(ioc);
          result.test_is_true("async read completed", read_done);
          result.test_is_false("async read did not write to the next layer", ssl.next_layer().write_pending());
          result.test_is_true("nothing was written yet", remote.str().empty());
@@ -2218,7 +2223,7 @@ class Asio_Stream_Tests final : public Test {
                result.test_sz_eq("didn't transfer anything", bytes_transferred, 0);
             }));
 
-         ioc.poll();
+         poll(ioc);
          result.test_is_true("[precondition] reply is being sent", ssl.next_layer().write_pending());
 
          cancel.emit(net::cancellation_type::terminal);
@@ -2233,7 +2238,7 @@ class Asio_Stream_Tests final : public Test {
          });
 
          poll(ioc);
-         result.test_is_true("[precondition] reply is being sent again", ssl.next_layer().write_pending());
+         result.require("[precondition] reply is being sent again", ssl.next_layer().write_pending());
          ssl.next_layer().complete_write();
          poll(ioc);
          result.test_is_true("next read completed", next_read_done);
@@ -2272,7 +2277,7 @@ class Asio_Stream_Tests final : public Test {
             result.test_sz_eq("read didn't transfer anything", bytes_transferred, 0);
          });
 
-         ioc.poll();
+         poll(ioc);
 
          // The write's own data goes out, then the write sends the reply the read generated
          ssl.next_layer().complete_write();
@@ -2285,7 +2290,7 @@ class Asio_Stream_Tests final : public Test {
          result.test_is_true("write completed", write_done);
 
          // The read sends the reply itself before reporting EOF
-         result.test_is_true("[precondition] read is sending the reply", ssl.next_layer().write_pending());
+         result.require("[precondition] read is sending the reply", ssl.next_layer().write_pending());
          result.test_is_false("read did not complete yet", read_done);
          ssl.next_layer().complete_write();
          poll(ioc);
