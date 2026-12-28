@@ -8,6 +8,7 @@
 
 #include <botan/internal/tls_channel_io_dtls13.h>
 
+#include <botan/internal/scoped_cleanup.h>
 #include <botan/internal/stl_util.h>
 #include <botan/internal/tls_channel_impl_13.h>
 #include <botan/internal/tls_cipher_state_dtls13.h>
@@ -35,10 +36,8 @@ DTLS_Channel_IO::DTLS_Channel_IO(Connection_Side side,
 
 void DTLS_Channel_IO::send_data(Record_Type record_type, std::span<const uint8_t> payload, Cipher_State* cipher_state) {
    BOTAN_STATE_CHECK(m_outgoing_datagram.empty());
-
    std::ignore = m_record_layer.prepare_record(record_type, payload, policy(), cipher_state, m_outgoing_datagram);
-   callbacks().tls_emit_data(m_outgoing_datagram);
-   m_outgoing_datagram.clear();
+   emit_outgoing_datagram();
 }
 
 void DTLS_Channel_IO::send_flight(std::vector<Flight::Message> flight, Expected_Response expected) {
@@ -84,8 +83,7 @@ void DTLS_Channel_IO::send_flight(std::vector<Flight::Message> flight, Expected_
    const auto flush_datagram = [&]() {
       flush_record();
       if(!m_outgoing_datagram.empty()) {
-         callbacks().tls_emit_data(m_outgoing_datagram);
-         m_outgoing_datagram.clear();
+         emit_outgoing_datagram();
       }
    };
 
@@ -242,9 +240,6 @@ void DTLS_Channel_IO::send_key_update(const Key_Update& msg) {
                                               policy(),
                                               cipher_state().get());
 
-   callbacks().tls_emit_data(m_outgoing_datagram);
-   m_outgoing_datagram.clear();
-
    // RFC 9147 8.
    //    [...]  KeyUpdates MUST be acknowledged. In order to facilitate epoch
    //    reconstruction [...], implementations MUST NOT send records with the
@@ -254,8 +249,9 @@ void DTLS_Channel_IO::send_key_update(const Key_Update& msg) {
    // The actual call to cipher_state->update_write_keys() is
    // deferred to the handling of the respective acknowledgement.
    m_pending_key_update_record = record_number;
-
    arm_retransmission_and_flight_timers();
+
+   emit_outgoing_datagram();
 }
 
 void DTLS_Channel_IO::send_acknowledgements() {
@@ -289,8 +285,7 @@ void DTLS_Channel_IO::send_acknowledgements() {
          Record_Type::ACK, ack_record, policy(), cipher_state().get(), m_outgoing_datagram);
    }
 
-   callbacks().tls_emit_data(m_outgoing_datagram);
-   m_outgoing_datagram.clear();
+   emit_outgoing_datagram();
 }
 
 void DTLS_Channel_IO::notify_protocol_version_committed() {
@@ -310,6 +305,12 @@ void DTLS_Channel_IO::notify_received_complete_flight(Expected_Response expected
    BOTAN_STATE_CHECK(m_expected_from_peer == Expected_Response::Flight);
    m_expected_from_peer = Expected_Response::None;
 
+   // The interaction's open flight was received. Whatever follows — our
+   // response flight, or closing the connection — re-arms or disarms the
+   // timers as appropriate.
+   m_retransmission_timer.cancel();
+   m_ack_timer.cancel();
+
    if(expected_by_peer == Expected_Response::Flight) {
       // We have everything we needed, no reason to do any ACKing anymore: our
       // response flight will implicitly acknowledge the peer's flight.
@@ -323,12 +324,6 @@ void DTLS_Channel_IO::notify_received_complete_flight(Expected_Response expected
       // The final flight must always be acknowledged. We do that instantly.
       send_acknowledgements();
    }
-
-   // The interaction's open flight was received. Whatever follows — our
-   // response flight, or closing the connection — re-arms or disarms the
-   // timers as appropriate.
-   m_retransmission_timer.cancel();
-   m_ack_timer.cancel();
 }
 
 void DTLS_Channel_IO::notify_closed_for_writing() {
@@ -377,21 +372,22 @@ void DTLS_Channel_IO::maybe_clear_retransmission_buffer() {
 }
 
 void DTLS_Channel_IO::retransmit() {
+   BOTAN_STATE_CHECK(m_outgoing_datagram.empty());
+
    // Pack the retransmitted records into datagrams up to the MTU, just like
    // send_flight() did for the original transmission. This keeps the packing
    // of a full retransmission identical to the original flight.
    const size_t mtu = policy().dtls_default_mtu();
 
-   std::vector<uint8_t> datagram;
    for(const auto& record_to_write : record_layer().prepare_unacknowledged_records(policy(), cipher_state().get())) {
-      if(!datagram.empty() && datagram.size() + record_to_write.size() > mtu) {
-         callbacks().tls_emit_data(datagram);
-         datagram.clear();
+      if(!m_outgoing_datagram.empty() && m_outgoing_datagram.size() + record_to_write.size() > mtu) {
+         emit_outgoing_datagram();
       }
-      datagram.insert(datagram.end(), record_to_write.begin(), record_to_write.end());
+      m_outgoing_datagram.insert(m_outgoing_datagram.end(), record_to_write.begin(), record_to_write.end());
    }
-   if(!datagram.empty()) {
-      callbacks().tls_emit_data(datagram);
+
+   if(!m_outgoing_datagram.empty()) {
+      emit_outgoing_datagram();
    }
 }
 
@@ -696,6 +692,14 @@ void DTLS_Channel_IO::validate(const TransparentRecord& record) {
          maybe_schedule_read_epoch_pruning(*r.epoch);
       },
       record);
+}
+
+void DTLS_Channel_IO::emit_outgoing_datagram() {
+   BOTAN_STATE_CHECK(!m_outgoing_datagram.empty());
+   const scoped_cleanup clear_outgoing_datagram([this] { m_outgoing_datagram.clear(); });
+
+   // tls_emit_data() may throw, but won't leave the datagram in the buffer.
+   callbacks().tls_emit_data(m_outgoing_datagram);
 }
 
 }  // namespace Botan::TLS

@@ -441,10 +441,10 @@ class RetransmissionTimer final {
                      Alert::None, "DTLS (post-)handshake message exchange timed out: maximum retransmissions exceeded");
                }
 
-               handle->on_retransmission();
                handle->next_timeout = std::min(2 * handle->next_timeout, handle->max_timeout);
                handle->retransmissions++;
                set_retransmission_timer(handle);
+               handle->on_retransmission();
             }
          };
       }

@@ -34,6 +34,7 @@
    #include <functional>
    #include <memory>
    #include <optional>
+   #include <stdexcept>
    #include <utility>
    #include <vector>
 
@@ -48,7 +49,20 @@ constexpr auto epoch_appdata_1 = TLS::EpochNumber::create(4);
 
 class Mock_Callbacks final : public TLS::Callbacks {
    public:
-      void tls_emit_data(std::span<const uint8_t> data) override { m_datagrams.emplace_back(data.begin(), data.end()); }
+      void tls_emit_data(std::span<const uint8_t> data) override {
+         if(m_fail_emit_countdown.has_value()) {
+            if(*m_fail_emit_countdown == 0) {
+               m_fail_emit_countdown.reset();
+               throw std::runtime_error("simulated tls_emit_data failure");
+            }
+            --(*m_fail_emit_countdown);
+         }
+         m_datagrams.emplace_back(data.begin(), data.end());
+      }
+
+      /// Causes the next tls_emit_data() call (after @p after_successful_emits
+      /// successful calls) to throw a std::runtime_error once.
+      void fail_next_emit(size_t after_successful_emits = 0) { m_fail_emit_countdown = after_successful_emits; }
 
       void tls_record_received(uint64_t /*seq_no*/, std::span<const uint8_t> /*data*/) override {
          throw Botan::Invalid_State("Channel_IO does not invoke tls_record_received");
@@ -104,6 +118,7 @@ class Mock_Callbacks final : public TLS::Callbacks {
       std::vector<Deferred_Operation> m_deferred_operations;
       std::vector<uint64_t> m_registered_delays;
       std::vector<std::vector<uint8_t>> m_datagrams;
+      std::optional<size_t> m_fail_emit_countdown;
 };
 
 std::shared_ptr<const TLS::Policy> make_policy(std::optional<size_t> mtu = {},
@@ -242,8 +257,7 @@ TLS::Flight::Message_Info synthetic_message(TLS::Handshake_Type type, TLS::Epoch
       content[i] = static_cast<uint8_t>(static_cast<size_t>(type) + i);
    }
 
-   const auto wire_type =
-      (type == TLS::Handshake_Type::HelloRetryRequest) ? TLS::Handshake_Type::ServerHello : type;
+   const auto wire_type = (type == TLS::Handshake_Type::HelloRetryRequest) ? TLS::Handshake_Type::ServerHello : type;
 
    return {
       .type = type,
@@ -880,24 +894,22 @@ std::vector<Test::Result> send_flights() {
                const auto& delays = exchange.server().callbacks->registered_delays();
                result.require("only the flight timer was registered", delays.size() == 1);
                result.test_u64_eq("registered timer is the flight timeout", delays.front(), *flight_timeout);
-               result.test_opt_u64_eq("next timeout reports the flight timeout",
-                                      exchange.server().io->next_retransmission_timeout()
-                                         ? std::optional<uint64_t>(
-                                              exchange.server().io->next_retransmission_timeout()->count())
-                                         : std::nullopt,
-                                      *flight_timeout);
+               result.test_opt_u64_eq(
+                  "next timeout reports the flight timeout",
+                  exchange.server().io->next_retransmission_timeout()
+                     ? std::optional<uint64_t>(exchange.server().io->next_retransmission_timeout()->count())
+                     : std::nullopt,
+                  *flight_timeout);
 
                // Advancing past the initial retransmission timeout does not retransmit the HRR.
-               result.test_sz_eq("no retransmission timer re-armed",
-                                 exchange.advance_server_clock(Exchange::initial_timeout_ms),
-                                 0);
+               result.test_sz_eq(
+                  "no retransmission timer re-armed", exchange.advance_server_clock(Exchange::initial_timeout_ms), 0);
                result.test_is_true("HelloRetryRequest was not retransmitted", exchange.take_server_output().empty());
 
                // Advancing to the flight timeout tears down the exchange.
                const uint64_t remaining = *flight_timeout - Exchange::initial_timeout_ms;
-               result.test_sz_eq("nothing fires before the flight timeout",
-                                 exchange.advance_server_clock(remaining - 1),
-                                 0);
+               result.test_sz_eq(
+                  "nothing fires before the flight timeout", exchange.advance_server_clock(remaining - 1), 0);
                result.test_throws<TLS::TLS_Exception>(
                   "flight timeout fires at deadline",
                   "DTLS (post-)handshake message exchange timed out: flight timeout exceeded",
@@ -1952,6 +1964,29 @@ std::vector<Test::Result> send_application_data() {
                         "handshake record honors the negotiated record size limit", record.payload_length, 63);
                   }
                }
+            }),
+
+      CHECK("a throwing tls_emit_data while sending application data does not wedge the channel",
+            [](Test::Result& result) {
+               Exchange exchange(result, Keys::ApplicationTraffic);
+
+               const std::vector<uint8_t> dropped_payload(20, 0x11);
+               const std::vector<uint8_t> delivered_payload(24, 0x22);
+
+               exchange.server().callbacks->fail_next_emit();
+               result.test_throws<std::runtime_error>("tls_emit_data exception propagates",
+                                                      "simulated tls_emit_data failure",
+                                                      [&] { exchange.server().io->send(dropped_payload); });
+               result.test_is_true("no datagram was emitted on failure", exchange.take_server_output().empty());
+
+               result.test_no_throw("subsequent application data send succeeds",
+                                    [&] { exchange.server().io->send(delivered_payload); });
+               const auto wire = exchange.take_server_output();
+               result.require("single datagram was emitted", wire.size() == 1);
+               result.require("datagram carries a single record", wire.front().records.size() == 1);
+               const auto& record = wire.front().records.front();
+               result.test_enum_eq("record is application data", record.type, TLS::Record_Type::ApplicationData);
+               result.test_bin_eq("record carries only the second payload", record.payload, delivered_payload);
             }),
    };
 }

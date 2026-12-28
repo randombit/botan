@@ -12,6 +12,7 @@
    #include <botan/tls_magic.h>
    #include <botan/internal/tls_timer_dtls13.h>
    #include <algorithm>
+   #include <stdexcept>
 
 namespace Botan_Tests {
 
@@ -1159,6 +1160,38 @@ std::vector<Test::Result> retransmission_timer() {
                   [&] { timer.start(RetransmissionTimer::DeferredOperation{}); });
                result.test_is_false("retransmission timer is not armed", timer.retransmissions_armed());
                result.test_is_false("flight timer is not armed", timer.flight_timeout_armed());
+            }),
+
+      CHECK("a throwing retransmission callback still advances backoff and keeps the timer armed",
+            [&](Test::Result& result) {
+               auto cb = std::make_shared<Timer_Callbacks>();
+               uint32_t attempts = 0;
+
+               RetransmissionTimer timer(Retransmission_Test_Policy(100ms, 250ms, {}, 2), cb);
+               timer.start([&] {
+                  ++attempts;
+                  if(attempts == 1) {
+                     throw std::runtime_error("transient send failure");
+                  }
+               });
+
+               result.test_throws<std::runtime_error>(
+                  "first retransmission exception propagates", "transient send failure", [&] { cb->advance(100ms); });
+               result.test_u32_eq("first attempt ran", attempts, 1);
+               result.test_is_true("retransmission timer stayed armed", timer.retransmissions_armed());
+               result.test_u64_eq(
+                  "next timeout is the doubled backoff", timer.next_timeout().value_or(-1ms).count(), 200);
+
+               result.test_no_throw("second retransmission succeeds", [&] { cb->advance(200ms); });
+               result.test_u32_eq("second attempt ran", attempts, 2);
+
+               // The failed first attempt counted against max_retransmissions=2,
+               // so the next expiry exhausts the budget.
+               result.test_throws<TLS_Exception>(
+                  "budget is exhausted after counting the failed attempt",
+                  "DTLS (post-)handshake message exchange timed out: maximum retransmissions exceeded",
+                  [&] { cb->advance(250ms); });
+               result.test_u32_eq("no third attempt ran", attempts, 2);
             }),
    };
 }

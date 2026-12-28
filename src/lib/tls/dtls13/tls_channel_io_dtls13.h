@@ -58,6 +58,8 @@ class DTLS_Channel_IO final : public Channel_IO,
       void maybe_clear_retransmission_buffer();
       void retransmit();
 
+      void emit_outgoing_datagram();
+
       DTLS_Record_Layer& record_layer() override { return m_record_layer; }
 
       const DTLS_Record_Layer& record_layer() const override { return m_record_layer; }
