@@ -23,6 +23,7 @@
       #include <algorithm>
       #include <array>
       #include <boost/beast/_experimental/test/stream.hpp>
+      #include <boost/utility/string_view.hpp>
       #include <functional>
       #include <limits>
       #include <memory>
@@ -422,7 +423,7 @@ class TestStream : public boost::beast::test::stream {
 
                // A zero-byte write completes right away
                if(net::buffer_size(bufs) == 0) {
-                  net::post(get_executor(), [h] { (*h)(error_code{}, 0); });
+                  net::post(net::get_associated_executor(*h, get_executor()), [h] { (*h)(error_code{}, 0); });
                   return;
                }
 
@@ -438,7 +439,7 @@ class TestStream : public boost::beast::test::stream {
                      net::buffer_copy(net::buffer(copy), bufs);
                      n = write_some(net::buffer(copy), ec);
                   }
-                  net::post(get_executor(), [h, ec, n] { (*h)(ec, n); });
+                  net::post(net::get_associated_executor(*h, get_executor()), [h, ec, n] { (*h)(ec, n); });
                };
 
                // A cancellation completes the pending write with operation_aborted and nothing transferred
@@ -2129,6 +2130,45 @@ class Asio_Stream_Tests final : public Test {
          return result;
       }
 
+      static Test::Result test_async_handlers_run_on_their_executor() {
+         net::io_context ioc;
+         net::io_context handler_ioc;
+         const net::any_io_executor handler_executor = handler_ioc.get_executor();
+         TestStream remote{ioc};
+         AsioStream ssl(ioc, remote, test_data());
+         uint8_t data[TEST_DATA_SIZE]{};
+
+         Test::Result result("completion handlers run on their associated executor");
+
+         bool read_done = false;
+         bool write_done = false;
+
+         ssl.async_read(net::buffer(data), net::bind_executor(handler_executor, [&](const error_code& ec, std::size_t) {
+                           read_done = true;
+                           result.test_is_true("read does not report an error", !ec);
+                           result.test_is_true("read handler runs on its executor",
+                                               handler_ioc.get_executor().running_in_this_thread());
+                        }));
+
+         ssl.async_write(test_buffer(), net::bind_executor(handler_executor, [&](const error_code& ec, std::size_t) {
+                            write_done = true;
+                            result.test_is_true("write does not report an error", !ec);
+                            result.test_is_true("write handler runs on its executor",
+                                                handler_ioc.get_executor().running_in_this_thread());
+                         }));
+
+         // The operations alternate between the two event loops
+         for(size_t i = 0; i < 10 && !(read_done && write_done); ++i) {
+            poll(ioc);
+            poll(handler_ioc);
+         }
+
+         result.test_is_true("read completed", read_done);
+         result.test_is_true("write completed", write_done);
+
+         return result;
+      }
+
       static Test::Result test_sync_read_sends_reply_left_by_async_read() {
          net::io_context ioc;
          TestStream remote{ioc};
@@ -2498,6 +2538,7 @@ class Asio_Stream_Tests final : public Test {
          run_test("test_sync_write_some_before_handshake", test_sync_write_some_before_handshake);
          run_test("test_async_write_partial_failure", test_async_write_partial_failure);
          run_test("test_cancellation_after_completion", test_cancellation_after_completion);
+         run_test("test_async_handlers_run_on_their_executor", test_async_handlers_run_on_their_executor);
          run_test("test_sync_read_sends_reply_left_by_async_read", test_sync_read_sends_reply_left_by_async_read);
          run_test("test_async_read_cancelled_while_sending_reply", test_async_read_cancelled_while_sending_reply);
          run_test("test_async_write_cancelled_while_sending_read_reply",
