@@ -242,10 +242,14 @@ TLS::Flight::Message_Info synthetic_message(TLS::Handshake_Type type, TLS::Epoch
       content[i] = static_cast<uint8_t>(static_cast<size_t>(type) + i);
    }
 
+   const auto wire_type =
+      (type == TLS::Handshake_Type::HelloRetryRequest) ? TLS::Handshake_Type::ServerHello : type;
+
    return {
-      .wire_type = type,
+      .type = type,
+      .wire_type = wire_type,
       .epoch = epoch,
-      .header = TLS::TLS_Handshake_Layer::prepare_header(type, size),
+      .header = TLS::TLS_Handshake_Layer::prepare_header(wire_type, size),
       .serialized = TLS::SerializedHandshakeMessage(std::move(content)),
    };
 }
@@ -532,6 +536,8 @@ class Exchange {
       const Endpoint& server() const { return m_endpoints.server; }
 
       const Endpoint& client() const { return m_endpoints.client; }
+
+      const TLS::Policy& policy() const { return *m_endpoints.policy; }
 
       /// The server learns that its peer indeed talks DTLS 1.3 (e.g. after receiving a ClientHello)
       void commit() const { server().io->notify_protocol_version_committed(); }
@@ -859,6 +865,43 @@ std::vector<Test::Result> send_flights() {
                result.test_is_true(
                   "retransmission timer is registered with the initial timeout",
                   std::find(delays.begin(), delays.end(), Exchange::initial_timeout_ms) != delays.end());
+            }),
+
+      CHECK("sending a HelloRetryRequest arms only the flight timer and never retransmits",
+            [](Test::Result& result) {
+               Exchange exchange(result);
+               const auto flight_timeout = exchange.policy().dtls_flight_timeout();
+               result.require("flight timeout is configured by default", flight_timeout.has_value());
+
+               exchange.send_server_flight(
+                  {synthetic_message(TLS::Handshake_Type::HelloRetryRequest, TLS::EpochNumber::unprotected(), 90)},
+                  TLS::Expected_Response::Flight);
+
+               const auto& delays = exchange.server().callbacks->registered_delays();
+               result.require("only the flight timer was registered", delays.size() == 1);
+               result.test_u64_eq("registered timer is the flight timeout", delays.front(), *flight_timeout);
+               result.test_opt_u64_eq("next timeout reports the flight timeout",
+                                      exchange.server().io->next_retransmission_timeout()
+                                         ? std::optional<uint64_t>(
+                                              exchange.server().io->next_retransmission_timeout()->count())
+                                         : std::nullopt,
+                                      *flight_timeout);
+
+               // Advancing past the initial retransmission timeout does not retransmit the HRR.
+               result.test_sz_eq("no retransmission timer re-armed",
+                                 exchange.advance_server_clock(Exchange::initial_timeout_ms),
+                                 0);
+               result.test_is_true("HelloRetryRequest was not retransmitted", exchange.take_server_output().empty());
+
+               // Advancing to the flight timeout tears down the exchange.
+               const uint64_t remaining = *flight_timeout - Exchange::initial_timeout_ms;
+               result.test_sz_eq("nothing fires before the flight timeout",
+                                 exchange.advance_server_clock(remaining - 1),
+                                 0);
+               result.test_throws<TLS::TLS_Exception>(
+                  "flight timeout fires at deadline",
+                  "DTLS (post-)handshake message exchange timed out: flight timeout exceeded",
+                  [&] { exchange.advance_server_clock(1); });
             }),
    };
 }

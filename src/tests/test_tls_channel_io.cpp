@@ -630,6 +630,7 @@ std::vector<Test::Result> send_flights() {
                // via the Flight helper, Channel_IO only sees the marshalled form)
                const size_t message_size = TLS::MAX_PLAINTEXT_SIZE + 4096;
                const TLS::Flight::Message_Info big_message{
+                  .type = TLS::Handshake_Type::Certificate,
                   .wire_type = TLS::Handshake_Type::Certificate,
                   .epoch = TLS::EpochNumber::unprotected(),
                   .header = TLS::TLS_Handshake_Layer::prepare_header(TLS::Handshake_Type::Certificate, message_size),
@@ -653,6 +654,7 @@ std::vector<Test::Result> send_flights() {
                // must use version 0x0303
                callbacks->clear_emitted();
                const TLS::Flight::Message_Info small_message{
+                  .type = TLS::Handshake_Type::Finished,
                   .wire_type = TLS::Handshake_Type::Finished,
                   .epoch = TLS::EpochNumber::unprotected(),
                   .header = TLS::TLS_Handshake_Layer::prepare_header(TLS::Handshake_Type::Finished, 5),

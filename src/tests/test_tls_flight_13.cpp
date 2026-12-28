@@ -47,6 +47,17 @@ constexpr auto server_hello_body =
    "1d 00 20 c9 82 88 76 11 20 95 fe 66 76 2b db f7 c6 72 e1 56 d6"
    "cc 25 3b 83 3d f1 dd 69 b1 b0 4e 75 1f 0f 00 2b 00 02 03 04";
 
+constexpr auto hello_retry_request_body =
+   "03 03 cf 21 ad 74 e5 9a 61"
+   "11 be 1d 8c 02 1e 65 b8 91 c2 a2 11 16 7a bb 8c 5e 07 9e 09 e2"
+   "c8 a8 33 9c 00 13 01 00 00 84 00 33 00 02 00 17 00 2c 00 74 00"
+   "72 71 dc d0 4b b8 8b c3 18 91 19 39 8a 00 00 00 00 ee fa fc 76"
+   "c1 46 b8 23 b0 96 f8 aa ca d3 65 dd 00 30 95 3f 4e df 62 56 36"
+   "e5 f2 1b b2 e2 3f cc 65 4b 1b 5b 40 31 8d 10 d1 37 ab cb b8 75"
+   "74 e3 6e 8a 1f 02 5f 7d fa 5d 6e 50 78 1b 5e da 4a a1 5b 0c 8b"
+   "e7 78 25 7d 16 aa 30 30 e9 e7 84 1d d9 e4 c0 34 22 67 e8 ca 0c"
+   "af 57 1f b2 b7 cf f0 f9 34 b0 00 2b 00 02 03 04";
+
 // An (empty) client Certificate message: empty request context and an empty certificate list
 constexpr auto empty_certificate_body = "00 00 00 00";
 
@@ -59,6 +70,11 @@ Client_Hello_13 make_client_hello() {
 
 Server_Hello_13 make_server_hello() {
    return std::get<Server_Hello_13>(Server_Hello_13::parse(Botan::hex_decode(server_hello_body), TLS_Flavor::TLS));
+}
+
+Hello_Retry_Request make_hello_retry_request() {
+   return std::get<Hello_Retry_Request>(
+      Server_Hello_13::parse(Botan::hex_decode(hello_retry_request_body), TLS_Flavor::TLS));
 }
 
 Certificate_13 make_certificate() {
@@ -141,6 +157,7 @@ void check_message_info(Test::Result& result,
    const auto expected_body = expected.serialize();
    const auto expected_marshalled = marshal_message(expected);
 
+   result.test_enum_eq(what + ": type", info->type, expected.type());
    result.test_enum_eq(what + ": wire type", info->wire_type, expected.wire_type());
    result.test_opt_u64_eq(what + ": epoch", as_u64(info->epoch), as_u64(expected_epoch));
    result.test_bin_eq(what + ": serialized message", info->serialized.get(), expected_body);
@@ -223,6 +240,7 @@ std::vector<Test::Result> test_epoch_detection() {
             [](Test::Result& result) {
                auto client_hello = make_client_hello();
                auto server_hello = make_server_hello();
+               auto hello_retry_request = make_hello_retry_request();
                auto certificate = make_certificate();
 
                auto epoch_of = [](Handshake_Message_13_Ref msg) {
@@ -242,6 +260,9 @@ std::vector<Test::Result> test_epoch_detection() {
                   "Client Hello is unprotected", epoch_of(client_hello), as_u64(EpochNumber::unprotected()));
                result.test_opt_u64_eq(
                   "Server Hello is unprotected", epoch_of(server_hello), as_u64(EpochNumber::unprotected()));
+               result.test_opt_u64_eq("Hello Retry Request is unprotected",
+                                      epoch_of(std::ref(hello_retry_request)),
+                                      as_u64(EpochNumber::unprotected()));
                result.test_opt_u64_eq("Certificate is sent with handshake traffic keys",
                                       epoch_of(certificate),
                                       as_u64(EpochNumber::handshake_traffic()));
@@ -363,6 +384,23 @@ std::vector<Test::Result> test_commit() {
                result.test_is_true("dummy CCS is the second message",
                                    std::holds_alternative<Flight::Dummy_ChangeCipherSpec>(messages[1]));
                check_message_info(result, "Certificate", messages[2], certificate, EpochNumber::handshake_traffic());
+            }),
+
+      CHECK("commit() preserves distinct logical type and wire type for HelloRetryRequest",
+            [](Test::Result& result) {
+               auto hello_retry_request = make_hello_retry_request();
+
+               Recording_Callbacks callbacks;
+               Transcript_Hash_State th(TLS_Flavor::TLS, "SHA-256");
+               auto flight = Flight(th, callbacks).add(std::ref(hello_retry_request));
+
+               const auto messages = flight.commit();
+               if(!result.test_sz_eq("number of messages", messages.size(), 1)) {
+                  return;
+               }
+
+               check_message_info(
+                  result, "Hello Retry Request", messages[0], hello_retry_request, EpochNumber::unprotected());
             }),
 
       CHECK("commit() of a post-handshake flight produces the list of message infos in order",

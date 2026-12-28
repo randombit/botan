@@ -55,6 +55,7 @@ class BOTAN_TEST_API Flight {
       struct Dummy_ChangeCipherSpec {};
 
       struct Message_Info {
+            Handshake_Type type;
             Handshake_Type wire_type;
             std::optional<EpochNumber> epoch;
             HandshakeProtocolHeader header;

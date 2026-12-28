@@ -54,6 +54,7 @@ class DTLS_Channel_IO final : public Channel_IO,
 
       void maybe_schedule_read_epoch_pruning(EpochNumber epoch_used_for_deprotection);
       void arm_retransmission_and_flight_timers();
+      void arm_flight_timer();
       void maybe_clear_retransmission_buffer();
       void retransmit();
 

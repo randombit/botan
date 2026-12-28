@@ -89,6 +89,9 @@ void DTLS_Channel_IO::send_flight(std::vector<Flight::Message> flight, Expected_
       }
    };
 
+   // If set to false, the retransmission timer won't be armed for this flight.
+   bool requires_retransmission = true;
+
    for(const auto& msg : flight) {
       BOTAN_ARG_CHECK(std::holds_alternative<Flight::Message_Info>(msg),
                       "DTLS 1.3 can only send proper handshake messages in its flights");
@@ -141,6 +144,19 @@ void DTLS_Channel_IO::send_flight(std::vector<Flight::Message> flight, Expected_
          }
          current_record_payload.get().insert(current_record_payload.get().end(), fragment.begin(), fragment.end());
       }
+
+      // RFC 9147 3.1
+      //    The server [...] maintains a retransmission timer for messages it
+      //    sends (other than HelloRetryRequest) [...]. Not applying
+      //    retransmissions to the HelloRetryRequest avoids the need to create
+      //    state on the server.
+      //
+      // Currently, we do create and keep state for sending a HelloRetryRequest,
+      // but we should still not retransmit it because it may be misused as DoS
+      // amplification vector: many HRRs emitted for one spoofed ClientHello.
+      if(msg_info.type == Handshake_Type::HelloRetryRequest) {
+         requires_retransmission = false;
+      }
    }
 
    flush_datagram();
@@ -151,14 +167,11 @@ void DTLS_Channel_IO::send_flight(std::vector<Flight::Message> flight, Expected_
       m_expected_from_peer = Expected_Response::Flight;
    }
 
-   // TODO: Consider omitting the retransmission timer for the HelloRetryRequest
-   //       flight, as suggested by RFC 9147 Section 3.1
-   //
-   // RFC 9147 3.1
-   //    The server also maintains a retransmission timer for messages it sends
-   //    (other than HelloRetryRequest) [...]. Not applying retransmissions to
-   //    the HelloRetryRequest avoids the need to create state on the server.
-   arm_retransmission_and_flight_timers();
+   if(requires_retransmission) {
+      arm_retransmission_and_flight_timers();
+   } else {
+      arm_flight_timer();
+   }
 }
 
 void DTLS_Channel_IO::handle_key_update(const Key_Update& key_update) {
@@ -451,6 +464,13 @@ void DTLS_Channel_IO::arm_retransmission_and_flight_timers() {
    }
 }
 
+void DTLS_Channel_IO::arm_flight_timer() {
+   if(!m_retransmission_timer.flight_timeout_armed()) {
+      // Without a retransmission callback, only the flight timer is armed.
+      m_retransmission_timer.start();
+   }
+}
+
 void DTLS_Channel_IO::init(const std::shared_ptr<Channel_Impl_13>& channel) {
    m_channel = channel;
    m_retransmission_timer.set_timeout_handler([weak_channel = std::weak_ptr(channel)] {
@@ -543,13 +563,13 @@ void DTLS_Channel_IO::process(const Handshake_Record& record) {
       // transmissions are solely driven by the retransmission timer that is
       // armed when we emit a flight for the first time.
       //
-      // This trigger would be particularly useful when we want to refrain from
-      // retransmitting HelloRetryRequests as mandated by RFC 9147 Section 3.1.
-      // Then, we would retransmit the HRR only on re-receipt of the peer's
-      // initial ClientHello.
+      // This trigger would be particularly useful because we refrain from
+      // timer-based retransmissions of HelloRetryRequests as mandated by
+      // RFC 9147 Section 3.1. With this trigger in place, a lost HRR would be
+      // retransmitted upon re-receipt of the peer's initial ClientHello.
       //
       // TODO: Retransmit un-acknowledged flights on re-receipt of a flight from
-      //       the peer, and stop arming the retransmission timer for HRR.
+      //       the peer.
       //
       // Note: This mirrors the behavior of BoringSSL (crbug.com/383016430).
    }
