@@ -99,6 +99,36 @@ class ECKCDSA_Hash_Block_Size_Test final : public Test {
       }
 };
 
+/*
+* The public key prefix must be hashed even if update is never called
+*/
+class ECKCDSA_Empty_Message_Test final : public Test {
+   public:
+      std::vector<Test::Result> run() override {
+         Test::Result result("ECKCDSA empty message without update");
+
+         if(!Botan::EC_Group::supports_named_group("secp256r1")) {
+            result.test_note("Skipping - secp256r1 not available");
+            return {result};
+         }
+
+         const Botan::ECKCDSA_PrivateKey key(this->rng(), Botan::EC_Group::from_name("secp256r1"));
+         const std::vector<uint8_t> empty;
+
+         Botan::PK_Signer signer(key, this->rng(), "SHA-256");
+         Botan::PK_Verifier verifier(key, "SHA-256");
+
+         const auto sig = signer.signature(this->rng());
+         result.test_is_true("signature without update is valid", verifier.verify_message(empty, sig));
+
+         const auto sig2 = signer.sign_message(empty, this->rng());
+         result.test_is_true("verification without update", verifier.check_signature(sig2));
+
+         return {result};
+      }
+};
+
+BOTAN_REGISTER_TEST("pubkey", "eckcdsa_empty_message", ECKCDSA_Empty_Message_Test);
 BOTAN_REGISTER_TEST("pubkey", "eckcdsa_hash_block_size", ECKCDSA_Hash_Block_Size_Test);
 BOTAN_REGISTER_TEST("pubkey", "eckcdsa_sign", ECKCDSA_Signature_KAT_Tests);
 BOTAN_REGISTER_TEST("pubkey", "eckcdsa_keygen", ECKCDSA_Keygen_Tests);

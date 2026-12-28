@@ -136,6 +136,7 @@ class ECKCDSA_Signature_Operation final : public PK_Ops::Signature {
       }
 
       std::vector<uint8_t> sign(RandomNumberGenerator& rng) override {
+         update({});  // the prefix is hashed even if the message is empty
          m_prefix_used = false;
          std::vector<uint8_t> digest = m_hash->final_stdvec();
          truncate_hash_if_needed(digest, m_group.get_order_bytes());
@@ -236,6 +237,7 @@ void ECKCDSA_Verification_Operation::update(std::span<const uint8_t> msg) {
 }
 
 bool ECKCDSA_Verification_Operation::is_valid_signature(std::span<const uint8_t> sig) {
+   update({});  // the prefix is hashed even if the message is empty
    m_prefix_used = false;
    std::vector<uint8_t> digest = m_hash->final_stdvec();
    truncate_hash_if_needed(digest, m_group.get_order_bytes());
