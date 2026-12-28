@@ -9,6 +9,7 @@
 #define BOTAN_XMSS_HASH_H_
 
 #include <botan/hash.h>
+#include <botan/internal/ct_utils.h>
 #include <botan/internal/hash_engine.h>
 
 #include <algorithm>
@@ -208,7 +209,12 @@ class XMSS_Hash final {
       };
 
       Hash_Engine& keyed_engine(uint8_t hash_id, std::span<const uint8_t> key, Keyed_Engine& slot) {
-         if(!slot.engine || slot.key.size() != key.size() || !std::equal(key.begin(), key.end(), slot.key.begin())) {
+         // The key is secret key material in the prf/prf_keygen slots, so the
+         // cache lookup must not compare it with a byte-at-a-time memcmp. Only
+         // the (public) fact that the engine has to be rebuilt is branched on.
+         const bool key_matches = slot.engine && slot.key.size() == key.size() &&
+                                  CT::driveby_unpoison(CT::is_equal(key.data(), slot.key.data(), key.size()).as_bool());
+         if(!key_matches) {
             secure_vector<uint8_t> prefix(m_zero_padding.begin(), m_zero_padding.end());
             prefix.push_back(hash_id);
             prefix.insert(prefix.end(), key.begin(), key.end());
