@@ -151,7 +151,7 @@ std::vector<Test::Result> read_clienthello_record() {
       CHECK("Parse ClientHello",
             [&](Test::Result& result) {
                TLS::DTLS_Record_Layer rl{*policy};
-               result.test_is_true("ingest client hello", rl.copy_data(client_hello_record, false));
+               result.test_is_true("ingest client hello", rl.copy_data(client_hello_record));
 
                const auto read = rl.next_record();
                result.require("received something", !std::holds_alternative<TLS::BytesNeeded>(read));
@@ -175,18 +175,18 @@ std::vector<Test::Result> read_clienthello_record() {
 
                // Not enough to read record header (13 bytes)
                result.test_is_false("partial header is discarded",
-                                    rl.copy_data(std::span{client_hello_record}.first(10), false));
+                                    rl.copy_data(std::span{client_hello_record}.first(10)));
                result.test_is_true("nothing to read", std::holds_alternative<TLS::BytesNeeded>(rl.next_record()));
 
                // Full header provided, still just a partial datagram
                result.test_is_false("partial payload is discarded",
-                                    rl.copy_data(std::span{client_hello_record}.first(13), false));
+                                    rl.copy_data(std::span{client_hello_record}.first(13)));
                result.test_is_true("nothing to read", std::holds_alternative<TLS::BytesNeeded>(rl.next_record()));
 
                // Syntactically invalid datagrams are silently discarded even
                // when a cryptographic association exists (RFC 9147 4.5.2).
                result.test_is_false("partial datagram is discarded with association",
-                                    rl.copy_data(std::span{client_hello_record}.first(13), true));
+                                    rl.copy_data(std::span{client_hello_record}.first(13)));
                result.test_is_true("nothing to read", std::holds_alternative<TLS::BytesNeeded>(rl.next_record()));
             }),
 
@@ -199,16 +199,15 @@ std::vector<Test::Result> read_clienthello_record() {
                bad_record[2] = 0x03;
 
                TLS::DTLS_Record_Layer rl{*policy};
-               result.test_is_false("bad record version is discarded without association",
-                                    rl.copy_data(bad_record, false));
-               result.test_is_false("bad record version is discarded with association", rl.copy_data(bad_record, true));
+               result.test_is_false("bad record version is discarded without association", rl.copy_data(bad_record));
+               result.test_is_false("bad record version is discarded with association", rl.copy_data(bad_record));
                result.test_is_true("nothing to read", std::holds_alternative<TLS::BytesNeeded>(rl.next_record()));
 
                auto dtls10_record = client_hello_record;
                dtls10_record[1] = 0xFE;  // Only valid for initial ClientHello
                dtls10_record[2] = 0xFF;
                TLS::DTLS_Record_Layer rl2{*policy};
-               result.test_is_true("ingest dtls10 record", rl2.copy_data(dtls10_record, false));
+               result.test_is_true("ingest dtls10 record", rl2.copy_data(dtls10_record));
                const auto record = std::get<TLS::Handshake_Record>(rl2.next_record());
                result.test_enum_eq("received handshake", record.type, TLS::Record_Type::Handshake);
 
@@ -222,7 +221,7 @@ std::vector<Test::Result> read_clienthello_record() {
                //
                // I.e., we also must not reject such a record. It may even come from an
                // off-path attacker in DTLS.
-               result.test_is_true("dtls10 record is accepted in strict mode", rl2.copy_data(dtls10_record, false));
+               result.test_is_true("dtls10 record is accepted in strict mode", rl2.copy_data(dtls10_record));
             }),
 
       CHECK("invalid plaintext records are silently discarded",
@@ -235,28 +234,28 @@ std::vector<Test::Result> read_clienthello_record() {
                auto epoch1_handshake = client_hello_record;
                epoch1_handshake[3] = 0x00;
                epoch1_handshake[4] = 0x01;
-               result.test_is_false("epoch != 0 handshake record is discarded", rl.copy_data(epoch1_handshake, false));
+               result.test_is_false("epoch != 0 handshake record is discarded", rl.copy_data(epoch1_handshake));
 
                auto epoch1_appdata = epoch1_handshake;
                epoch1_appdata[0] = static_cast<uint8_t>(TLS::Record_Type::ApplicationData);
-               result.test_is_false("epoch != 0 appdata record is discarded", rl.copy_data(epoch1_appdata, false));
+               result.test_is_false("epoch != 0 appdata record is discarded", rl.copy_data(epoch1_appdata));
 
                // Unknown content type (RFC 9147 4.1: rejected as failed deprotection)
                auto unknown_type = client_hello_record;
                unknown_type[0] = 99;
-               result.test_is_false("unknown content type is discarded", rl.copy_data(unknown_type, false));
+               result.test_is_false("unknown content type is discarded", rl.copy_data(unknown_type));
 
                // Unprotected ApplicationData at epoch 0 (non-empty and empty)
                auto plaintext_appdata = client_hello_record;
                plaintext_appdata[0] = static_cast<uint8_t>(TLS::Record_Type::ApplicationData);
-               result.test_is_false("unprotected appdata is discarded", rl.copy_data(plaintext_appdata, false));
+               result.test_is_false("unprotected appdata is discarded", rl.copy_data(plaintext_appdata));
 
                const auto empty_appdata = Botan::hex_decode("17 fefd 0000 000000000000 0000");
-               result.test_is_false("empty unprotected appdata is discarded", rl.copy_data(empty_appdata, false));
+               result.test_is_false("empty unprotected appdata is discarded", rl.copy_data(empty_appdata));
 
                // Zero-length Handshake record
                const auto empty_handshake = Botan::hex_decode("16 fefd 0000 ffffffffffff 0000");
-               result.test_is_false("empty handshake record is discarded", rl.copy_data(empty_handshake, false));
+               result.test_is_false("empty handshake record is discarded", rl.copy_data(empty_handshake));
 
                // Oversized DTLSPlaintext payload (> 2^14 bytes)
                constexpr uint16_t oversized_length = Botan::TLS::MAX_PLAINTEXT_SIZE + 1;
@@ -269,8 +268,7 @@ std::vector<Test::Result> read_clienthello_record() {
                   }
                      .serialize(),
                   std::vector<uint8_t>(oversized_length, 0xAA));
-               result.test_is_false("oversized plaintext record is discarded",
-                                    rl.copy_data(oversized_plaintext, false));
+               result.test_is_false("oversized plaintext record is discarded", rl.copy_data(oversized_plaintext));
 
                result.test_is_true("nothing to read", std::holds_alternative<TLS::BytesNeeded>(rl.next_record()));
             }),
@@ -288,7 +286,7 @@ std::vector<Test::Result> read_clienthello_record() {
                   result.test_u64_eq(
                      "write sequence number incremented", rl_out.epoch0_sequence_numbers()->write, i + 1);
 
-                  result.require("ingestion is successful", rl_in.copy_data(wire, false));
+                  result.require("ingestion is successful", rl_in.copy_data(wire));
                   const auto record = std::get<TLS::Handshake_Record>(rl_in.next_record());
 
                   // Test that the created record can be read
@@ -322,7 +320,7 @@ std::vector<Test::Result> read_clienthello_record() {
                // anyone can send this — it must not move the replay window.
                const auto forged =
                   make_plaintext_record(TLS::Record_Type::Handshake, Botan::hex_decode("deadbeef"), 0xFFFF'FFFF'FFFF);
-               result.require("ingest forged record", rl_in.copy_data(forged, false));
+               result.require("ingest forged record", rl_in.copy_data(forged));
                result.test_is_true("forged record is delivered",
                                    !std::holds_alternative<TLS::BytesNeeded>(rl_in.next_record()));
 
@@ -333,28 +331,28 @@ std::vector<Test::Result> read_clienthello_record() {
                // tls_record.cpp which deliberately exempts epoch 0).
                const auto genuine =
                   make_plaintext_record(TLS::Record_Type::Handshake, Botan::hex_decode("beefdead"), 0);
-               result.require("ingest genuine record", rl_in.copy_data(genuine, false));
+               result.require("ingest genuine record", rl_in.copy_data(genuine));
                result.test_is_true("genuine record is not rejected as too old",
                                    !std::holds_alternative<TLS::BytesNeeded>(rl_in.next_record()));
             }),
 
-      CHECK(
-         "records from a partially invalid datagram are dropped entirely",
-         [&](Test::Result& result) {
-            // Records are committed to the read buffer only once the
-            // entire datagram was parsed successfully
-            TLS::DTLS_Record_Layer rl_out{*policy};
-            TLS::DTLS_Record_Layer rl_in{*policy};
+      CHECK("records from a partially invalid datagram are dropped entirely",
+            [&](Test::Result& result) {
+               // Records are committed to the read buffer only once the
+               // entire datagram was parsed successfully
+               TLS::DTLS_Record_Layer rl_out{*policy};
+               TLS::DTLS_Record_Layer rl_in{*policy};
 
-            const auto valid_record = prepare_handshake_record(rl_out, *policy, Botan::hex_decode("deadbeef"));
+               const auto valid_record = prepare_handshake_record(rl_out, *policy, Botan::hex_decode("deadbeef"));
 
-            // A truncated record header trails the valid record, rendering
-            // the entire datagram syntactically invalid.
-            const auto datagram = Botan::concat<std::vector<uint8_t>>(valid_record, std::array<uint8_t, 2>{0x16, 0xFE});
-            result.test_is_false("partially invalid datagram is discarded", rl_in.copy_data(datagram, false));
-            result.test_is_true("valid record was not committed either",
-                                std::holds_alternative<TLS::BytesNeeded>(rl_in.next_record()));
-         }),
+               // A truncated record header trails the valid record, rendering
+               // the entire datagram syntactically invalid.
+               const auto datagram =
+                  Botan::concat<std::vector<uint8_t>>(valid_record, std::array<uint8_t, 2>{0x16, 0xFE});
+               result.test_is_false("partially invalid datagram is discarded", rl_in.copy_data(datagram));
+               result.test_is_true("valid record was not committed either",
+                                   std::holds_alternative<TLS::BytesNeeded>(rl_in.next_record()));
+            }),
    };
 }
 
@@ -380,7 +378,7 @@ std::vector<Test::Result> protected_records() {
 
                result.test_u8_eq("epoch encoded as 001xxxEE", record[0] & 0xE3, 0x23);
 
-               result.require("ingestion is successful", rl_in.copy_data(record, true));
+               result.require("ingestion is successful", rl_in.copy_data(record));
                const auto deprotected = std::get<TLS::ApplicationData_Record>(rl_in.next_record(cs_server.get()));
                result.test_bin_eq("deprotected record matches payload", deprotected.payload, to_be_protected_payload);
                result.test_enum_eq("record type", deprotected.type, TLS::Record_Type::ApplicationData);
@@ -398,7 +396,7 @@ std::vector<Test::Result> protected_records() {
                const auto wire = Botan::hex_decode(
                   "2e 76 cf 00 1b 9a c7 72 ae 54 cb f8 cc 7b 09 72"
                   "9d 4a 6f 78 89 c9 3b ff 4e 62 a5 3f 4f 34 c4 fb");
-               result.require("parsing success", rl_server.copy_data(wire, true));
+               result.require("parsing success", rl_server.copy_data(wire));
 
                const auto records = rl_server.next_record(cs_server.get());
                result.require("produced a record", !std::holds_alternative<TLS::BytesNeeded>(records));
@@ -416,7 +414,7 @@ std::vector<Test::Result> protected_records() {
 
                const auto wire = prepare_handshake_record(
                   rl_client, *policy, Botan::hex_decode("68656c6c6f2064746c73"), cs_client.get());
-               result.require("parsing success", rl_server.copy_data(wire, false));
+               result.require("parsing success", rl_server.copy_data(wire));
 
                const auto records = rl_server.next_record(nullptr);
                result.require("produced no record", std::holds_alternative<TLS::BytesNeeded>(records));
@@ -442,7 +440,7 @@ std::vector<Test::Result> protected_records() {
                   prepare_record(rl_writer, *policy, TLS::Record_Type::ApplicationData, payload2, cs_writer.get());
                const auto wire = Botan::concat<std::vector<uint8_t>>(record1, record2);
 
-               result.require("parsing success", rl_reader.copy_data(wire, true));
+               result.require("parsing success", rl_reader.copy_data(wire));
 
                const auto read1 = rl_reader.next_record(cs_reader.get());
                result.require("produced a record", !std::holds_alternative<TLS::BytesNeeded>(read1));
@@ -474,7 +472,7 @@ std::vector<Test::Result> protected_records() {
                   rl_client, *policy, Botan::hex_decode("68656c6c6f2064746c73"), cs_client.get());
                wire.back() ^= 0x40;  // flip a bit in the last ciphertext byte
 
-               result.test_is_true("datagram is accepted", rl_server.copy_data(wire, true));
+               result.test_is_true("datagram is accepted", rl_server.copy_data(wire));
                result.test_sz_eq(
                   "No records", std::get<Botan::TLS::BytesNeeded>(rl_server.next_record(cs_server.get())), 0);
                result.test_u64_eq(
@@ -501,19 +499,19 @@ std::vector<Test::Result> protected_records() {
                                           cs_client.get());
                wire.back() ^= 0x01;
 
-               result.require("ingest tampered record", rl_in.copy_data(wire, true));
+               result.require("ingest tampered record", rl_in.copy_data(wire));
                result.test_is_true("first authentication failure is silently discarded",
                                    std::holds_alternative<TLS::BytesNeeded>(rl_in.next_record(cs_server.get())));
                result.test_u64_eq(
                   "one deprotection failure counted", cs_server->current_read_epoch_deprotection_failures(), 1);
 
-               result.require("ingest second tampered record", rl_in.copy_data(wire, true));
+               result.require("ingest second tampered record", rl_in.copy_data(wire));
                result.test_is_true("second authentication failure is silently discarded",
                                    std::holds_alternative<TLS::BytesNeeded>(rl_in.next_record(cs_server.get())));
                result.test_u64_eq(
                   "two deprotection failures counted", cs_server->current_read_epoch_deprotection_failures(), 2);
 
-               result.require("ingest third tampered record", rl_in.copy_data(wire, true));
+               result.require("ingest third tampered record", rl_in.copy_data(wire));
                result.test_throws<TLS::TLS_Exception>("deprotection failure limit exceeded",
                                                       "Too many deprotection failures in a read epoch",
                                                       [&] { rl_in.next_record(cs_server.get()); });
@@ -544,7 +542,7 @@ std::vector<Test::Result> protected_records() {
                wire.back() ^= 0x01;
 
                for(size_t i = 1; i <= deprotection_failure_limit; ++i) {
-                  result.require("ingest tampered record", rl_in.copy_data(wire, true));
+                  result.require("ingest tampered record", rl_in.copy_data(wire));
                   result.test_is_true("authentication failure is silently discarded",
                                       std::holds_alternative<TLS::BytesNeeded>(rl_in.next_record(cs_server.get())));
                }
@@ -552,7 +550,7 @@ std::vector<Test::Result> protected_records() {
                result.require("newest epoch's counter did not move",
                               cs_server->current_read_epoch_deprotection_failures() == 0);
 
-               result.require("ingest one more tampered record", rl_in.copy_data(wire, true));
+               result.require("ingest one more tampered record", rl_in.copy_data(wire));
                result.test_throws<TLS::TLS_Exception>("deprotection failure limit exceeded in retained epoch",
                                                       "Too many deprotection failures",
                                                       [&] { rl_in.next_record(cs_server.get()); });
@@ -570,7 +568,7 @@ std::vector<Test::Result> protected_records() {
                   ->protect_record(TLS::Record_Type::ChangeCipherSpec, Botan::hex_decode("01"), 0, wire);
 
                TLS::DTLS_Record_Layer rl{*policy};
-               result.test_is_true("ingest doesn't reject protected datagram", rl.copy_data(wire, true));
+               result.test_is_true("ingest doesn't reject protected datagram", rl.copy_data(wire));
                result.test_throws<TLS::TLS_Exception>("No records",
                                                       "Deprotected DTLS record had unexpected content type: 20",
                                                       [&] { rl.next_record(cs_server.get()); });
@@ -589,7 +587,7 @@ std::vector<Test::Result> protected_records() {
                const auto record = prepare_record(
                   rl_out, *policy, TLS::Record_Type::ApplicationData, Botan::hex_decode("deadbeef"), cs_client.get());
 
-               result.require("ingestion is successful", rl_in.copy_data(record, true));
+               result.require("ingestion is successful", rl_in.copy_data(record));
                result.test_throws<TLS::TLS_Exception>("application data before handshake completion is rejected",
                                                       "Application data received before handshake completion",
                                                       [&] { rl_in.next_record(cs_server.get()); });
@@ -612,7 +610,7 @@ std::vector<Test::Result> protected_records() {
                // and holds application traffic secrets.
                advance_to_application_traffic(*cs_server);
 
-               result.require("ingestion is successful", rl_in.copy_data(record, true));
+               result.require("ingestion is successful", rl_in.copy_data(record));
                result.test_throws<TLS::TLS_Exception>("application data at the handshake epoch is rejected",
                                                       "Can't interleave application and handshake data",
                                                       [&] { rl_in.next_record(cs_server.get()); });
@@ -645,7 +643,7 @@ std::vector<Test::Result> protected_records() {
                const auto protected_record = prepare_handshake_record(rl_out, *policy, payloads[1], cs_server.get());
                const auto wire = Botan::concat<std::vector<uint8_t>>(unprotected_record, protected_record);
 
-               result.require("reading hybrid datagram", rl_in.copy_data(wire, true));
+               result.require("reading hybrid datagram", rl_in.copy_data(wire));
                const auto unprotected = rl_in.next_record(nullptr);
                result.test_is_true("expect getting a record", !std::holds_alternative<TLS::BytesNeeded>(unprotected));
                const auto record1 = std::get<TLS::Handshake_Record>(unprotected);
@@ -678,14 +676,14 @@ std::vector<Test::Result> protected_records() {
                const auto first_record =
                   prepare_record(rl_out, *policy, TLS::Record_Type::ApplicationData, payload, cs_client.get());
 
-               result.require("ingest first record", rl_in.copy_data(first_record, true));
+               result.require("ingest first record", rl_in.copy_data(first_record));
                result.test_is_true("first record is delivered",
                                    !std::holds_alternative<TLS::BytesNeeded>(rl_in.next_record(cs_server.get())));
 
                // Receiving the very same record again must not deliver it twice.
                // The duplicate deprotects successfully but is then rejected
                // by the replay window (RFC 9147 Section 4.5.1).
-               result.test_is_true("ingest duplicate record", rl_in.copy_data(first_record, true));
+               result.test_is_true("ingest duplicate record", rl_in.copy_data(first_record));
                result.test_is_true("duplicate record is discarded",
                                    std::holds_alternative<TLS::BytesNeeded>(rl_in.next_record(cs_server.get())));
 
@@ -693,20 +691,20 @@ std::vector<Test::Result> protected_records() {
                for(uint64_t i = 0; i < TLS::Replay_Window_13::window_size; ++i) {
                   const auto record =
                      prepare_record(rl_out, *policy, TLS::Record_Type::ApplicationData, payload, cs_client.get());
-                  result.require("ingest record", rl_in.copy_data(record, true));
+                  result.require("ingest record", rl_in.copy_data(record));
                   result.require("record is delivered",
                                  !std::holds_alternative<TLS::BytesNeeded>(rl_in.next_record(cs_server.get())));
                }
 
                // The first record's sequence number fell off the left edge of the window
-               result.test_is_true("ingest too-old record", rl_in.copy_data(first_record, true));
+               result.test_is_true("ingest too-old record", rl_in.copy_data(first_record));
                result.test_is_true("too-old record is discarded",
                                    std::holds_alternative<TLS::BytesNeeded>(rl_in.next_record(cs_server.get())));
 
                // The record layer is still functional afterwards
                const auto fresh_record =
                   prepare_record(rl_out, *policy, TLS::Record_Type::ApplicationData, payload, cs_client.get());
-               result.require("ingest fresh record", rl_in.copy_data(fresh_record, true));
+               result.require("ingest fresh record", rl_in.copy_data(fresh_record));
                const auto read = rl_in.next_record(cs_server.get());
                result.require("fresh record is delivered", !std::holds_alternative<TLS::BytesNeeded>(read));
                result.test_bin_eq("payload matches", std::get<TLS::ApplicationData_Record>(read).payload, payload);
@@ -726,7 +724,7 @@ std::vector<Test::Result> protected_records() {
             // Sequence number 0 in the handshake traffic epoch (application
             // data is not allowed, yet, hence a handshake-typed record)
             const auto handshake_record = prepare_handshake_record(rl_out, *policy, payload, cs_client.get());
-            result.require("ingest handshake epoch record", rl_in.copy_data(handshake_record, true));
+            result.require("ingest handshake epoch record", rl_in.copy_data(handshake_record));
             const auto read1 = rl_in.next_record(cs_server.get());
             result.require("handshake epoch record is delivered", !std::holds_alternative<TLS::BytesNeeded>(read1));
             result.test_is_true("epoch is handshake traffic",
@@ -740,7 +738,7 @@ std::vector<Test::Result> protected_records() {
             // accepted, because replay state is tracked per epoch...
             const auto app_record =
                prepare_record(rl_out, *policy, TLS::Record_Type::ApplicationData, payload, cs_client.get());
-            result.require("ingest application epoch record", rl_in.copy_data(app_record, true));
+            result.require("ingest application epoch record", rl_in.copy_data(app_record));
             const auto read2 = rl_in.next_record(cs_server.get());
             result.require("application epoch record is delivered", !std::holds_alternative<TLS::BytesNeeded>(read2));
             result.test_is_true("epoch is application traffic",
@@ -749,7 +747,7 @@ std::vector<Test::Result> protected_records() {
                "sequence number is 0", std::get<TLS::ApplicationData_Record>(read2).sequence_number.value(), 0);
 
             // ... while a duplicate in that epoch is still rejected.
-            result.require("ingest duplicate application epoch record", rl_in.copy_data(app_record, true));
+            result.require("ingest duplicate application epoch record", rl_in.copy_data(app_record));
             result.test_is_true("duplicate is discarded",
                                 std::holds_alternative<TLS::BytesNeeded>(rl_in.next_record(cs_server.get())));
          }),
@@ -765,7 +763,7 @@ std::vector<Test::Result> protected_records() {
                const auto payload = Botan::hex_decode("deadbeef");
 
                const auto delivers = [&](std::span<const uint8_t> record) {
-                  result.require("ingest record", rl_in.copy_data(record, true));
+                  result.require("ingest record", rl_in.copy_data(record));
                   return !std::holds_alternative<TLS::BytesNeeded>(rl_in.next_record(cs_server.get()));
                };
 
@@ -811,13 +809,13 @@ std::vector<Test::Result> protected_records() {
                // RFC 9147 4.2.1: Implementations SHOULD discard records from
                // earlier epochs. Once the cipher state reads in the handshake
                // traffic epoch, plaintext (epoch 0) records are dropped.
-               result.require("ingest plaintext record", rl_in.copy_data(plaintext_record, true));
+               result.require("ingest plaintext record", rl_in.copy_data(plaintext_record));
                result.test_is_true("plaintext record is discarded",
                                    std::holds_alternative<TLS::BytesNeeded>(rl_in.next_record(cs_server.get())));
 
                // The same record is delivered when read without a cipher state.
                TLS::DTLS_Record_Layer rl_in2{*policy};
-               result.require("ingest plaintext record", rl_in2.copy_data(plaintext_record, false));
+               result.require("ingest plaintext record", rl_in2.copy_data(plaintext_record));
                result.test_is_true("plaintext record is delivered",
                                    !std::holds_alternative<TLS::BytesNeeded>(rl_in2.next_record(nullptr)));
             }),
@@ -835,7 +833,7 @@ std::vector<Test::Result> protected_records() {
                // RFC 9147 7: ACKs are sent at an epoch equal to or higher than
                // the acknowledged record's, so epoch 0 ACKs must remain
                // acceptable while the handshake is in progress...
-               result.require("ingest plaintext ACK", rl_in.copy_data(plaintext_ack, true));
+               result.require("ingest plaintext ACK", rl_in.copy_data(plaintext_ack));
                const auto read = rl_in.next_record(cs_server.get());
                result.require("plaintext ACK is delivered at the handshake epoch",
                               !std::holds_alternative<TLS::BytesNeeded>(read));
@@ -846,7 +844,7 @@ std::vector<Test::Result> protected_records() {
                advance_to_application_traffic(*cs_server);
 
                TLS::DTLS_Record_Layer rl_in2{*policy};
-               result.require("ingest plaintext ACK again", rl_in2.copy_data(plaintext_ack, true));
+               result.require("ingest plaintext ACK again", rl_in2.copy_data(plaintext_ack));
                result.test_is_true("plaintext ACK is discarded at the application traffic epoch",
                                    std::holds_alternative<TLS::BytesNeeded>(rl_in2.next_record(cs_server.get())));
             }),
@@ -866,14 +864,14 @@ std::vector<Test::Result> protected_records() {
                // 4.2.1: records from earlier epochs are discarded).
                const auto protected_record =
                   prepare_handshake_record(rl_out, *policy, Botan::hex_decode("deadbeef"), cs_client.get());
-               result.require("ingest protected record", rl_in.copy_data(protected_record, true));
+               result.require("ingest protected record", rl_in.copy_data(protected_record));
                const auto protected_read = rl_in.next_record(cs_server.get());
                result.require("protected record is delivered",
                               !std::holds_alternative<TLS::BytesNeeded>(protected_read));
 
                const auto plaintext_ack =
                   prepare_record(rl_out, *policy, TLS::Record_Type::ACK, Botan::hex_decode("deadbeef"));
-               result.require("ingest plaintext ACK", rl_in.copy_data(plaintext_ack, true));
+               result.require("ingest plaintext ACK", rl_in.copy_data(plaintext_ack));
                result.test_is_true("plaintext ACK is discarded after a protected record was received",
                                    std::holds_alternative<TLS::BytesNeeded>(rl_in.next_record(cs_server.get())));
 
@@ -886,8 +884,7 @@ std::vector<Test::Result> protected_records() {
                result.test_is_false("no cryptographic association after clearing the write keys",
                                     cs_server->has_cryptographic_association());
 
-               result.require("ingest plaintext ACK without cryptographic association",
-                              rl_in.copy_data(plaintext_ack, false));
+               result.require("ingest plaintext ACK without cryptographic association", rl_in.copy_data(plaintext_ack));
                result.test_is_true("plaintext ACK is still discarded without a cryptographic association",
                                    std::holds_alternative<TLS::BytesNeeded>(rl_in.next_record(cs_server.get())));
 
@@ -901,7 +898,7 @@ std::vector<Test::Result> protected_records() {
                semantically_invalid_ack[4] = 0x01;  // epoch low byte -> epoch 1
                result.test_is_false(
                   "semantically invalid plaintext record is discarded without a cryptographic association",
-                  rl_in.copy_data(semantically_invalid_ack, false));
+                  rl_in.copy_data(semantically_invalid_ack));
             }),
 
       CHECK("a protected record without a length field consumes the rest of the datagram",
@@ -925,8 +922,7 @@ std::vector<Test::Result> protected_records() {
 
                // A framing error would have rejected the datagram right away,
                // taking the valid record down with it.
-               result.test_is_true("datagram with length-less final record is accepted",
-                                   rl_in.copy_data(datagram, true));
+               result.test_is_true("datagram with length-less final record is accepted", rl_in.copy_data(datagram));
 
                const auto read = rl_in.next_record(cs_server.get());
                result.require("record preceding the length-less one is delivered",
@@ -948,7 +944,7 @@ std::vector<Test::Result> protected_records() {
                const auto wire = Botan::concat<std::vector<uint8_t>>(std::array<uint8_t, 2>{0b00100010, 0x2A},
                                                                      std::vector<uint8_t>(15, 0xAA));
 
-               result.test_is_false("datagram is discarded", rl_in.copy_data(wire, true));
+               result.test_is_false("datagram is discarded", rl_in.copy_data(wire));
                result.test_is_true("nothing to read",
                                    std::holds_alternative<TLS::BytesNeeded>(rl_in.next_record(nullptr)));
             }),
@@ -969,8 +965,8 @@ std::vector<Test::Result> protected_records() {
                  std::vector<uint8_t>(advertised_length, 0xAA));
 
               result.test_is_false("oversized protected record is discarded without association",
-                                   rl.copy_data(wire, false));
-              result.test_is_false("oversized protected record is discarded with association", rl.copy_data(wire, true));
+                                   rl.copy_data(wire));
+              result.test_is_false("oversized protected record is discarded with association", rl.copy_data(wire));
               result.test_is_true("nothing to read", std::holds_alternative<TLS::BytesNeeded>(rl.next_record(nullptr)));
            }),
 
@@ -1089,7 +1085,7 @@ std::vector<Test::Result> protected_records() {
                // The receiver accepts the record at the negotiated limit.
                TLS::DTLS_Record_Layer rl_in{*policy};
                rl_in.set_record_size_limits(TLS::MAX_PLAINTEXT_SIZE + 1 /* peer's limit */, 64 /* our limit */);
-               result.require("ingestion is successful", rl_in.copy_data(record, true));
+               result.require("ingestion is successful", rl_in.copy_data(record));
                const auto read = rl_in.next_record(cs_server.get());
                result.require("expect getting a record", !std::holds_alternative<TLS::BytesNeeded>(read));
                const auto content = std::get<TLS::ApplicationData_Record>(read);
@@ -1119,7 +1115,7 @@ std::vector<Test::Result> protected_records() {
 
                // decryption
                TLS::DTLS_Record_Layer rl_in{*policy_with_padding};
-               result.require("ingestion is successful", rl_in.copy_data(record, true));
+               result.require("ingestion is successful", rl_in.copy_data(record));
                const auto read = rl_in.next_record(cs_server.get());
                result.require("expect getting a record", !std::holds_alternative<TLS::BytesNeeded>(read));
                const auto content = std::get<TLS::ApplicationData_Record>(read);
@@ -1186,7 +1182,7 @@ std::vector<Test::Result> protected_records() {
                      prepare_record(rl_out, *policy, TLS::Record_Type::ApplicationData, payload, suite_cs_client.get());
                   BOTAN_STATE_CHECK(record.size() >= 16);  // minimum record size for all suites
 
-                  const bool read_success = rl_in.copy_data(record, true);
+                  const bool read_success = rl_in.copy_data(record);
                   BOTAN_STATE_CHECK(read_success);
 
                   const auto out_record = rl_in.next_record(suite_cs_server.get());
@@ -1198,13 +1194,15 @@ std::vector<Test::Result> protected_records() {
                   BOTAN_ASSERT_NOMSG(std::get<TLS::ApplicationData_Record>(out_record).payload[1] == payload[1]);
                };
 
-               const auto suites = std::array {
-                  "AES_128_GCM_SHA256", "AES_256_GCM_SHA384",
+               const auto suites = std::array{
+                  "AES_128_GCM_SHA256",
+                  "AES_256_GCM_SHA384",
    #if defined(BOTAN_HAS_AEAD_CCM)
-                     "AES_128_CCM_SHA256", "AES_128_CCM_8_SHA256",
+                  "AES_128_CCM_SHA256",
+                  "AES_128_CCM_8_SHA256",
    #endif
    #if defined(BOTAN_HAS_AEAD_CHACHA20_POLY1305)
-                     "CHACHA20_POLY1305_SHA256",
+                  "CHACHA20_POLY1305_SHA256",
    #endif
                };
 
@@ -1325,7 +1323,7 @@ std::vector<Test::Result> retransmission() {
                                                     TLS::EpochNumber::handshake_traffic()};
             const auto expected_seqnos = std::array<uint64_t, 3>{1, 2, 3};
             for(size_t i = 0; i < retransmission.size(); ++i) {
-               result.require("ingestion is successful", rl_client.copy_data(retransmission[i].get(), true));
+               result.require("ingestion is successful", rl_client.copy_data(retransmission[i].get()));
 
                // Plaintext records from an earlier epoch are discarded once a
                // cryptographic association exists (RFC 9147 Section 4.2.1), so
@@ -1355,7 +1353,7 @@ std::vector<Test::Result> retransmission() {
 
                // The peer receives the record and queues an acknowledgement
                // for it (RFC 9147 Section 7).
-               result.require("ingestion is successful", rl_in.copy_data(out, false));
+               result.require("ingestion is successful", rl_in.copy_data(out));
                const auto read = rl_in.next_record();
                result.require("record is delivered", !std::holds_alternative<TLS::BytesNeeded>(read));
                const auto& content = std::get<TLS::Handshake_Record>(read);

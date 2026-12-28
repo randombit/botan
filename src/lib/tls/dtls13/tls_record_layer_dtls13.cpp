@@ -45,9 +45,7 @@ bool protection_desired(DTLS_Cipher_State* cipher_state, std::optional<EpochNumb
 DTLS_Record_Layer::DTLS_Record_Layer(const Policy& policy) :
       m_deprotection_failure_limit(policy.dtls_maximum_deprotection_failures()) {}
 
-bool DTLS_Record_Layer::copy_data(std::span<const uint8_t> data_from_peer, bool has_cryptographic_association) {
-   BOTAN_UNUSED(has_cryptographic_association);
-
+bool DTLS_Record_Layer::copy_data(std::span<const uint8_t> data_from_peer) {
    try {
       return read_datagram(data_from_peer);
    } catch(const TLS_Exception&) {

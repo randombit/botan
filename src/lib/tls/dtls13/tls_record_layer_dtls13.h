@@ -61,7 +61,7 @@ class BOTAN_TEST_API DTLS_Record_Layer final : public Record_Layer {
    public:
       explicit DTLS_Record_Layer(const Policy& policy);
 
-      bool copy_data(std::span<const uint8_t> data_from_peer, bool has_cryptographic_association) override;
+      bool copy_data(std::span<const uint8_t> data_from_peer) override;
 
       ReadResult next_record(Cipher_State* cipher_state = nullptr) override;
 

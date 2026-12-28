@@ -74,10 +74,7 @@ bool Channel_IO::copy_data(std::span<const uint8_t> data) {
       return false;
    }
 
-   const auto cs = cipher_state();
-   const auto has_cryptographic_association = (cs != nullptr) && cs->has_cryptographic_association();
-
-   return record_layer().copy_data(data, has_cryptographic_association);
+   return record_layer().copy_data(data);
 }
 
 Channel_IO::ReceiveEvent Channel_IO::next_pending_event(std::optional<Transcript_Hash_State>& transcript_hash,
