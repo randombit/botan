@@ -8,6 +8,7 @@
 #define BOTAN_SIGN_RAW_BYTES_H_
 
 #include <botan/internal/sig_padding.h>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -30,7 +31,7 @@ class SignRawBytes final : public SignaturePaddingScheme {
       std::string name() const override;
 
    private:
-      void update(const uint8_t input[], size_t length) override;
+      void update(std::span<const uint8_t> input) override;
       std::vector<uint8_t> raw_data() override;
 
       std::vector<uint8_t> encoding_of(std::span<const uint8_t> raw,

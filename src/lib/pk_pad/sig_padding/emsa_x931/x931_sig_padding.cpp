@@ -61,8 +61,8 @@ std::string X931_SignaturePadding::name() const {
    return fmt("X9.31({})", m_hash->name());
 }
 
-void X931_SignaturePadding::update(const uint8_t input[], size_t length) {
-   m_hash->update(input, length);
+void X931_SignaturePadding::update(std::span<const uint8_t> input) {
+   m_hash->update(input);
 }
 
 std::vector<uint8_t> X931_SignaturePadding::raw_data() {

@@ -889,7 +889,7 @@ class RSA_Private_Operation {
 class RSA_Signature_Operation final : public PK_Ops::Signature,
                                       private RSA_Private_Operation {
    public:
-      void update(std::span<const uint8_t> msg) override { m_padding->update(msg.data(), msg.size()); }
+      void update(std::span<const uint8_t> msg) override { m_padding->update(msg); }
 
       std::vector<uint8_t> sign(RandomNumberGenerator& rng) override {
          const size_t max_input_bits = public_modulus_bits() - 1;
@@ -1043,7 +1043,7 @@ class RSA_Encryption_Operation final : public PK_Ops::Encryption_with_Padding,
 class RSA_Verify_Operation final : public PK_Ops::Verification,
                                    private RSA_Public_Operation {
    public:
-      void update(std::span<const uint8_t> msg) override { m_padding->update(msg.data(), msg.size()); }
+      void update(std::span<const uint8_t> msg) override { m_padding->update(msg); }
 
       bool is_valid_signature(std::span<const uint8_t> sig) override {
          const auto msg = m_padding->raw_data();

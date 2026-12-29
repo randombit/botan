@@ -10,6 +10,7 @@
 
 #include <botan/internal/sig_padding.h>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -30,7 +31,7 @@ class ISO_9796_DS2 final : public SignaturePaddingScheme {
       std::string name() const override;
 
    private:
-      void update(const uint8_t input[], size_t length) override;
+      void update(std::span<const uint8_t> input) override;
 
       std::vector<uint8_t> raw_data() override;
 
@@ -58,7 +59,7 @@ class ISO_9796_DS3 final : public SignaturePaddingScheme {
       std::string hash_function() const override;
 
    private:
-      void update(const uint8_t input[], size_t length) override;
+      void update(std::span<const uint8_t> input) override;
 
       std::vector<uint8_t> raw_data() override;
 

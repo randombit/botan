@@ -8,6 +8,7 @@
 #define BOTAN_X931_SIGNATURE_PADDING_SCHEME_H_
 
 #include <botan/internal/sig_padding.h>
+#include <span>
 
 namespace Botan {
 
@@ -31,7 +32,7 @@ class X931_SignaturePadding final : public SignaturePaddingScheme {
       std::string hash_function() const override;
 
    private:
-      void update(const uint8_t input[], size_t length) override;
+      void update(std::span<const uint8_t> input) override;
       std::vector<uint8_t> raw_data() override;
 
       std::vector<uint8_t> encoding_of(std::span<const uint8_t> raw,

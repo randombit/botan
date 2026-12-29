@@ -38,9 +38,8 @@ class BOTAN_TEST_API SignaturePaddingScheme /* NOLINT(*-special-member-functions
       /**
       * Add more data to the signature computation
       * @param input some data
-      * @param length length of input in bytes
       */
-      virtual void update(const uint8_t input[], size_t length) = 0;
+      virtual void update(std::span<const uint8_t> input) = 0;
 
       /**
       * @return raw hash

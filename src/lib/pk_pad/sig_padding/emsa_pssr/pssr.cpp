@@ -161,8 +161,8 @@ PSSR::PSSR(const PK_Signature_Options_Reader& options) :
 /*
 * PSSR Update Operation
 */
-void PSSR::update(const uint8_t input[], size_t length) {
-   m_hash->update(input, length);
+void PSSR::update(std::span<const uint8_t> input) {
+   m_hash->update(input);
 }
 
 /*
@@ -211,13 +211,11 @@ PSS_Raw::PSS_Raw(const PK_Signature_Options_Reader& options) :
 /*
 * PSS_Raw Update Operation
 */
-void PSS_Raw::update(const uint8_t input[], size_t length) {
-   if(length > 0) {
-      if(m_msg.size() + length > m_hash->output_length()) {
-         throw Encoding_Error("PSS_Raw: Input length exceeded hash output");
-      }
-      m_msg.insert(m_msg.end(), input, input + length);
+void PSS_Raw::update(std::span<const uint8_t> input) {
+   if(m_msg.size() + input.size() > m_hash->output_length()) {
+      throw Encoding_Error("PSS_Raw: Input length exceeded hash output");
    }
+   m_msg.insert(m_msg.end(), input.begin(), input.end());
 }
 
 /*

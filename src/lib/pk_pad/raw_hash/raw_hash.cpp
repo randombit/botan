@@ -12,7 +12,7 @@
 namespace Botan {
 
 void RawHashFunction::add_data(std::span<const uint8_t> input) {
-   m_bits += std::make_pair(input.data(), input.size());
+   m_bits += input;
 }
 
 void RawHashFunction::final_result(std::span<uint8_t> out) {
