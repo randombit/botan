@@ -18,6 +18,7 @@
 
 namespace Botan {
 
+class DataSource;
 class Public_Key;
 class Private_Key;
 class RandomNumberGenerator;

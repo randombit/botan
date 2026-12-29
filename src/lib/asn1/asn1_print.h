@@ -9,6 +9,7 @@
 
 #include <botan/asn1_obj.h>
 #include <iosfwd>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -40,9 +41,26 @@ class BOTAN_PUBLIC_API(2, 4) ASN1_Formatter /* NOLINT(*-special-member-functions
       *
       * @param out the stream to write the formatted output to
       * @param in the DER or BER encoded data
+      */
+      void print_to_stream(std::ostream& out, std::span<const uint8_t> in) const;
+
+      /**
+      * Format the given ASN.1 data, writing the result to a stream
+      *
+      * @param out the stream to write the formatted output to
+      * @param in the DER or BER encoded data
       * @param len the length of in in bytes
       */
-      void print_to_stream(std::ostream& out, const uint8_t in[], size_t len) const;
+      void print_to_stream(std::ostream& out, const uint8_t in[], size_t len) const {
+         print_to_stream(out, std::span{in, len});
+      }
+
+      /**
+      * Return the given ASN.1 data in formatted form
+      *
+      * @param in the DER or BER encoded data
+      */
+      std::string print(std::span<const uint8_t> in) const;
 
       /**
       * Return the given ASN.1 data in formatted form
@@ -50,17 +68,7 @@ class BOTAN_PUBLIC_API(2, 4) ASN1_Formatter /* NOLINT(*-special-member-functions
       * @param in the DER or BER encoded data
       * @param len the length of in in bytes
       */
-      std::string print(const uint8_t in[], size_t len) const;
-
-      /**
-      * Return the given ASN.1 data in formatted form
-      *
-      * @param vec the DER or BER encoded data
-      */
-      template <typename Alloc>
-      std::string print(const std::vector<uint8_t, Alloc>& vec) const {
-         return print(vec.data(), vec.size());
-      }
+      std::string print(const uint8_t in[], size_t len) const { return print(std::span{in, len}); }
 
    protected:
       /**

@@ -19,6 +19,7 @@
    #include <botan/x509_ext.h>
    #include <botan/x509cert.h>
    #include <botan/x509path.h>
+   #include <botan/internal/asn1_utils.h>
    #include <botan/internal/ffi_mp.h>
    #include <botan/internal/ffi_oid.h>
 #endif

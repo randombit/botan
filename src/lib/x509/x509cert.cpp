@@ -17,6 +17,7 @@
 #include <botan/uri.h>
 #include <botan/x509_ext.h>
 #include <botan/x509_key.h>
+#include <botan/internal/asn1_utils.h>
 #include <botan/internal/charset.h>
 #include <sstream>
 

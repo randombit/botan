@@ -16,6 +16,7 @@
 #include <botan/hash.h>
 #include <botan/pk_keys.h>
 #include <botan/x509cert.h>
+#include <botan/internal/asn1_utils.h>
 #include <botan/internal/fmt.h>
 #include <botan/internal/int_utils.h>
 #include <botan/internal/loadstor.h>

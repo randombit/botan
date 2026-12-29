@@ -16,6 +16,7 @@
 #include <botan/uri.h>
 #include <botan/x509_ext.h>
 #include <botan/x509path.h>
+#include <botan/internal/asn1_utils.h>
 #include <botan/internal/fmt.h>
 
 #if defined(BOTAN_HAS_HTTP_UTIL)

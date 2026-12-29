@@ -11,6 +11,7 @@
 #include <botan/ber_dec.h>
 #include <botan/der_enc.h>
 #include <botan/exceptn.h>
+#include <botan/internal/asn1_utils.h>
 #include <botan/internal/calendar.h>
 #include <botan/internal/fmt.h>
 #include <botan/internal/parsing.h>

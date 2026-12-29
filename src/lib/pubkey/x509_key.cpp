@@ -12,6 +12,7 @@
 #include <botan/data_src.h>
 #include <botan/pem.h>
 #include <botan/pk_algs.h>
+#include <botan/internal/asn1_utils.h>
 
 namespace Botan::X509 {
 

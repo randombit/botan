@@ -11,6 +11,7 @@
 #include <botan/data_src.h>
 #include <botan/der_enc.h>
 #include <botan/mem_ops.h>
+#include <botan/internal/asn1_utils.h>
 #include <botan/internal/fmt.h>
 #include <botan/internal/mem_utils.h>
 #include <sstream>
@@ -205,16 +206,10 @@ namespace ASN1 {
 /*
 * Put some arbitrary bytes into a SEQUENCE
 */
-std::vector<uint8_t> put_in_sequence(const std::vector<uint8_t>& contents) {
-   return ASN1::put_in_sequence(contents.data(), contents.size());
-}
-
-std::vector<uint8_t> put_in_sequence(const uint8_t bits[], size_t len) {
-   std::vector<uint8_t> output = der_sequence_header(len);
-   output.reserve(output.size() + len);
-   if(len > 0) {
-      output.insert(output.end(), bits, bits + len);
-   }
+std::vector<uint8_t> put_in_sequence(std::span<const uint8_t> contents) {
+   std::vector<uint8_t> output = der_sequence_header(contents.size());
+   output.reserve(output.size() + contents.size());
+   output.insert(output.end(), contents.begin(), contents.end());
    return output;
 }
 

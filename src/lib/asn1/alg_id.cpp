@@ -16,13 +16,13 @@ namespace Botan {
 /*
 * Create an AlgorithmIdentifier
 */
-AlgorithmIdentifier::AlgorithmIdentifier(const OID& oid, const std::vector<uint8_t>& param) :
-      m_oid(oid), m_parameters(param) {}
+AlgorithmIdentifier::AlgorithmIdentifier(const OID& oid, std::span<const uint8_t> param) :
+      m_oid(oid), m_parameters(param.begin(), param.end()) {}
 
 /*
 * Create an AlgorithmIdentifier
 */
-AlgorithmIdentifier::AlgorithmIdentifier(std::string_view oid, const std::vector<uint8_t>& param) :
+AlgorithmIdentifier::AlgorithmIdentifier(std::string_view oid, std::span<const uint8_t> param) :
       AlgorithmIdentifier(OID::from_string(oid), param) {}
 
 /*

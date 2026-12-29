@@ -1235,7 +1235,7 @@ class ASN1_Decoding_Tests final : public Text_Based_Test {
          std::ostringstream sink;
 
          try {
-            printer.print_to_stream(sink, input.data(), input.size());
+            printer.print_to_stream(sink, input);
 
             if(expected == "OK") {
                result.test_success();

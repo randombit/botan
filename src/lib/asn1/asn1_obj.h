@@ -347,46 +347,6 @@ class BOTAN_PUBLIC_API(2, 0) BER_Object final {
       }
 };
 
-/*
-* ASN.1 Utility Functions
-*/
-class DataSource;
-
-namespace ASN1 {
-
-/**
-* Return the DER tag and length header of a SEQUENCE with the given contents length
-* @param contents_len the length in bytes of the SEQUENCE contents
-*/
-std::vector<uint8_t> der_sequence_header(size_t contents_len);
-
-/**
-* Return the contents wrapped in a DER SEQUENCE
-* @param val the contents of the SEQUENCE
-*/
-std::vector<uint8_t> put_in_sequence(const std::vector<uint8_t>& val);
-
-/**
-* Return the contents wrapped in a DER SEQUENCE
-* @param bits the contents of the SEQUENCE
-* @param len the length of bits in bytes
-*/
-std::vector<uint8_t> put_in_sequence(const uint8_t bits[], size_t len);
-
-/**
-* Return the contents of a BER object interpreted as a string
-* @param obj the object whose contents are converted
-*/
-std::string to_string(const BER_Object& obj);
-
-/**
-* Heuristics tests; is this object possibly BER?
-* @param src a data source that will be peeked at but not modified
-*/
-bool maybe_BER(DataSource& src);
-
-}  // namespace ASN1
-
 /**
 * General BER Decoding Error Exception
 */
@@ -673,14 +633,14 @@ class BOTAN_PUBLIC_API(2, 0) AlgorithmIdentifier final : public ASN1_Object {
       * @param oid the algorithm OID
       * @param params the DER encoded parameters
       */
-      AlgorithmIdentifier(const OID& oid, const std::vector<uint8_t>& params);
+      AlgorithmIdentifier(const OID& oid, std::span<const uint8_t> params);
 
       /**
       * Create an AlgorithmIdentifier
       * @param oid_name a name or dotted decimal string identifying the algorithm
       * @param params the DER encoded parameters
       */
-      AlgorithmIdentifier(std::string_view oid_name, const std::vector<uint8_t>& params);
+      AlgorithmIdentifier(std::string_view oid_name, std::span<const uint8_t> params);
 
       /**
       * Return the algorithm OID
