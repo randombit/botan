@@ -86,7 +86,7 @@ std::pair<AlgorithmIdentifier, std::vector<uint8_t>> pbes2_encrypt_iter(std::spa
 */
 BOTAN_TEST_API secure_vector<uint8_t> pbes2_decrypt(std::span<const uint8_t> key_bits,
                                                     std::string_view passphrase,
-                                                    const std::vector<uint8_t>& params);
+                                                    std::span<const uint8_t> params);
 
 }  // namespace Botan
 

@@ -35,7 +35,7 @@ class BOTAN_PUBLIC_API(2, 0) PK_Encryptor {
       * @return encrypted message
       */
       std::vector<uint8_t> encrypt(const uint8_t in[], size_t length, RandomNumberGenerator& rng) const {
-         return enc(in, length, rng);
+         return encrypt(std::span{in, length}, rng);
       }
 
       /**
@@ -45,7 +45,7 @@ class BOTAN_PUBLIC_API(2, 0) PK_Encryptor {
       * @return encrypted message
       */
       std::vector<uint8_t> encrypt(std::span<const uint8_t> in, RandomNumberGenerator& rng) const {
-         return enc(in.data(), in.size(), rng);
+         return enc(in, rng);
       }
 
       /**
@@ -69,7 +69,7 @@ class BOTAN_PUBLIC_API(2, 0) PK_Encryptor {
       PK_Encryptor& operator=(PK_Encryptor&&) noexcept = default;
 
    private:
-      virtual std::vector<uint8_t> enc(const uint8_t[], size_t, RandomNumberGenerator&) const = 0;
+      virtual std::vector<uint8_t> enc(std::span<const uint8_t> in, RandomNumberGenerator& rng) const = 0;
 };
 
 /**
@@ -82,18 +82,18 @@ class BOTAN_PUBLIC_API(2, 0) PK_Decryptor {
       * seems to be invalid (eg due to an accidental or malicious
       * error in the ciphertext).
       *
+      * @param in the ciphertext
+      * @return decrypted message
+      */
+      secure_vector<uint8_t> decrypt(std::span<const uint8_t> in) const;
+
+      /**
+      * Same as above, but taking a pointer and length
       * @param in the ciphertext as a byte array
       * @param length the length of the above byte array
       * @return decrypted message
       */
-      secure_vector<uint8_t> decrypt(const uint8_t in[], size_t length) const;
-
-      /**
-      * Same as above, but taking a vector
-      * @param in the ciphertext
-      * @return decrypted message
-      */
-      secure_vector<uint8_t> decrypt(std::span<const uint8_t> in) const { return decrypt(in.data(), in.size()); }
+      secure_vector<uint8_t> decrypt(const uint8_t in[], size_t length) const { return decrypt(std::span{in, length}); }
 
       /**
       * Decrypt a ciphertext. If the ciphertext is invalid (eg due to
@@ -101,10 +101,21 @@ class BOTAN_PUBLIC_API(2, 0) PK_Decryptor {
       * returns a random string of the expected length. Use to avoid
       * oracle attacks, especially against PKCS #1 v1.5 decryption.
       */
+      secure_vector<uint8_t> decrypt_or_random(std::span<const uint8_t> in,
+                                               size_t expected_pt_len,
+                                               RandomNumberGenerator& rng) const {
+         return decrypt_or_random(in, expected_pt_len, rng, {}, {});
+      }
+
+      /**
+      * Same as above, but taking a pointer and length
+      */
       secure_vector<uint8_t> decrypt_or_random(const uint8_t in[],
                                                size_t length,
                                                size_t expected_pt_len,
-                                               RandomNumberGenerator& rng) const;
+                                               RandomNumberGenerator& rng) const {
+         return decrypt_or_random(std::span{in, length}, expected_pt_len, rng);
+      }
 
       /**
       * Decrypt a ciphertext. If the ciphertext is invalid (eg due to
@@ -114,11 +125,20 @@ class BOTAN_PUBLIC_API(2, 0) PK_Decryptor {
       *
       * Additionally checks (also in const time) that:
       *    contents[required_content_offsets[i]] == required_content_bytes[i]
-      * for 0 <= i < required_contents
+      * for each i. The two spans must have the same length.
       *
       * Used for example in TLS, which encodes the client version in
       * the content bytes: if there is any timing variation the version
       * check can be used as an oracle to recover the key.
+      */
+      secure_vector<uint8_t> decrypt_or_random(std::span<const uint8_t> in,
+                                               size_t expected_pt_len,
+                                               RandomNumberGenerator& rng,
+                                               std::span<const uint8_t> required_content_bytes,
+                                               std::span<const uint8_t> required_content_offsets) const;
+
+      /**
+      * Same as above, but taking pointers and lengths
       */
       secure_vector<uint8_t> decrypt_or_random(const uint8_t in[],
                                                size_t length,
@@ -126,7 +146,13 @@ class BOTAN_PUBLIC_API(2, 0) PK_Decryptor {
                                                RandomNumberGenerator& rng,
                                                const uint8_t required_content_bytes[],
                                                const uint8_t required_content_offsets[],
-                                               size_t required_contents) const;
+                                               size_t required_contents) const {
+         return decrypt_or_random(std::span{in, length},
+                                  expected_pt_len,
+                                  rng,
+                                  std::span{required_content_bytes, required_contents},
+                                  std::span{required_content_offsets, required_contents});
+      }
 
       /**
       * Return an upper bound on the plaintext length for a particular
@@ -220,8 +246,7 @@ class BOTAN_PUBLIC_API(2, 0) PK_Signer final {
       * @return signature
       */
       std::vector<uint8_t> sign_message(const uint8_t in[], size_t length, RandomNumberGenerator& rng) {
-         this->update(in, length);
-         return this->signature(rng);
+         return sign_message(std::span{in, length}, rng);
       }
 
       /**
@@ -231,27 +256,28 @@ class BOTAN_PUBLIC_API(2, 0) PK_Signer final {
       * @return signature
       */
       std::vector<uint8_t> sign_message(std::span<const uint8_t> in, RandomNumberGenerator& rng) {
-         return sign_message(in.data(), in.size(), rng);
+         this->update(in);
+         return this->signature(rng);
       }
 
       /**
       * Add a message part (single byte).
       * @param in the byte to add
       */
-      void update(uint8_t in) { update(&in, 1); }
+      void update(uint8_t in) { update(std::span{&in, 1}); }
 
       /**
       * Add a message part.
       * @param in the message part to add as a byte array
       * @param length the length of the above byte array
       */
-      void update(const uint8_t in[], size_t length);
+      void update(const uint8_t in[], size_t length) { update(std::span{in, length}); }
 
       /**
       * Add a message part.
       * @param in the message part to add
       */
-      void update(std::span<const uint8_t> in) { update(in.data(), in.size()); }
+      void update(std::span<const uint8_t> in);
 
       /**
       * Add a message part.
@@ -358,7 +384,9 @@ class BOTAN_PUBLIC_API(2, 0) PK_Verifier final {
       * @param sig_length the length of the above byte array sig
       * @return true if the signature is valid
       */
-      bool verify_message(const uint8_t msg[], size_t msg_length, const uint8_t sig[], size_t sig_length);
+      bool verify_message(const uint8_t msg[], size_t msg_length, const uint8_t sig[], size_t sig_length) {
+         return verify_message(std::span{msg, msg_length}, std::span{sig, sig_length});
+      }
 
       /**
       * Verify a signature.
@@ -367,7 +395,8 @@ class BOTAN_PUBLIC_API(2, 0) PK_Verifier final {
       * @return true if the signature is valid
       */
       bool verify_message(std::span<const uint8_t> msg, std::span<const uint8_t> sig) {
-         return verify_message(msg.data(), msg.size(), sig.data(), sig.size());
+         this->update(msg);
+         return this->check_signature(sig);
       }
 
       /**
@@ -375,7 +404,7 @@ class BOTAN_PUBLIC_API(2, 0) PK_Verifier final {
       * signature to be verified.
       * @param in the byte to add
       */
-      void update(uint8_t in) { update(&in, 1); }
+      void update(uint8_t in) { update(std::span{&in, 1}); }
 
       /**
       * Add a message part of the message corresponding to the
@@ -383,14 +412,14 @@ class BOTAN_PUBLIC_API(2, 0) PK_Verifier final {
       * @param msg_part the new message part as a byte array
       * @param length the length of the above byte array
       */
-      void update(const uint8_t msg_part[], size_t length);
+      void update(const uint8_t msg_part[], size_t length) { update(std::span{msg_part, length}); }
 
       /**
       * Add a message part of the message corresponding to the
       * signature to be verified.
       * @param in the new message part
       */
-      void update(std::span<const uint8_t> in) { update(in.data(), in.size()); }
+      void update(std::span<const uint8_t> in);
 
       /**
       * Add a message part of the message corresponding to the
@@ -405,7 +434,7 @@ class BOTAN_PUBLIC_API(2, 0) PK_Verifier final {
       * @param length the length of the above byte array
       * @return true if the signature is valid, false otherwise
       */
-      bool check_signature(const uint8_t sig[], size_t length);
+      bool check_signature(const uint8_t sig[], size_t length) { return check_signature(std::span{sig, length}); }
 
       /**
       * Check the signature of the buffered message, i.e. the one build
@@ -413,7 +442,7 @@ class BOTAN_PUBLIC_API(2, 0) PK_Verifier final {
       * @param sig the signature to be verified
       * @return true if the signature is valid, false otherwise
       */
-      bool check_signature(std::span<const uint8_t> sig) { return check_signature(sig.data(), sig.size()); }
+      bool check_signature(std::span<const uint8_t> sig);
 
       /**
       * Set the format of the signatures fed to this verifier.
@@ -500,7 +529,7 @@ class BOTAN_PUBLIC_API(2, 0) PK_Key_Agreement final {
                               std::span<const uint8_t> peer_key,
                               const uint8_t salt[],
                               size_t salt_len) const {
-         return derive_key(key_len, peer_key.data(), peer_key.size(), salt, salt_len);
+         return this->derive_key(key_len, peer_key, {salt, salt_len});
       }
 
       /**
@@ -513,7 +542,9 @@ class BOTAN_PUBLIC_API(2, 0) PK_Key_Agreement final {
       SymmetricKey derive_key(size_t key_len,
                               const uint8_t peer_key[],
                               size_t peer_key_len,
-                              std::string_view salt = "") const;
+                              std::string_view salt = "") const {
+         return this->derive_key(key_len, std::span{peer_key, peer_key_len}, salt);
+      }
 
       /**
       * Perform Key Agreement Operation
@@ -580,7 +611,7 @@ class BOTAN_PUBLIC_API(2, 0) PK_Encryptor_EME final : public PK_Encryptor {
       size_t ciphertext_length(size_t ptext_len) const override;
 
    private:
-      std::vector<uint8_t> enc(const uint8_t ptext[], size_t len, RandomNumberGenerator& rng) const override;
+      std::vector<uint8_t> enc(std::span<const uint8_t> ptext, RandomNumberGenerator& rng) const override;
 
       std::unique_ptr<PK_Ops::Encryption> m_op;
 };

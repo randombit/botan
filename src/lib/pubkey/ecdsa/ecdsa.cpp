@@ -26,7 +26,7 @@ namespace Botan {
 namespace {
 
 EC_AffinePoint recover_ecdsa_public_key(
-   const EC_Group& group, const std::vector<uint8_t>& msg, const BigInt& r, const BigInt& s, uint8_t v) {
+   const EC_Group& group, std::span<const uint8_t> msg, const BigInt& r, const BigInt& s, uint8_t v) {
    if(group.has_cofactor()) {
       throw Invalid_Argument("ECDSA public key recovery only supported for prime order groups");
    }
@@ -77,7 +77,7 @@ EC_AffinePoint recover_ecdsa_public_key(
 }  // namespace
 
 ECDSA_PublicKey::ECDSA_PublicKey(
-   const EC_Group& group, const std::vector<uint8_t>& msg, const BigInt& r, const BigInt& s, uint8_t v) :
+   const EC_Group& group, std::span<const uint8_t> msg, const BigInt& r, const BigInt& s, uint8_t v) :
       EC_PublicKey(group, recover_ecdsa_public_key(group, msg, r, s, v)) {}
 
 std::optional<size_t> ECDSA_PublicKey::_signature_element_size_for_DER_encoding() const {
@@ -88,7 +88,7 @@ std::unique_ptr<Private_Key> ECDSA_PublicKey::generate_another(RandomNumberGener
    return std::make_unique<ECDSA_PrivateKey>(rng, domain());
 }
 
-uint8_t ECDSA_PublicKey::recovery_param(const std::vector<uint8_t>& msg, const BigInt& r, const BigInt& s) const {
+uint8_t ECDSA_PublicKey::recovery_param(std::span<const uint8_t> msg, const BigInt& r, const BigInt& s) const {
    const auto this_key = this->public_ec_point().serialize_compressed();
 
    for(uint8_t v = 0; v != 4; ++v) {

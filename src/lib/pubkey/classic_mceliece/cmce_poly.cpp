@@ -61,7 +61,7 @@ Classic_McEliece_Polynomial Classic_McEliece_Polynomial_Ring::create_element_fro
 }
 
 Classic_McEliece_Polynomial Classic_McEliece_Polynomial_Ring::create_element_from_coef(
-   const std::vector<CmceGfElem>& coeff_vec) const {
+   std::span<const CmceGfElem> coeff_vec) const {
    std::vector<Classic_McEliece_GF> coeff_vec_gf;
    CmceGfElem coeff_mask = CmceGfElem((uint16_t(1) << Classic_McEliece_GF::log_q_from_mod(m_poly_f)) - 1);
    std::transform(coeff_vec.begin(), coeff_vec.end(), std::back_inserter(coeff_vec_gf), [&](auto& coeff) {

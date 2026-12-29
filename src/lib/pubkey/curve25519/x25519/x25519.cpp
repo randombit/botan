@@ -57,13 +57,12 @@ void size_check(size_t size, const char* thing) {
 }
 
 // X25519 agreement, shared by agree() and the PK_Key_Agreement operation
-secure_vector<uint8_t> x25519_agree(const secure_vector<uint8_t>& secret, const uint8_t pubval[32]) {
+secure_vector<uint8_t> x25519_agree(std::span<const uint8_t> secret, std::span<const uint8_t> pubval) {
    BOTAN_ASSERT_NOMSG(secret.size() == 32);
+   size_check(pubval.size(), "public value");
    const auto scope = CT::scoped_poison(secret);
    secure_vector<uint8_t> shared_key(32);
-   x25519_scalarmult(std::span<uint8_t, 32>(shared_key.data(), 32),
-                     std::span<const uint8_t, 32>(secret.data(), 32),
-                     std::span<const uint8_t, 32>(pubval, 32));
+   x25519_scalarmult(std::span<uint8_t, 32>(shared_key.data(), 32), secret.first<32>(), pubval.first<32>());
 
    // RFC 7748 Section 6.1
    //    Both [parties] MAY check, without leaking extra information about
@@ -189,8 +188,7 @@ bool X25519_PrivateKey::check_key(RandomNumberGenerator& /*rng*/, bool /*strong*
 }
 
 secure_vector<uint8_t> X25519_PrivateKey::agree(const uint8_t w[], size_t w_len) const {
-   size_check(w_len, "public value");
-   return x25519_agree(m_private->key(), w);
+   return x25519_agree(m_private->key(), std::span{w, w_len});
 }
 
 namespace {
@@ -206,10 +204,7 @@ class X25519_KA_Operation final : public PK_Ops::Key_Agreement_with_KDF {
 
       size_t agreed_value_size() const override { return 32; }
 
-      secure_vector<uint8_t> raw_agree(const uint8_t w[], size_t w_len) override {
-         size_check(w_len, "public value");
-         return x25519_agree(m_key->key(), w);
-      }
+      secure_vector<uint8_t> raw_agree(std::span<const uint8_t> w) override { return x25519_agree(m_key->key(), w); }
 
    private:
       std::shared_ptr<const X25519_PrivateKey_Data> m_key;

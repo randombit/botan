@@ -20,7 +20,7 @@ void XMSS_Common_Ops::randomize_tree_hash(secure_vector<uint8_t>& result,
                                           std::span<const uint8_t> left,
                                           std::span<const uint8_t> right,
                                           XMSS_Address adrs,
-                                          const secure_vector<uint8_t>& seed,
+                                          std::span<const uint8_t> seed,
                                           XMSS_Hash& hash,
                                           size_t element_size) {
    adrs.set_key_mask_mode(XMSS_Address::Key_Mask::Key_Mode);
@@ -204,7 +204,7 @@ secure_vector<uint8_t> XMSS_Common_Ops::root_from_signature(uint32_t idx_leaf,
                                                             std::span<const uint8_t> tree_sig,
                                                             std::span<const uint8_t> msg,
                                                             XMSS_Address adrs,
-                                                            const secure_vector<uint8_t>& seed,
+                                                            std::span<const uint8_t> seed,
                                                             XMSS_Hash& hash,
                                                             const XMSS_WOTS_Parameters& wots_params,
                                                             size_t tree_height) {

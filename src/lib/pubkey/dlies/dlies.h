@@ -14,6 +14,7 @@
 #include <botan/kdf.h>
 #include <botan/mac.h>
 #include <botan/pubkey.h>
+#include <span>
 
 BOTAN_DEPRECATED_HEADER("dlies.h")
 
@@ -83,7 +84,7 @@ class BOTAN_DEPRECATED_API("Prefer HPKE") DLIES_Encryptor final : public PK_Encr
       inline void set_initialization_vector(const InitializationVector& iv) { m_iv = iv; }
 
    private:
-      std::vector<uint8_t> enc(const uint8_t in[], size_t length, RandomNumberGenerator& rng) const override;
+      std::vector<uint8_t> enc(std::span<const uint8_t> in, RandomNumberGenerator& rng) const override;
 
       size_t maximum_input_size() const override;
 

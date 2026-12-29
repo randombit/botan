@@ -87,8 +87,8 @@ std::shared_ptr<const Ed25519_PublicKey_Data> load_ed25519_public_key(std::span<
 
 }  // namespace
 
-Ed25519_PublicKey::Ed25519_PublicKey(const uint8_t pub_key[], size_t pub_len) {
-   m_public = load_ed25519_public_key(std::span<const uint8_t>{pub_key, pub_len});
+Ed25519_PublicKey::Ed25519_PublicKey(std::span<const uint8_t> pub) {
+   m_public = load_ed25519_public_key(pub);
 }
 
 Ed25519_PublicKey::Ed25519_PublicKey(const AlgorithmIdentifier& alg_id, std::span<const uint8_t> key_bits) {

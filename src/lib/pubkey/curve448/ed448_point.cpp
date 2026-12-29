@@ -248,7 +248,7 @@ class Ed448ExtendedPoint final {
       Gf448Elem m_t;
 };
 
-std::vector<Ed448AffineEntry> to_affine_entries(const std::vector<Ed448Point>& pts) {
+std::vector<Ed448AffineEntry> to_affine_entries(std::span<const Ed448Point> pts) {
    // Montgomery's trick: one inversion for all of the points
    std::vector<Gf448Elem> z_prod;
    z_prod.reserve(pts.size());

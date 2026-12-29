@@ -139,7 +139,7 @@ class Key_Agreement_with_KDF : public Key_Agreement {
       explicit Key_Agreement_with_KDF(const PK_Key_Agreement_Options_Reader& options);
 
    private:
-      virtual secure_vector<uint8_t> raw_agree(const uint8_t w[], size_t w_len) = 0;
+      virtual secure_vector<uint8_t> raw_agree(std::span<const uint8_t> w) = 0;
       std::unique_ptr<KDF> m_kdf;
 };
 

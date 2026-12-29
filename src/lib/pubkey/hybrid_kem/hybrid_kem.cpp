@@ -69,7 +69,7 @@ bool Hybrid_PrivateKey::check_key(RandomNumberGenerator& rng, bool strong) const
 }
 
 std::vector<std::unique_ptr<Public_Key>> Hybrid_PrivateKey::extract_public_keys(
-   const std::vector<std::unique_ptr<Private_Key>>& private_keys) {
+   std::span<const std::unique_ptr<Private_Key>> private_keys) {
    std::vector<std::unique_ptr<Public_Key>> public_keys;
    public_keys.reserve(private_keys.size());
    for(const auto& sk : private_keys) {

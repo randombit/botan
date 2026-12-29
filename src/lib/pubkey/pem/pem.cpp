@@ -42,11 +42,11 @@ std::string linewrap(size_t width, std::string_view in) {
 /*
 * PEM encode BER/DER-encoded objects
 */
-std::string encode(const uint8_t der[], size_t length, std::string_view label, size_t width) {
+std::string encode(std::span<const uint8_t> der, std::string_view label, size_t width) {
    const std::string PEM_HEADER = fmt("-----BEGIN {}-----\n", label);
    const std::string PEM_TRAILER = fmt("-----END {}-----\n", label);
 
-   return (PEM_HEADER + linewrap(width, base64_encode(der, length)) + PEM_TRAILER);
+   return (PEM_HEADER + linewrap(width, base64_encode(der)) + PEM_TRAILER);
 }
 
 namespace {

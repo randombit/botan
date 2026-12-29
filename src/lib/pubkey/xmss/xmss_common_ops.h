@@ -44,7 +44,7 @@ class XMSS_Common_Ops {
                                       std::span<const uint8_t> left,
                                       std::span<const uint8_t> right,
                                       XMSS_Address adrs,
-                                      const secure_vector<uint8_t>& seed,
+                                      std::span<const uint8_t> seed,
                                       XMSS_Hash& hash,
                                       size_t element_size);
 
@@ -117,7 +117,7 @@ class XMSS_Common_Ops {
                                                         std::span<const uint8_t> tree_sig,
                                                         std::span<const uint8_t> msg,
                                                         XMSS_Address adrs,
-                                                        const secure_vector<uint8_t>& seed,
+                                                        std::span<const uint8_t> seed,
                                                         XMSS_Hash& hash,
                                                         const XMSS_WOTS_Parameters& wots_params,
                                                         size_t tree_height);

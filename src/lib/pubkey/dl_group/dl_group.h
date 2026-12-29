@@ -10,6 +10,7 @@
 
 #include <botan/bigint.h>
 #include <memory>
+#include <span>
 #include <string_view>
 
 namespace Botan {
@@ -108,7 +109,7 @@ class BOTAN_PUBLIC_API(2, 0) DL_Group final {
       * @param pbits the desired bit size of the prime p
       * @param qbits the desired bit size of the prime q.
       */
-      DL_Group(RandomNumberGenerator& rng, const std::vector<uint8_t>& seed, size_t pbits = 1024, size_t qbits = 0);
+      DL_Group(RandomNumberGenerator& rng, std::span<const uint8_t> seed, size_t pbits = 1024, size_t qbits = 0);
 
       /**
       * Create a DL group.

@@ -21,11 +21,11 @@
 
 namespace Botan {
 
-secure_vector<uint8_t> PK_Decryptor::decrypt(const uint8_t in[], size_t length) const {
-   secure_vector<uint8_t> ptext(plaintext_length(length));
+secure_vector<uint8_t> PK_Decryptor::decrypt(std::span<const uint8_t> in) const {
+   secure_vector<uint8_t> ptext(plaintext_length(in.size()));
 
    uint8_t valid_mask = 0;
-   const size_t ptext_len = do_decrypt(valid_mask, ptext, {in, length});
+   const size_t ptext_len = do_decrypt(valid_mask, ptext, in);
 
    // This function reveals whether decryption succeeded, and the length of the plaintext
    CT::unpoison_all(valid_mask, ptext_len, ptext);
@@ -38,17 +38,18 @@ secure_vector<uint8_t> PK_Decryptor::decrypt(const uint8_t in[], size_t length) 
    return ptext;
 }
 
-secure_vector<uint8_t> PK_Decryptor::decrypt_or_random(const uint8_t in[],
-                                                       size_t length,
+secure_vector<uint8_t> PK_Decryptor::decrypt_or_random(std::span<const uint8_t> in,
                                                        size_t expected_pt_len,
                                                        RandomNumberGenerator& rng,
-                                                       const uint8_t required_content_bytes[],
-                                                       const uint8_t required_content_offsets[],
-                                                       size_t required_contents_length) const {
+                                                       std::span<const uint8_t> required_content_bytes,
+                                                       std::span<const uint8_t> required_content_offsets) const {
+   BOTAN_ARG_CHECK(required_content_bytes.size() == required_content_offsets.size(),
+                   "Each required content byte must have an offset");
+
    const secure_vector<uint8_t> fake_pms = [&]() {
       auto pms = rng.random_vec(expected_pt_len);
 
-      for(size_t i = 0; i != required_contents_length; ++i) {
+      for(size_t i = 0; i != required_content_bytes.size(); ++i) {
          const uint8_t exp = required_content_bytes[i];
 
          /*
@@ -66,17 +67,17 @@ secure_vector<uint8_t> PK_Decryptor::decrypt_or_random(const uint8_t in[],
    }();
 
    // Whether the ciphertext was valid, and the length of the plaintext, are secret
-   secure_vector<uint8_t> decoded(std::max(plaintext_length(length), expected_pt_len));
+   secure_vector<uint8_t> decoded(std::max(plaintext_length(in.size()), expected_pt_len));
 
    uint8_t decrypt_valid = 0;
-   const size_t decoded_len = do_decrypt(decrypt_valid, decoded, {in, length});
+   const size_t decoded_len = do_decrypt(decrypt_valid, decoded, in);
 
    auto valid_mask = CT::Mask<uint8_t>::is_equal(decrypt_valid, 0xFF);
    valid_mask &= CT::Mask<uint8_t>(CT::Mask<size_t>::is_equal(decoded_len, expected_pt_len));
 
    decoded.resize(expected_pt_len);
 
-   for(size_t i = 0; i != required_contents_length; ++i) {
+   for(size_t i = 0; i != required_content_bytes.size(); ++i) {
       const uint8_t exp = required_content_bytes[i];
 
       // We know off is in range because we already checked it when creating the fake premaster above
@@ -93,13 +94,6 @@ secure_vector<uint8_t> PK_Decryptor::decrypt_or_random(const uint8_t in[],
    // Any further secret handling of the output is up to the caller
    CT::unpoison(decoded);
    return decoded;
-}
-
-secure_vector<uint8_t> PK_Decryptor::decrypt_or_random(const uint8_t in[],
-                                                       size_t length,
-                                                       size_t expected_pt_len,
-                                                       RandomNumberGenerator& rng) const {
-   return decrypt_or_random(in, length, expected_pt_len, rng, nullptr, nullptr, 0);
 }
 
 PK_Encryptor_EME::PK_Encryptor_EME(const Public_Key& key,
@@ -130,8 +124,8 @@ size_t PK_Encryptor_EME::ciphertext_length(size_t ptext_len) const {
    return m_op->ciphertext_length(ptext_len);
 }
 
-std::vector<uint8_t> PK_Encryptor_EME::enc(const uint8_t ptext[], size_t len, RandomNumberGenerator& rng) const {
-   return m_op->encrypt(std::span{ptext, len}, rng);
+std::vector<uint8_t> PK_Encryptor_EME::enc(std::span<const uint8_t> ptext, RandomNumberGenerator& rng) const {
+   return m_op->encrypt(ptext, rng);
 }
 
 size_t PK_Encryptor_EME::maximum_input_size() const {
@@ -290,13 +284,6 @@ size_t PK_Key_Agreement::agreed_value_size() const {
 }
 
 SymmetricKey PK_Key_Agreement::derive_key(size_t key_len,
-                                          const uint8_t peer_key[],
-                                          size_t peer_key_len,
-                                          std::string_view salt) const {
-   return this->derive_key(key_len, {peer_key, peer_key_len}, as_span_of_bytes(salt));
-}
-
-SymmetricKey PK_Key_Agreement::derive_key(size_t key_len,
                                           const std::span<const uint8_t> peer_key,
                                           std::string_view salt) const {
    return this->derive_key(key_len, peer_key, as_span_of_bytes(salt));
@@ -354,8 +341,8 @@ void PK_Signer::update(std::string_view in) {
    this->update(as_span_of_bytes(in));
 }
 
-void PK_Signer::update(const uint8_t in[], size_t length) {
-   m_op->update({in, length});
+void PK_Signer::update(std::span<const uint8_t> in) {
+   m_op->update(in);
 }
 
 namespace {
@@ -498,17 +485,12 @@ void PK_Verifier::set_input_format(Signature_Format format) {
    m_sig_format = format;
 }
 
-bool PK_Verifier::verify_message(const uint8_t msg[], size_t msg_length, const uint8_t sig[], size_t sig_length) {
-   update(msg, msg_length);
-   return check_signature(sig, sig_length);
-}
-
 void PK_Verifier::update(std::string_view in) {
    this->update(as_span_of_bytes(in));
 }
 
-void PK_Verifier::update(const uint8_t in[], size_t length) {
-   m_op->update({in, length});
+void PK_Verifier::update(std::span<const uint8_t> in) {
+   m_op->update(in);
 }
 
 namespace {
@@ -538,10 +520,10 @@ std::vector<uint8_t> decode_der_signature_pair(std::span<const uint8_t> der_sig,
 
 }  // namespace
 
-bool PK_Verifier::check_signature(const uint8_t sig[], size_t length) {
+bool PK_Verifier::check_signature(std::span<const uint8_t> sig) {
    try {
       if(m_sig_format == Signature_Format::Standard) {
-         return m_op->is_valid_signature({sig, length});
+         return m_op->is_valid_signature(sig);
       } else if(m_sig_format == Signature_Format::DerSequence) {
          bool decoding_success = false;
          std::vector<uint8_t> real_sig;
@@ -549,7 +531,7 @@ bool PK_Verifier::check_signature(const uint8_t sig[], size_t length) {
          BOTAN_ASSERT_NOMSG(m_sig_element_size.has_value());
 
          try {
-            real_sig = decode_der_signature_pair({sig, length}, m_sig_element_size.value());
+            real_sig = decode_der_signature_pair(sig, m_sig_element_size.value());
             decoding_success = true;
          } catch(...) {}
 

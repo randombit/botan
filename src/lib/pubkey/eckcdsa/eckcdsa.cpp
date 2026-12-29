@@ -230,7 +230,7 @@ class ECKCDSA_Verification_Operation final : public PK_Ops::Verification {
 void ECKCDSA_Verification_Operation::update(std::span<const uint8_t> msg) {
    if(!m_prefix_used) {
       m_prefix_used = true;
-      m_hash->update(m_prefix.data(), m_prefix.size());
+      m_hash->update(m_prefix);
    }
    m_hash->update(msg);
 }

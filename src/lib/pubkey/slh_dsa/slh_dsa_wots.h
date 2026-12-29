@@ -13,6 +13,7 @@
 
 #include <botan/internal/slh_dsa_types.h>
 #include <optional>
+#include <span>
 
 namespace Botan {
 
@@ -39,7 +40,7 @@ BOTAN_TEST_API void wots_sign_and_pkgen(StrongSpan<WotsSignature> sig_out,
                                         TreeNodeIndex first_leaf_idx,
                                         size_t leaf_count,
                                         std::optional<TreeNodeIndex> sign_leaf_idx,
-                                        const std::vector<WotsHashIndex>& wots_steps,
+                                        std::span<const WotsHashIndex> wots_steps,
                                         SLH_DSA_Address& leaf_addr,
                                         SLH_DSA_Address& pk_addr,
                                         const SLH_DSA_Parameters& params,

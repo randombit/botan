@@ -422,7 +422,7 @@ class RSA_DecryptOrRandom_Tests : public Test {
          for(size_t i = 0; i != trials; ++i) {
             auto bad_ctext = (BigInt::from_bytes(mutate_vec(ctext, rng, false, 0)) % modulus).serialize(modulus_bytes);
 
-            const auto rec = dec.decrypt_or_random(bad_ctext.data(), bad_ctext.size(), pt_len, rng);
+            const auto rec = dec.decrypt_or_random(bad_ctext, pt_len, rng);
 
             result.test_sz_eq("Returns a ciphertext of expected length", rec.size(), pt_len);
          }
@@ -450,8 +450,7 @@ class RSA_DecryptOrRandom_Tests : public Test {
                required_offsets[j] = idx;
             }
 
-            auto rec = dec.decrypt_or_random(
-               ctext.data(), ctext.size(), pt_len, rng, required_contents.data(), required_offsets.data(), req_bytes);
+            auto rec = dec.decrypt_or_random(ctext, pt_len, rng, required_contents, required_offsets);
 
             result.test_bin_eq("Returned the expected message", rec, msg);
          }

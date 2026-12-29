@@ -13,7 +13,7 @@
 
 namespace Botan {
 
-KEM_Encryption_with_Combiner::KEM_Encryption_with_Combiner(const std::vector<std::unique_ptr<Public_Key>>& public_keys,
+KEM_Encryption_with_Combiner::KEM_Encryption_with_Combiner(std::span<const std::unique_ptr<Public_Key>> public_keys,
                                                            std::string_view provider) :
       m_encapsulated_key_length(0) {
    m_encryptors.reserve(public_keys.size());
@@ -49,24 +49,23 @@ void KEM_Encryption_with_Combiner::kem_encrypt(std::span<uint8_t> out_encapsulat
 }
 
 void KEM_Encryption_with_Combiner::combine_ciphertexts(std::span<uint8_t> out_ciphertext,
-                                                       const std::vector<std::vector<uint8_t>>& ciphertexts,
+                                                       std::span<const std::vector<uint8_t>> ciphertexts,
                                                        std::span<const uint8_t> salt) {
    BOTAN_ARG_CHECK(salt.empty(), "Salt not supported by this KEM");
    BOTAN_ARG_CHECK(ciphertexts.size() == m_encryptors.size(), "Invalid number of ciphertexts");
    BOTAN_ARG_CHECK(out_ciphertext.size() == encapsulated_key_length(), "Invalid output buffer size");
    BufferStuffer ct_stuffer(out_ciphertext);
    for(size_t idx = 0; idx < ciphertexts.size(); idx++) {
-      BOTAN_ARG_CHECK(ciphertexts.at(idx).size() == m_encryptors.at(idx).encapsulated_key_length(),
+      BOTAN_ARG_CHECK(ciphertexts[idx].size() == m_encryptors.at(idx).encapsulated_key_length(),
                       "Invalid ciphertext length");
-      ct_stuffer.append(ciphertexts.at(idx));
+      ct_stuffer.append(ciphertexts[idx]);
    }
    BOTAN_ASSERT_NOMSG(ct_stuffer.full());
 }
 
-KEM_Decryption_with_Combiner::KEM_Decryption_with_Combiner(
-   const std::vector<std::unique_ptr<Private_Key>>& private_keys,
-   RandomNumberGenerator& rng,
-   std::string_view provider) :
+KEM_Decryption_with_Combiner::KEM_Decryption_with_Combiner(std::span<const std::unique_ptr<Private_Key>> private_keys,
+                                                           RandomNumberGenerator& rng,
+                                                           std::string_view provider) :
       m_encapsulated_key_length(0) {
    m_decryptors.reserve(private_keys.size());
    for(const auto& sk : private_keys) {

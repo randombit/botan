@@ -1303,8 +1303,7 @@ support it directly, such as RSA or ElGamal; these use the EME class:
          messages and forge arbitrary signatures*. Use
          :cpp:func:`PK_Decryptor::decrypt_or_random` to avoid this situation.
 
-   .. cpp:function:: secure_vector<uint8_t> decrypt_or_random(const uint8_t in[], \
-                                               size_t length, \
+   .. cpp:function:: secure_vector<uint8_t> decrypt_or_random(std::span<const uint8_t> in, \
                                                size_t expected_pt_len, \
                                                RandomNumberGenerator& rng) const
 
@@ -1312,13 +1311,11 @@ support it directly, such as RSA or ElGamal; these use the EME class:
          decrypted key is not of the expected length, then it returns a random
          string of the expected length. This hides the PKCS1v1.5 oracle.
 
-   .. cpp:function:: secure_vector<uint8_t> decrypt_or_random(const uint8_t in[], \
-                                               size_t length, \
+   .. cpp:function:: secure_vector<uint8_t> decrypt_or_random(std::span<const uint8_t> in, \
                                                size_t expected_pt_len, \
                                                RandomNumberGenerator& rng, \
-                                               const uint8_t required_content_bytes[], \
-                                               const uint8_t required_content_offsets[], \
-                                               size_t required_contents) const
+                                               std::span<const uint8_t> required_content_bytes, \
+                                               std::span<const uint8_t> required_content_offsets) const
 
          Similar to `decrypt` except that if the decryption fails, or if the
          decrypted key is not of the expected length, then it returns a random
