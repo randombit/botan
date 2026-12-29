@@ -13,6 +13,7 @@
 
 #include <botan/block_cipher.h>
 #include <botan/sym_algo.h>
+#include <span>
 
 namespace Botan {
 
@@ -61,7 +62,7 @@ class GCM_Mode : public AEAD_Mode /* NOLINT(*-special-member-functions) */ {
       bool m_in_msg = false;                // NOLINT(*non-private-member-variable*)
 
    private:
-      void start_msg(const uint8_t nonce[], size_t nonce_len) override;
+      void start_msg(std::span<const uint8_t> nonce) override;
 
       void key_schedule(std::span<const uint8_t> key) override;
 };

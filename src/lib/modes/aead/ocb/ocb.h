@@ -12,6 +12,7 @@
 #include <botan/aead.h>
 
 #include <botan/block_cipher.h>
+#include <span>
 
 namespace Botan {
 
@@ -76,11 +77,11 @@ class BOTAN_TEST_API OCB_Mode : public AEAD_Mode /* NOLINT(*-special-member-func
       secure_vector<uint8_t> m_ad_hash;   // NOLINT(*non-private-member-variables*)
 
    private:
-      void start_msg(const uint8_t nonce[], size_t nonce_len) final;
+      void start_msg(std::span<const uint8_t> nonce) final;
 
       void key_schedule(std::span<const uint8_t> key) final;
 
-      const secure_vector<uint8_t>& update_nonce(const uint8_t nonce[], size_t nonce_len);
+      const secure_vector<uint8_t>& update_nonce(std::span<const uint8_t> nonce);
 
       const size_t m_tag_size;
       const size_t m_block_size;

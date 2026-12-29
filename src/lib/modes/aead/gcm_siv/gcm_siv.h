@@ -12,6 +12,7 @@
 
 #include <botan/block_cipher.h>
 #include <botan/internal/polyval.h>
+#include <span>
 
 namespace Botan {
 
@@ -68,7 +69,7 @@ class GCM_SIV_Mode : public AEAD_Mode /* NOLINT(*-special-member-functions) */ {
       void ctr_xor(std::span<const uint8_t, BS> tag, uint8_t buf[], size_t len);
 
    private:
-      void start_msg(const uint8_t nonce[], size_t nonce_len) final;
+      void start_msg(std::span<const uint8_t> nonce) final;
       size_t process_msg(uint8_t buf[], size_t size) final;
 
       void key_schedule(std::span<const uint8_t> key) final;

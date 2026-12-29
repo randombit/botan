@@ -13,6 +13,7 @@
 
 #include <botan/block_cipher.h>
 #include <botan/stream_cipher.h>
+#include <span>
 
 namespace Botan {
 
@@ -65,10 +66,10 @@ class BOTAN_TEST_API SIV_Mode : public AEAD_Mode /* NOLINT(*-special-member-func
 
       secure_vector<uint8_t>& msg_buf() { return m_msg_buf; }
 
-      secure_vector<uint8_t> S2V(const uint8_t text[], size_t text_len);
+      secure_vector<uint8_t> S2V(std::span<const uint8_t> text);
 
    private:
-      void start_msg(const uint8_t nonce[], size_t nonce_len) final;
+      void start_msg(std::span<const uint8_t> nonce) final;
       size_t process_msg(uint8_t buf[], size_t size) final;
 
       void key_schedule(std::span<const uint8_t> key) final;

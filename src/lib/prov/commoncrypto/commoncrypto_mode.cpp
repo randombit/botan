@@ -45,7 +45,7 @@ class CommonCrypto_Cipher_Mode final : public Cipher_Mode {
    private:
       void key_schedule(std::span<const uint8_t> key) override;
 
-      void start_msg(const uint8_t nonce[], size_t nonce_len) override;
+      void start_msg(std::span<const uint8_t> nonce) override;
       size_t process_msg(uint8_t msg[], size_t msg_len) override;
       void finish_msg(secure_vector<uint8_t>& final_block, size_t offset0) override;
 
@@ -68,15 +68,15 @@ CommonCrypto_Cipher_Mode::~CommonCrypto_Cipher_Mode() {
    }
 }
 
-void CommonCrypto_Cipher_Mode::start_msg(const uint8_t nonce[], size_t nonce_len) {
-   if(!valid_nonce_length(nonce_len)) {
-      throw Invalid_IV_Length(name(), nonce_len);
+void CommonCrypto_Cipher_Mode::start_msg(std::span<const uint8_t> nonce) {
+   if(!valid_nonce_length(nonce.size())) {
+      throw Invalid_IV_Length(name(), nonce.size());
    }
 
    assert_key_material_set();
 
-   if(nonce_len) {
-      CCCryptorStatus status = CCCryptorReset(m_cipher, nonce);
+   if(!nonce.empty()) {
+      CCCryptorStatus status = CCCryptorReset(m_cipher, nonce.data());
       if(status != kCCSuccess) {
          throw CommonCrypto_Error("CCCryptorReset on start_msg", status);
       }

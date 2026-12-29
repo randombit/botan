@@ -147,10 +147,10 @@ class Cipher_Mode_Tests final : public Text_Based_Test {
          result.test_is_true("default nonce size is allowed", mode.valid_nonce_length(mode.default_nonce_length()));
 
          // Test that disallowed nonce sizes result in an exception
-         static constexpr size_t large_nonce_size = 65000;
-         result.test_is_false("Large nonce not allowed", mode.valid_nonce_length(large_nonce_size));
+         const std::vector<uint8_t> large_nonce(65000);
+         result.test_is_false("Large nonce not allowed", mode.valid_nonce_length(large_nonce.size()));
          result.test_throws<Botan::Invalid_Argument>("Large nonce causes exception",
-                                                     [&mode]() { mode.start(nullptr, large_nonce_size); });
+                                                     [&]() { mode.start(large_nonce); });
 
          Botan::secure_vector<uint8_t> garbage = rng.random_vec(update_granularity);
          Botan::secure_vector<uint8_t> ultimate_garbage = rng.random_vec(min_final_bytes);

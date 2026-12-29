@@ -10,6 +10,7 @@
 #define BOTAN_TLS_CBC_HMAC_AEAD_H_
 
 #include <botan/aead.h>
+#include <span>
 
 namespace Botan {
 
@@ -95,7 +96,7 @@ class BOTAN_TEST_API TLS_CBC_HMAC_AEAD_Mode : public AEAD_Mode {
       std::vector<uint8_t> assoc_data_with_len(uint16_t len);
 
    private:
-      void start_msg(const uint8_t nonce[], size_t nonce_len) final;
+      void start_msg(std::span<const uint8_t> nonce) final;
       size_t process_msg(uint8_t buf[], size_t sz) final;
 
       void key_schedule(std::span<const uint8_t> key) final;

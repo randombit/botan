@@ -98,21 +98,21 @@ void GCM_Mode::set_associated_data_n(size_t idx, std::span<const uint8_t> ad) {
    m_ghash->set_associated_data(ad);
 }
 
-void GCM_Mode::start_msg(const uint8_t nonce[], size_t nonce_len) {
+void GCM_Mode::start_msg(std::span<const uint8_t> nonce) {
    BOTAN_STATE_CHECK(!m_in_msg);
 
-   if(!valid_nonce_length(nonce_len)) {
-      throw Invalid_IV_Length(name(), nonce_len);
+   if(!valid_nonce_length(nonce.size())) {
+      throw Invalid_IV_Length(name(), nonce.size());
    }
 
    assert_key_material_set();
    std::array<uint8_t, GCM_BS> y0 = {};
 
-   if(nonce_len == 12) {
-      copy_mem(y0.data(), nonce, nonce_len);
+   if(nonce.size() == 12) {
+      copy_mem(std::span{y0}.first<12>(), nonce.first<12>());
       y0[15] = 1;
    } else {
-      m_ghash->nonce_hash(std::span<uint8_t, GCM_BS>(y0), {nonce, nonce_len});
+      m_ghash->nonce_hash(std::span<uint8_t, GCM_BS>(y0), nonce);
    }
 
    m_ctr->set_iv(y0.data(), y0.size());

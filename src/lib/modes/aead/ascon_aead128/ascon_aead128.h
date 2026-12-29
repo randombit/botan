@@ -14,6 +14,7 @@
 #include <botan/internal/ascon_perm.h>
 
 #include <optional>
+#include <span>
 
 namespace Botan {
 
@@ -54,7 +55,7 @@ class Ascon_AEAD128_Mode : public AEAD_Mode {
    protected:
       Ascon_AEAD128_Mode();
 
-      void start_msg(const uint8_t nonce[], size_t nonce_len) final;
+      void start_msg(std::span<const uint8_t> nonce) final;
       void key_schedule(std::span<const uint8_t> key) final;
 
       void maybe_absorb_associated_data();

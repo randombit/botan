@@ -69,7 +69,7 @@ class BOTAN_PUBLIC_API(2, 0) Cipher_Mode : public SymmetricAlgorithm {
       /**
       * Prepare for processing a message under the specified nonce
       */
-      virtual void start_msg(const uint8_t nonce[], size_t nonce_len) = 0;
+      virtual void start_msg(std::span<const uint8_t> nonce) = 0;
 
       /**
       * Process message blocks
@@ -96,14 +96,14 @@ class BOTAN_PUBLIC_API(2, 0) Cipher_Mode : public SymmetricAlgorithm {
       *
       * @param nonce the per message nonce
       */
-      void start(std::span<const uint8_t> nonce) { start_msg(nonce.data(), nonce.size()); }
+      void start(std::span<const uint8_t> nonce) { start_msg(nonce); }
 
       /**
       * Begin processing a message with a fresh nonce.
       * @param nonce the per message nonce
       * @param nonce_len length of nonce
       */
-      void start(const uint8_t nonce[], size_t nonce_len) { start_msg(nonce, nonce_len); }
+      void start(const uint8_t nonce[], size_t nonce_len) { start_msg({nonce, nonce_len}); }
 
       /**
       * Begin processing a message.
@@ -115,7 +115,7 @@ class BOTAN_PUBLIC_API(2, 0) Cipher_Mode : public SymmetricAlgorithm {
       * ciphertext block to be used as the nonce of the new message; doing this
       * isn't a good idea, but some (mostly older) protocols do this.
       */
-      void start() { return start_msg(nullptr, 0); }
+      void start() { return start_msg({}); }
 
       /**
       * Process message blocks

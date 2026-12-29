@@ -11,6 +11,7 @@
 
 #include <botan/block_cipher.h>
 #include <botan/cipher_mode.h>
+#include <span>
 
 namespace Botan {
 
@@ -55,7 +56,7 @@ class XTS_Mode : public Cipher_Mode {
       size_t cipher_block_size() const { return m_cipher_block_size; }
 
    private:
-      void start_msg(const uint8_t nonce[], size_t nonce_len) override;
+      void start_msg(std::span<const uint8_t> nonce) override;
       void key_schedule(std::span<const uint8_t> key) override;
 
       /*

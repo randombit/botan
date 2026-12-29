@@ -13,6 +13,7 @@
 #include <botan/block_cipher.h>
 #include <botan/cipher_mode.h>
 #include <botan/internal/mode_pad.h>
+#include <span>
 
 namespace Botan {
 
@@ -56,7 +57,7 @@ class CBC_Mode : public Cipher_Mode {
       uint8_t* state_ptr() { return m_state.data(); }
 
    private:
-      void start_msg(const uint8_t nonce[], size_t nonce_len) override;
+      void start_msg(std::span<const uint8_t> nonce) override;
 
       void key_schedule(std::span<const uint8_t> key) override;
 

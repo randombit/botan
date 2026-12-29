@@ -35,10 +35,12 @@ void eax_start(MessageAuthenticationCode& mac, size_t block_size, uint8_t tag) {
 /*
 * EAX MAC-based PRF
 */
-secure_vector<uint8_t> eax_prf(
-   uint8_t tag, size_t block_size, MessageAuthenticationCode& mac, const uint8_t in[], size_t length) {
+secure_vector<uint8_t> eax_prf(uint8_t tag,
+                               size_t block_size,
+                               MessageAuthenticationCode& mac,
+                               std::span<const uint8_t> in) {
    eax_start(mac, block_size, tag);
-   mac.update(in, length);
+   mac.update(in);
    return mac.final();
 }
 
@@ -121,19 +123,19 @@ void EAX_Mode::set_associated_data_n(size_t idx, std::span<const uint8_t> ad) {
    if(!m_nonce_mac.empty()) {
       throw Invalid_State("Cannot set AD for EAX while processing a message");
    }
-   m_ad_mac = eax_prf(1, block_size(), *m_cmac, ad.data(), ad.size());
+   m_ad_mac = eax_prf(1, block_size(), *m_cmac, ad);
 }
 
-void EAX_Mode::start_msg(const uint8_t nonce[], size_t nonce_len) {
+void EAX_Mode::start_msg(std::span<const uint8_t> nonce) {
    BOTAN_STATE_CHECK(m_nonce_mac.empty());
 
-   if(!valid_nonce_length(nonce_len)) {
-      throw Invalid_IV_Length(name(), nonce_len);
+   if(!valid_nonce_length(nonce.size())) {
+      throw Invalid_IV_Length(name(), nonce.size());
    }
 
-   m_nonce_mac = eax_prf(0, block_size(), *m_cmac, nonce, nonce_len);
+   m_nonce_mac = eax_prf(0, block_size(), *m_cmac, nonce);
 
-   m_ctr->set_iv(m_nonce_mac.data(), m_nonce_mac.size());
+   m_ctr->set_iv(m_nonce_mac);
 
    eax_start(*m_cmac, block_size(), 2);
 }
@@ -158,7 +160,7 @@ void EAX_Encryption::finish_msg(secure_vector<uint8_t>& buffer, size_t offset) {
    xor_buf(data_mac, m_nonce_mac, data_mac.size());
 
    if(m_ad_mac.empty()) {
-      m_ad_mac = eax_prf(1, block_size(), *m_cmac, nullptr, 0);
+      m_ad_mac = eax_prf(1, block_size(), *m_cmac, {});
    }
 
    xor_buf(data_mac, m_ad_mac, data_mac.size());
@@ -201,7 +203,7 @@ void EAX_Decryption::finish_msg(secure_vector<uint8_t>& buffer, size_t offset) {
    mac ^= m_nonce_mac;
 
    if(m_ad_mac.empty()) {
-      m_ad_mac = eax_prf(1, block_size(), *m_cmac, nullptr, 0);
+      m_ad_mac = eax_prf(1, block_size(), *m_cmac, {});
    }
 
    mac ^= m_ad_mac;

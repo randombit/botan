@@ -90,15 +90,15 @@ void XTS_Mode::key_schedule(std::span<const uint8_t> key) {
    reset();
 }
 
-void XTS_Mode::start_msg(const uint8_t nonce[], size_t nonce_len) {
-   if(!valid_nonce_length(nonce_len)) {
-      throw Invalid_IV_Length(name(), nonce_len);
+void XTS_Mode::start_msg(std::span<const uint8_t> nonce) {
+   if(!valid_nonce_length(nonce.size())) {
+      throw Invalid_IV_Length(name(), nonce.size());
    }
 
    assert_key_material_set();
    m_tweak.resize(m_cipher_parallelism);
    clear_mem(m_tweak.data(), m_tweak.size());
-   copy_mem(m_tweak.data(), nonce, nonce_len);
+   copy_mem(std::span{m_tweak}.first(nonce.size()), nonce);
    m_tweak_cipher->encrypt(m_tweak.data());
 
    // Just repeated doubling from first, remaining contents are junk...
