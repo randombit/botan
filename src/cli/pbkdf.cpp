@@ -67,7 +67,7 @@ class PBKDF_Tune final : public Command {
                const uint8_t salt[8] = {0};
 
                const uint64_t start_ns = Botan::OS::get_system_timestamp_ns();
-               pwhash->derive_key(outbuf.data(), outbuf.size(), "test", 4, salt, sizeof(salt));
+               pwhash->hash(outbuf, "test", salt);
                const uint64_t end_ns = Botan::OS::get_system_timestamp_ns();
                const uint64_t dur_ns = end_ns - start_ns;
 

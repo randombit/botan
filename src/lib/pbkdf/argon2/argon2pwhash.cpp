@@ -41,28 +41,6 @@ Argon2::Argon2(uint8_t family, size_t M, size_t t, size_t p) : m_family(family),
    BOTAN_ARG_CHECK(m_t >= 1 && m_t <= std::numeric_limits<uint32_t>::max(), "Invalid Argon2 t parameter");
 }
 
-void Argon2::derive_key(uint8_t output[],
-                        size_t output_len,
-                        const char* password,
-                        size_t password_len,
-                        const uint8_t salt[],
-                        size_t salt_len) const {
-   argon2(output, output_len, password, password_len, salt, salt_len, nullptr, 0, nullptr, 0);
-}
-
-void Argon2::derive_key(uint8_t output[],
-                        size_t output_len,
-                        const char* password,
-                        size_t password_len,
-                        const uint8_t salt[],
-                        size_t salt_len,
-                        const uint8_t ad[],
-                        size_t ad_len,
-                        const uint8_t key[],
-                        size_t key_len) const {
-   argon2(output, output_len, password, password_len, salt, salt_len, key, key_len, ad, ad_len);
-}
-
 std::string Argon2::to_string() const {
    return fmt("{}({},{},{})", argon2_family_name(m_family), m_M, m_t, m_p);
 }
@@ -96,7 +74,7 @@ std::unique_ptr<PasswordHash> Argon2_Family::tune_params(size_t /*output_length*
 
    const auto tune_fn = [&]() {
       uint8_t output[64] = {0};
-      pwhash->derive_key(output, sizeof(output), "test", 4, nullptr, 0);
+      pwhash->hash(output, "test", {});
    };
 
    const uint64_t measured_time = measure_cost(tune_msec, tune_fn) / (tune_M / M);

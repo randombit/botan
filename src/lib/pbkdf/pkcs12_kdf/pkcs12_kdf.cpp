@@ -170,15 +170,12 @@ std::string PKCS12_KDF::to_string() const {
    return fmt("PKCS12-KDF({},{},{})", m_hash->name(), static_cast<unsigned>(m_id), m_iterations);
 }
 
-void PKCS12_KDF::derive_key(uint8_t out[],
-                            size_t out_len,
-                            const char* password,
-                            size_t password_len,
-                            const uint8_t salt[],
-                            size_t salt_len) const {
-   const std::string_view pwd =
-      (password != nullptr && password_len > 0) ? std::string_view(password, password_len) : std::string_view{};
-   pkcs12_kdf_with_hash({out, out_len}, pkcs12_encode_password(pwd), {salt, salt_len}, m_iterations, m_id, *m_hash);
+void PKCS12_KDF::perform_hash(std::span<uint8_t> out,
+                              std::string_view password,
+                              std::span<const uint8_t> salt,
+                              std::span<const uint8_t> /*associated_data*/,
+                              std::span<const uint8_t> /*key*/) const {
+   pkcs12_kdf_with_hash(out, pkcs12_encode_password(password), salt, m_iterations, m_id, *m_hash);
 }
 
 PKCS12_KDF_Family::PKCS12_KDF_Family(std::unique_ptr<HashFunction> hash, size_t id) :

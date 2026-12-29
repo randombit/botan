@@ -38,23 +38,17 @@
 
 namespace Botan {
 
-void PasswordHash::derive_key(uint8_t out[],
-                              size_t out_len,
-                              const char* password,
-                              size_t password_len,
-                              const uint8_t salt[],
-                              size_t salt_len,
-                              const uint8_t ad[],
-                              size_t ad_len,
-                              const uint8_t key[],
-                              size_t key_len) const {
-   BOTAN_UNUSED(ad, key);
-
-   if(ad_len == 0 && key_len == 0) {
-      return this->derive_key(out, out_len, password, password_len, salt, salt_len);
-   } else {
+void PasswordHash::hash(std::span<uint8_t> out,
+                        std::string_view password,
+                        std::span<const uint8_t> salt,
+                        std::span<const uint8_t> associated_data,
+                        std::span<const uint8_t> key) const {
+   if((!associated_data.empty() && !this->supports_associated_data()) ||
+      (!key.empty() && !this->supports_keyed_operation())) {
       throw Not_Implemented("PasswordHash " + this->to_string() + " does not support AD or key");
    }
+
+   this->perform_hash(out, password, salt, associated_data, key);
 }
 
 std::unique_ptr<PasswordHashFamily> PasswordHashFamily::create(std::string_view algo_spec, std::string_view provider) {

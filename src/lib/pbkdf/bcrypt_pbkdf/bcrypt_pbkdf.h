@@ -21,16 +21,6 @@ class BOTAN_PUBLIC_API(2, 11) Bcrypt_PBKDF final : public PasswordHash {
    public:
       BOTAN_FUTURE_EXPLICIT Bcrypt_PBKDF(size_t iterations);
 
-      /**
-      * Derive a new key under the current Bcrypt-PBKDF parameter set
-      */
-      void derive_key(uint8_t out[],
-                      size_t out_len,
-                      const char* password,
-                      size_t password_len,
-                      const uint8_t salt[],
-                      size_t salt_len) const override;
-
       std::string to_string() const override;
 
       size_t iterations() const override { return m_iterations; }
@@ -42,6 +32,12 @@ class BOTAN_PUBLIC_API(2, 11) Bcrypt_PBKDF final : public PasswordHash {
       size_t total_memory_usage() const override { return 4096; }
 
    private:
+      void perform_hash(std::span<uint8_t> out,
+                        std::string_view password,
+                        std::span<const uint8_t> salt,
+                        std::span<const uint8_t> associated_data,
+                        std::span<const uint8_t> key) const override;
+
       size_t m_iterations;
 };
 

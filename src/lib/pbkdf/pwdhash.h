@@ -93,7 +93,7 @@ class BOTAN_PUBLIC_API(2, 8) PasswordHash /* NOLINT(*-special-member-functions) 
       * either use unique objects, or serialize all access.
       */
       void hash(std::span<uint8_t> out, std::string_view password, std::span<const uint8_t> salt) const {
-         this->derive_key(out.data(), out.size(), password.data(), password.size(), salt.data(), salt.size());
+         this->hash(out, password, salt, {}, {});
       }
 
       /**
@@ -102,7 +102,8 @@ class BOTAN_PUBLIC_API(2, 8) PasswordHash /* NOLINT(*-special-member-functions) 
       * Derive a key from the specified @p password, @p salt, @p
       * associated_data, and secret @p key, placing it into @p out. The
       * @p associated_data and @p key are both allowed to be empty. Currently
-      * non-empty AD/key is only supported with Argon2.
+      * non-empty AD/key is only supported with Argon2. Using a non-empty AD or
+      * key with other algorithms will cause a Not_Implemented exception.
       *
       * @param out a span where the derived key will be placed
       * @param password the password to derive the key from
@@ -117,18 +118,7 @@ class BOTAN_PUBLIC_API(2, 8) PasswordHash /* NOLINT(*-special-member-functions) 
                 std::string_view password,
                 std::span<const uint8_t> salt,
                 std::span<const uint8_t> associated_data,
-                std::span<const uint8_t> key) const {
-         this->derive_key(out.data(),
-                          out.size(),
-                          password.data(),
-                          password.size(),
-                          salt.data(),
-                          salt.size(),
-                          associated_data.data(),
-                          associated_data.size(),
-                          key.data(),
-                          key.size());
-      }
+                std::span<const uint8_t> key) const;
 
       /**
       * Derive a key from a password
@@ -143,12 +133,14 @@ class BOTAN_PUBLIC_API(2, 8) PasswordHash /* NOLINT(*-special-member-functions) 
       * This function is const, but is not thread safe. Different threads should
       * either use unique objects, or serialize all access.
       */
-      virtual void derive_key(uint8_t out[],
-                              size_t out_len,
-                              const char* password,
-                              size_t password_len,
-                              const uint8_t salt[],
-                              size_t salt_len) const = 0;
+      void derive_key(uint8_t out[],
+                      size_t out_len,
+                      const char* password,
+                      size_t password_len,
+                      const uint8_t salt[],
+                      size_t salt_len) const {
+         this->hash({out, out_len}, {password, password_len}, {salt, salt_len});
+      }
 
       /**
       * Derive a key from a password plus additional data and/or a secret key
@@ -170,16 +162,36 @@ class BOTAN_PUBLIC_API(2, 8) PasswordHash /* NOLINT(*-special-member-functions) 
       * This function is const, but is not thread safe. Different threads should
       * either use unique objects, or serialize all access.
       */
-      virtual void derive_key(uint8_t out[],
-                              size_t out_len,
-                              const char* password,
-                              size_t password_len,
-                              const uint8_t salt[],
-                              size_t salt_len,
-                              const uint8_t ad[],
-                              size_t ad_len,
-                              const uint8_t key[],
-                              size_t key_len) const;
+      void derive_key(uint8_t out[],
+                      size_t out_len,
+                      const char* password,
+                      size_t password_len,
+                      const uint8_t salt[],
+                      size_t salt_len,
+                      const uint8_t ad[],
+                      size_t ad_len,
+                      const uint8_t key[],
+                      size_t key_len) const {
+         this->hash({out, out_len}, {password, password_len}, {salt, salt_len}, {ad, ad_len}, {key, key_len});
+      }
+
+   protected:
+      /**
+      * Internal customization point for subclasses
+      *
+      * @param out a span where the derived key will be placed
+      * @param password the password to derive the key from
+      * @param salt a randomly chosen salt
+      * @param associated_data some additional data, always empty unless
+      *        supports_associated_data returns true
+      * @param key a secret key, always empty unless supports_keyed_operation
+      *        returns true
+      */
+      virtual void perform_hash(std::span<uint8_t> out,
+                                std::string_view password,
+                                std::span<const uint8_t> salt,
+                                std::span<const uint8_t> associated_data,
+                                std::span<const uint8_t> key) const = 0;
 };
 
 /**

@@ -57,7 +57,7 @@ PKCS12_PBE_Params pkcs12_pbe_params_for_algo(std::string_view algo) {
 // otherwise the RFC 7292 encoding (two-byte {0x00,0x00} terminator for any
 // UTF-8 password, empty encoded as {0x00,0x00}) is used.
 std::pair<secure_vector<uint8_t>, secure_vector<uint8_t>> pkcs12_derive_key_iv(std::string_view password,
-                                                                               const std::vector<uint8_t>& salt,
+                                                                               std::span<const uint8_t> salt,
                                                                                size_t iterations,
                                                                                const PKCS12_PBE_Params& params,
                                                                                bool openssl_empty_pwd_compat) {
@@ -70,14 +70,14 @@ std::pair<secure_vector<uint8_t>, secure_vector<uint8_t>> pkcs12_derive_key_iv(s
 
    if(ossl_empty) {
       // Feed an empty password byte string to the KDF (OpenSSL compat).
-      pkcs12_kdf({key.data(), params.key_len}, {}, {salt.data(), salt.size()}, iterations, 1, *hash);
-      pkcs12_kdf({iv.data(), iv_len}, {}, {salt.data(), salt.size()}, iterations, 2, *hash);
+      pkcs12_kdf(key, {}, salt, iterations, 1, *hash);
+      pkcs12_kdf(iv, {}, salt, iterations, 2, *hash);
    } else {
       const PKCS12_KDF kdf_key(hash->new_object(), 1, iterations);
-      kdf_key.derive_key(key.data(), params.key_len, password.data(), password.size(), salt.data(), salt.size());
+      kdf_key.hash(key, password, salt);
 
       const PKCS12_KDF kdf_iv(hash->new_object(), 2, iterations);
-      kdf_iv.derive_key(iv.data(), iv_len, password.data(), password.size(), salt.data(), salt.size());
+      kdf_iv.hash(iv, password, salt);
    }
 
    if(params.key_len == 16) {  // 2DES: expand to 24 bytes by repeating the first key

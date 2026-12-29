@@ -134,10 +134,10 @@ void verify_mac(std::span<const uint8_t> auth_safe_data,
    secure_vector<uint8_t> mac_key(mac_key_len);
    if(openssl_empty_pwd_compat && password.empty()) {
       const auto hash = HashFunction::create_or_throw(hash_name);
-      pkcs12_kdf({mac_key.data(), mac_key_len}, {}, {mac_salt.data(), mac_salt.size()}, iterations, 3, *hash);
+      pkcs12_kdf(mac_key, {}, mac_salt, iterations, 3, *hash);
    } else {
       const PKCS12_KDF kdf(HashFunction::create_or_throw(hash_name), 3, iterations);
-      kdf.derive_key(mac_key.data(), mac_key_len, password.data(), password.size(), mac_salt.data(), mac_salt.size());
+      kdf.hash(mac_key, password, mac_salt);
    }
 
    hmac->set_key(mac_key);

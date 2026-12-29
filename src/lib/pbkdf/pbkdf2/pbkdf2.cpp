@@ -19,11 +19,57 @@ namespace Botan {
 
 namespace {
 
-void pbkdf2_set_key(MessageAuthenticationCode& prf, const char* password, size_t password_len) {
+void pbkdf2_set_key(MessageAuthenticationCode& prf, std::string_view password) {
    try {
-      prf.set_key(as_span_of_bytes(password, password_len));
+      prf.set_key(as_span_of_bytes(password));
    } catch(Invalid_Key_Length&) {
       throw Invalid_Argument("PBKDF2 cannot accept passphrase of the given size");
+   }
+}
+
+// The prf is assumed to be keyed already
+void pbkdf2_with_keyed_prf(MessageAuthenticationCode& prf,
+                           std::span<uint8_t> out,
+                           std::span<const uint8_t> salt,
+                           size_t iterations) {
+   if(iterations == 0) {
+      throw Invalid_Argument("PBKDF2: Invalid iteration count");
+   }
+
+   clear_mem(out);
+
+   if(out.empty()) {
+      return;
+   }
+
+   const size_t prf_sz = prf.output_length();
+   BOTAN_ASSERT_NOMSG(prf_sz > 0);
+
+   // RFC 2898 Section 5.2: derived key length limited to (2^32 - 1) * hLen
+   const auto blocks_required = ceil_division<uint64_t>(out.size(), prf_sz);
+   BOTAN_ARG_CHECK(blocks_required <= 0xFFFFFFFE, "PBKDF2 maximum output length exceeded");
+
+   secure_vector<uint8_t> U(prf_sz);
+
+   uint32_t counter = 1;
+   while(!out.empty()) {
+      const size_t prf_output = std::min(prf_sz, out.size());
+      const auto out_block = out.first(prf_output);
+      const auto U_block = std::span{U}.first(prf_output);
+
+      prf.update(salt);
+      prf.update_be(counter++);
+      prf.final(U);
+
+      xor_buf(out_block, U_block);
+
+      for(size_t i = 1; i != iterations; ++i) {
+         prf.update(U);
+         prf.final(U);
+         xor_buf(out_block, U_block);
+      }
+
+      out = out.subspan(prf_output);
    }
 }
 
@@ -43,12 +89,12 @@ size_t tune_pbkdf2(MessageAuthenticationCode& prf,
 
    // Short output ensures we only need a single PBKDF2 block
 
-   prf.set_key(nullptr, 0);
+   prf.set_key(std::span<const uint8_t>{});
 
    const uint64_t duration_nsec = measure_cost(tuning_msec, [&]() {
       uint8_t out[12] = {0};
-      uint8_t salt[12] = {0};
-      pbkdf2(prf, out, sizeof(out), salt, sizeof(salt), trial_iterations);
+      const uint8_t salt[12] = {0};
+      pbkdf2_with_keyed_prf(prf, out, salt, trial_iterations);
    });
 
    const uint64_t desired_nsec = desired_msec * 1000000;
@@ -84,7 +130,7 @@ size_t pbkdf2(MessageAuthenticationCode& prf,
 
    const PBKDF2 pbkdf2(prf, iterations);
 
-   pbkdf2.derive_key(out, out_len, password.data(), password.size(), salt, salt_len);
+   pbkdf2.hash({out, out_len}, password, {salt, salt_len});
 
    return iterations;
 }
@@ -95,44 +141,7 @@ void pbkdf2(MessageAuthenticationCode& prf,
             const uint8_t salt[],
             size_t salt_len,
             size_t iterations) {
-   if(iterations == 0) {
-      throw Invalid_Argument("PBKDF2: Invalid iteration count");
-   }
-
-   clear_mem(out, out_len);
-
-   if(out_len == 0) {
-      return;
-   }
-
-   const size_t prf_sz = prf.output_length();
-   BOTAN_ASSERT_NOMSG(prf_sz > 0);
-
-   // RFC 2898 Section 5.2: derived key length limited to (2^32 - 1) * hLen
-   const auto blocks_required = ceil_division<uint64_t>(out_len, prf_sz);
-   BOTAN_ARG_CHECK(blocks_required <= 0xFFFFFFFE, "PBKDF2 maximum output length exceeded");
-
-   secure_vector<uint8_t> U(prf_sz);
-
-   uint32_t counter = 1;
-   while(out_len > 0) {
-      const size_t prf_output = std::min<size_t>(prf_sz, out_len);
-
-      prf.update(salt, salt_len);
-      prf.update_be(counter++);
-      prf.final(U.data());
-
-      xor_buf(out, U.data(), prf_output);
-
-      for(size_t i = 1; i != iterations; ++i) {
-         prf.update(U);
-         prf.final(U.data());
-         xor_buf(out, U.data(), prf_output);
-      }
-
-      out_len -= prf_output;
-      out += prf_output;
-   }
+   pbkdf2_with_keyed_prf(prf, {out, out_len}, {salt, salt_len}, iterations);
 }
 
 // PBKDF interface
@@ -149,7 +158,7 @@ size_t PKCS5_PBKDF2::pbkdf(uint8_t key[],
 
    const PBKDF2 pbkdf2(*m_mac, iterations);
 
-   pbkdf2.derive_key(key, key_len, password.data(), password.size(), salt, salt_len);
+   pbkdf2.hash({key, key_len}, password, {salt, salt_len});
 
    return iterations;
 }
@@ -171,14 +180,13 @@ std::string PBKDF2::to_string() const {
    return fmt("PBKDF2({},{})", m_prf->name(), m_iterations);
 }
 
-void PBKDF2::derive_key(uint8_t out[],
-                        size_t out_len,
-                        const char* password,
-                        const size_t password_len,
-                        const uint8_t salt[],
-                        size_t salt_len) const {
-   pbkdf2_set_key(*m_prf, password, password_len);
-   pbkdf2(*m_prf, out, out_len, salt, salt_len, m_iterations);
+void PBKDF2::perform_hash(std::span<uint8_t> out,
+                          std::string_view password,
+                          std::span<const uint8_t> salt,
+                          std::span<const uint8_t> /*associated_data*/,
+                          std::span<const uint8_t> /*key*/) const {
+   pbkdf2_set_key(*m_prf, password);
+   pbkdf2_with_keyed_prf(*m_prf, out, salt, m_iterations);
 }
 
 std::string PBKDF2_Family::name() const {

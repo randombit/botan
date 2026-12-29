@@ -99,7 +99,7 @@ class PerfTest_Scrypt final : public PerfTest {
 
                   while(scrypt_timer->under(runtime)) {
                      scrypt_timer->run([&] {
-                        pwdhash->derive_key(out, sizeof(out), "password", 8, salt, sizeof(salt));
+                        pwdhash->hash(out, "password", salt);
                         std::memcpy(salt, out, 8);
                      });
                   }
@@ -178,7 +178,7 @@ class PerfTest_Argon2 final : public PerfTest {
                   config.rng().randomize(salt, sizeof(salt));
 
                   while(timer->under(msec)) {
-                     timer->run([&] { pwhash->derive_key(out, sizeof(out), "password", 8, salt, sizeof(salt)); });
+                     timer->run([&] { pwhash->hash(out, "password", salt); });
                   }
 
                   config.record_result(*timer);

@@ -84,7 +84,7 @@ int botan_pwdhash(const char* algo,
 
       auto pwdhash = pwdhash_fam->from_params(param1, param2, param3);
 
-      pwdhash->derive_key(out, out_len, password, password_len, salt, salt_len);
+      pwdhash->hash({out, out_len}, {password, password_len}, {salt, salt_len});
 
       return BOTAN_FFI_SUCCESS;
    });
@@ -134,7 +134,7 @@ int botan_pwdhash_timed(const char* algo,
          *param3 = pwdhash->memory_param();
       }
 
-      pwdhash->derive_key(out, out_len, password, password_len, salt, salt_len);
+      pwdhash->hash({out, out_len}, {password, password_len}, {salt, salt_len});
 
       return BOTAN_FFI_SUCCESS;
    });
