@@ -20,11 +20,10 @@ std::string PSK_Database::get_str(std::string_view name) const {
 }
 
 void PSK_Database::set_str(std::string_view name, std::string_view psk) {
-   const auto pskb = as_span_of_bytes(psk);
-   this->set(name, pskb.data(), pskb.size());
+   this->set(name, as_span_of_bytes(psk));
 }
 
-Encrypted_PSK_Database::Encrypted_PSK_Database(const secure_vector<uint8_t>& master_key) {
+Encrypted_PSK_Database::Encrypted_PSK_Database(std::span<const uint8_t> master_key) {
    m_cipher = BlockCipher::create_or_throw("AES-256");
    m_hmac = MessageAuthenticationCode::create_or_throw("HMAC(SHA-256)");
    m_hmac->set_key(master_key);
@@ -43,7 +42,7 @@ std::set<std::string> Encrypted_PSK_Database::list_names() const {
    for(const auto& enc_name : encrypted_names) {
       try {
          const secure_vector<uint8_t> raw_name = base64_decode(enc_name);
-         const secure_vector<uint8_t> name_bits = nist_key_unwrap_padded(raw_name.data(), raw_name.size(), *m_cipher);
+         const secure_vector<uint8_t> name_bits = nist_key_unwrap_padded(raw_name, *m_cipher);
 
          const auto pt_name = bytes_to_string(name_bits);
          names.insert(pt_name);
@@ -75,10 +74,10 @@ secure_vector<uint8_t> Encrypted_PSK_Database::get(std::string_view name) const 
    auto wrap_cipher = m_cipher->new_object();
    wrap_cipher->set_key(m_hmac->process(wrapped_name));
 
-   return nist_key_unwrap_padded(val.data(), val.size(), *wrap_cipher);
+   return nist_key_unwrap_padded(val, *wrap_cipher);
 }
 
-void Encrypted_PSK_Database::set(std::string_view name, const uint8_t val[], size_t len) {
+void Encrypted_PSK_Database::set(std::string_view name, std::span<const uint8_t> val) {
    /*
    * Both as a basic precaution wrt key separation, and specifically to prevent
    * cut-and-paste attacks against the database, each PSK is encrypted with a
@@ -88,7 +87,7 @@ void Encrypted_PSK_Database::set(std::string_view name, const uint8_t val[], siz
 
    auto wrap_cipher = m_cipher->new_object();
    wrap_cipher->set_key(m_hmac->process(wrapped_name));
-   const std::vector<uint8_t> wrapped_key = nist_key_wrap_padded(val, len, *wrap_cipher);
+   const std::vector<uint8_t> wrapped_key = nist_key_wrap_padded(val, *wrap_cipher);
 
    this->kv_set(base64_encode(wrapped_name), base64_encode(wrapped_key));
 }

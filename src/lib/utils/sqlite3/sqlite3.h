@@ -12,6 +12,7 @@
 
 #include <memory>
 #include <optional>
+#include <span>
 
 struct sqlite3;
 struct sqlite3_stmt;
@@ -88,8 +89,7 @@ class BOTAN_PUBLIC_API(2, 0) Sqlite3_Database final : public SQL_Database {
             void bind(int column, std::string_view val) override;
             void bind(int column, size_t val) override;
             void bind(int column, std::chrono::system_clock::time_point time) override;
-            void bind(int column, const std::vector<uint8_t>& val) override;
-            void bind(int column, const uint8_t* data, size_t len) override;
+            void bind(int column, std::span<const uint8_t> val) override;
             void bind_null(int column) override;
 
             std::span<const uint8_t> get_blob(int column) override;
