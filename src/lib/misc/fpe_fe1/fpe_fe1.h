@@ -12,6 +12,7 @@
 #include <botan/sym_algo.h>
 #include <botan/symkey.h>
 #include <memory>
+#include <span>
 
 namespace Botan {
 
@@ -72,9 +73,27 @@ class BOTAN_PUBLIC_API(2, 5) FPE_FE1 final : public SymmetricAlgorithm {
       * Encrypt X from and onto the group Z_n using key and tweak
       * @param x the plaintext to encrypt, where 0 <= x < n
       * @param tweak will modify the ciphertext
+      * @return the ciphertext
+      */
+      BigInt encrypt(const BigInt& x, std::span<const uint8_t> tweak) const;
+
+      /**
+      * Decrypt X from and onto the group Z_n using key and tweak
+      * @param x the ciphertext to decrypt, where 0 <= x < n
+      * @param tweak must match the value used to encrypt
+      * @return the plaintext
+      */
+      BigInt decrypt(const BigInt& x, std::span<const uint8_t> tweak) const;
+
+      /**
+      * Encrypt X from and onto the group Z_n using key and tweak
+      * @param x the plaintext to encrypt, where 0 <= x < n
+      * @param tweak will modify the ciphertext
       * @param tweak_len length of tweak
       */
-      BigInt encrypt(const BigInt& x, const uint8_t tweak[], size_t tweak_len) const;
+      BigInt encrypt(const BigInt& x, const uint8_t tweak[], size_t tweak_len) const {
+         return encrypt(x, std::span{tweak, tweak_len});
+      }
 
       /**
       * Decrypt X from and onto the group Z_n using key and tweak
@@ -82,7 +101,9 @@ class BOTAN_PUBLIC_API(2, 5) FPE_FE1 final : public SymmetricAlgorithm {
       * @param tweak must match the value used to encrypt
       * @param tweak_len length of tweak
       */
-      BigInt decrypt(const BigInt& x, const uint8_t tweak[], size_t tweak_len) const;
+      BigInt decrypt(const BigInt& x, const uint8_t tweak[], size_t tweak_len) const {
+         return decrypt(x, std::span{tweak, tweak_len});
+      }
 
       /**
       * Encrypt X from and onto the group Z_n using key and tweak
@@ -111,9 +132,9 @@ class BOTAN_PUBLIC_API(2, 5) FPE_FE1 final : public SymmetricAlgorithm {
    private:
       void key_schedule(std::span<const uint8_t> key) override;
 
-      BigInt F(const BigInt& R, size_t round, const secure_vector<uint8_t>& tweak, secure_vector<uint8_t>& tmp) const;
+      BigInt F(const BigInt& R, size_t round, std::span<const uint8_t> tweak_mac, secure_vector<uint8_t>& tmp) const;
 
-      secure_vector<uint8_t> compute_tweak_mac(const uint8_t tweak[], size_t tweak_len) const;
+      secure_vector<uint8_t> compute_tweak_mac(std::span<const uint8_t> tweak) const;
 
       std::unique_ptr<MessageAuthenticationCode> m_mac;
       std::vector<uint8_t> m_n_bytes;
@@ -142,7 +163,7 @@ namespace FPE {
 * may be insecure for some values of n. Prefer FPE_FE1 class
 */
 BigInt BOTAN_PUBLIC_API(2, 0)
-   fe1_encrypt(const BigInt& n, const BigInt& X, const OctetString& key, const std::vector<uint8_t>& tweak);
+   fe1_encrypt(const BigInt& n, const BigInt& X, const OctetString& key, std::span<const uint8_t> tweak);
 
 /**
 * Decrypt X from and onto the group Z_n using key and tweak
@@ -155,7 +176,7 @@ BigInt BOTAN_PUBLIC_API(2, 0)
 * may be insecure for some values of n. Prefer FPE_FE1 class
 */
 BigInt BOTAN_PUBLIC_API(2, 0)
-   fe1_decrypt(const BigInt& n, const BigInt& X, const OctetString& key, const std::vector<uint8_t>& tweak);
+   fe1_decrypt(const BigInt& n, const BigInt& X, const OctetString& key, std::span<const uint8_t> tweak);
 
 }  // namespace FPE
 

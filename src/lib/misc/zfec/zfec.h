@@ -13,6 +13,7 @@
 #include <botan/types.h>
 #include <functional>
 #include <map>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -65,10 +66,19 @@ class BOTAN_PUBLIC_API(3, 0) ZFEC final {
       /**
       * Encode the input into N shares
       * @param input the data to FEC
+      * @param output_cb the output callback
+      */
+      void encode(std::span<const uint8_t> input, const output_cb_t& output_cb) const;
+
+      /**
+      * Encode the input into N shares
+      * @param input the data to FEC
       * @param size the length in bytes of input
       * @param output_cb the output callback
       */
-      void encode(const uint8_t input[], size_t size, const output_cb_t& output_cb) const;
+      void encode(const uint8_t input[], size_t size, const output_cb_t& output_cb) const {
+         encode(std::span{input, size}, output_cb);
+      }
 
       /**
       * Encode K existing shares into N shares
@@ -76,9 +86,7 @@ class BOTAN_PUBLIC_API(3, 0) ZFEC final {
       * @param share_size the length in bytes of each share
       * @param output_cb the output callback
       */
-      void encode_shares(const std::vector<const uint8_t*>& shares,
-                         size_t share_size,
-                         const output_cb_t& output_cb) const;
+      void encode_shares(std::span<const uint8_t* const> shares, size_t share_size, const output_cb_t& output_cb) const;
 
       /**
       * Recover the original data from K shares

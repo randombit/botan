@@ -277,7 +277,7 @@ class PerfTest_Zfec final : public PerfTest {
 
          auto enc_timer = config.make_timer(alg, input.size(), "encode", "", input.size());
 
-         enc_timer->run_until_elapsed(msec, [&]() { zfec.encode(input.data(), input.size(), enc_fn); });
+         enc_timer->run_until_elapsed(msec, [&]() { zfec.encode(input, enc_fn); });
 
          config.record_result(*enc_timer);
 

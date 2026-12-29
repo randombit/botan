@@ -183,7 +183,7 @@ class FEC_Encode final : public Command {
             }
          };
 
-         fec.encode(input_data.data(), input_data.size(), encoder_fn);
+         fec.encode(input_data, encoder_fn);
       }
 };
 

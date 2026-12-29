@@ -398,22 +398,22 @@ ZFEC::ZFEC(size_t K, size_t N) : m_K(K), m_N(N) {
 /*
 * ZFEC encoding routine
 */
-void ZFEC::encode(const uint8_t input[], size_t size, const output_cb_t& output_cb) const {
-   if(size % m_K != 0) {
+void ZFEC::encode(std::span<const uint8_t> input, const output_cb_t& output_cb) const {
+   if(input.size() % m_K != 0) {
       throw Invalid_Argument("ZFEC::encode: input must be multiple of K uint8_ts");
    }
 
-   const size_t share_size = size / m_K;
+   const size_t share_size = input.size() / m_K;
 
    std::vector<const uint8_t*> shares;
    for(size_t i = 0; i != m_K; ++i) {
-      shares.push_back(input + i * share_size);
+      shares.push_back(input.data() + i * share_size);
    }
 
    this->encode_shares(shares, share_size, output_cb);
 }
 
-void ZFEC::encode_shares(const std::vector<const uint8_t*>& shares,
+void ZFEC::encode_shares(std::span<const uint8_t* const> shares,
                          size_t share_size,
                          const output_cb_t& output_cb) const {
    if(shares.size() != m_K) {

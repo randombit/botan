@@ -59,12 +59,11 @@ T copy(const uint8_t* t)
    return from_little_endian<T>(t);
 }
 
-template <typename T>
-std::map<std::string, std::vector<uint8_t>> unpack_roughtime_packet(T bytes) {
+std::map<std::string, std::vector<uint8_t>> unpack_roughtime_packet(std::span<const uint8_t> bytes) {
    if(bytes.size() < 8) {
       throw Roughtime::Roughtime_Error("Map length is under minimum of 8 bytes");
    }
-   const auto buf = bytes.data();
+   const uint8_t* const buf = bytes.data();
    const uint32_t num_tags = buf[0];
    const uint32_t start_content = num_tags * 8;
    if(start_content > bytes.size()) {
@@ -119,15 +118,15 @@ const std::vector<uint8_t>& get_v(const std::map<std::string, std::vector<uint8_
 }
 
 bool verify_signature(const std::array<uint8_t, 32>& pk,
-                      const std::vector<uint8_t>& payload,
+                      std::span<const uint8_t> payload,
                       const std::array<uint8_t, 64>& signature) {
    constexpr std::string_view context("RoughTime v1 response signature\0", 32);
    try {
-      const Ed25519_PublicKey key(std::vector<uint8_t>(pk.data(), pk.data() + pk.size()));
+      const Ed25519_PublicKey key(pk);
       PK_Verifier verifier(key, "Pure");
       verifier.update(context);
       verifier.update(payload);
-      return verifier.check_signature(signature.data(), signature.size());
+      return verifier.check_signature(signature);
    } catch(Decoding_Error&) {
       // An invalid public key cannot have signed anything
       return false;
@@ -138,7 +137,7 @@ std::array<uint8_t, 64> hashLeaf(const std::array<uint8_t, 64>& leaf) {
    std::array<uint8_t, 64> ret{};
    auto hash = HashFunction::create_or_throw("SHA-512");
    hash->update(0);
-   hash->update(leaf.data(), leaf.size());
+   hash->update(leaf);
    hash->final(ret.data());
    return ret;
 }
@@ -147,11 +146,11 @@ void hashNode(std::span<uint8_t, 64> hash, std::span<const uint8_t, 64> node, bo
    auto h = HashFunction::create_or_throw("SHA-512");
    h->update(1);
    if(reverse) {
-      h->update(node.data(), node.size());
-      h->update(hash.data(), hash.size());
+      h->update(node);
+      h->update(hash);
    } else {
-      h->update(hash.data(), hash.size());
-      h->update(node.data(), node.size());
+      h->update(hash);
+      h->update(node);
    }
    h->final(hash.data());
 }
@@ -167,7 +166,7 @@ std::array<uint8_t, N> vector_to_array(std::vector<uint8_t, T> vec) {
 
 namespace Roughtime {
 
-Nonce::Nonce(const std::vector<uint8_t>& nonce) : m_nonce{} {
+Nonce::Nonce(std::span<const uint8_t> nonce) : m_nonce{} {
    if(nonce.size() != 64) {
       throw Invalid_Argument("Roughtime nonce must be 64 bytes long");
    }
@@ -183,7 +182,7 @@ std::array<uint8_t, request_min_size> encode_request(const Nonce& nonce) {
    return buf;
 }
 
-Response Response::from_bits(const std::vector<uint8_t>& response, const Nonce& nonce) {
+Response Response::from_bits(std::span<const uint8_t> response, const Nonce& nonce) {
    const auto response_v = unpack_roughtime_packet(response);
    const auto cert = unpack_roughtime_packet(get_v(response_v, "CERT"));
    const auto cert_dele = get<std::array<uint8_t, 72>>(cert, "DELE");
@@ -240,17 +239,17 @@ bool Response::validate(const Ed25519_PublicKey& pk) const {
    constexpr std::string_view context("RoughTime v1 delegation signature--\0", 36);
    PK_Verifier verifier(pk, "Pure");
    verifier.update(context);
-   verifier.update(m_cert_dele.data(), m_cert_dele.size());
-   return verifier.check_signature(m_cert_sig.data(), m_cert_sig.size());
+   verifier.update(m_cert_dele);
+   return verifier.check_signature(m_cert_sig);
 }
 
-Nonce nonce_from_blind(const std::vector<uint8_t>& previous_response, const Nonce& blind) {
+Nonce nonce_from_blind(std::span<const uint8_t> previous_response, const Nonce& blind) {
    std::array<uint8_t, 64> ret{};
    const auto blind_arr = blind.get_nonce();
    auto hash = HashFunction::create_or_throw("SHA-512");
    hash->update(previous_response);
    hash->update(hash->final());
-   hash->update(blind_arr.data(), blind_arr.size());
+   hash->update(blind_arr);
    hash->final(ret.data());
 
    return Nonce(ret);
@@ -349,7 +348,7 @@ std::string Chain::to_string() const {
       s += ' ';
       s += base64_encode(link.public_key().get_public_key());
       s += ' ';
-      s += base64_encode(link.nonce_or_blind().get_nonce().data(), link.nonce_or_blind().get_nonce().size());
+      s += base64_encode(link.nonce_or_blind().get_nonce());
       s += ' ';
       s += base64_encode(link.response());
       s += '\n';

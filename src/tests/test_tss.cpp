@@ -35,7 +35,7 @@ class TSS_Recovery_Tests final : public Text_Based_Test {
             shares.reserve(expected_shares.size());
 
             for(auto&& v : expected_shares) {
-               shares.push_back(Botan::RTSS_Share(v.data(), v.size()));
+               shares.push_back(Botan::RTSS_Share(v));
             }
 
             auto reconstructed_secret_all = Botan::RTSS_Share::reconstruct(shares);
@@ -110,8 +110,7 @@ class TSS_Generation_Tests final : public Text_Based_Test {
 
          Fixed_Output_RNG fixed_rng(rng_data);
 
-         std::vector<Botan::RTSS_Share> shares =
-            Botan::RTSS_Share::split(M, N, input.data(), static_cast<uint16_t>(input.size()), id, hash, fixed_rng);
+         std::vector<Botan::RTSS_Share> shares = Botan::RTSS_Share::split(M, N, input, id, hash, fixed_rng);
 
          result.test_sz_eq("Expected number of shares", shares.size(), N);
 

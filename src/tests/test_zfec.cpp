@@ -69,7 +69,7 @@ class ZFEC_KAT final : public Text_Based_Test {
                zfec_impl + " share " + std::to_string(share), {block, len}, {shares[share], share_size});
          };
 
-         zfec.encode(input.data(), input.size(), zfec_enc_fn);
+         zfec.encode(input, zfec_enc_fn);
 
          result.test_sz_eq("Correct number of shares encoded", shares_encoded.size(), N);
 

@@ -53,7 +53,7 @@ The interfaces for FE1 are defined in the header ``fpe_fe1.h``:
       function originally added in 1.9.17. For compatibility, use
       3 rounds and set ``compat_mode`` to true.
 
-   .. cpp:function:: BigInt encrypt(const BigInt& x, const uint8_t tweak[], size_t tweak_len) const
+   .. cpp:function:: BigInt encrypt(const BigInt& x, std::span<const uint8_t> tweak) const
 
       Encrypts the value *x* modulo the value *n* using the *key* and *tweak*
       specified. Returns an integer less than *n*. The *tweak* is a value that
@@ -62,7 +62,7 @@ The interfaces for FE1 are defined in the header ``fpe_fe1.h``:
       could use a per-row-unique integer index value as the tweak. The same
       tweak value must be used during decryption.
 
-   .. cpp:function:: BigInt decrypt(const BigInt& x, const uint8_t tweak[], size_t tweak_len) const
+   .. cpp:function:: BigInt decrypt(const BigInt& x, std::span<const uint8_t> tweak) const
 
       Decrypts an FE1 ciphertext. The *tweak* must be the same as that provided
       to the encryption function. Returns the plaintext integer.
@@ -88,13 +88,13 @@ than the class-based API presented above.
              insufficient depending on the chosen modulus.
 
 .. cpp:function:: BigInt FPE::fe1_encrypt(const BigInt& n, const BigInt& X, \
-             const SymmetricKey& key, const std::vector<uint8_t>& tweak)
+             const SymmetricKey& key, std::span<const uint8_t> tweak)
 
     This creates an FPE_FE1 object, sets the key, and encrypts *X* using
     the provided tweak.
 
 .. cpp:function:: BigInt FPE::fe1_decrypt(const BigInt& n, const BigInt& X, \
-             const SymmetricKey& key, const std::vector<uint8_t>& tweak)
+             const SymmetricKey& key, std::span<const uint8_t> tweak)
 
     This creates an FPE_FE1 object, sets the key, and decrypts *X* using
     the provided tweak.

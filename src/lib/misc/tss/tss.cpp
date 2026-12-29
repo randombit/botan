@@ -86,9 +86,7 @@ RTSS_Share::RTSS_Share(std::string_view hex_input) {
    m_contents = hex_decode_locked(hex_input);
 }
 
-RTSS_Share::RTSS_Share(const uint8_t bin[], size_t len) {
-   m_contents.assign(bin, bin + len);
-}
+RTSS_Share::RTSS_Share(std::span<const uint8_t> bin) : m_contents(bin.begin(), bin.end()) {}
 
 uint8_t RTSS_Share::share_id() const {
    if(!initialized()) {
@@ -103,19 +101,13 @@ uint8_t RTSS_Share::share_id() const {
 }
 
 std::string RTSS_Share::to_string() const {
-   return hex_encode(m_contents.data(), m_contents.size());
-}
-
-std::vector<RTSS_Share> RTSS_Share::split(
-   uint8_t M, uint8_t N, const uint8_t S[], uint16_t S_len, const uint8_t identifier[16], RandomNumberGenerator& rng) {
-   return RTSS_Share::split(M, N, S, S_len, std::vector<uint8_t>(identifier, identifier + 16), "SHA-256", rng);
+   return hex_encode(m_contents);
 }
 
 std::vector<RTSS_Share> RTSS_Share::split(uint8_t M,
                                           uint8_t N,
-                                          const uint8_t S[],
-                                          uint16_t S_len,
-                                          const std::vector<uint8_t>& identifier,
+                                          std::span<const uint8_t> S,
+                                          std::span<const uint8_t> identifier,
                                           std::string_view hash_fn,
                                           RandomNumberGenerator& rng) {
    if(M <= 1 || N <= 1 || M > N || N >= 255) {
@@ -134,9 +126,9 @@ std::vector<RTSS_Share> RTSS_Share::split(uint8_t M,
    }
 
    // secret = S || H(S)
-   secure_vector<uint8_t> secret(S, S + S_len);
+   secure_vector<uint8_t> secret(S.begin(), S.end());
    if(hash) {
-      secret += hash->process(S, S_len);
+      secret += hash->process(S);
    }
 
    if(secret.size() >= 0xFFFE) {
@@ -147,7 +139,7 @@ std::vector<RTSS_Share> RTSS_Share::split(uint8_t M,
    const uint16_t share_len = static_cast<uint16_t>(secret.size() + 1);
 
    secure_vector<uint8_t> share_header(RTSS_HEADER_SIZE);
-   copy_mem(share_header.data(), identifier.data(), identifier.size());
+   copy_mem(std::span{share_header}.first(identifier.size()), identifier);
    share_header[16] = hash_id;
    share_header[17] = M;
    share_header[18] = get_byte<0>(share_len);
@@ -188,7 +180,7 @@ std::vector<RTSS_Share> RTSS_Share::split(uint8_t M,
    return shares;
 }
 
-secure_vector<uint8_t> RTSS_Share::reconstruct(const std::vector<RTSS_Share>& shares) {
+secure_vector<uint8_t> RTSS_Share::reconstruct(std::span<const RTSS_Share> shares) {
    if(shares.size() <= 1) {
       throw Decoding_Error("Insufficient shares to do TSS reconstruction");
    }

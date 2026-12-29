@@ -15,23 +15,23 @@ already have been keyed with the key encryption key. NIST only allows these
 functions with AES, but any 128-bit cipher will do and some other implementations
 (such as in OpenSSL) do also allow other ciphers.  Use AES for best interop.
 
-.. cpp:function:: std::vector<uint8_t> nist_key_wrap(const uint8_t input[], \
-                  size_t input_len, const BlockCipher& bc)
+.. cpp:function:: std::vector<uint8_t> nist_key_wrap(std::span<const uint8_t> input, \
+                  const BlockCipher& bc)
 
    This performs KW (key wrap) mode. The input must be a multiple of 8 bytes long.
 
-.. cpp:function:: secure_vector<uint8_t> nist_key_unwrap(const uint8_t input[], \
-                  size_t input_len,  const BlockCipher& bc)
+.. cpp:function:: secure_vector<uint8_t> nist_key_unwrap(std::span<const uint8_t> input, \
+                  const BlockCipher& bc)
 
    This unwraps the result of nist_key_wrap, or throw Invalid_Authentication_Tag on error.
 
-.. cpp:function:: std::vector<uint8_t> nist_key_wrap_padded(const uint8_t input[], \
-                  size_t input_len, const BlockCipher& bc)
+.. cpp:function:: std::vector<uint8_t> nist_key_wrap_padded(std::span<const uint8_t> input, \
+                  const BlockCipher& bc)
 
    This performs KWP (key wrap with padding) mode. The input can be any length.
 
-.. cpp:function:: secure_vector<uint8_t> nist_key_unwrap_padded(const uint8_t input[], \
-                  size_t input_len, const BlockCipher& bc)
+.. cpp:function:: secure_vector<uint8_t> nist_key_unwrap_padded(std::span<const uint8_t> input, \
+                  const BlockCipher& bc)
 
    This unwraps the result of nist_key_wrap_padded, or throws Invalid_Authentication_Tag
    on error.
@@ -46,13 +46,13 @@ must be a multiple of 8 bytes; if not an exception is thrown.
 
 This interface is defined in ``rfc3394.h``.
 
-.. cpp:function:: secure_vector<uint8_t> rfc3394_keywrap(const secure_vector<uint8_t>& key, \
+.. cpp:function:: secure_vector<uint8_t> rfc3394_keywrap(std::span<const uint8_t> key, \
                                                          const SymmetricKey& kek)
 
   Wrap the input key using kek (the key encryption key), and return the result. It will
   be 8 bytes longer than the input key.
 
-.. cpp:function:: secure_vector<uint8_t> rfc3394_keyunwrap(const secure_vector<uint8_t>& key, \
+.. cpp:function:: secure_vector<uint8_t> rfc3394_keyunwrap(std::span<const uint8_t> key, \
                                                            const SymmetricKey& kek)
 
   Unwrap a key wrapped with rfc3394_keywrap.
