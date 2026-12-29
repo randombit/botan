@@ -29,7 +29,8 @@
    // which interferes with Botan's amalgamation by defining macros like 'B0' and 'FF1'.
    #define BOOST_ASIO_DISABLE_SERIAL_PORT
    #include <boost/asio.hpp>
-   #include <boost/beast/core.hpp>
+   #include <boost/beast/core/flat_buffer.hpp>
+   #include <boost/beast/core/stream_traits.hpp>
 
    #include <algorithm>
    #include <exception>

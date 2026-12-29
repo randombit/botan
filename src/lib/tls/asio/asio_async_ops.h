@@ -22,9 +22,111 @@
    #include <boost/asio/yield.hpp>
    #include <boost/beast/core/bind_handler.hpp>
 
+   #include <concepts>
+   #include <memory>
    #include <optional>
+   #include <utility>
 
 namespace Botan::TLS::detail {
+
+/**
+ * The part of an asynchronous stream operation that does not depend on the type of its completion handler.
+ */
+class ResumableOperation {
+   public:
+      virtual ~ResumableOperation() = default;
+
+      ResumableOperation(const ResumableOperation& other) = delete;
+      ResumableOperation& operator=(const ResumableOperation& other) = delete;
+      ResumableOperation& operator=(ResumableOperation&& other) = delete;
+
+      /**
+       * Run the operation until it waits for its next step or completes.
+       *
+       * @param ec The result of the step the operation was waiting for
+       * @param isContinuation False only for the first call, from within the initiating function
+       */
+      virtual void operator()(boost::system::error_code ec, bool isContinuation) = 0;
+
+      boost::asio::cancellation_slot get_cancellation_slot() const noexcept { return m_cancellation_state.slot(); }
+
+      /**
+       * Check whether the caller requested cancellation of this operation.
+       *
+       * Operations on the next layer are connected to a child of the handler's
+       * cancellation slot and complete with operation_aborted on their own.
+       * This is for the steps that have no such operation to abort, e.g.
+       * waiting for another write to finish.
+       */
+      bool cancelled() const noexcept {
+         return m_cancellation_state.cancelled() != boost::asio::cancellation_type::none;
+      }
+
+   protected:
+      template <class CancellationSlot>
+      explicit ResumableOperation(CancellationSlot slot) : m_cancellation_state(slot) {}
+
+      ResumableOperation(ResumableOperation&& other) = default;
+
+      /**
+       * Drop the cancellation handler that the last operation on the next
+       * layer installed in our slot. It refers to that operation's state,
+       * which is gone once the operation completed; a cancellation emitted
+       * later must not reach it. Call this at the start of every continuation.
+       */
+      void reset_cancellation_slot() { m_cancellation_state.slot().clear(); }
+
+   private:
+      boost::asio::cancellation_state m_cancellation_state;
+};
+
+/**
+ * An operation that waits for one of its steps.
+ *
+ * This erases the type of the operation, and with it the type of the completion
+ * handler. What asio instantiates for a step is a lot of code, which is thus
+ * compiled only once and not again for every completion handler.
+ *
+ * \tparam Executor Type of the operation's associated executor
+ * \tparam Allocator Type of the operation's associated allocator
+ */
+template <class Executor, class Allocator>
+class SuspendedOperation {
+   public:
+      using allocator_type = Allocator;
+      using executor_type = Executor;
+      using cancellation_slot_type = boost::asio::cancellation_slot;
+
+      template <std::derived_from<ResumableOperation> Operation>
+      explicit SuspendedOperation(Operation&& operation) :
+            m_allocator(operation.get_allocator()),
+            m_executor(operation.get_executor()),
+            m_cancellation_slot(operation.get_cancellation_slot()),
+            m_operation(std::make_unique<Operation>(std::forward<Operation>(operation))) {}
+
+      allocator_type get_allocator() const noexcept { return m_allocator; }
+
+      executor_type get_executor() const noexcept { return m_executor; }
+
+      cancellation_slot_type get_cancellation_slot() const noexcept { return m_cancellation_slot; }
+
+      bool cancelled() const noexcept { return m_operation->cancelled(); }
+
+      void operator()(boost::system::error_code ec) {
+         const auto operation = std::move(m_operation);
+         (*operation)(ec, true);
+      }
+
+   private:
+      Allocator m_allocator;
+      Executor m_executor;
+      boost::asio::cancellation_slot m_cancellation_slot;
+      std::unique_ptr<ResumableOperation> m_operation;
+};
+
+template <std::derived_from<ResumableOperation> Operation>
+SuspendedOperation(Operation&& operation)
+   -> SuspendedOperation<typename Operation::executor_type, typename Operation::allocator_type>;
 
 /**
  * Base class for asynchronous stream operations.
@@ -36,17 +138,17 @@ namespace Botan::TLS::detail {
  * the call operator with their result:
  *
  * ```
- * void operator()(boost::system::error_code ec, bool isContinuation = true)
+ * void operator()(boost::system::error_code ec, bool isContinuation) override
  *    {
  *    reenter(this)
  *       {
  *       // operation specific logic, repeatedly interacting with the stream and, via the steps, the next layer
- *       yield m_stream.async_read_and_process(std::move(*this));
+ *       yield m_stream.async_read_and_process(SuspendedOperation(std::move(*this)));
  *
  *       // make sure the handler is not invoked from within the initiating function
  *       if(!isContinuation)
  *          {
- *          yield post_resumption(std::move(*this), ec);
+ *          yield post_resumption(SuspendedOperation(std::move(*this)), ec);
  *          }
  *
  *       // call the completion handler
@@ -70,11 +172,11 @@ namespace Botan::TLS::detail {
  * \tparam Allocator Type of the allocator to be used
  */
 template <class Handler, class Executor1, class Allocator>
-class AsyncBase : public boost::asio::coroutine {
+class AsyncBase : public boost::asio::coroutine,
+                  public ResumableOperation {
    public:
       using allocator_type = boost::asio::associated_allocator_t<Handler, Allocator>;
       using executor_type = boost::asio::associated_executor_t<Handler, Executor1>;
-      using cancellation_slot_type = boost::asio::cancellation_slot;
 
       allocator_type get_allocator() const noexcept { return boost::asio::get_associated_allocator(m_handler); }
 
@@ -82,34 +184,12 @@ class AsyncBase : public boost::asio::coroutine {
          return boost::asio::get_associated_executor(m_handler, m_work_guard_1.get_executor());
       }
 
-      cancellation_slot_type get_cancellation_slot() const noexcept { return m_cancellation_state.slot(); }
-
-      /**
-       * Check whether the caller requested cancellation of this operation.
-       *
-       * Operations on the next layer are connected to a child of the handler's
-       * cancellation slot and complete with operation_aborted on their own.
-       * This is for the steps that have no such operation to abort, e.g.
-       * waiting for another write to finish.
-       */
-      bool cancelled() const noexcept {
-         return m_cancellation_state.cancelled() != boost::asio::cancellation_type::none;
-      }
-
    protected:
       template <class HandlerT>
       AsyncBase(HandlerT&& handler, const Executor1& executor) :
+            ResumableOperation(boost::asio::get_associated_cancellation_slot(handler)),
             m_handler(std::forward<HandlerT>(handler)),
-            m_work_guard_1(executor),
-            m_cancellation_state(boost::asio::get_associated_cancellation_slot(m_handler)) {}
-
-      /**
-       * Drop the cancellation handler that the last operation on the next
-       * layer installed in our slot. It refers to that operation's state,
-       * which is gone once the operation completed; a cancellation emitted
-       * later must not reach it. Call this at the start of every continuation.
-       */
-      void reset_cancellation_slot() { m_cancellation_state.slot().clear(); }
+            m_work_guard_1(executor) {}
 
       /**
        * Call the completion handler.
@@ -127,7 +207,6 @@ class AsyncBase : public boost::asio::coroutine {
 
       Handler m_handler;                                           // NOLINT(*-non-private-member-variable*)
       boost::asio::executor_work_guard<Executor1> m_work_guard_1;  // NOLINT(*-non-private-member-variable*)
-      boost::asio::cancellation_state m_cancellation_state;        // NOLINT(*-non-private-member-variable*)
 };
 
 /**
@@ -147,7 +226,7 @@ void post_resumption(Operation&& operation, boost::system::error_code ec) {
  * associations to the next layer meanwhile, and resumes the operation with
  * its result once done.
  *
- * \tparam Operation Type of the operation, derived from AsyncBase
+ * \tparam Operation Type of the operation, see SuspendedOperation
  */
 template <class Operation>
 class StepBase {
@@ -239,7 +318,7 @@ class ReadAndProcessStep : public StepBase<Operation> {
 };
 
 template <class Handler, class Stream, class MutableBufferSequence, class Allocator = std::allocator<void>>
-class AsyncReadOperation : public AsyncBase<Handler, typename Stream::executor_type, Allocator> {
+class AsyncReadOperation final : public AsyncBase<Handler, typename Stream::executor_type, Allocator> {
    public:
       /**
        * Construct and invoke an AsyncReadOperation.
@@ -266,7 +345,7 @@ class AsyncReadOperation : public AsyncBase<Handler, typename Stream::executor_t
       AsyncReadOperation(AsyncReadOperation&& other) = default;
       AsyncReadOperation& operator=(const AsyncReadOperation& other) = delete;
       AsyncReadOperation& operator=(AsyncReadOperation&& other) = delete;
-      ~AsyncReadOperation() = default;
+      ~AsyncReadOperation() override = default;
 
       /**
        * Read and decrypt application data from the peer. Note, that this is
@@ -284,7 +363,7 @@ class AsyncReadOperation : public AsyncBase<Handler, typename Stream::executor_t
        *    * a complete and decryptable application data record,
        *    * a TLS alert (e.g. close_notify)
        */
-      void operator()(boost::system::error_code ec, bool isContinuation = true) {
+      void operator()(boost::system::error_code ec, bool isContinuation) override {
          this->reset_cancellation_slot();
 
          reenter(this) {
@@ -309,7 +388,7 @@ class AsyncReadOperation : public AsyncBase<Handler, typename Stream::executor_t
                // written.
                m_stream.mark_output_to_send();
                if(m_stream.output_pending()) {
-                  yield m_stream.async_send_queued(std::move(*this));
+                  yield m_stream.async_send_queued(SuspendedOperation(std::move(*this)));
                   continue;
                }
 
@@ -324,12 +403,12 @@ class AsyncReadOperation : public AsyncBase<Handler, typename Stream::executor_t
                // for processing. When enough bytes were received to decrypt an
                // application data record, the "input buffer" will become
                // non-empty.
-               yield m_stream.async_read_and_process(std::move(*this));
+               yield m_stream.async_read_and_process(SuspendedOperation(std::move(*this)));
             }
 
             if(!isContinuation) {
                // Make sure the handler is not called from within the initiating function
-               yield post_resumption(std::move(*this), ec);
+               yield post_resumption(SuspendedOperation(std::move(*this)), ec);
             }
 
             this->complete_now(ec, m_decodedBytes);
@@ -343,7 +422,7 @@ class AsyncReadOperation : public AsyncBase<Handler, typename Stream::executor_t
 };
 
 template <typename Handler, class Stream, class ConstBufferSequence, class Allocator = std::allocator<void>>
-class AsyncWriteOperation : public AsyncBase<Handler, typename Stream::executor_type, Allocator> {
+class AsyncWriteOperation final : public AsyncBase<Handler, typename Stream::executor_type, Allocator> {
    public:
       /**
        * Construct and invoke an AsyncWriteOperation.
@@ -367,7 +446,7 @@ class AsyncWriteOperation : public AsyncBase<Handler, typename Stream::executor_
       AsyncWriteOperation(AsyncWriteOperation&& other) = default;
       AsyncWriteOperation& operator=(const AsyncWriteOperation& other) = delete;
       AsyncWriteOperation& operator=(AsyncWriteOperation&& other) = delete;
-      ~AsyncWriteOperation() = default;
+      ~AsyncWriteOperation() override = default;
 
       /**
        * Encrypt the plaintext (or shut down the TLS session) and write the
@@ -380,7 +459,7 @@ class AsyncWriteOperation : public AsyncBase<Handler, typename Stream::executor_
        *    close the TLS session), or
        * 3. Send the resulting records to the peer.
        */
-      void operator()(boost::system::error_code ec, bool isContinuation = true) {
+      void operator()(boost::system::error_code ec, bool isContinuation) override {
          this->reset_cancellation_slot();
 
          reenter(this) {
@@ -392,7 +471,7 @@ class AsyncWriteOperation : public AsyncBase<Handler, typename Stream::executor_
                // sent by this operation alone, so that a failure to send them is
                // reported to our handler.
                while(!ec && m_stream.write_in_progress()) {
-                  yield m_stream.async_send_queued(std::move(*this));
+                  yield m_stream.async_send_queued(SuspendedOperation(std::move(*this)));
                }
 
                if(!ec) {
@@ -417,13 +496,13 @@ class AsyncWriteOperation : public AsyncBase<Handler, typename Stream::executor_
                // it reports whatever they announce, and sends them itself should
                // our write fail.
                while(!ec && m_stream.has_data_to_send()) {
-                  yield m_stream.async_send_queued(std::move(*this));
+                  yield m_stream.async_send_queued(SuspendedOperation(std::move(*this)));
                }
             }
 
             if(!isContinuation) {
                // Make sure the handler is not called from within the initiating function
-               yield post_resumption(std::move(*this), ec);
+               yield post_resumption(SuspendedOperation(std::move(*this)), ec);
             }
 
             this->complete_now(ec, m_plainBytesTransferred);
@@ -439,7 +518,7 @@ class AsyncWriteOperation : public AsyncBase<Handler, typename Stream::executor_
 };
 
 template <class Handler, class Stream, class Allocator = std::allocator<void>>
-class AsyncHandshakeOperation : public AsyncBase<Handler, typename Stream::executor_type, Allocator> {
+class AsyncHandshakeOperation final : public AsyncBase<Handler, typename Stream::executor_type, Allocator> {
    public:
       /**
        * Construct and invoke an AsyncHandshakeOperation.
@@ -460,7 +539,7 @@ class AsyncHandshakeOperation : public AsyncBase<Handler, typename Stream::execu
       AsyncHandshakeOperation(AsyncHandshakeOperation&& other) = default;
       AsyncHandshakeOperation& operator=(const AsyncHandshakeOperation& other) = delete;
       AsyncHandshakeOperation& operator=(AsyncHandshakeOperation&& other) = delete;
-      ~AsyncHandshakeOperation() = default;
+      ~AsyncHandshakeOperation() override = default;
 
       /**
        * Perform a TLS handshake with the peer.
@@ -474,7 +553,7 @@ class AsyncHandshakeOperation : public AsyncBase<Handler, typename Stream::execu
        *    * generates a response (another handshake flight, or an alert) or
        *    * finalizes the handshake.
        */
-      void operator()(boost::system::error_code ec, bool isContinuation = true) {
+      void operator()(boost::system::error_code ec, bool isContinuation) override {
          this->reset_cancellation_slot();
 
          reenter(this) {
@@ -483,7 +562,7 @@ class AsyncHandshakeOperation : public AsyncBase<Handler, typename Stream::execu
                // this might either be a flight in our handshake, or a TLS alert
                // record if we decided to abort due to some failure.
                if(m_stream.has_data_to_send()) {
-                  yield m_stream.async_send_queued(std::move(*this));
+                  yield m_stream.async_send_queued(SuspendedOperation(std::move(*this)));
                   continue;
                }
 
@@ -504,12 +583,12 @@ class AsyncHandshakeOperation : public AsyncBase<Handler, typename Stream::execu
                // data from the peer and hand it to the native handle for
                // processing. This will result in the advancement of the
                // handshake state and produce data in the output buffer.
-               yield m_stream.async_read_and_process(std::move(*this));
+               yield m_stream.async_read_and_process(SuspendedOperation(std::move(*this)));
             }
 
             if(!isContinuation) {
                // Make sure the handler is not called from within the initiating function
-               yield post_resumption(std::move(*this), ec);
+               yield post_resumption(SuspendedOperation(std::move(*this)), ec);
             }
 
             this->complete_now(ec);

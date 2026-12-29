@@ -34,6 +34,7 @@
    #include <boost/asio/co_spawn.hpp>
    #include <boost/asio/ip/tcp.hpp>
    #include <boost/asio/use_awaitable.hpp>
+   #include <boost/beast/core.hpp>
    #include <boost/beast/http.hpp>
 
    #include <botan/asio_stream.h>

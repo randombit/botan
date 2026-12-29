@@ -23,6 +23,7 @@
       #include <algorithm>
       #include <array>
       #include <boost/beast/_experimental/test/stream.hpp>
+      #include <boost/utility/string_view.hpp>
       #include <functional>
       #include <limits>
       #include <memory>
@@ -375,50 +376,27 @@ class NumberedMockChannel : public MockChannel {
       uint16_t m_records = 0;
 };
 
-// Unfortunately, boost::beast::test::stream keeps lowest_layer_type private and
-// only friends boost::asio::ssl::stream. We need to make our own.
-// NOLINTNEXTLINE(*-exception-escape) moving a beast test stream allocates
-class TestStream : public boost::beast::test::stream {
-   public:
-      // NOLINTNEXTLINE(modernize-type-traits)
-      using boost::beast::test::stream::stream;
-      using lowest_layer_type = boost::beast::test::stream;
-};
-
 using FailCount = boost::beast::test::fail_count;
 
 /**
- * A next layer that keeps only a view of the buffers it is asked to write and
- * copies them out when the write completes, like a socket does with a write
- * that cannot be serviced immediately. Writes that lend out storage which is
- * modified while the write is pending are exposed this way.
+ * A next layer that keeps only a view of the buffers it is asked to write
+ * asynchronously and copies them out when the write completes, like a socket
+ * does with a write that cannot be serviced immediately. Writes that lend out
+ * storage which is modified while the write is pending are exposed this way.
  *
  * By default a write completes in a later turn of the event loop. After
  * hold_writes() it completes only when complete_write() is called, which
  * allows stalling the transport.
  */
-class DeferredWriteStream {
+// NOLINTNEXTLINE(*-exception-escape) moving a beast test stream allocates
+class TestStream : public boost::beast::test::stream {
    public:
-      using executor_type = TestStream::executor_type;
+      // NOLINTNEXTLINE(modernize-type-traits)
+      using boost::beast::test::stream::stream;
 
-      template <typename... Args>
-      explicit DeferredWriteStream(Args&&... args) : m_inner(std::forward<Args>(args)...) {}
-
-      executor_type get_executor() noexcept { return m_inner.get_executor(); }
-
-      TestStream& inner() { return m_inner; }
-
-      void connect(TestStream& remote) { m_inner.connect(remote); }
-
-      template <class MutableBufferSequence>
-      std::size_t read_some(const MutableBufferSequence& buffers, error_code& ec) {
-         return m_inner.read_some(buffers, ec);
-      }
-
-      template <class ConstBufferSequence>
-      std::size_t write_some(const ConstBufferSequence& buffers, error_code& ec) {
-         return m_inner.write_some(buffers, ec);
-      }
+      // Unfortunately, boost::beast::test::stream keeps lowest_layer_type private and
+      // only friends boost::asio::ssl::stream. We need to make our own.
+      using lowest_layer_type = boost::beast::test::stream;
 
       void hold_writes() { m_hold_writes = true; }
 
@@ -435,11 +413,6 @@ class DeferredWriteStream {
          complete(ec, max_bytes);
       }
 
-      template <class MutableBufferSequence, class ReadHandler>
-      auto async_read_some(const MutableBufferSequence& buffers, ReadHandler&& handler) {
-         return m_inner.async_read_some(buffers, std::forward<ReadHandler>(handler));
-      }
-
       template <class ConstBufferSequence, class WriteHandler>
       // NOLINTNEXTLINE(*-missing-std-forward)
       auto async_write_some(const ConstBufferSequence& buffers, WriteHandler&& handler) {
@@ -450,7 +423,7 @@ class DeferredWriteStream {
 
                // A zero-byte write completes right away
                if(net::buffer_size(bufs) == 0) {
-                  net::post(get_executor(), [h] { (*h)(error_code{}, 0); });
+                  net::post(net::get_associated_executor(*h, get_executor()), [h] { (*h)(error_code{}, 0); });
                   return;
                }
 
@@ -464,9 +437,9 @@ class DeferredWriteStream {
                      // The caller's storage is dereferenced only now
                      std::vector<uint8_t> copy(std::min(net::buffer_size(bufs), max_bytes));
                      net::buffer_copy(net::buffer(copy), bufs);
-                     n = m_inner.write_some(net::buffer(copy), ec);
+                     n = write_some(net::buffer(copy), ec);
                   }
-                  net::post(get_executor(), [h, ec, n] { (*h)(ec, n); });
+                  net::post(net::get_associated_executor(*h, get_executor()), [h, ec, n] { (*h)(ec, n); });
                };
 
                // A cancellation completes the pending write with operation_aborted and nothing transferred
@@ -488,7 +461,6 @@ class DeferredWriteStream {
       }
 
    private:
-      TestStream m_inner;
       std::function<void(error_code, std::size_t)> m_pending_write;
       bool m_hold_writes = false;
 };
@@ -503,40 +475,36 @@ std::shared_ptr<Botan::TLS::Context> get_context() {
 /**
  * The stream under test, with a mocked channel as its native handle. All mock
  * channels are used through MockChannel, so that the stream and its operations
- * are instantiated once per next layer and not once per kind of channel.
+ * are instantiated only once and not once per kind of channel.
  */
-template <class NextLayer>
 // NOLINTNEXTLINE(*-exception-escape) see TestStream
-class MockStream : public Test_TLS_Stream<NextLayer, MockChannel> {
+class AsioStream : public Test_TLS_Stream<TestStream, MockChannel> {
    public:
       /**
        * Starts out with a plain MockChannel and with its next layer, which is
        * constructed from @p ioc and @p args, connected to @p remote.
        */
       template <typename... Args>
-      MockStream(net::io_context& ioc, TestStream& remote, Args&&... args) :
-            Test_TLS_Stream<NextLayer, MockChannel>(get_context(), ioc, std::forward<Args>(args)...) {
+      AsioStream(net::io_context& ioc, TestStream& remote, Args&&... args) :
+            Test_TLS_Stream<TestStream, MockChannel>(get_context(), ioc, std::forward<Args>(args)...) {
          use<MockChannel>();
-         this->next_layer().connect(remote);
+         next_layer().connect(remote);
       }
 
       //! Replace the channel by a @p ChannelT constructed from @p args
       template <typename ChannelT, typename... Args>
       ChannelT& use(Args&&... args) {
-         auto channel = std::make_unique<ChannelT>(this->m_core, std::forward<Args>(args)...);
+         auto channel = std::make_unique<ChannelT>(m_core, std::forward<Args>(args)...);
          auto& ref = *channel;
-         this->m_native_handle = std::move(channel);
+         m_native_handle = std::move(channel);
          return ref;
       }
 
       //! Leave the stream without a native handle, like the real stream is before its handshake
-      void remove_channel() { this->m_native_handle.reset(); }
+      void remove_channel() { m_native_handle.reset(); }
 
-      bool writing() const { return this->write_in_progress(); }
+      bool writing() const { return write_in_progress(); }
 };
-
-using AsioStream = MockStream<TestStream>;
-using DeferredWriteAsioStream = MockStream<DeferredWriteStream>;
 
 static_assert(std::is_move_constructible_v<Botan::TLS::Stream<TestStream>>);
 static_assert(std::is_move_assignable_v<Botan::TLS::Stream<TestStream>>);
@@ -565,8 +533,7 @@ class Asio_Stream_Tests final : public Test {
        * application data the mock channel delivers with it, leaving the stream
        * active and idle.
        */
-      template <typename StreamT>
-      static void activate(StreamT& ssl) {
+      static void activate(AsioStream& ssl) {
          ssl.handshake(Botan::TLS::Connection_Side::Client);
          uint8_t buf[TEST_DATA_SIZE];
          ssl.read_some(net::buffer(buf));
@@ -590,7 +557,7 @@ class Asio_Stream_Tests final : public Test {
       }
 
       //! Let the writes stalled in the next layer complete one by one, running what each makes ready
-      static void complete_writes(net::io_context& ioc, DeferredWriteAsioStream& ssl) {
+      static void complete_writes(net::io_context& ioc, AsioStream& ssl) {
          while(ssl.next_layer().write_pending()) {
             ssl.next_layer().complete_write();
             poll(ioc);
@@ -652,7 +619,7 @@ class Asio_Stream_Tests final : public Test {
             [&](auto handler) { ssl.async_handshake(side, std::move(handler)); });
       }
 
-      //! net::read() or net::async_read(), which read until @p buffers are full
+      //! net::read() or async_read(), which read until @p buffers are full
       template <typename Buffers>
       static Outcome read(
          Test::Result& result, Mode mode, net::io_context& ioc, AsioStream& ssl, const Buffers& buffers) {
@@ -661,7 +628,7 @@ class Asio_Stream_Tests final : public Test {
             mode,
             ioc,
             [&](error_code& ec) { return net::read(ssl, buffers, ec); },
-            [&](auto handler) { net::async_read(ssl, buffers, std::move(handler)); });
+            [&](auto handler) { ssl.async_read(buffers, std::move(handler)); });
       }
 
       template <typename Buffers>
@@ -675,7 +642,7 @@ class Asio_Stream_Tests final : public Test {
             [&](auto handler) { ssl.async_read_some(buffers, std::move(handler)); });
       }
 
-      //! net::write() or net::async_write(), which write all of @p buffers
+      //! net::write() or async_write(), which write all of @p buffers
       template <typename Buffers>
       static Outcome write(
          Test::Result& result, Mode mode, net::io_context& ioc, AsioStream& ssl, const Buffers& buffers) {
@@ -684,7 +651,7 @@ class Asio_Stream_Tests final : public Test {
             mode,
             ioc,
             [&](error_code& ec) { return net::write(ssl, buffers, ec); },
-            [&](auto handler) { net::async_write(ssl, buffers, std::move(handler)); });
+            [&](auto handler) { ssl.async_write(buffers, std::move(handler)); });
       }
 
       template <typename Buffers>
@@ -1123,10 +1090,10 @@ class Asio_Stream_Tests final : public Test {
 
          // Large enough that appending it to the send buffer reallocates the buffer's storage
          const std::vector<uint8_t> record(4 * TEST_DATA_SIZE, 0x15);
-         DeferredWriteAsioStream ssl(ioc, remote, test_data());
+         AsioStream ssl(ioc, remote, test_data());
          ssl.use<EmittingMockChannel>(record);
-         ssl.next_layer().inner().append(test_data());
-         ssl.next_layer().inner().read_size(TEST_DATA_SIZE);
+         ssl.next_layer().append(test_data());
+         ssl.next_layer().read_size(TEST_DATA_SIZE);
          uint8_t data[TEST_DATA_SIZE]{};
 
          Test::Result result("async read and write outstanding at the same time");
@@ -1137,14 +1104,14 @@ class Asio_Stream_Tests final : public Test {
          // The read is started first so that it processes the peer's data (and
          // the TLS layer appends to the send buffer) while the write's records
          // are still lent to the next layer.
-         net::async_read(ssl, net::buffer(data), [&](const error_code& ec, std::size_t bytes_transferred) {
+         ssl.async_read(net::buffer(data), [&](const error_code& ec, std::size_t bytes_transferred) {
             read_done = true;
             result.test_is_true("read does not report an error", !ec);
             result.test_sz_eq("reads the correct amount of data", bytes_transferred, TEST_DATA_SIZE);
             result.test_is_true("reads the correct data", contains(data, TEST_DATA, TEST_DATA_SIZE));
          });
 
-         net::async_write(ssl, test_buffer(), [&](const error_code& ec, std::size_t bytes_transferred) {
+         ssl.async_write(test_buffer(), [&](const error_code& ec, std::size_t bytes_transferred) {
             write_done = true;
             result.test_is_true("write does not report an error", !ec);
             result.test_sz_eq("writes the correct amount of data", bytes_transferred, TEST_DATA_SIZE);
@@ -1166,10 +1133,10 @@ class Asio_Stream_Tests final : public Test {
          TestStream remote{ioc};
 
          const auto record = Botan::hex_decode("15030300020164");
-         DeferredWriteAsioStream ssl(ioc, remote, test_data());
+         AsioStream ssl(ioc, remote, test_data());
          ssl.use<EmittingMockChannel>(record);
-         ssl.next_layer().inner().append(test_data());
-         ssl.next_layer().inner().read_size(TEST_DATA_SIZE);
+         ssl.next_layer().append(test_data());
+         ssl.next_layer().read_size(TEST_DATA_SIZE);
          uint8_t data[TEST_DATA_SIZE]{};
 
          Test::Result result("async write waits for a read operation's write to finish");
@@ -1177,7 +1144,7 @@ class Asio_Stream_Tests final : public Test {
          bool read_done = false;
          bool write_done = false;
 
-         net::async_read(ssl, net::buffer(data), [&](const error_code& ec, std::size_t bytes_transferred) {
+         ssl.async_read(net::buffer(data), [&](const error_code& ec, std::size_t bytes_transferred) {
             read_done = true;
             result.test_is_true("read does not report an error", !ec);
             result.test_sz_eq("reads the correct amount of data", bytes_transferred, TEST_DATA_SIZE);
@@ -1188,7 +1155,7 @@ class Asio_Stream_Tests final : public Test {
          net::post(ioc, [&] {
             result.test_is_true("[precondition] read operation is writing", ssl.writing());
 
-            net::async_write(ssl, test_buffer(), [&](const error_code& ec, std::size_t bytes_transferred) {
+            ssl.async_write(test_buffer(), [&](const error_code& ec, std::size_t bytes_transferred) {
                write_done = true;
                result.test_is_true("write does not report an error", !ec);
                result.test_sz_eq("writes the correct amount of data", bytes_transferred, TEST_DATA_SIZE);
@@ -1212,10 +1179,10 @@ class Asio_Stream_Tests final : public Test {
          TestStream remote{ioc};
 
          const auto record = Botan::hex_decode("15030300020164");
-         DeferredWriteAsioStream ssl(ioc, remote, test_data());
+         AsioStream ssl(ioc, remote, test_data());
          ssl.use<EmittingMockChannel>(record);
-         ssl.next_layer().inner().append(test_data());
-         ssl.next_layer().inner().read_size(TEST_DATA_SIZE);
+         ssl.next_layer().append(test_data());
+         ssl.next_layer().read_size(TEST_DATA_SIZE);
          uint8_t data[TEST_DATA_SIZE]{};
 
          Test::Result result("async write cancelled while waiting for a read operation's write");
@@ -1224,7 +1191,7 @@ class Asio_Stream_Tests final : public Test {
          bool write_done = false;
          net::cancellation_signal cancel;
 
-         net::async_read(ssl, net::buffer(data), [&](const error_code& ec, std::size_t bytes_transferred) {
+         ssl.async_read(net::buffer(data), [&](const error_code& ec, std::size_t bytes_transferred) {
             read_done = true;
             result.test_is_true("read does not report an error", !ec);
             result.test_sz_eq("reads the correct amount of data", bytes_transferred, TEST_DATA_SIZE);
@@ -1234,8 +1201,7 @@ class Asio_Stream_Tests final : public Test {
          net::post(ioc, [&] {
             result.test_is_true("[precondition] read operation is writing", ssl.writing());
 
-            net::async_write(
-               ssl,
+            ssl.async_write(
                test_buffer(),
                net::bind_cancellation_slot(cancel.slot(), [&](const error_code& ec, std::size_t bytes_transferred) {
                   write_done = true;
@@ -1261,12 +1227,12 @@ class Asio_Stream_Tests final : public Test {
 
          // The peer sends five requests that each provoke a reply, then application data
          const auto reply = Botan::hex_decode("15030300020164");
-         DeferredWriteAsioStream ssl(ioc, remote, test_data());
+         AsioStream ssl(ioc, remote, test_data());
          const auto& channel = ssl.use<EmittingMockChannel>(reply, 5);
          for(size_t i = 0; i < 5; ++i) {
-            ssl.next_layer().inner().append(test_data());
+            ssl.next_layer().append(test_data());
          }
-         ssl.next_layer().inner().read_size(TEST_DATA_SIZE);
+         ssl.next_layer().read_size(TEST_DATA_SIZE);
          ssl.next_layer().hold_writes();
          uint8_t data[TEST_DATA_SIZE]{};
 
@@ -1275,13 +1241,13 @@ class Asio_Stream_Tests final : public Test {
          bool read_done = false;
          bool write_done = false;
 
-         net::async_write(ssl, test_buffer(), [&](const error_code& ec, std::size_t bytes_transferred) {
+         ssl.async_write(test_buffer(), [&](const error_code& ec, std::size_t bytes_transferred) {
             write_done = true;
             result.test_is_true("write does not report an error", !ec);
             result.test_sz_eq("writes the correct amount of data", bytes_transferred, TEST_DATA_SIZE);
          });
 
-         net::async_read(ssl, net::buffer(data), [&](const error_code& ec, std::size_t bytes_transferred) {
+         ssl.async_read(net::buffer(data), [&](const error_code& ec, std::size_t bytes_transferred) {
             read_done = true;
             result.test_is_true("read does not report an error", !ec);
             result.test_sz_eq("reads the correct amount of data", bytes_transferred, TEST_DATA_SIZE);
@@ -1314,7 +1280,7 @@ class Asio_Stream_Tests final : public Test {
          net::io_context ioc;
          TestStream remote{ioc};
 
-         DeferredWriteAsioStream ssl(ioc, remote, test_data());
+         AsioStream ssl(ioc, remote, test_data());
          ssl.use<AlertingMockChannel>();
          ssl.next_layer().hold_writes();
          uint8_t data[TEST_DATA_SIZE]{};
@@ -1324,7 +1290,7 @@ class Asio_Stream_Tests final : public Test {
          bool read_done = false;
          bool write_done = false;
 
-         net::async_write(ssl, test_buffer(), [&](const error_code& ec, std::size_t bytes_transferred) {
+         ssl.async_write(test_buffer(), [&](const error_code& ec, std::size_t bytes_transferred) {
             write_done = true;
             result.test_is_true("write does not report an error", !ec);
             result.test_sz_eq("writes the correct amount of data", bytes_transferred, TEST_DATA_SIZE);
@@ -1333,7 +1299,7 @@ class Asio_Stream_Tests final : public Test {
          const auto alert = AlertingMockChannel::alert_record();
          const auto expected = Botan::concat(test_bytes(), alert);
 
-         net::async_read(ssl, net::buffer(data), [&](const error_code& ec, std::size_t bytes_transferred) {
+         ssl.async_read(net::buffer(data), [&](const error_code& ec, std::size_t bytes_transferred) {
             read_done = true;
             result.test_sz_eq("didn't transfer anything", bytes_transferred, 0);
             result.test_is_true("propagates error code", ec == AlertingMockChannel::expected_ec());
@@ -1357,10 +1323,10 @@ class Asio_Stream_Tests final : public Test {
          TestStream remote{ioc};
 
          const auto reply = Botan::hex_decode("15030300020164");
-         DeferredWriteAsioStream ssl(ioc, remote, test_data());
+         AsioStream ssl(ioc, remote, test_data());
          ssl.use<EmittingMockChannel>(reply);
-         ssl.next_layer().inner().append(test_data());
-         ssl.next_layer().inner().read_size(TEST_DATA_SIZE);
+         ssl.next_layer().append(test_data());
+         ssl.next_layer().read_size(TEST_DATA_SIZE);
          ssl.next_layer().hold_writes();
          uint8_t data[TEST_DATA_SIZE]{};
 
@@ -1369,7 +1335,7 @@ class Asio_Stream_Tests final : public Test {
          bool read_done = false;
          bool shutdown_done = false;
 
-         net::async_read(ssl, net::buffer(data), [&](const error_code& ec, std::size_t bytes_transferred) {
+         ssl.async_read(net::buffer(data), [&](const error_code& ec, std::size_t bytes_transferred) {
             read_done = true;
             result.test_is_true("read does not report an error", !ec);
             result.test_sz_eq("reads the correct amount of data", bytes_transferred, TEST_DATA_SIZE);
@@ -1403,7 +1369,7 @@ class Asio_Stream_Tests final : public Test {
          net::io_context ioc;
          TestStream remote{ioc};
 
-         DeferredWriteAsioStream ssl(ioc, remote, test_data());
+         AsioStream ssl(ioc, remote, test_data());
          ssl.use<ClosingMockChannel>();
          ssl.next_layer().hold_writes();
          uint8_t data[TEST_DATA_SIZE]{};
@@ -1414,10 +1380,10 @@ class Asio_Stream_Tests final : public Test {
          bool second_write_done = false;
 
          // Once the first write completes, the session is closed and the second write fails to encrypt
-         net::async_write(ssl, test_buffer(), [&](const error_code& ec, std::size_t) {
+         ssl.async_write(test_buffer(), [&](const error_code& ec, std::size_t) {
             result.test_is_true("first write does not report an error", !ec);
 
-            net::async_write(ssl, test_buffer(), [&](const error_code& ec2, std::size_t bytes_transferred) {
+            ssl.async_write(test_buffer(), [&](const error_code& ec2, std::size_t bytes_transferred) {
                second_write_done = true;
                result.test_is_true("second write reports an error", ec2.failed());
                result.test_sz_eq("second write wrote nothing", bytes_transferred, 0);
@@ -1427,7 +1393,7 @@ class Asio_Stream_Tests final : public Test {
          const auto reply = MockChannel::close_notify_record();
          const auto expected = Botan::concat(test_bytes(), reply);
 
-         net::async_read(ssl, net::buffer(data), [&](const error_code& ec, std::size_t bytes_transferred) {
+         ssl.async_read(net::buffer(data), [&](const error_code& ec, std::size_t bytes_transferred) {
             read_done = true;
             result.test_is_true("read reports EOF", ec == net::error::eof);
             result.test_sz_eq("didn't transfer anything", bytes_transferred, 0);
@@ -1450,7 +1416,7 @@ class Asio_Stream_Tests final : public Test {
          net::io_context ioc;
          TestStream remote{ioc};
 
-         DeferredWriteAsioStream ssl(ioc, remote, test_data());
+         AsioStream ssl(ioc, remote, test_data());
          ssl.use<ClosingMockChannel>();
          ssl.next_layer().hold_writes();
          uint8_t data[TEST_DATA_SIZE]{};
@@ -1461,7 +1427,7 @@ class Asio_Stream_Tests final : public Test {
          bool shutdown_done = false;
 
          // Once the first write completes, the application shuts the (already closed) session down
-         net::async_write(ssl, test_buffer(), [&](const error_code& ec, std::size_t) {
+         ssl.async_write(test_buffer(), [&](const error_code& ec, std::size_t) {
             result.test_is_true("write does not report an error", !ec);
 
             ssl.async_shutdown([&](const error_code& ec2) {
@@ -1473,7 +1439,7 @@ class Asio_Stream_Tests final : public Test {
          const auto reply = MockChannel::close_notify_record();
          const auto expected = Botan::concat(test_bytes(), reply);
 
-         net::async_read(ssl, net::buffer(data), [&](const error_code& ec, std::size_t bytes_transferred) {
+         ssl.async_read(net::buffer(data), [&](const error_code& ec, std::size_t bytes_transferred) {
             read_done = true;
             result.test_is_true("read reports EOF", ec == net::error::eof);
             result.test_sz_eq("didn't transfer anything", bytes_transferred, 0);
@@ -1496,7 +1462,7 @@ class Asio_Stream_Tests final : public Test {
          net::io_context ioc;
          TestStream remote{ioc};
 
-         DeferredWriteAsioStream ssl(ioc, remote, test_data());
+         AsioStream ssl(ioc, remote, test_data());
          ssl.use<CoalescedMockChannel>();
          uint8_t data[TEST_DATA_SIZE]{};
 
@@ -1504,7 +1470,7 @@ class Asio_Stream_Tests final : public Test {
 
          bool read_done = false;
 
-         net::async_read(ssl, net::buffer(data), [&](const error_code& ec, std::size_t bytes_transferred) {
+         ssl.async_read(net::buffer(data), [&](const error_code& ec, std::size_t bytes_transferred) {
             read_done = true;
             result.test_is_true("read does not report an error", !ec);
             result.test_sz_eq("reads the correct amount of data", bytes_transferred, TEST_DATA_SIZE);
@@ -1536,7 +1502,7 @@ class Asio_Stream_Tests final : public Test {
          net::io_context ioc;
          TestStream remote{ioc};
 
-         DeferredWriteAsioStream ssl(ioc, remote, test_data());
+         AsioStream ssl(ioc, remote, test_data());
          ssl.use<CoalescedMockChannel>();
          ssl.next_layer().hold_writes();
          uint8_t data[TEST_DATA_SIZE]{};
@@ -1546,13 +1512,13 @@ class Asio_Stream_Tests final : public Test {
          bool read_done = false;
          bool write_done = false;
 
-         net::async_write(ssl, test_buffer(), [&](const error_code& ec, std::size_t bytes_transferred) {
+         ssl.async_write(test_buffer(), [&](const error_code& ec, std::size_t bytes_transferred) {
             write_done = true;
             result.test_is_true("write does not report an error", !ec);
             result.test_sz_eq("writes the correct amount of data", bytes_transferred, TEST_DATA_SIZE);
          });
 
-         net::async_read(ssl, net::buffer(data), [&](const error_code& ec, std::size_t bytes_transferred) {
+         ssl.async_read(net::buffer(data), [&](const error_code& ec, std::size_t bytes_transferred) {
             read_done = true;
             result.test_is_true("read does not report an error", !ec);
             result.test_sz_eq("reads the correct amount of data", bytes_transferred, TEST_DATA_SIZE);
@@ -1579,7 +1545,7 @@ class Asio_Stream_Tests final : public Test {
          net::io_context ioc;
          TestStream remote{ioc};
 
-         DeferredWriteAsioStream ssl(ioc, remote, test_data());
+         AsioStream ssl(ioc, remote, test_data());
          ssl.use<CoalescedMockChannel>();
          ssl.next_layer().hold_writes();
          uint8_t data[TEST_DATA_SIZE]{};
@@ -1590,13 +1556,13 @@ class Asio_Stream_Tests final : public Test {
          bool first_read_done = false;
          bool second_read_done = false;
 
-         net::async_write(ssl, test_buffer(), [&](const error_code& ec, std::size_t) {
+         ssl.async_write(test_buffer(), [&](const error_code& ec, std::size_t) {
             write_done = true;
             result.test_is_true("write does not report an error", !ec);
          });
 
          // The first read hands out the data right away and leaves the reply to the stalled write
-         net::async_read(ssl, net::buffer(data), [&](const error_code& ec, std::size_t bytes_transferred) {
+         ssl.async_read(net::buffer(data), [&](const error_code& ec, std::size_t bytes_transferred) {
             first_read_done = true;
             result.test_is_true("first read does not report an error", !ec);
             result.test_sz_eq("first read reads the correct amount of data", bytes_transferred, TEST_DATA_SIZE);
@@ -1636,7 +1602,7 @@ class Asio_Stream_Tests final : public Test {
          net::io_context ioc;
          TestStream remote{ioc};
 
-         DeferredWriteAsioStream ssl(ioc, remote, test_data());
+         AsioStream ssl(ioc, remote, test_data());
          ssl.use<CoalescedMockChannel>();
          ssl.next_layer().hold_writes();
          uint8_t data[TEST_DATA_SIZE]{};
@@ -1645,7 +1611,7 @@ class Asio_Stream_Tests final : public Test {
 
          bool read_done = false;
 
-         net::async_read(ssl, net::buffer(data), [&](const error_code& ec, std::size_t bytes_transferred) {
+         ssl.async_read(net::buffer(data), [&](const error_code& ec, std::size_t bytes_transferred) {
             read_done = true;
             result.test_is_true("read does not report an error", !ec);
             result.test_sz_eq("reads the correct amount of data", bytes_transferred, TEST_DATA_SIZE);
@@ -1719,7 +1685,7 @@ class Asio_Stream_Tests final : public Test {
          net::io_context ioc;
          TestStream remote{ioc};
 
-         DeferredWriteAsioStream ssl(ioc, remote, test_data());
+         AsioStream ssl(ioc, remote, test_data());
          ssl.next_layer().hold_writes();
 
          Test::Result result("async write retries the records a failed write did not get through");
@@ -1727,7 +1693,7 @@ class Asio_Stream_Tests final : public Test {
          bool first_write_done = false;
          bool second_write_done = false;
 
-         net::async_write(ssl, test_buffer(), [&](const error_code& ec, std::size_t bytes_transferred) {
+         ssl.async_write(test_buffer(), [&](const error_code& ec, std::size_t bytes_transferred) {
             first_write_done = true;
             result.test_is_true("first write reports the error", ec == net::error::connection_reset);
             result.test_sz_eq("first write processed its data", bytes_transferred, TEST_DATA_SIZE);
@@ -1744,7 +1710,7 @@ class Asio_Stream_Tests final : public Test {
          result.test_sz_eq("part of the records was written", received_by(remote).size(), TEST_DATA_SIZE / 3);
 
          // The second write sends the rest first, then its own records
-         net::async_write(ssl, test_buffer(), [&](const error_code& ec, std::size_t bytes_transferred) {
+         ssl.async_write(test_buffer(), [&](const error_code& ec, std::size_t bytes_transferred) {
             second_write_done = true;
             result.test_is_true("second write does not report an error", !ec);
             result.test_sz_eq("second write processed its data", bytes_transferred, TEST_DATA_SIZE);
@@ -1763,7 +1729,7 @@ class Asio_Stream_Tests final : public Test {
          net::io_context ioc;
          TestStream remote{ioc};
 
-         DeferredWriteAsioStream ssl(ioc, remote, test_data());
+         AsioStream ssl(ioc, remote, test_data());
          ssl.next_layer().hold_writes();
          uint8_t data[TEST_DATA_SIZE]{};
 
@@ -1771,7 +1737,7 @@ class Asio_Stream_Tests final : public Test {
 
          bool write_done = false;
 
-         net::async_write(ssl, test_buffer(), [&](const error_code& ec, std::size_t bytes_transferred) {
+         ssl.async_write(test_buffer(), [&](const error_code& ec, std::size_t bytes_transferred) {
             write_done = true;
             result.test_is_true("write reports the error", ec == net::error::connection_reset);
             result.test_sz_eq("write processed its data", bytes_transferred, TEST_DATA_SIZE);
@@ -1810,7 +1776,7 @@ class Asio_Stream_Tests final : public Test {
 
          net::io_context ioc;
          TestStream remote{ioc};
-         DeferredWriteAsioStream ssl(ioc, remote);
+         AsioStream ssl(ioc, remote);
          ssl.next_layer().hold_writes();
          const auto& channel = ssl.use<NumberedMockChannel>(rng);
 
@@ -2096,7 +2062,7 @@ class Asio_Stream_Tests final : public Test {
          bool write_done = false;
          bool shutdown_done = false;
 
-         net::async_write(ssl, test_buffer(), [&](const error_code& ec, std::size_t bytes_transferred) {
+         ssl.async_write(test_buffer(), [&](const error_code& ec, std::size_t bytes_transferred) {
             write_done = true;
             result.test_is_true("reports the error", ec == Botan::ErrorType::InternalError);
             result.test_sz_eq("didn't transfer anything", bytes_transferred, 0);
@@ -2130,28 +2096,25 @@ class Asio_Stream_Tests final : public Test {
          {
             TestStream remote{ioc};
             const auto record = Botan::hex_decode("15030300020164");
-            DeferredWriteAsioStream ssl(ioc, remote, test_data());
+            AsioStream ssl(ioc, remote, test_data());
             ssl.use<EmittingMockChannel>(record);
-            ssl.next_layer().inner().append(test_data());
-            ssl.next_layer().inner().read_size(TEST_DATA_SIZE);
+            ssl.next_layer().append(test_data());
+            ssl.next_layer().read_size(TEST_DATA_SIZE);
 
             // A read whose last step is a read on the next layer
-            net::async_read(ssl,
-                            net::buffer(data),
-                            net::bind_cancellation_slot(read_signal.slot(), [&](const error_code& ec, std::size_t) {
-                               read_done = true;
-                               result.test_is_true("read does not report an error", !ec);
-                            }));
+            ssl.async_read(net::buffer(data),
+                           net::bind_cancellation_slot(read_signal.slot(), [&](const error_code& ec, std::size_t) {
+                              read_done = true;
+                              result.test_is_true("read does not report an error", !ec);
+                           }));
 
             // A write that first waits on the timer for the read's write to finish
             net::post(ioc, [&] {
-               net::async_write(
-                  ssl,
-                  test_buffer(),
-                  net::bind_cancellation_slot(write_signal.slot(), [&](const error_code& ec, std::size_t) {
-                     write_done = true;
-                     result.test_is_true("write does not report an error", !ec);
-                  }));
+               ssl.async_write(test_buffer(),
+                               net::bind_cancellation_slot(write_signal.slot(), [&](const error_code& ec, std::size_t) {
+                                  write_done = true;
+                                  result.test_is_true("write does not report an error", !ec);
+                               }));
             });
 
             ioc.run();
@@ -2167,11 +2130,50 @@ class Asio_Stream_Tests final : public Test {
          return result;
       }
 
+      static Test::Result test_async_handlers_run_on_their_executor() {
+         net::io_context ioc;
+         net::io_context handler_ioc;
+         const net::any_io_executor handler_executor = handler_ioc.get_executor();
+         TestStream remote{ioc};
+         AsioStream ssl(ioc, remote, test_data());
+         uint8_t data[TEST_DATA_SIZE]{};
+
+         Test::Result result("completion handlers run on their associated executor");
+
+         bool read_done = false;
+         bool write_done = false;
+
+         ssl.async_read(net::buffer(data), net::bind_executor(handler_executor, [&](const error_code& ec, std::size_t) {
+                           read_done = true;
+                           result.test_is_true("read does not report an error", !ec);
+                           result.test_is_true("read handler runs on its executor",
+                                               handler_ioc.get_executor().running_in_this_thread());
+                        }));
+
+         ssl.async_write(test_buffer(), net::bind_executor(handler_executor, [&](const error_code& ec, std::size_t) {
+                            write_done = true;
+                            result.test_is_true("write does not report an error", !ec);
+                            result.test_is_true("write handler runs on its executor",
+                                                handler_ioc.get_executor().running_in_this_thread());
+                         }));
+
+         // The operations alternate between the two event loops
+         for(size_t i = 0; i < 10 && !(read_done && write_done); ++i) {
+            poll(ioc);
+            poll(handler_ioc);
+         }
+
+         result.test_is_true("read completed", read_done);
+         result.test_is_true("write completed", write_done);
+
+         return result;
+      }
+
       static Test::Result test_sync_read_sends_reply_left_by_async_read() {
          net::io_context ioc;
          TestStream remote{ioc};
 
-         DeferredWriteAsioStream ssl(ioc, remote, test_data());
+         AsioStream ssl(ioc, remote, test_data());
          ssl.use<CoalescedMockChannel>();
          ssl.next_layer().hold_writes();
          uint8_t data[TEST_DATA_SIZE]{};
@@ -2180,7 +2182,7 @@ class Asio_Stream_Tests final : public Test {
 
          bool read_done = false;
 
-         net::async_read(ssl, net::buffer(data), [&](const error_code& ec, std::size_t bytes_transferred) {
+         ssl.async_read(net::buffer(data), [&](const error_code& ec, std::size_t bytes_transferred) {
             read_done = true;
             result.test_is_true("async read does not report an error", !ec);
             result.test_sz_eq("async read reads the correct amount of data", bytes_transferred, TEST_DATA_SIZE);
@@ -2205,7 +2207,7 @@ class Asio_Stream_Tests final : public Test {
          net::io_context ioc;
          TestStream remote{ioc};
 
-         DeferredWriteAsioStream ssl(ioc, remote, test_data());
+         AsioStream ssl(ioc, remote, test_data());
          ssl.use<ClosingMockChannel>();
          ssl.next_layer().hold_writes();
          uint8_t data[TEST_DATA_SIZE]{};
@@ -2251,7 +2253,7 @@ class Asio_Stream_Tests final : public Test {
          net::io_context ioc;
          TestStream remote{ioc};
 
-         DeferredWriteAsioStream ssl(ioc, remote, test_data());
+         AsioStream ssl(ioc, remote, test_data());
          ssl.use<ClosingMockChannel>();
          ssl.next_layer().hold_writes();
          uint8_t data[TEST_DATA_SIZE]{};
@@ -2262,8 +2264,7 @@ class Asio_Stream_Tests final : public Test {
          bool write_done = false;
          bool read_done = false;
 
-         net::async_write(
-            ssl,
+         ssl.async_write(
             test_buffer(),
             net::bind_cancellation_slot(cancel.slot(), [&](const error_code& ec, std::size_t bytes_transferred) {
                write_done = true;
@@ -2307,7 +2308,7 @@ class Asio_Stream_Tests final : public Test {
          net::io_context ioc;
          TestStream remote{ioc};
 
-         DeferredWriteAsioStream ssl(ioc, remote, test_data());
+         AsioStream ssl(ioc, remote, test_data());
          ssl.use<CoalescedMockChannel>();
          ssl.next_layer().hold_writes();
          uint8_t data[TEST_DATA_SIZE]{};
@@ -2316,7 +2317,7 @@ class Asio_Stream_Tests final : public Test {
 
          bool write_done = false;
 
-         net::async_write(ssl, test_buffer(), [&](const error_code& ec, std::size_t bytes_transferred) {
+         ssl.async_write(test_buffer(), [&](const error_code& ec, std::size_t bytes_transferred) {
             write_done = true;
             result.test_is_true("write does not report an error", !ec);
             result.test_sz_eq("writes the correct amount of data", bytes_transferred, TEST_DATA_SIZE);
@@ -2537,6 +2538,7 @@ class Asio_Stream_Tests final : public Test {
          run_test("test_sync_write_some_before_handshake", test_sync_write_some_before_handshake);
          run_test("test_async_write_partial_failure", test_async_write_partial_failure);
          run_test("test_cancellation_after_completion", test_cancellation_after_completion);
+         run_test("test_async_handlers_run_on_their_executor", test_async_handlers_run_on_their_executor);
          run_test("test_sync_read_sends_reply_left_by_async_read", test_sync_read_sends_reply_left_by_async_read);
          run_test("test_async_read_cancelled_while_sending_reply", test_async_read_cancelled_while_sending_reply);
          run_test("test_async_write_cancelled_while_sending_read_reply",
