@@ -606,16 +606,16 @@ class BOTAN_PUBLIC_API(2, 0) Policy /* NOLINT(*-special-member-functions) */ {
       virtual bool dtls_epoch0_restart_in_place() const;
 
       /**
-      * Specify the lifetime of a cookie issued by the DTLS server
+      * Specify the lifetime of a cookie issued by a (D)TLS server
       *
-      * The DTLS client reachability cookie embeds a timestamp (from
+      * Applies to DTLS 1.2 and (D)TLS 1.3. The cookie embeds a timestamp (from
       * Callbacks::tls_current_timestamp), and cookies which seem to be too old
       * are rejected, which will result in a new HelloVerifyRequest being
-      * issued for DTLS 1.2 and the connection being aborted in DTLS 1.3.
+      * issued for DTLS 1.2 and the connection being aborted in (D)TLS 1.3.
       *
       * This bounds how long a recorded ClientHello and cookie can be replayed.
       *
-      * DTLS servers which share a cookie secret must have sufficiently well
+      * Servers which share a cookie secret must have sufficiently well
       * synchronized clocks, or they will reject each others cookies.
       *
       * If this returns std::nullopt, cookies do not expire until the cookie
@@ -623,32 +623,63 @@ class BOTAN_PUBLIC_API(2, 0) Policy /* NOLINT(*-special-member-functions) */ {
       *
       * Default: 60 seconds
       */
-      virtual std::optional<std::chrono::seconds> dtls_cookie_lifetime() const;
+      virtual std::optional<std::chrono::seconds> cookie_lifetime() const;
 
       /**
-      * DTLS defines an cookie exchange protocol which is used to ensure routability on
-      * the path between the server and client. This is especially useful when using a
-      * connectionless datagram layer like UDP, where a client's source address can
-      * easily be spoofed.
+      * Deprecated alias for cookie_lifetime().
       *
-      * This cookie exchange prevents abusing the server for DoS amplification attacks,
-      * and additionally provides assurance for the server that the client's purported
-      * address is theirs, which can be helpful for attribution/logging purposes.
-      *
-      * The server creates cookies by hashing the original client hello and the peer's
-      * source address along with a secret key. The cookie value is then sent back to
-      * the client address. The client can then retry the connection, with their updated
-      * client hello including the cookie value. So this cookie exchange implies one
-      * extra round trip during the handshake.
-      *
-      * By default this function returns true. If this function returns true then the
-      * DTLS session cookie `Credentials_Manager::dtls_cookie_secret` must be set, and
-      * `TLS::Callbacks::tls_peer_network_identity` must return a non-empty string.
-      *
-      * It is unsafe to disable this cookie exchange if the server is exposed to
-      * arbitrary Internet traffic.
+      * TODO(Botan4) remove this
       */
-      virtual bool dtls_server_require_cookie_exchange() const;
+      BOTAN_DEPRECATED("Use cookie_lifetime") virtual std::optional<std::chrono::seconds> dtls_cookie_lifetime() const;
+
+      /**
+      * Controls whether a (D)TLS server uses a stateless cookie exchange.
+      *
+      * This has an effect on DTLS 1.2 as well as (D)TLS 1.3.
+      *
+      * For DTLS 1.2 and DTLS 1.3, this enforces the cookie exchange protocol
+      * (via HelloVerifyRequest or HelloRetryRequest) to ensure routability on
+      * the path between the server and client. This is especially useful when
+      * using a connectionless datagram layer like UDP, where a client's source
+      * address can easily be spoofed. It prevents abusing the server for DoS
+      * amplification attacks, and additionally provides assurance for the
+      * server that the client's purported address is theirs, which can be
+      * helpful for attribution/logging purposes.
+      *
+      * Particularly, for TLS 1.3 (stream-based) it enables support for
+      * stateless HelloRetryRequests based on a cookie.
+      *
+      * The server creates cookies by hashing the original ClientHello and (for
+      * DTLS) the peer's source address along with a secret key. The cookie
+      * value is then sent back to the client, which retries the connection with
+      * an updated ClientHello including the cookie value. In DTLS this implies
+      * one extra round trip during the handshake.
+      *
+      * By default this function returns true for DTLS, where the cookie
+      * exchange is the primary DoS protection. For TLS it returns false, as
+      * the cookie exchange is not strictly required there and its use (e.g.
+      * for stateless HelloRetryRequests) is a specialized opt-in. If this
+      * function returns true for a DTLS server,
+      * `Credentials_Manager::cookie_secret` must return a non-empty secret,
+      * and `TLS::Callbacks::tls_peer_network_identity` must return a non-empty
+      * string. A TLS server that opts in must at least provide a cookie
+      * secret.
+      *
+      * It is unsafe to disable this cookie exchange if a DTLS server is exposed
+      * to arbitrary Internet traffic.
+      *
+      * @param flavor whether the server negotiates DTLS or TLS
+      */
+      virtual bool server_require_cookie_exchange(TLS_Flavor flavor) const;
+
+      /**
+      * Legacy DTLS-only hook for server_require_cookie_exchange(). It is
+      * consulted for DTLS connections only; stream-based TLS is not affected
+      * by it.
+      *
+      * TODO(Botan4) remove this
+      */
+      BOTAN_DEPRECATED("Use server_require_cookie_exchange") virtual bool dtls_server_require_cookie_exchange() const;
 
       /**
       * Return allowed ciphersuites, in order of preference for the provided
@@ -1047,7 +1078,11 @@ class BOTAN_PUBLIC_API(2, 0) Text_Policy : public Policy {
 
       std::optional<size_t> dtls_maximum_hello_verify_requests() const override;
 
-      std::optional<std::chrono::seconds> dtls_cookie_lifetime() const override;
+      bool server_require_cookie_exchange(TLS_Flavor flavor) const override;
+
+      std::optional<std::chrono::seconds> cookie_lifetime() const override;
+
+      BOTAN_DEPRECATED("Use cookie_lifetime") std::optional<std::chrono::seconds> dtls_cookie_lifetime() const override;
 
       std::optional<size_t> downgrade_transcript_buffer_limit() const override;
 

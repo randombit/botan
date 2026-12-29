@@ -275,7 +275,9 @@ class DTLS_PSK_Policy final : public DTLS12_Policy {
          return m_opts.ciphers.empty() ? Botan::TLS::Policy::allowed_ciphers() : m_opts.ciphers;
       }
 
-      bool dtls_server_require_cookie_exchange() const override { return m_opts.require_cookie_exchange; }
+      bool server_require_cookie_exchange(Botan::TLS::TLS_Flavor /*flavor*/) const override {
+         return m_opts.require_cookie_exchange;
+      }
 
       bool allow_server_initiated_renegotiation() const override { return true; }
 
@@ -1063,7 +1065,7 @@ class DTLS_Core_Regression_Tests final : public Test {
             // secret the server no longer uses.
             assoc->creds->rotate_cookie_secret();
          } else if(why == "expired") {
-            assoc->server_cb->advance_wall_clock(assoc->server_policy->dtls_cookie_lifetime().value() +
+            assoc->server_cb->advance_wall_clock(assoc->server_policy->cookie_lifetime().value() +
                                                  std::chrono::seconds(1));
          } else {
             throw Test_Error("Unknown reason for a cookie to be stale");
@@ -1984,13 +1986,13 @@ class DTLS_Core_Regression_Tests final : public Test {
          using std::chrono::seconds;
 
          const auto lifetime_under = [](std::string_view text) {
-            return Botan::TLS::Text_Policy(text).dtls_cookie_lifetime();
+            return Botan::TLS::Text_Policy(text).cookie_lifetime();
          };
 
          result.test_is_true("the default when not set", lifetime_under("") == seconds(60));
-         result.test_is_true("given in seconds", lifetime_under("dtls_cookie_lifetime = 5") == seconds(5));
-         result.test_is_true("zero is a lifetime too", lifetime_under("dtls_cookie_lifetime = 0") == seconds(0));
-         result.test_is_false("none for no expiry", lifetime_under("dtls_cookie_lifetime = none").has_value());
+         result.test_is_true("given in seconds", lifetime_under("cookie_lifetime = 5") == seconds(5));
+         result.test_is_true("zero is a lifetime too", lifetime_under("cookie_lifetime = 0") == seconds(0));
+         result.test_is_false("none for no expiry", lifetime_under("cookie_lifetime = none").has_value());
 
          return result;
       }
@@ -3307,7 +3309,7 @@ class DTLS_Peer_Restart_Tests final : public Test {
             "client retransmits its ClientHello with message_seq 2", dtls_message_sequence(client_hello_3), 2);
 
          if(expired) {
-            // Policy::dtls_cookie_lifetime() is a minute by default
+            // Policy::cookie_lifetime() is a minute by default
             assoc->server_cb->advance_wall_clock(std::chrono::seconds(61));
             deliver(result, "retransmitted ClientHello with the expired cookie", again->c2s, *assoc->server);
          } else {

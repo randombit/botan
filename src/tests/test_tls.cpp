@@ -943,9 +943,7 @@ class Test_DTLS12_Server_Rejects_TLS_ClientHello final : public Test {
 
       class Cookie_Credentials final : public Botan::Credentials_Manager {
          public:
-            Botan::secure_vector<uint8_t> dtls_cookie_secret() override {
-               return Botan::secure_vector<uint8_t>(32, 0x42);
-            }
+            Botan::secure_vector<uint8_t> cookie_secret() override { return Botan::secure_vector<uint8_t>(32, 0x42); }
       };
 
    public:

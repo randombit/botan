@@ -559,10 +559,22 @@ bool Policy::dtls_epoch0_restart_in_place() const {
    return true;
 }
 
+std::optional<std::chrono::seconds> Policy::cookie_lifetime() const {
+   return dtls_cookie_lifetime();
+}
+
 std::optional<std::chrono::seconds> Policy::dtls_cookie_lifetime() const {
    // A client returns its cookie as soon as it gets it, so this only has to
    // cover a round trip and a few retransmissions.
    return std::chrono::seconds(60);
+}
+
+bool Policy::server_require_cookie_exchange(TLS_Flavor flavor) const {
+   // For DTLS, the cookie exchange is the primary DoS protection and hence on
+   // by default. For stream-based TLS it is an opt-in mechanism (e.g. for
+   // stateless HelloRetryRequests in TLS 1.3). The deprecated DTLS-only hook
+   // below keeps governing the DTLS behavior for legacy subclasses.
+   return flavor.is_datagram() && dtls_server_require_cookie_exchange();
 }
 
 bool Policy::dtls_server_require_cookie_exchange() const {

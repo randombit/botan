@@ -84,6 +84,13 @@ in a future major release:
   variants taking or returning the encoded SubjectPublicKeyInfo instead. Note
   that compilers do not warn when overriding the deprecated callback.
 
+- ``TLS::Policy::dtls_server_require_cookie_exchange()``,
+  ``TLS::Policy::dtls_cookie_lifetime()``, and
+  ``Credentials_Manager::dtls_cookie_secret()`` are deprecated in favor of the
+  protocol-flavor-agnostic ``TLS::Policy::server_require_cookie_exchange()``,
+  ``TLS::Policy::cookie_lifetime()``, and
+  ``Credentials_Manager::cookie_secret()``.
+
 Elliptic Curve Deprecations
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 

@@ -137,9 +137,11 @@ std::variant<Hello_Retry_Request, Server_Hello_13> Server_Hello_13::create(const
    //    which makes DoS attacks with spoofed IP addresses difficult.
    //
    // Hence, we enforce HelloRetryRequest if we're running DTLS and DoS
-   // protection is required by the policy.
-   const bool hrr_for_cookie = flavor.is_datagram() &&  //
-                               policy.dtls_server_require_cookie_exchange();
+   // protection is required by the policy (the default). For stream-based
+   // TLS 1.3, the policy may opt in to stateless HelloRetryRequests, which
+   // then carry the cookie that lets the server resume the handshake
+   // statelessly.
+   const bool hrr_for_cookie = policy.server_require_cookie_exchange(flavor);
 
    if(hrr == nullptr && (hrr_for_cookie || hrr_for_key_exchange)) {
       return Hello_Retry_Request(
@@ -480,7 +482,7 @@ Hello_Retry_Request::Hello_Retry_Request(const Client_Hello_13& ch,
    //    cookie technique used by Photuris and IKE. [...] DTLS 1.3 reuses the
    //    HelloRetryRequest message and conveys the cookie to the client via an
    //    extension.
-   if(flavor.is_datagram() && policy.dtls_server_require_cookie_exchange()) {
+   if(flavor.is_datagram() && policy.server_require_cookie_exchange(flavor)) {
       const std::string client_identity = cb.tls_peer_network_identity();
       if(client_identity.empty()) {
          // RFC 9147 Section 11
@@ -496,10 +498,8 @@ Hello_Retry_Request::Hello_Retry_Request(const Client_Hello_13& ch,
             "Since Botan 3.13 DTLS server requires tls_peer_network_identity() return a non-empty value");
       }
 
-      m_data->extensions().add(new Cookie(calculate_cookie(ch.cookie_input_data(),
-                                                           client_identity,
-                                                           credentials_manager.dtls_cookie_secret(),
-                                                           cb.tls_current_timestamp())));
+      m_data->extensions().add(new Cookie(calculate_cookie(
+         ch.cookie_input_data(), client_identity, credentials_manager.cookie_secret(), cb.tls_current_timestamp())));
    }
 
    // NOLINTEND(*-owning-memory)

@@ -148,7 +148,7 @@ class Credentials_Manager_Test final : public Botan::Credentials_Manager {
          return Botan::hex_decode_locked("AABBCCDDEEFF012345678012345678");
       }
 
-      Botan::secure_vector<uint8_t> dtls_cookie_secret() override {
+      Botan::secure_vector<uint8_t> cookie_secret() override {
          return Botan::hex_decode_locked("4AEA5EAD279CADEB537A594DA0E9DE3A");
       }
 

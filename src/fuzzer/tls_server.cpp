@@ -82,7 +82,7 @@ class Fuzzer_TLS_Server_Creds : public Botan::Credentials_Manager {
          return Botan::hex_decode_locked("AABBCCDDEEFF00112233445566778899");
       }
 
-      Botan::secure_vector<uint8_t> dtls_cookie_secret() override {
+      Botan::secure_vector<uint8_t> cookie_secret() override {
          return Botan::hex_decode_locked("AABBCCDDEEFF00112233445566778899");
       }
 

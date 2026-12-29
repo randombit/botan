@@ -47,7 +47,7 @@ SymmetricKey Credentials_Manager::psk(const std::string& type,
          return SymmetricKey(std::move(key));
       }
    } else if(side == TLS::Connection_Side::Server && context == "dtls-cookie-secret") {
-      if(auto key = dtls_cookie_secret(); !key.empty()) {
+      if(auto key = cookie_secret(); !key.empty()) {
          return SymmetricKey(std::move(key));
       }
    } else /* context is a host name */ {
@@ -124,6 +124,10 @@ std::shared_ptr<Private_Key> Credentials_Manager::private_key_for(const Public_K
 
 secure_vector<uint8_t> Credentials_Manager::session_ticket_key() {
    return {};
+}
+
+secure_vector<uint8_t> Credentials_Manager::cookie_secret() {
+   return dtls_cookie_secret();
 }
 
 secure_vector<uint8_t> Credentials_Manager::dtls_cookie_secret() {

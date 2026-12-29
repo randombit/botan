@@ -34,7 +34,7 @@ void check_for_cookie_secret(TLS_Flavor flavor,
       return;
    }
 
-   if(!policy->dtls_server_require_cookie_exchange()) {
+   if(!policy->server_require_cookie_exchange(flavor)) {
       return;
    }
 
@@ -51,9 +51,10 @@ void check_for_cookie_secret(TLS_Flavor flavor,
       //               burden on users running into a deliberate semver violation.
       throw Invalid_State(
          "Since Botan 3.13 DTLS server requires setting a non-empty cookie secret. "
-         "Either override Credentials_Manager::dtls_cookie_secret() or disable the "
-         "cookie exchange using TLS::Policy::dtls_server_require_cookie_exchange(), "
-         "if you understand the security implications of doing so.");
+         "A TLS server with TLS::Policy::server_require_cookie_exchange() enabled "
+         "requires one as well. Either override Credentials_Manager::cookie_secret() "
+         "or disable the cookie exchange, if you understand the security implications "
+         "of doing so.");
    }
 }
 
