@@ -585,6 +585,10 @@ size_t Policy::maximum_handshake_message_size() const {
    return 65536;
 }
 
+std::optional<size_t> Policy::downgrade_transcript_buffer_limit() const {
+   return 128 * 1024;
+}
+
 size_t Policy::maximum_certificate_chain_size() const {
    return 65536;
 }

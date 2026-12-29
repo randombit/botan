@@ -258,6 +258,7 @@ class Channel_Impl : public std::enable_shared_from_this<Channel_Impl> {
             /// For DTLS, each element corresponds to one received datagram so datagram boundaries are preserved
             /// across downgrade replay; for stream TLS, all chunks are coalesced into a single buffer.
             std::vector<std::vector<uint8_t>> peer_transcript;
+            size_t peer_transcript_bytes_remaining;
 
             /// The TLS 1.2 session information found by a TLS 1.3 client that
             /// caused it to initiate a downgrade before even sending a client hello.
@@ -281,21 +282,7 @@ class Channel_Impl : public std::enable_shared_from_this<Channel_Impl> {
 
       std::unique_ptr<Downgrade_Information> m_downgrade_info;  // NOLINT(*non-private-member-variable*)
 
-      void preserve_peer_transcript(std::span<const uint8_t> input) {
-         BOTAN_STATE_CHECK(m_downgrade_info);
-
-         if(input.empty()) {
-            return;
-         }
-
-         if(m_downgrade_info->flavor.is_datagram() || m_downgrade_info->peer_transcript.empty()) {
-            m_downgrade_info->peer_transcript.emplace_back(input.begin(), input.end());
-         } else {
-            BOTAN_ASSERT_NOMSG(m_downgrade_info->peer_transcript.size() == 1);
-            auto& buf = m_downgrade_info->peer_transcript.back();
-            buf.insert(buf.end(), input.begin(), input.end());
-         }
-      }
+      void preserve_peer_transcript(std::span<const uint8_t> input);
 
       void preserve_client_hello(Client_Hello_13 client_hello) {
          BOTAN_STATE_CHECK(m_downgrade_info);

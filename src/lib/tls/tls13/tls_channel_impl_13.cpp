@@ -13,11 +13,13 @@
 #include <botan/tls_callbacks.h>
 #include <botan/tls_exceptn.h>
 #include <botan/tls_messages_13.h>
+#include <botan/tls_policy.h>
 #include <botan/internal/stl_util.h>
 #include <botan/internal/tls_channel_io.h>
 #include <botan/internal/tls_cipher_state.h>
 #include <botan/internal/tls_transcript_hash_13.h>
 
+#include <limits>
 #include <utility>
 
 namespace Botan::TLS {
@@ -403,6 +405,7 @@ void Channel_Impl_13::expect_downgrade(const Server_Information& server_info,
    Downgrade_Information di{
       {},
       {},
+      m_policy->downgrade_transcript_buffer_limit().value_or(std::numeric_limits<size_t>::max()),
       {},
       server_info,
       next_protocols,

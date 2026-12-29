@@ -1944,6 +1944,57 @@ class TLS_Unit_Tests final : public Test {
             std::vector<Botan::TLS::Alert> m_alerts;
       };
 
+   #if defined(BOTAN_HAS_TLS_DOWNGRADE_SUPPORT)
+      void test_downgrade_transcript_buffer_limit(std::vector<Test::Result>& results,
+                                                  const std::shared_ptr<Credentials_Manager_Test>& creds,
+                                                  const std::shared_ptr<Botan::RandomNumberGenerator>& rng) {
+         using PV = Botan::TLS::Protocol_Version;
+         const auto sessions = std::make_shared<Botan::TLS::Session_Manager_Noop>();
+
+         const auto check_limit = [&](PV version, size_t limit) {
+            Test::Result result("TLS downgrade transcript limit with " + version.to_string() + " ClientHello");
+            std::vector<uint8_t> c2s;
+            std::vector<uint8_t> s2c;
+            const auto client_cb = std::make_shared<Useless_Record_Callbacks>(c2s);
+            const auto server_cb = std::make_shared<Useless_Record_Callbacks>(s2c);
+            const auto client_policy = std::make_shared<Test_Policy>();
+            const auto server_policy = std::make_shared<Test_Policy>();
+            set_allowed_versions(client_policy, std::array{version});
+            set_allowed_versions(server_policy, std::array<PV, 2>{PV::TLS_V12, PV::TLS_V13});
+            server_policy->set("downgrade_transcript_buffer_limit", std::to_string(limit));
+            if(version == PV::TLS_V13) {
+               client_policy->set("key_exchange_groups_to_offer", "x25519/ML-KEM-768");
+            }
+
+            Botan::TLS::Server server(server_cb, sessions, creds, server_policy, rng);
+            const Botan::TLS::Client client(client_cb,
+                                            sessions,
+                                            creds,
+                                            client_policy,
+                                            rng,
+                                            Botan::TLS::Server_Information("server.example.com"),
+                                            version);
+
+            // The server must buffer the entire ClientHello before it can rule
+            // out a downgrade.
+            const std::span<const uint8_t> hello(c2s);
+            if(result.test_sz_gt("ClientHello exceeds the limit", hello.size(), limit)) {
+               server.received_data(hello.first(limit));
+               result.test_throws<Botan::TLS::TLS_Exception>("one more byte exceeds the cumulative limit",
+                                                             "Downgrade transcript buffer limit exceeded",
+                                                             [&] { server.received_data(hello.subspan(limit, 1)); });
+               result.test_is_true("server closed the connection", server.is_closed());
+            }
+            results.push_back(result);
+         };
+
+         check_limit(PV::TLS_V12, 64);
+         if(Botan::TLS::Group_Params(Botan::TLS::Group_Params::HYBRID_X25519_ML_KEM_768).is_available()) {
+            check_limit(PV::TLS_V13, 1024);
+         }
+      }
+   #endif
+
       void test_useless_record_limit(std::vector<Test::Result>& results,
                                      const std::shared_ptr<Credentials_Manager_Test>& creds,
                                      const std::shared_ptr<Botan::RandomNumberGenerator>& rng,
@@ -3156,6 +3207,7 @@ class TLS_Unit_Tests final : public Test {
 
    #if defined(BOTAN_HAS_TLS_DOWNGRADE_SUPPORT)
          test_version_negotiation(results, creds, rng);
+         test_downgrade_transcript_buffer_limit(results, creds, rng);
    #endif
 
          // Use tls12_generate_ephemeral_ecdh_key() / tls_generate_ephemeral_key() to
