@@ -107,6 +107,15 @@ class BOTAN_PUBLIC_API(2, 0) PK_Decryptor {
                                                RandomNumberGenerator& rng) const;
 
       /**
+      * Same as above, but taking a span
+      */
+      secure_vector<uint8_t> decrypt_or_random(std::span<const uint8_t> in,
+                                               size_t expected_pt_len,
+                                               RandomNumberGenerator& rng) const {
+         return decrypt_or_random(in.data(), in.size(), expected_pt_len, rng);
+      }
+
+      /**
       * Decrypt a ciphertext. If the ciphertext is invalid (eg due to
       * invalid padding) or is not the expected length, instead
       * returns a random string of the expected length. Use to avoid

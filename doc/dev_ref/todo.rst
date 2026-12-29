@@ -74,7 +74,6 @@ New Protocols / Formats
 * Messaging Layer Security (RFC 9420)
 * Noise protocol
 * ACME protocol (needs a story for JSON)
-* Cryptographic Message Syntax (RFC 5652)
 * Useful OpenPGP subset 1: symmetrically encrypted files.
   Not aiming to process arbitrary OpenPGP, but rather produce
   something that happens to be readable by `gpg` and is relatively
