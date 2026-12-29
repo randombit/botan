@@ -2,6 +2,7 @@
 * TLS transcript hash implementation for TLS 1.3
 * (C) 2022 Jack Lloyd
 *     2022 Hannes Rantzsch, René Meusel - neXenio GmbH
+*     2026 René Meusel - Rohde & Schwarz Networks and Cybersecurity GmbH
 *
 * Botan is released under the Simplified BSD License (see license.txt)
 */
@@ -25,6 +26,8 @@ class HashFunction;
 
 namespace Botan::TLS {
 
+class Hello_Retry_Request;
+
 /**
  * Wraps the behaviour of the TLS 1.3 transcript hash as described in
  * RFC 8446 4.4.1. Particularly, it hides the complexity that the
@@ -36,18 +39,6 @@ class BOTAN_TEST_API Transcript_Hash_State {
       explicit Transcript_Hash_State(TLS_Flavor flavor);
       Transcript_Hash_State(TLS_Flavor flavor, std::string_view algo_spec);
       ~Transcript_Hash_State();
-
-      /**
-       * Recreates a Transcript_Hash_State after receiving a Hello Retry Request.
-       * Note that the `prev_transcript_hash_state` must not have an hash algorithm
-       * set, yet. Furthermore it must contain exactly TWO unprocessed messages:
-       *   * Client Hello 1, and
-       *   * Hello Retry Request
-       * The result of this function is an ordinary transcript hash that can replace
-       * the previously used object in client and server implementations.
-       */
-      static Transcript_Hash_State recreate_after_hello_retry_request(
-         std::string_view algo_spec, const Transcript_Hash_State& prev_transcript_hash_state);
 
       Transcript_Hash_State& operator=(const Transcript_Hash_State&) = delete;
 
@@ -61,6 +52,15 @@ class BOTAN_TEST_API Transcript_Hash_State {
        */
       void update(HandshakeProtocolHeader tls_message_header,
                   StrongSpan<const SerializedHandshakeMessage> serialized_message);
+
+      /**
+       * Reset the Transcript_Hash_State after issuing/receiving a
+       * HelloRetryRequest. Note that on the server-side @p hello_retry_request
+       * objects always carry the initial ClientHello hash, and the optional
+       * @p initial_client_hello_hash parameter can therefore be omitted.
+       */
+      void respawn_after_hello_retry_request(const Hello_Retry_Request& hello_retry_request,
+                                             std::optional<std::span<const uint8_t>> initial_client_hello_hash = {});
 
       /**
        * returns the latest transcript hash
@@ -93,6 +93,8 @@ class BOTAN_TEST_API Transcript_Hash_State {
    private:
       // called by clone
       Transcript_Hash_State(const Transcript_Hash_State& other);
+
+      void initialize_hash(std::string_view algo_spec);
 
    private:
       TLS_Flavor m_flavor;

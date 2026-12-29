@@ -315,7 +315,6 @@ void Server_Impl_13::handle_reply_to_client_hello(Server_Hello_13 server_hello) 
    BOTAN_ASSERT_NOMSG(cipher_opt.has_value());
    const auto& cipher = cipher_opt.value();
    BOTAN_ASSERT_NOMSG(m_transcript_hash.has_value());
-   m_transcript_hash->set_algorithm(cipher.prf_algo());
 
    std::unique_ptr<Cipher_State> psk_cipher_state;
    if(uses_psk) {
@@ -567,8 +566,7 @@ void Server_Impl_13::handle_reply_to_client_hello(Hello_Retry_Request hello_retr
    // ClientHello, essentially a single-message flight.
    send_flight(flight.commit(), Expected_Response::Flight);
 
-   m_transcript_hash =
-      Transcript_Hash_State::recreate_after_hello_retry_request(cipher->prf_algo(), *m_transcript_hash);
+   m_transcript_hash->respawn_after_hello_retry_request(m_handshake->state.hello_retry_request());
 
    m_handshake->transitions.set_expected_next(Handshake_Type::ClientHello);
 }
@@ -704,14 +702,16 @@ void Server_Impl_13::handle(const Client_Hello_13& client_hello) {
 
    callbacks().tls_examine_extensions(exts, Connection_Side::Client, client_hello.type());
    std::visit([this](auto msg) { handle_reply_to_client_hello(std::move(msg)); },
-              Server_Hello_13::create(client_hello,
-                                      is_initial_client_hello,
-                                      session_manager(),
-                                      credentials_manager(),
-                                      rng(),
-                                      policy(),
-                                      callbacks(),
-                                      m_flavor));
+              Server_Hello_13::create(
+                 client_hello,
+                 m_handshake->state.has_hello_retry_request() ? &m_handshake->state.hello_retry_request() : nullptr,
+                 *m_transcript_hash,
+                 session_manager(),
+                 credentials_manager(),
+                 rng(),
+                 policy(),
+                 callbacks(),
+                 m_flavor));
 }
 
 void Server_Impl_13::handle(const Certificate_13& certificate_msg) {

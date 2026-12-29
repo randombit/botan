@@ -552,15 +552,20 @@ std::vector<Test::Result> hello_retry_request_handshake() {
 
                // we now know the algorithm from the Hello Retry Request
                // which will not change with the future Server Hello anymore (RFC 8446 4.1.4)
-               auto th2 = Transcript_Hash_State::recreate_after_hello_retry_request("SHA-256", th);
+               th.set_algorithm("SHA-256");
 
-               check_transcript_hash_filled(result, th2);
+               // the hash of the initial ClientHello is the previous transcript
+               // hash once the buffered messages were replayed
+               const auto ch1_hash = th.previous();
+               th.respawn_after_hello_retry_request(std::get<Hello_Retry_Request>(*hrr), ch1_hash);
+
+               check_transcript_hash_filled(result, th);
 
                const auto expected_after_hello_retry_request =
                   Botan::hex_decode("74EEC04D09C926E86C0647C37BA4DC18D277EEC3337E4608C4D829B77E2FD2B3");
 
                result.test_bin_eq("correct transcript hash produced after hello retry request",
-                                  th2.current(),
+                                  th.current(),
                                   expected_after_hello_retry_request);
             }),
 
