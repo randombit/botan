@@ -621,7 +621,7 @@ class BOTAN_PUBLIC_API(2, 0) BigInt final {
       * @param len the number of words in w
       */
       BOTAN_DEPRECATED("Deprecated no replacement") void set_words(const word w[], size_t len) {
-         m_data.set_words(w, len);
+         m_data.set_words(std::span{w, len});
       }
 
       /**
@@ -1119,9 +1119,9 @@ class BOTAN_PUBLIC_API(2, 0) BigInt final {
                m_reg[i] = w;
             }
 
-            void set_words(const word w[], size_t len) {
+            void set_words(std::span<const word> w) {
                invalidate_sig_words();
-               m_reg.assign(w, w + len);
+               m_reg.assign(w.begin(), w.end());
             }
 
             void set_to_zero();

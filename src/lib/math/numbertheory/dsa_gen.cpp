@@ -56,7 +56,7 @@ bool generate_dsa_primes(RandomNumberGenerator& rng,
                          BigInt& q,
                          size_t pbits,
                          size_t qbits,
-                         const std::vector<uint8_t>& seed_c,
+                         std::span<const uint8_t> seed_c,
                          size_t offset) {
    if(!fips186_3_valid_size(pbits, qbits)) {
       throw Invalid_Argument(fmt("FIPS 186-3 does not allow DSA domain parameters of {}/{} bits long", pbits, qbits));
@@ -74,7 +74,7 @@ bool generate_dsa_primes(RandomNumberGenerator& rng,
 
    class Seed final {
       public:
-         explicit Seed(const std::vector<uint8_t>& s) : m_seed(s) {}
+         explicit Seed(std::span<const uint8_t> s) : m_seed(s.begin(), s.end()) {}
 
          const std::vector<uint8_t>& value() const { return m_seed; }
 

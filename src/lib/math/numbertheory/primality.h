@@ -8,6 +8,7 @@
 #define BOTAN_PRIMALITY_TEST_H_
 
 #include <botan/types.h>
+#include <span>
 #include <vector>
 
 namespace Botan {
@@ -255,7 +256,7 @@ bool BOTAN_TEST_API generate_dsa_primes(RandomNumberGenerator& rng,
                                         BigInt& q_out,
                                         size_t pbits,
                                         size_t qbits,
-                                        const std::vector<uint8_t>& seed,
+                                        std::span<const uint8_t> seed,
                                         size_t offset = 0);
 
 }  // namespace Botan
