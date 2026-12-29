@@ -69,7 +69,7 @@ class BOTAN_PUBLIC_API(2, 0) Basic_Constraints final : public Certificate_Extens
       bool is_appropriate_context(Extension_Context context) const override;
 
       std::vector<uint8_t> encode_inner() const override;
-      void decode_inner(const std::vector<uint8_t>& in) override;
+      void decode_inner(std::span<const uint8_t> in) override;
 
       bool m_is_ca;
       std::optional<size_t> m_path_length_constraint;
@@ -102,7 +102,7 @@ class BOTAN_PUBLIC_API(2, 0) Key_Usage final : public Certificate_Extension {
       bool should_encode() const override { return !m_constraints.empty(); }
 
       std::vector<uint8_t> encode_inner() const override;
-      void decode_inner(const std::vector<uint8_t>& in) override;
+      void decode_inner(std::span<const uint8_t> in) override;
 
       Key_Constraints m_constraints;
 };
@@ -114,7 +114,7 @@ class BOTAN_PUBLIC_API(2, 0) Subject_Key_ID final : public Certificate_Extension
    public:
       Subject_Key_ID() = default;
 
-      explicit Subject_Key_ID(const std::vector<uint8_t>& k) : m_key_id(k) {}
+      explicit Subject_Key_ID(std::span<const uint8_t> k) : m_key_id(k.begin(), k.end()) {}
 
       /**
       * Derive the key identifier from the public key, using the first
@@ -147,7 +147,7 @@ class BOTAN_PUBLIC_API(2, 0) Subject_Key_ID final : public Certificate_Extension
       bool should_encode() const override { return (!m_key_id.empty()); }
 
       std::vector<uint8_t> encode_inner() const override;
-      void decode_inner(const std::vector<uint8_t>& in) override;
+      void decode_inner(std::span<const uint8_t> in) override;
 
       std::vector<uint8_t> m_key_id;
 };
@@ -161,7 +161,7 @@ class BOTAN_PUBLIC_API(2, 0) Authority_Key_ID final : public Certificate_Extensi
 
       Authority_Key_ID() = default;
 
-      explicit Authority_Key_ID(const std::vector<uint8_t>& k) : m_key_id(k) {}
+      explicit Authority_Key_ID(std::span<const uint8_t> k) : m_key_id(k.begin(), k.end()) {}
 
       /**
       * The authorityCertIssuer and authorityCertSerialNumber fields, which
@@ -172,8 +172,8 @@ class BOTAN_PUBLIC_API(2, 0) Authority_Key_ID final : public Certificate_Extensi
             X509_Serial_Number serial_number;
       };
 
-      Authority_Key_ID(const std::vector<uint8_t>& k, Authority_Cert_Identifier authority_cert) :
-            m_key_id(k), m_authority_cert(std::move(authority_cert)) {}
+      Authority_Key_ID(std::span<const uint8_t> k, Authority_Cert_Identifier authority_cert) :
+            m_key_id(k.begin(), k.end()), m_authority_cert(std::move(authority_cert)) {}
 
       const std::vector<uint8_t>& get_key_id() const { return m_key_id; }
 
@@ -194,7 +194,7 @@ class BOTAN_PUBLIC_API(2, 0) Authority_Key_ID final : public Certificate_Extensi
       bool should_encode() const override { return !m_key_id.empty() || m_authority_cert.has_value(); }
 
       std::vector<uint8_t> encode_inner() const override;
-      void decode_inner(const std::vector<uint8_t>& in) override;
+      void decode_inner(std::span<const uint8_t> in) override;
 
       std::vector<uint8_t> m_key_id;
       std::optional<Authority_Cert_Identifier> m_authority_cert;
@@ -225,7 +225,7 @@ class BOTAN_PUBLIC_API(2, 4) Subject_Alternative_Name final : public Certificate
       bool should_encode() const override { return m_alt_name.has_items(); }
 
       std::vector<uint8_t> encode_inner() const override;
-      void decode_inner(const std::vector<uint8_t>& in) override;
+      void decode_inner(std::span<const uint8_t> in) override;
 
       AlternativeName m_alt_name;
 };
@@ -255,7 +255,7 @@ class BOTAN_PUBLIC_API(2, 0) Issuer_Alternative_Name final : public Certificate_
       bool should_encode() const override { return m_alt_name.has_items(); }
 
       std::vector<uint8_t> encode_inner() const override;
-      void decode_inner(const std::vector<uint8_t>& in) override;
+      void decode_inner(std::span<const uint8_t> in) override;
 
       AlternativeName m_alt_name;
 };
@@ -287,7 +287,7 @@ class BOTAN_PUBLIC_API(2, 0) Extended_Key_Usage final : public Certificate_Exten
       bool should_encode() const override { return (!m_oids.empty()); }
 
       std::vector<uint8_t> encode_inner() const override;
-      void decode_inner(const std::vector<uint8_t>& in) override;
+      void decode_inner(std::span<const uint8_t> in) override;
 
       std::vector<OID> m_oids;
 };
@@ -325,7 +325,7 @@ class BOTAN_PUBLIC_API(2, 0) Name_Constraints final : public Certificate_Extensi
       bool should_encode() const override { return true; }
 
       std::vector<uint8_t> encode_inner() const override;
-      void decode_inner(const std::vector<uint8_t>& in) override;
+      void decode_inner(std::span<const uint8_t> in) override;
 
       NameConstraints m_name_constraints;
 };
@@ -363,7 +363,7 @@ class BOTAN_PUBLIC_API(2, 0) Certificate_Policies final : public Certificate_Ext
       bool should_encode() const override { return (!m_oids.empty()); }
 
       std::vector<uint8_t> encode_inner() const override;
-      void decode_inner(const std::vector<uint8_t>& in) override;
+      void decode_inner(std::span<const uint8_t> in) override;
 
       std::vector<OID> m_oids;
       bool m_has_duplicate = false;
@@ -489,7 +489,7 @@ class BOTAN_PUBLIC_API(2, 0) Authority_Information_Access final : public Certifi
       }
 
       std::vector<uint8_t> encode_inner() const override;
-      void decode_inner(const std::vector<uint8_t>& in) override;
+      void decode_inner(std::span<const uint8_t> in) override;
 
       std::vector<URI> m_ocsp_responders;
       std::vector<URI> m_ca_issuers;
@@ -525,7 +525,7 @@ class BOTAN_PUBLIC_API(2, 0) CRL_Number final : public Certificate_Extension {
       bool should_encode() const override { return m_has_value; }
 
       std::vector<uint8_t> encode_inner() const override;
-      void decode_inner(const std::vector<uint8_t>& in) override;
+      void decode_inner(std::span<const uint8_t> in) override;
 
       bool m_has_value;
       BigInt m_crl_number;
@@ -556,7 +556,7 @@ class BOTAN_PUBLIC_API(2, 0) CRL_ReasonCode final : public Certificate_Extension
       bool should_encode() const override { return (m_reason != CRL_Code::Unspecified); }
 
       std::vector<uint8_t> encode_inner() const override;
-      void decode_inner(const std::vector<uint8_t>& in) override;
+      void decode_inner(std::span<const uint8_t> in) override;
 
       CRL_Code m_reason;
 };
@@ -676,7 +676,7 @@ class BOTAN_PUBLIC_API(2, 0) CRL_Distribution_Points final : public Certificate_
       bool should_encode() const override { return !m_distribution_points.empty(); }
 
       std::vector<uint8_t> encode_inner() const override;
-      void decode_inner(const std::vector<uint8_t>& in) override;
+      void decode_inner(std::span<const uint8_t> in) override;
 
       std::vector<Distribution_Point> m_distribution_points;
       std::vector<URI> m_crl_distribution_urls;
@@ -766,7 +766,7 @@ class BOTAN_PUBLIC_API(2, 4) CRL_Issuing_Distribution_Point final : public Certi
       }
 
       std::vector<uint8_t> encode_inner() const override;
-      void decode_inner(const std::vector<uint8_t>& in) override;
+      void decode_inner(std::span<const uint8_t> in) override;
 
       std::optional<DistributionPointName> m_dp_name;
       bool m_only_contains_user_certs = false;
@@ -812,7 +812,7 @@ class OCSP_NoCheck final : public Certificate_Extension {
 
       std::vector<uint8_t> encode_inner() const override;
 
-      void decode_inner(const std::vector<uint8_t>& in) override;
+      void decode_inner(std::span<const uint8_t> in) override;
 };
 
 /**
@@ -854,7 +854,7 @@ class BOTAN_PUBLIC_API(3, 13) NoRevocationAvailable final : public Certificate_E
       bool should_encode() const override { return true; }
 
       std::vector<uint8_t> encode_inner() const override;
-      void decode_inner(const std::vector<uint8_t>& in) override;
+      void decode_inner(std::span<const uint8_t> in) override;
 };
 
 /**
@@ -1007,7 +1007,7 @@ class BOTAN_PUBLIC_API(3, 5) TNAuthList final : public Certificate_Extension {
       bool should_encode() const override { return !m_tn_entries.empty(); }
 
       std::vector<uint8_t> encode_inner() const override;
-      void decode_inner(const std::vector<uint8_t>& in) override;
+      void decode_inner(std::span<const uint8_t> in) override;
 
       std::vector<Entry> m_tn_entries;
 };
@@ -1299,7 +1299,7 @@ class BOTAN_PUBLIC_API(3, 9) IPAddressBlocks final : public Certificate_Extensio
       bool should_encode() const override { return true; }
 
       std::vector<uint8_t> encode_inner() const override;
-      void decode_inner(const std::vector<uint8_t>& in) override;
+      void decode_inner(std::span<const uint8_t> in) override;
 
       std::vector<IPAddressFamily> m_ip_addr_blocks;
       size_t m_v4_count = 0;
@@ -1453,7 +1453,7 @@ class BOTAN_PUBLIC_API(3, 9) ASBlocks final : public Certificate_Extension {
       static ASIdentifierChoice add_new(const std::optional<ASIdentifierChoice>& old, asnum_t min, asnum_t max);
 
       std::vector<uint8_t> encode_inner() const override;
-      void decode_inner(const std::vector<uint8_t>& in) override;
+      void decode_inner(std::span<const uint8_t> in) override;
 };
 
 /**
@@ -1512,7 +1512,7 @@ class BOTAN_PUBLIC_API(2, 4) Unknown_Extension final : public Certificate_Extens
       bool should_encode() const override { return true; }
 
       std::vector<uint8_t> encode_inner() const override;
-      void decode_inner(const std::vector<uint8_t>& in) override;
+      void decode_inner(std::span<const uint8_t> in) override;
 
       OID m_oid;
       bool m_critical;

@@ -135,7 +135,7 @@ std::vector<OID> Extensions::critical_extensions() const {
 */
 std::unique_ptr<Certificate_Extension> Extensions::create_extn_obj(const OID& oid,
                                                                    bool critical,
-                                                                   const std::vector<uint8_t>& body,
+                                                                   std::span<const uint8_t> body,
                                                                    std::optional<Extension_Context> context) {
    auto extn = extension_from_oid(oid);
 
@@ -475,7 +475,7 @@ std::vector<uint8_t> Basic_Constraints::encode_inner() const {
 /*
 * Decode the extension
 */
-void Basic_Constraints::decode_inner(const std::vector<uint8_t>& in) {
+void Basic_Constraints::decode_inner(std::span<const uint8_t> in) {
    /*
    * RFC 5280 Section 4.2.1.9
    *
@@ -514,7 +514,7 @@ std::vector<uint8_t> Key_Usage::encode_inner() const {
 /*
 * Decode the extension
 */
-void Key_Usage::decode_inner(const std::vector<uint8_t>& in) {
+void Key_Usage::decode_inner(std::span<const uint8_t> in) {
    /* RFC 5280 Section 4.2.1.3 - KeyUsage ::= BIT STRING */
    uint64_t usage = 0;
    BER_Decoder(in, BER_Decoder::Limits::DER())
@@ -543,7 +543,7 @@ std::vector<uint8_t> Subject_Key_ID::encode_inner() const {
 /*
 * Decode the extension
 */
-void Subject_Key_ID::decode_inner(const std::vector<uint8_t>& in) {
+void Subject_Key_ID::decode_inner(std::span<const uint8_t> in) {
    /* RFC 5280 Section 4.2.1.2 - SubjectKeyIdentifier ::= KeyIdentifier */
    BER_Decoder(in, BER_Decoder::Limits::DER()).decode(m_key_id, ASN1_Type::OctetString).verify_end();
 
@@ -613,7 +613,7 @@ std::vector<uint8_t> Authority_Key_ID::encode_inner() const {
 /*
 * Decode the extension
 */
-void Authority_Key_ID::decode_inner(const std::vector<uint8_t>& in) {
+void Authority_Key_ID::decode_inner(std::span<const uint8_t> in) {
    /*
    * RFC 5280 Section 4.2.1.1
    *
@@ -713,7 +713,7 @@ std::vector<uint8_t> Issuer_Alternative_Name::encode_inner() const {
 /*
 * Decode the extension
 */
-void Subject_Alternative_Name::decode_inner(const std::vector<uint8_t>& in) {
+void Subject_Alternative_Name::decode_inner(std::span<const uint8_t> in) {
    /* RFC 5280 Section 4.2.1.6 - SubjectAltName ::= GeneralNames
    *  GeneralNames ::= SEQUENCE SIZE (1..MAX) OF GeneralName */
    BER_Decoder(in, BER_Decoder::Limits::DER()).decode(m_alt_name).verify_end();
@@ -725,7 +725,7 @@ void Subject_Alternative_Name::decode_inner(const std::vector<uint8_t>& in) {
 /*
 * Decode the extension
 */
-void Issuer_Alternative_Name::decode_inner(const std::vector<uint8_t>& in) {
+void Issuer_Alternative_Name::decode_inner(std::span<const uint8_t> in) {
    /* RFC 5280 Section 4.2.1.7 - IssuerAltName ::= GeneralNames
    *  GeneralNames ::= SEQUENCE SIZE (1..MAX) OF GeneralName */
    BER_Decoder(in, BER_Decoder::Limits::DER()).decode(m_alt_name).verify_end();
@@ -746,7 +746,7 @@ std::vector<uint8_t> Extended_Key_Usage::encode_inner() const {
 /*
 * Decode the extension
 */
-void Extended_Key_Usage::decode_inner(const std::vector<uint8_t>& in) {
+void Extended_Key_Usage::decode_inner(std::span<const uint8_t> in) {
    /* RFC 5280 Section 4.2.1.12 - ExtKeyUsageSyntax ::= SEQUENCE SIZE (1..MAX) OF KeyPurposeId */
    BER_Decoder(in, BER_Decoder::Limits::DER()).decode_list(m_oids).verify_end();
    if(m_oids.empty()) {
@@ -781,7 +781,7 @@ std::vector<uint8_t> Name_Constraints::encode_inner() const {
 /*
 * Decode the extension
 */
-void Name_Constraints::decode_inner(const std::vector<uint8_t>& in) {
+void Name_Constraints::decode_inner(std::span<const uint8_t> in) {
    /*
    * RFC 5280 Section 4.2.1.10
    *
@@ -931,7 +931,7 @@ std::vector<uint8_t> Certificate_Policies::encode_inner() const {
 /*
 * Decode the extension
 */
-void Certificate_Policies::decode_inner(const std::vector<uint8_t>& in) {
+void Certificate_Policies::decode_inner(std::span<const uint8_t> in) {
    /* RFC 5280 Section 4.2.1.4 - CertificatePolicies ::= SEQUENCE SIZE (1..MAX) OF PolicyInformation */
    std::vector<Policy_Information> policies;
 
@@ -1145,7 +1145,7 @@ std::vector<uint8_t> Authority_Information_Access::encode_inner() const {
    return output;
 }
 
-void Authority_Information_Access::decode_inner(const std::vector<uint8_t>& in) {
+void Authority_Information_Access::decode_inner(std::span<const uint8_t> in) {
    /*
    * RFC 5280 Section 4.2.2.1
    *
@@ -1249,7 +1249,7 @@ std::vector<uint8_t> CRL_Number::encode_inner() const {
 /*
 * Decode the extension
 */
-void CRL_Number::decode_inner(const std::vector<uint8_t>& in) {
+void CRL_Number::decode_inner(std::span<const uint8_t> in) {
    /* RFC 5280 Section 5.2.3 - CRLNumber ::= INTEGER (0..MAX) */
    BER_Decoder(in, BER_Decoder::Limits::DER()).decode(m_crl_number).verify_end();
    if(m_crl_number.signum() < 0) {
@@ -1270,7 +1270,7 @@ std::vector<uint8_t> CRL_ReasonCode::encode_inner() const {
 /*
 * Decode the extension
 */
-void CRL_ReasonCode::decode_inner(const std::vector<uint8_t>& in) {
+void CRL_ReasonCode::decode_inner(std::span<const uint8_t> in) {
    /*
    * RFC 5280 Section 5.3.1
    *
@@ -1396,7 +1396,7 @@ std::vector<uint8_t> CRL_Distribution_Points::encode_inner() const {
    return output;
 }
 
-void CRL_Distribution_Points::decode_inner(const std::vector<uint8_t>& buf) {
+void CRL_Distribution_Points::decode_inner(std::span<const uint8_t> buf) {
    /*
    * RFC 5280 Section 4.2.1.13
    *
@@ -1536,7 +1536,7 @@ std::vector<uint8_t> CRL_Issuing_Distribution_Point::encode_inner() const {
       if(value == true) {
          // Encode a BOOLEAN TRUE (0xFF) as [tag] IMPLICIT BOOLEAN
          const uint8_t val = 0xFF;
-         der.add_object(ASN1_Type(tag), ASN1_Class::ContextSpecific, &val, 1);
+         der.add_object(ASN1_Type(tag), ASN1_Class::ContextSpecific, val);
       }
    };
 
@@ -1562,7 +1562,7 @@ std::vector<uint8_t> CRL_Issuing_Distribution_Point::encode_inner() const {
    return output;
 }
 
-void CRL_Issuing_Distribution_Point::decode_inner(const std::vector<uint8_t>& buf) {
+void CRL_Issuing_Distribution_Point::decode_inner(std::span<const uint8_t> buf) {
    /*
    * RFC 5280 Section 5.2.5
    *
@@ -1766,7 +1766,7 @@ TNAuthList::TNAuthList(std::vector<Entry> entries) : m_tn_entries(std::move(entr
 
 TNAuthList TNAuthList::from_der(std::span<const uint8_t> der) {
    TNAuthList list;
-   list.decode_inner(std::vector<uint8_t>(der.begin(), der.end()));
+   list.decode_inner(der);
    return list;
 }
 
@@ -1776,7 +1776,7 @@ std::vector<uint8_t> TNAuthList::encode_inner() const {
    return output;
 }
 
-void TNAuthList::decode_inner(const std::vector<uint8_t>& in) {
+void TNAuthList::decode_inner(std::span<const uint8_t> in) {
    /* RFC 8226 Section 9 - TNAuthorizationList ::= SEQUENCE SIZE (1..MAX) OF TNEntry */
    m_tn_entries.clear();
    BER_Decoder(in, BER_Decoder::Limits::DER()).decode_list(m_tn_entries).verify_end();
@@ -1970,7 +1970,7 @@ std::vector<uint8_t> IPAddressBlocks::encode_inner() const {
    return output;
 }
 
-void IPAddressBlocks::decode_inner(const std::vector<uint8_t>& in) {
+void IPAddressBlocks::decode_inner(std::span<const uint8_t> in) {
    /* RFC 3779 Section 2.2.3.1 - IPAddrBlocks ::= SEQUENCE OF IPAddressFamily */
    BER_Decoder(in, BER_Decoder::Limits::DER()).decode_list(m_ip_addr_blocks).verify_end();
 
@@ -2696,7 +2696,7 @@ std::vector<uint8_t> ASBlocks::encode_inner() const {
    return output;
 }
 
-void ASBlocks::decode_inner(const std::vector<uint8_t>& in) {
+void ASBlocks::decode_inner(std::span<const uint8_t> in) {
    /* RFC 3779 Section 3.2.3.1 - ASIdentifiers ::= SEQUENCE { ... } */
    BER_Decoder(in, BER_Decoder::Limits::DER()).decode(m_as_identifiers).verify_end();
 }
@@ -2951,7 +2951,7 @@ std::vector<uint8_t> OCSP_NoCheck::encode_inner() const {
    return {0x05, 0x00};  // NULL
 }
 
-void OCSP_NoCheck::decode_inner(const std::vector<uint8_t>& buf) {
+void OCSP_NoCheck::decode_inner(std::span<const uint8_t> buf) {
    /* RFC 6960 Section 4.2.2.2.1 - id-pkix-ocsp-nocheck (value SHALL be NULL) */
    BER_Decoder(buf, BER_Decoder::Limits::DER()).decode_null().verify_end();
 }
@@ -2960,7 +2960,7 @@ std::vector<uint8_t> NoRevocationAvailable::encode_inner() const {
    return {0x05, 0x00};  // NULL
 }
 
-void NoRevocationAvailable::decode_inner(const std::vector<uint8_t>& buf) {
+void NoRevocationAvailable::decode_inner(std::span<const uint8_t> buf) {
    // RFC 9608 Section 2, it's just a NULL
    BER_Decoder(buf, BER_Decoder::Limits::DER()).decode_null().verify_end();
 }
@@ -3028,9 +3028,9 @@ std::vector<uint8_t> Unknown_Extension::encode_inner() const {
    return m_bytes;
 }
 
-void Unknown_Extension::decode_inner(const std::vector<uint8_t>& bytes) {
+void Unknown_Extension::decode_inner(std::span<const uint8_t> bytes) {
    // Just treat as an opaque blob at this level
-   m_bytes = bytes;
+   m_bytes.assign(bytes.begin(), bytes.end());
 }
 
 }  // namespace Cert_Extension

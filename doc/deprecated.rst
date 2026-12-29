@@ -258,6 +258,9 @@ release, or where a backwards incompatible change is expected.
 - The functions and constructors in ``pbkdf2.h``, all of which take a
   ``MessageAuthenticationCode``. Use ``PasswordHashFamily::create``.
 
+- The constructors of ``OCSP::Response`` and ``X509_CRL`` taking a vector. Use the
+  versions taking a ``std::span``.
+
 - Using any MAC besides HMAC or CMAC with the SP 800-108 KDFs, ``SP800-56C``,
   ECIES, or DLIES is deprecated. ECIES and DLIES already reject MACs which
   require a new key for each message, such as Poly1305, and MACs with an output

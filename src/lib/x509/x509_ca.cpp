@@ -115,7 +115,7 @@ X509_Certificate X509_CA::sign_request(const PKCS10_Request& req,
 X509_Certificate X509_CA::make_cert(PK_Signer& signer,
                                     RandomNumberGenerator& rng,
                                     const AlgorithmIdentifier& sig_algo,
-                                    const std::vector<uint8_t>& pub_key,
+                                    std::span<const uint8_t> pub_key,
                                     const X509_Time& not_before,
                                     const X509_Time& not_after,
                                     const X509_DN& issuer_dn,
@@ -134,7 +134,7 @@ X509_Certificate X509_CA::make_cert(PK_Signer& signer,
                                     RandomNumberGenerator& rng,
                                     const BigInt& serial_no,
                                     const AlgorithmIdentifier& sig_algo,
-                                    const std::vector<uint8_t>& pub_key,
+                                    std::span<const uint8_t> pub_key,
                                     const X509_Time& not_before,
                                     const X509_Time& not_after,
                                     const X509_DN& issuer_dn,
@@ -251,7 +251,7 @@ X509_CRL X509_CA::make_crl(const std::vector<CRL_Entry>& revoked,
       .get_contents_unlocked());
    // clang-format on
 
-   return X509_CRL(crl);
+   return X509_CRL(std::span{crl});
 }
 
 }  // namespace Botan

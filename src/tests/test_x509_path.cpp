@@ -28,6 +28,7 @@
    #endif
 
    #include <algorithm>
+   #include <array>
    #include <fstream>
    #include <limits>
    #include <map>
@@ -1334,7 +1335,8 @@ class Path_Validation_With_OCSP_Tests final : public Test {
       }
 
       static std::optional<Botan::OCSP::Response> load_test_OCSP_resp(const std::string& path) {
-         return Botan::OCSP::Response(Test::read_binary_data_file(path));
+         const auto response_bits = Test::read_binary_data_file(path);
+         return Botan::OCSP::Response(std::span{response_bits});
       }
 
       static Test::Result validate_with_ocsp_with_next_update_without_max_age() {
@@ -1791,7 +1793,7 @@ class Path_Validation_With_OCSP_Tests final : public Test {
          // A stapled unsigned error response (here tryLater) is not a softfail
          // condition; only failures of our own fetch attempts are forgiven
          {
-            const Botan::OCSP::Response try_later(std::vector<uint8_t>{0x30, 0x03, 0x0A, 0x01, 0x03});
+            const Botan::OCSP::Response try_later(std::array<uint8_t, 5>{0x30, 0x03, 0x0A, 0x01, 0x03});
             const auto path_result = Botan::x509_path_validate(cert_path,
                                                                strict_accepting_softfail,
                                                                trusted,

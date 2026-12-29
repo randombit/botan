@@ -12,6 +12,7 @@
 #include <botan/x509cert.h>
 #include <chrono>
 #include <map>
+#include <span>
 
 namespace Botan {
 
@@ -153,7 +154,7 @@ class BOTAN_PUBLIC_API(2, 0) X509_CA final {
       static X509_Certificate make_cert(PK_Signer& signer,
                                         RandomNumberGenerator& rng,
                                         const AlgorithmIdentifier& sig_algo,
-                                        const std::vector<uint8_t>& pub_key,
+                                        std::span<const uint8_t> pub_key,
                                         const X509_Time& not_before,
                                         const X509_Time& not_after,
                                         const X509_DN& issuer_dn,
@@ -178,7 +179,7 @@ class BOTAN_PUBLIC_API(2, 0) X509_CA final {
                                         RandomNumberGenerator& rng,
                                         const BigInt& serial_number,
                                         const AlgorithmIdentifier& sig_algo,
-                                        const std::vector<uint8_t>& pub_key,
+                                        std::span<const uint8_t> pub_key,
                                         const X509_Time& not_before,
                                         const X509_Time& not_after,
                                         const X509_DN& issuer_dn,

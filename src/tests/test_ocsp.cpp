@@ -32,7 +32,8 @@ class OCSP_Tests final : public Test {
       }
 
       static Botan::OCSP::Response load_test_OCSP_resp(const std::string& path) {
-         return Botan::OCSP::Response(Test::read_binary_data_file(path));
+         const auto response_bits = Test::read_binary_data_file(path);
+         return Botan::OCSP::Response(std::span{response_bits});
       }
 
       static Test::Result test_certid_serial_sign() {
@@ -73,7 +74,7 @@ class OCSP_Tests final : public Test {
 
          for(const std::string& ocsp_input_path : ocsp_input_paths) {
             try {
-               const Botan::OCSP::Response resp(Test::read_binary_data_file(ocsp_input_path));
+               const Botan::OCSP::Response resp = load_test_OCSP_resp(ocsp_input_path);
                result.test_enum_eq(
                   "parsing was successful", resp.status(), Botan::OCSP::Response_Status_Code::Successful);
                result.test_success("Parsed input " + ocsp_input_path);
@@ -84,8 +85,8 @@ class OCSP_Tests final : public Test {
 
          try {
             // Contrary to RFC 6960 this response includes a responseBytes with a non-successful status code
-            const Botan::OCSP::Response resp(
-               Test::read_binary_data_file("x509/ocsp/patrickschmidt_ocsp_try_later_wrong_sig.der"));
+            const Botan::OCSP::Response resp =
+               load_test_OCSP_resp("x509/ocsp/patrickschmidt_ocsp_try_later_wrong_sig.der");
             result.test_failure("Accepted invalid encoding OCSP response");
             result.test_enum_eq(
                "parsing exposes correct status code", resp.status(), Botan::OCSP::Response_Status_Code::Try_Later);
@@ -97,18 +98,19 @@ class OCSP_Tests final : public Test {
          // responseBytes. RFC 6960 4.2.1 requires responseBytes when successful.
          const std::vector<uint8_t> successful_no_response_bytes = {0x30, 0x03, 0x0A, 0x01, 0x00};
          result.test_throws<Botan::Decoding_Error>("Successful status without responseBytes is rejected", [&] {
-            const Botan::OCSP::Response resp(successful_no_response_bytes);
+            const Botan::OCSP::Response resp(std::span{successful_no_response_bytes});
          });
 
          // OCSPResponse SEQUENCE { ENUMERATED 4 }: unknown response code
          const std::vector<uint8_t> failed_unknown_code = {0x30, 0x03, 0x0A, 0x01, 0x04};
-         result.test_throws<Botan::Decoding_Error>("OCSPResponse with unknown response code is rejected",
-                                                   [&] { const Botan::OCSP::Response resp(failed_unknown_code); });
+         result.test_throws<Botan::Decoding_Error>("OCSPResponse with unknown response code is rejected", [&] {
+            const Botan::OCSP::Response resp(std::span{failed_unknown_code});
+         });
 
          // SEQUENCE { ENUMERATED 3 }: bare tryLater with no trailer parses fine.
          const std::vector<uint8_t> try_later_no_trailer = {0x30, 0x03, 0x0A, 0x01, 0x03};
          result.test_no_throw("Bare non-successful status parses", [&] {
-            const Botan::OCSP::Response r(try_later_no_trailer);
+            const Botan::OCSP::Response r(std::span{try_later_no_trailer});
             result.test_enum_eq("parsed as Try_Later", r.status(), Botan::OCSP::Response_Status_Code::Try_Later);
          });
 
@@ -122,7 +124,7 @@ class OCSP_Tests final : public Test {
          // was produced using `openssl ocsp ... -resp_key_id`
          Test::Result result("OCSP response with byKey ResponderID");
 
-         const Botan::OCSP::Response resp(Test::read_binary_data_file("x509/ocsp/byKey_responderID.der"));
+         const Botan::OCSP::Response resp = load_test_OCSP_resp("x509/ocsp/byKey_responderID.der");
          result.test_enum_eq(
             "Successful response status", resp.status(), Botan::OCSP::Response_Status_Code::Successful);
 
@@ -144,7 +146,7 @@ class OCSP_Tests final : public Test {
          Test::Result result("OCSP response certificate access");
 
          try {
-            const Botan::OCSP::Response resp1(Test::read_binary_data_file("x509/ocsp/resp1.der"));
+            const Botan::OCSP::Response resp1 = load_test_OCSP_resp("x509/ocsp/resp1.der");
             const auto& certs1 = resp1.certificates();
             if(result.test_sz_eq("Expected count of certificates", certs1.size(), 1)) {
                const auto& cert = certs1.front();
@@ -154,7 +156,7 @@ class OCSP_Tests final : public Test {
                result.test_is_true("CN matches expected", matches);
             }
 
-            const Botan::OCSP::Response resp2(Test::read_binary_data_file("x509/ocsp/resp2.der"));
+            const Botan::OCSP::Response resp2 = load_test_OCSP_resp("x509/ocsp/resp2.der");
             const auto& certs2 = resp2.certificates();
             result.test_sz_eq("Expect no certificates", certs2.size(), 0);
          } catch(Botan::Exception& e) {
@@ -760,7 +762,7 @@ class OCSP_Tests final : public Test {
          // The signature BIT STRING is the last element of the response encoding
          auto tampered_bytes = Test::read_binary_data_file("x509/ocsp/" + prefix + "_ocsp.der");
          tampered_bytes.back() ^= 0x01;
-         const Botan::OCSP::Response tampered_ocsp(tampered_bytes);
+         const Botan::OCSP::Response tampered_ocsp(std::span{tampered_bytes});
          result.test_enum_eq("tampered signature is rejected",
                              tampered_ocsp.verify_signature(trust_root),
                              Botan::Certificate_Status_Code::OCSP_SIGNATURE_ERROR);

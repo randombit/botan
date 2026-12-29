@@ -23,7 +23,7 @@ The major certificate format in use today is X.509v3, used for instance in the
 
      Load a certificate from a file. PEM or DER is accepted.
 
-  .. cpp:function:: X509_Certificate(const std::vector<uint8_t>& in)
+  .. cpp:function:: X509_Certificate(std::span<const uint8_t> in)
 
      Load a certificate from a byte string.
 
@@ -1088,7 +1088,7 @@ for certificate status information.
 
 .. cpp:class:: OCSP::Response
 
-  .. cpp:function:: OCSP::Response(const uint8_t response_bits[], size_t response_bits_len)
+  .. cpp:function:: OCSP::Response(std::span<const uint8_t> response_bits)
 
      Attempts to parse ``response_bits`` as an OCSP response. Throws an
      exception if parsing fails. Note that this does not verify that the OCSP

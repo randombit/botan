@@ -11,6 +11,7 @@
 
 #include <botan/pkix_enums.h>
 #include <botan/x509_obj.h>
+#include <span>
 #include <vector>
 
 namespace Botan {
@@ -117,9 +118,9 @@ class BOTAN_PUBLIC_API(2, 0) PKCS10_Request final : public X509_Object {
 
       /**
       * Create a PKCS#10 Request from binary data.
-      * @param vec a std::vector containing the DER value
+      * @param vec the DER value
       */
-      explicit PKCS10_Request(const std::vector<uint8_t>& vec);
+      explicit PKCS10_Request(std::span<const uint8_t> vec);
 
       /**
       * Create a new PKCS10 certificate request

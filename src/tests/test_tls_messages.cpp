@@ -484,7 +484,7 @@ class TLS_Message_Parsing_Test final : public Text_Based_Test {
                } else if(algo == "cert_status") {
                   const Botan::TLS::Certificate_Status message(buffer, Botan::TLS::Connection_Side::Server);
 
-                  const Botan::OCSP::Response resp(message.response());
+                  const Botan::OCSP::Response resp(std::span{message.response()});
 
                   const std::vector<std::string> CNs = resp.signer_name().get_attribute("CN");
 

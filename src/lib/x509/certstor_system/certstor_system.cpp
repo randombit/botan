@@ -33,22 +33,22 @@ System_Certificate_Store::System_Certificate_Store() {
 }
 
 std::optional<X509_Certificate> System_Certificate_Store::find_cert(const X509_DN& subject_dn,
-                                                                    const std::vector<uint8_t>& key_id) const {
+                                                                    std::span<const uint8_t> key_id) const {
    return m_system_store->find_cert(subject_dn, key_id);
 }
 
 std::vector<X509_Certificate> System_Certificate_Store::find_all_certs(const X509_DN& subject_dn,
-                                                                       const std::vector<uint8_t>& key_id) const {
+                                                                       std::span<const uint8_t> key_id) const {
    return m_system_store->find_all_certs(subject_dn, key_id);
 }
 
 std::optional<X509_Certificate> System_Certificate_Store::find_cert_by_pubkey_sha1(
-   const std::vector<uint8_t>& key_hash) const {
+   std::span<const uint8_t> key_hash) const {
    return m_system_store->find_cert_by_pubkey_sha1(key_hash);
 }
 
 std::optional<X509_Certificate> System_Certificate_Store::find_cert_by_raw_subject_dn_sha256(
-   const std::vector<uint8_t>& subject_hash) const {
+   std::span<const uint8_t> subject_hash) const {
    return m_system_store->find_cert_by_raw_subject_dn_sha256(subject_hash);
 }
 

@@ -92,7 +92,7 @@ bool Flatfile_Certificate_Store::contains(const X509_Certificate& cert) const {
 }
 
 std::vector<X509_Certificate> Flatfile_Certificate_Store::find_all_certs(const X509_DN& subject_dn,
-                                                                         const std::vector<uint8_t>& key_id) const {
+                                                                         std::span<const uint8_t> key_id) const {
    const auto certs_for_dn = m_dn_to_cert.find(subject_dn);
    if(certs_for_dn == m_dn_to_cert.end()) {
       return {};
@@ -104,7 +104,7 @@ std::vector<X509_Certificate> Flatfile_Certificate_Store::find_all_certs(const X
    for(const auto& cert : certs) {
       if(!key_id.empty()) {
          const std::vector<uint8_t>& skid = cert.subject_key_id();
-         if(!skid.empty() && skid != key_id) {
+         if(!skid.empty() && !std::ranges::equal(skid, key_id)) {
             continue;
          }
       }
@@ -115,7 +115,7 @@ std::vector<X509_Certificate> Flatfile_Certificate_Store::find_all_certs(const X
 }
 
 std::optional<X509_Certificate> Flatfile_Certificate_Store::find_cert_by_pubkey_sha1(
-   const std::vector<uint8_t>& key_hash) const {
+   std::span<const uint8_t> key_hash) const {
    if(key_hash.size() != 20) {
       throw Invalid_Argument("Flatfile_Certificate_Store::find_cert_by_pubkey_sha1 invalid hash");
    }
@@ -130,7 +130,7 @@ std::optional<X509_Certificate> Flatfile_Certificate_Store::find_cert_by_pubkey_
 }
 
 std::optional<X509_Certificate> Flatfile_Certificate_Store::find_cert_by_raw_subject_dn_sha256(
-   const std::vector<uint8_t>& subject_hash) const {
+   std::span<const uint8_t> subject_hash) const {
    if(subject_hash.size() != 32) {
       throw Invalid_Argument("Flatfile_Certificate_Store::find_cert_by_raw_subject_dn_sha256 invalid hash");
    }

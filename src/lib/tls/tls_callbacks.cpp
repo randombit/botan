@@ -237,7 +237,7 @@ void TLS::Callbacks::tls_verify_raw_public_key(const Public_Key& raw_public_key,
 
 std::optional<OCSP::Response> TLS::Callbacks::tls_parse_ocsp_response(const std::vector<uint8_t>& raw_response) {
    try {
-      return OCSP::Response(raw_response);
+      return OCSP::Response(std::span{raw_response});
    } catch(const Decoding_Error&) {
       // ignore parsing errors and just ignore the broken OCSP response
       return std::nullopt;

@@ -372,8 +372,8 @@ std::string Request::base64_encode() const {
 Response::Response(Certificate_Status_Code status) :
       m_status(Response_Status_Code::Successful), m_dummy_response_status(status) {}
 
-Response::Response(const uint8_t response_bits[], size_t response_bits_len) :
-      m_response_bits(response_bits, response_bits + response_bits_len) {
+Response::Response(std::span<const uint8_t> response_bits) :
+      m_response_bits(response_bits.begin(), response_bits.end()) {
    /*
    * RFC 6960 Section 4.2.1
    *
@@ -717,7 +717,7 @@ Response online_check(const X509_Certificate& issuer,
 
    // Check the MIME type?
 
-   return OCSP::Response(http.body());
+   return OCSP::Response(std::span{http.body()});
 }
 
 Response online_check(const X509_Certificate& issuer,

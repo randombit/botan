@@ -289,7 +289,8 @@ Test::Result test_x509_extension() {
    }
 
    const Botan::BigInt large_crl_number("0xE3F59B2C66C2789E9AC53C545C80CF1F8B9E4BEA");
-   const Botan::X509_CRL large_number_crl(Test::read_binary_data_file("x509/misc/crl_number_160bit.pem"));
+   const auto large_number_crl_bits = Test::read_binary_data_file("x509/misc/crl_number_160bit.pem");
+   const Botan::X509_CRL large_number_crl(std::span{large_number_crl_bits});
    if(result.test_opt_not_null("X509_CRL large CRL number is present", large_number_crl.crl_number_bigint())) {
       result.test_bn_eq("X509_CRL large CRL number", large_number_crl.crl_number_bigint().value(), large_crl_number);
    }
@@ -1062,7 +1063,8 @@ Test::Result test_x509_serial_revocation_matching() {
 
    // Revoke the -255 cert: the entry's sign survives encoding of the CRL
    const auto crl_neg = ca.update_crl(ca.new_crl(*rng), {Botan::CRL_Entry(neg, Botan::CRL_Code::KeyCompromise)}, *rng);
-   const Botan::X509_CRL crl_neg_rt(crl_neg.BER_encode());
+   const auto crl_neg_bits = crl_neg.BER_encode();
+   const Botan::X509_CRL crl_neg_rt(std::span{crl_neg_bits});
    result.test_sz_eq("one revoked entry", crl_neg_rt.get_revoked().size(), 1);
    result.test_is_true("entry serial still negative after round trip",
                        crl_neg_rt.get_revoked().at(0).serial().is_negative());
@@ -1992,7 +1994,7 @@ class String_Extension final : public Botan::Certificate_Extension {
          return bits;
       }
 
-      void decode_inner(const std::vector<uint8_t>& in) override {
+      void decode_inner(std::span<const uint8_t> in) override {
          Botan::ASN1_String str;
          Botan::BER_Decoder(in).decode(str).verify_end();
          if(str.tagging() != Botan::ASN1_Type::Utf8String) {

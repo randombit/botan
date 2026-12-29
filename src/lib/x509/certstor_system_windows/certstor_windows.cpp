@@ -181,7 +181,7 @@ class Certificate_Store_Windows_Impl final {
       Certificate_Store_Windows_Impl& operator=(const Certificate_Store_Windows_Impl&) = delete;
       Certificate_Store_Windows_Impl& operator=(Certificate_Store_Windows_Impl&&) = delete;
 
-      std::optional<X509_Certificate> find_cert(const X509_DN& subject_dn, const std::vector<uint8_t>& key_id) {
+      std::optional<X509_Certificate> find_cert(const X509_DN& subject_dn, std::span<const uint8_t> key_id) {
          const lock_guard_type<mutex_type> lock(m_mutex);
 
          const auto certs = find_cert_by_dn_and_key_id(subject_dn, key_id, true);
@@ -191,13 +191,13 @@ class Certificate_Store_Windows_Impl final {
          return certs.front();
       }
 
-      std::vector<X509_Certificate> find_all_certs(const X509_DN& subject_dn, const std::vector<uint8_t>& key_id) {
+      std::vector<X509_Certificate> find_all_certs(const X509_DN& subject_dn, std::span<const uint8_t> key_id) {
          const lock_guard_type<mutex_type> lock(m_mutex);
 
          return find_cert_by_dn_and_key_id(subject_dn, key_id, false);
       }
 
-      std::optional<X509_Certificate> find_cert_by_pubkey_sha1(const std::vector<uint8_t>& key_hash) {
+      std::optional<X509_Certificate> find_cert_by_pubkey_sha1(std::span<const uint8_t> key_hash) {
          if(key_hash.size() != Pubkey_SHA1::LEN) {
             throw Invalid_Argument("Certificate_Store_Windows::find_cert_by_pubkey_sha1 invalid hash");
          }
@@ -315,7 +315,7 @@ class Certificate_Store_Windows_Impl final {
 
       // Caller must hold m_mutex.
       std::vector<X509_Certificate> find_cert_by_dn_and_key_id(const X509_DN& subject_dn,
-                                                               const std::vector<uint8_t>& key_id,
+                                                               std::span<const uint8_t> key_id,
                                                                bool return_on_first_found) {
          _CRYPTOAPI_BLOB blob{};
          DWORD find_type = 0;
@@ -380,22 +380,22 @@ std::vector<X509_DN> Certificate_Store_Windows::all_subjects() const {
 }
 
 std::optional<X509_Certificate> Certificate_Store_Windows::find_cert(const X509_DN& subject_dn,
-                                                                     const std::vector<uint8_t>& key_id) const {
+                                                                     std::span<const uint8_t> key_id) const {
    return m_impl->find_cert(subject_dn, key_id);
 }
 
 std::vector<X509_Certificate> Certificate_Store_Windows::find_all_certs(const X509_DN& subject_dn,
-                                                                        const std::vector<uint8_t>& key_id) const {
+                                                                        std::span<const uint8_t> key_id) const {
    return m_impl->find_all_certs(subject_dn, key_id);
 }
 
 std::optional<X509_Certificate> Certificate_Store_Windows::find_cert_by_pubkey_sha1(
-   const std::vector<uint8_t>& key_hash) const {
+   std::span<const uint8_t> key_hash) const {
    return m_impl->find_cert_by_pubkey_sha1(key_hash);
 }
 
 std::optional<X509_Certificate> Certificate_Store_Windows::find_cert_by_raw_subject_dn_sha256(
-   const std::vector<uint8_t>& subject_hash) const {
+   std::span<const uint8_t> subject_hash) const {
    BOTAN_UNUSED(subject_hash);
    throw Not_Implemented("Certificate_Store_Windows::find_cert_by_raw_subject_dn_sha256");
 }

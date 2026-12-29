@@ -926,7 +926,7 @@ CertificatePathStatusCodes PKIX::check_ocsp_online(const std::vector<X509_Certif
                         return OCSP::Response::dummy_server_not_available_response();
                      }
 
-                     OCSP::Response response(http.body());
+                     OCSP::Response response(std::span{http.body()});
 
                      /*
                      * RFC 6960 2.3: "In case of errors, the OCSP responder may return an
@@ -1020,7 +1020,7 @@ CertificatePathStatusCodes PKIX::check_crl_online(const std::vector<X509_Certifi
 
                http.throw_unless_ok();
                // check the mime type?
-               return X509_CRL(http.body());
+               return X509_CRL(std::span{http.body()});
             }));
          }
       }
