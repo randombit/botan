@@ -11,6 +11,7 @@
 
 #include <botan/p11_object.h>
 #include <botan/pk_keys.h>
+#include <span>
 
 #if defined(BOTAN_HAS_ECC_PUBLIC_KEY_CRYPTO)
    #include <botan/asn1_obj.h>
@@ -26,7 +27,12 @@ class Session;
 class BOTAN_PUBLIC_API(2, 0) EC_PublicKeyGenerationProperties final : public PublicKeyProperties {
    public:
       /// @param ec_params DER-encoding of an ANSI X9.62 Parameters value
-      BOTAN_FUTURE_EXPLICIT EC_PublicKeyGenerationProperties(const std::vector<uint8_t>& ec_params);
+      BOTAN_DEPRECATED("Use the constructor taking a std::span")
+      BOTAN_FUTURE_EXPLICIT EC_PublicKeyGenerationProperties(const std::vector<uint8_t>& ec_params) :
+            EC_PublicKeyGenerationProperties(std::span{ec_params}) {}
+
+      /// @param ec_params DER-encoding of an ANSI X9.62 Parameters value
+      explicit EC_PublicKeyGenerationProperties(std::span<const uint8_t> ec_params);
 
       /// @return the DER-encoding of the ec parameters according to ANSI X9.62
       inline const std::vector<uint8_t>& ec_params() const { return m_ec_params; }
@@ -42,7 +48,7 @@ class BOTAN_PUBLIC_API(2, 0) EC_PublicKeyImportProperties final : public PublicK
       * @param ec_params DER-encoding of an ANSI X9.62 Parameters value
       * @param ec_point DER-encoding of ANSI X9.62 ECPoint value Q
       */
-      EC_PublicKeyImportProperties(const std::vector<uint8_t>& ec_params, const std::vector<uint8_t>& ec_point);
+      EC_PublicKeyImportProperties(std::span<const uint8_t> ec_params, std::span<const uint8_t> ec_point);
 
       /// @return the DER-encoding of the ec parameters according to ANSI X9.62
       inline const std::vector<uint8_t>& ec_params() const { return m_ec_params; }
@@ -90,7 +96,7 @@ class BOTAN_PUBLIC_API(2, 0) EC_PrivateKeyImportProperties final : public Privat
       * @param ec_params DER-encoding of an ANSI X9.62 Parameters value
       * @param value ANSI X9.62 private value d
       */
-      EC_PrivateKeyImportProperties(const std::vector<uint8_t>& ec_params, const BigInt& value);
+      EC_PrivateKeyImportProperties(std::span<const uint8_t> ec_params, const BigInt& value);
 
       /// @return the DER-encoding of the ec parameters according to ANSI X9.62
       inline const std::vector<uint8_t>& ec_params() const { return m_ec_params; }
@@ -134,7 +140,7 @@ class BOTAN_PUBLIC_API(2, 0) PKCS11_EC_PrivateKey : public virtual Private_Key,
       * @note no persistent public key object will be created
       */
       PKCS11_EC_PrivateKey(Session& session,
-                           const std::vector<uint8_t>& ec_params,
+                           std::span<const uint8_t> ec_params,
                            const EC_PrivateKeyGenerationProperties& props);
 
       /// @returns the domain of the EC private key

@@ -94,9 +94,9 @@ to call the method twice in order to determine the number of elements first.
 
 Another example is the :cpp:func:`C_InitPIN` overload:
 
-   .. cpp:function:: template<typename Talloc> bool C_InitPIN( SessionHandle session, const std::vector<uint8_t, TAlloc>& pin, ReturnValue* return_value = ThrowException ) const
+   .. cpp:function:: bool C_InitPIN( SessionHandle session, std::span<const uint8_t> pin, ReturnValue* return_value = ThrowException ) const
 
-The templated ``pin`` parameter allows to pass the PIN as a ``std::vector<uint8_t>`` or a ``secure_vector<uint8_t>``.
+The ``pin`` parameter allows to pass the PIN as a ``std::vector<uint8_t>`` or a ``secure_vector<uint8_t>``.
 If used with a ``secure_vector`` it is assured that the memory is securely erased when the ``pin`` object is no longer needed.
 
 Error Handling
@@ -328,9 +328,9 @@ Attributes can be set in an :cpp:class:`AttributeContainer` by various ``add_`` 
 
       Add a binary attribute (e.g. :c:macro:`CKA_ID` / :cpp:enumerator:`AttributeType::Id`).
 
-   .. cpp:function:: template<typename TAlloc> void AttributeContainer::add_binary(AttributeType attribute, const std::vector<uint8_t, TAlloc>& binary)
+   .. cpp:function:: void AttributeContainer::add_binary(AttributeType attribute, std::span<const uint8_t> binary)
 
-      Add a binary attribute by passing a ``vector``/``secure_vector`` (e.g. :c:macro:`CKA_ID` / :cpp:enumerator:`AttributeType::Id`).
+      Add a binary attribute by passing any contiguous range of bytes, such as a ``vector`` or ``secure_vector`` (e.g. :c:macro:`CKA_ID` / :cpp:enumerator:`AttributeType::Id`).
 
    .. cpp:function:: void AttributeContainer::add_bool(AttributeType attribute, bool value)
 
@@ -404,7 +404,7 @@ The other methods are:
 
       Returns the value of the given attribute (using :cpp:func:`C_GetAttributeValue`)
 
-   .. cpp:function:: void set_attribute_value(AttributeType attribute, const secure_vector<uint8_t>& value) const
+   .. cpp:function:: void set_attribute_value(AttributeType attribute, std::span<const uint8_t> value) const
 
       Sets the given value for the attribute (using :cpp:func:`C_SetAttributeValue`)
 
@@ -426,11 +426,11 @@ And static methods to search for objects:
 
       Searches for all objects of the given type using the label (:c:macro:`CKA_LABEL`).
 
-   .. cpp:function:: template<typename T> static std::vector<T> search(Session& session, const std::vector<uint8_t>& id)
+   .. cpp:function:: template<typename T> static std::vector<T> search(Session& session, std::span<const uint8_t> id)
 
       Searches for all objects of the given type using the id (:c:macro:`CKA_ID`).
 
-   .. cpp:function:: template<typename T> static std::vector<T> search(Session& session, const std::string& label, const std::vector<uint8_t>& id)
+   .. cpp:function:: template<typename T> static std::vector<T> search(Session& session, const std::string& label, std::span<const uint8_t> id)
 
       Searches for all objects of the given type using the label (:c:macro:`CKA_LABEL`) and id (:c:macro:`CKA_ID`).
 
@@ -581,7 +581,7 @@ and import: :cpp:class:`EC_PrivateKeyGenerationProperties` and :cpp:class:`EC_Pr
       This constructor can be used to import an existing ECDSA private key with the :cpp:class:`EC_PrivateKeyImportProperties`
       passed in ``props`` to the token.
 
-   .. cpp:function:: PKCS11_ECDSA_PrivateKey(Session& session, const std::vector<uint8_t>& ec_params, const EC_PrivateKeyGenerationProperties& props)
+   .. cpp:function:: PKCS11_ECDSA_PrivateKey(Session& session, std::span<const uint8_t> ec_params, const EC_PrivateKeyGenerationProperties& props)
 
       This constructor can be used to generate a new ECDSA private key with the :cpp:class:`EC_PrivateKeyGenerationProperties`
       passed in ``props`` on the token. The ``ec_params`` parameter is the DER-encoding of an
@@ -649,7 +649,7 @@ property classes. One for key generation and one for import: :cpp:class:`EC_Priv
       This constructor can be used to import an existing ECDH private key with the :cpp:class:`EC_PrivateKeyImportProperties`
       passed in ``props`` to the token.
 
-   .. cpp:function:: PKCS11_ECDH_PrivateKey(Session& session, const std::vector<uint8_t>& ec_params, const EC_PrivateKeyGenerationProperties& props)
+   .. cpp:function:: PKCS11_ECDH_PrivateKey(Session& session, std::span<const uint8_t> ec_params, const EC_PrivateKeyGenerationProperties& props)
 
       This constructor can be used to generate a new ECDH private key with the :cpp:class:`EC_PrivateKeyGenerationProperties`
       passed in ``props`` on the token. The ``ec_params`` parameter is the DER-encoding of an

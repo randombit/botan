@@ -10,6 +10,7 @@
 #include <botan/pubkey.h>
 #include <botan/symkey.h>
 
+#include <span>
 #include <string>
 #include <vector>
 
@@ -82,8 +83,8 @@ int main() {
 
    /************ generate ECDH key pair *************/
 
-   Botan::PKCS11::EC_PublicKeyGenerationProperties pub_generate_props(
-      Botan::EC_Group::from_name("secp384r1").DER_encode());
+   const auto ec_params = Botan::EC_Group::from_name("secp384r1").DER_encode();
+   Botan::PKCS11::EC_PublicKeyGenerationProperties pub_generate_props(std::span{ec_params});
 
    pub_generate_props.set_label(label + "_PUB_KEY");
    pub_generate_props.set_token(true);

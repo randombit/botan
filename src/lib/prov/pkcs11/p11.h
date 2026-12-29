@@ -15,7 +15,9 @@
 
 #include <limits>
 #include <map>
+#include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 #if defined(_MSC_VER)
@@ -1641,9 +1643,8 @@ class BOTAN_PUBLIC_API(2, 0) LowLevel {
       *     \li TokenWriteProtected \li ArgumentsBad
       * @return true on success, false otherwise
       */
-      template <typename TAlloc>
       bool C_InitToken(SlotId slot_id,
-                       const std::vector<uint8_t, TAlloc>& so_pin,
+                       std::span<const uint8_t> so_pin,
                        std::string_view label,
                        ReturnValue* return_value = ThrowException) const {
          if(label.size() > 32) {
@@ -1698,9 +1699,8 @@ class BOTAN_PUBLIC_API(2, 0) LowLevel {
       *     \li UserNotLoggedIn \li ArgumentsBad
       * @return true on success, false otherwise
       */
-      template <typename TAlloc>
       bool C_InitPIN(SessionHandle session,
-                     const std::vector<uint8_t, TAlloc>& pin,
+                     std::span<const uint8_t> pin,
                      ReturnValue* return_value = ThrowException) const {
          return C_InitPIN(session,
                           reinterpret_cast<Utf8Char*>(const_cast<uint8_t*>(pin.data())),
@@ -1749,10 +1749,9 @@ class BOTAN_PUBLIC_API(2, 0) LowLevel {
       *     \li SessionReadOnly \li TokenWriteProtected \li ArgumentsBad
       * @return true on success, false otherwise
       */
-      template <typename TAlloc>
       bool C_SetPIN(SessionHandle session,
-                    const std::vector<uint8_t, TAlloc>& old_pin,
-                    const std::vector<uint8_t, TAlloc>& new_pin,
+                    std::span<const uint8_t> old_pin,
+                    std::span<const uint8_t> new_pin,
                     ReturnValue* return_value = ThrowException) const {
          return C_SetPIN(session,
                          reinterpret_cast<Utf8Char*>(const_cast<uint8_t*>(old_pin.data())),
@@ -1929,10 +1928,9 @@ class BOTAN_PUBLIC_API(2, 0) LowLevel {
       *     \li UserPinNotInitialized \li UserTooManyTypes \li UserTypeInvalid
       * @return true on success, false otherwise
       */
-      template <typename TAlloc>
       bool C_Login(SessionHandle session,
                    UserType user_type,
-                   const std::vector<uint8_t, TAlloc>& pin,
+                   std::span<const uint8_t> pin,
                    ReturnValue* return_value = ThrowException) const {
          return C_Login(session,
                         user_type,
@@ -2352,10 +2350,10 @@ class BOTAN_PUBLIC_API(2, 0) LowLevel {
       *     \li SessionHandleInvalid
       * @return true on success, false otherwise
       */
-      template <typename TAllocA, typename TAllocB>
+      template <typename TAlloc>
       bool C_Encrypt(SessionHandle session,
-                     const std::vector<uint8_t, TAllocA>& plaintext_data,
-                     std::vector<uint8_t, TAllocB>& encrypted_data,
+                     std::span<const uint8_t> plaintext_data,
+                     std::vector<uint8_t, TAlloc>& encrypted_data,
                      ReturnValue* return_value = ThrowException) const {
          Ulong encrypted_size = 0;
          if(!C_Encrypt(session,
@@ -2367,16 +2365,18 @@ class BOTAN_PUBLIC_API(2, 0) LowLevel {
             return false;
          }
 
-         encrypted_data.resize(encrypted_size);
+         // plaintext_data may refer to the contents of encrypted_data
+         std::vector<uint8_t, TAlloc> output(encrypted_size);
          if(!C_Encrypt(session,
                        const_cast<Byte*>(plaintext_data.data()),
                        checked_ulong_cast(plaintext_data.size()),
-                       encrypted_data.data(),
+                       output.data(),
                        &encrypted_size,
                        return_value)) {
             return false;
          }
-         encrypted_data.resize(encrypted_size);
+         output.resize(encrypted_size);
+         encrypted_data = std::move(output);
          return true;
       }
 
@@ -2585,10 +2585,10 @@ class BOTAN_PUBLIC_API(2, 0) LowLevel {
       *     \li SessionHandleInvalid \li UserNotLoggedIn
       * @return true on success, false otherwise
       */
-      template <typename TAllocA, typename TAllocB>
+      template <typename TAlloc>
       bool C_Decrypt(SessionHandle session,
-                     const std::vector<uint8_t, TAllocA>& encrypted_data,
-                     std::vector<uint8_t, TAllocB>& decrypted_data,
+                     std::span<const uint8_t> encrypted_data,
+                     std::vector<uint8_t, TAlloc>& decrypted_data,
                      ReturnValue* return_value = ThrowException) const {
          Ulong decrypted_size = 0;
          if(!C_Decrypt(session,
@@ -2600,16 +2600,18 @@ class BOTAN_PUBLIC_API(2, 0) LowLevel {
             return false;
          }
 
-         decrypted_data.resize(decrypted_size);
+         // encrypted_data may refer to the contents of decrypted_data
+         std::vector<uint8_t, TAlloc> output(decrypted_size);
          if(!C_Decrypt(session,
                        const_cast<Byte*>(encrypted_data.data()),
                        checked_ulong_cast(encrypted_data.size()),
-                       decrypted_data.data(),
+                       output.data(),
                        &decrypted_size,
                        return_value)) {
             return false;
          }
-         decrypted_data.resize(decrypted_size);
+         output.resize(decrypted_size);
+         decrypted_data = std::move(output);
          return true;
       }
 
@@ -2921,26 +2923,24 @@ class BOTAN_PUBLIC_API(2, 0) LowLevel {
       *     \li SessionHandleInvalid \li UserNotLoggedIn \li FunctionRejected
       * @return true on success, false otherwise
       */
-      template <typename TAllocA, typename TAllocB>
+      template <typename TAlloc>
       bool C_Sign(SessionHandle session,
-                  const std::vector<uint8_t, TAllocA>& data,
-                  std::vector<uint8_t, TAllocB>& signature,
+                  std::span<const uint8_t> data,
+                  std::vector<uint8_t, TAlloc>& signature,
                   ReturnValue* return_value = ThrowException) const {
          Ulong signature_size = 0;
          if(!C_Sign(session, data.data(), checked_ulong_cast(data.size()), nullptr, &signature_size, return_value)) {
             return false;
          }
 
-         signature.resize(signature_size);
-         if(!C_Sign(session,
-                    data.data(),
-                    checked_ulong_cast(data.size()),
-                    signature.data(),
-                    &signature_size,
-                    return_value)) {
+         // data may refer to the contents of signature
+         std::vector<uint8_t, TAlloc> output(signature_size);
+         if(!C_Sign(
+               session, data.data(), checked_ulong_cast(data.size()), output.data(), &signature_size, return_value)) {
             return false;
          }
-         signature.resize(signature_size);
+         output.resize(signature_size);
+         signature = std::move(output);
          return true;
       }
 
@@ -2978,9 +2978,8 @@ class BOTAN_PUBLIC_API(2, 0) LowLevel {
       *     \li SessionClosed \li SessionHandleInvalid \li UserNotLoggedIn
       * @return true on success, false otherwise
       */
-      template <typename TAlloc>
       bool C_SignUpdate(SessionHandle session,
-                        const std::vector<uint8_t, TAlloc>& part,
+                        std::span<const uint8_t> part,
                         ReturnValue* return_value = ThrowException) const {
          return C_SignUpdate(session, part.data(), checked_ulong_cast(part.size()), return_value);
       }
@@ -3242,10 +3241,9 @@ class BOTAN_PUBLIC_API(2, 0) LowLevel {
       *     \li SignatureInvalid \li SignatureLenRange
       * @return true on success, false otherwise
       */
-      template <typename TAllocA, typename TAllocB>
       bool C_Verify(SessionHandle session,
-                    const std::vector<uint8_t, TAllocA>& data,
-                    std::vector<uint8_t, TAllocB>& signature,
+                    std::span<const uint8_t> data,
+                    std::span<const uint8_t> signature,
                     ReturnValue* return_value = ThrowException) const {
          return C_Verify(session,
                          data.data(),
@@ -3289,9 +3287,8 @@ class BOTAN_PUBLIC_API(2, 0) LowLevel {
       *     \li SessionClosed \li SessionHandleInvalid
       * @return true on success, false otherwise
       */
-      template <typename TAlloc>
       bool C_VerifyUpdate(SessionHandle session,
-                          std::vector<uint8_t, TAlloc> part,
+                          std::span<const uint8_t> part,
                           ReturnValue* return_value = ThrowException) const {
          return C_VerifyUpdate(session, part.data(), checked_ulong_cast(part.size()), return_value);
       }

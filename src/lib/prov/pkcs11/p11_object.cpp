@@ -31,9 +31,9 @@ void AttributeContainer::add_string(AttributeType attribute, std::string_view va
       attribute, reinterpret_cast<const uint8_t*>(m_strings.back().data()), checked_ulong_cast(value.size()));
 }
 
-void AttributeContainer::add_binary(AttributeType attribute, const uint8_t* value, size_t length) {
-   m_vectors.push_back(secure_vector<uint8_t>(value, value + length));
-   add_attribute(attribute, reinterpret_cast<const uint8_t*>(m_vectors.back().data()), checked_ulong_cast(length));
+void AttributeContainer::add_binary(AttributeType attribute, std::span<const uint8_t> binary) {
+   m_vectors.push_back(secure_vector<uint8_t>(binary.begin(), binary.end()));
+   add_attribute(attribute, m_vectors.back().data(), checked_ulong_cast(binary.size()));
 }
 
 void AttributeContainer::add_bool(AttributeType attribute, bool value) {
@@ -165,8 +165,9 @@ secure_vector<uint8_t> Object::get_attribute_value(AttributeType attribute) cons
    return attribute_map.at(attribute);
 }
 
-void Object::set_attribute_value(AttributeType attribute, const secure_vector<uint8_t>& value) const {
-   std::map<AttributeType, secure_vector<uint8_t>> attribute_map = {{attribute, value}};
+void Object::set_attribute_value(AttributeType attribute, std::span<const uint8_t> value) const {
+   std::map<AttributeType, secure_vector<uint8_t>> attribute_map;
+   attribute_map.emplace(attribute, secure_vector<uint8_t>(value.begin(), value.end()));
    module()->C_SetAttributeValue(m_session.get().handle(), m_handle, attribute_map);
 }
 

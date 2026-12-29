@@ -13,6 +13,7 @@
 
 #include <cstring>
 #include <memory>
+#include <span>
 #include <string_view>
 
 namespace Botan {
@@ -70,9 +71,15 @@ class BOTAN_PUBLIC_API(3, 7) MechanismWrapper final {
       * @param salt the salt
       * @param salt_len size of the salt in bytes
       */
-      inline void set_ecdh_salt(const uint8_t salt[], size_t salt_len) {
-         m_parameters->ecdh_params.pSharedData = const_cast<uint8_t*>(salt);
-         m_parameters->ecdh_params.ulSharedDataLen = checked_ulong_cast(salt_len);
+      inline void set_ecdh_salt(const uint8_t salt[], size_t salt_len) { set_ecdh_salt(std::span{salt, salt_len}); }
+
+      /**
+      * Sets the salt for the ECDH mechanism parameters.
+      * @param salt the salt, which must remain valid as long as this mechanism is used
+      */
+      inline void set_ecdh_salt(std::span<const uint8_t> salt) {
+         m_parameters->ecdh_params.pSharedData = const_cast<uint8_t*>(salt.data());
+         m_parameters->ecdh_params.ulSharedDataLen = checked_ulong_cast(salt.size());
       }
 
       /**
@@ -81,8 +88,16 @@ class BOTAN_PUBLIC_API(3, 7) MechanismWrapper final {
       * @param other_key_len size of the key of the other party in bytes
       */
       inline void set_ecdh_other_key(const uint8_t other_key[], size_t other_key_len) {
-         m_parameters->ecdh_params.pPublicData = const_cast<uint8_t*>(other_key);
-         m_parameters->ecdh_params.ulPublicDataLen = checked_ulong_cast(other_key_len);
+         set_ecdh_other_key(std::span{other_key, other_key_len});
+      }
+
+      /**
+      * Sets the public key of the other party for the ECDH mechanism parameters.
+      * @param other_key key of the other party, which must remain valid as long as this mechanism is used
+      */
+      inline void set_ecdh_other_key(std::span<const uint8_t> other_key) {
+         m_parameters->ecdh_params.pPublicData = const_cast<uint8_t*>(other_key.data());
+         m_parameters->ecdh_params.ulPublicDataLen = checked_ulong_cast(other_key.size());
       }
 
       /// @return a pointer to the CK_MECHANISM struct that can be passed to the cryptoki functions

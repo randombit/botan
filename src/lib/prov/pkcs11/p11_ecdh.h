@@ -10,6 +10,7 @@
 #define BOTAN_P11_ECDH_H_
 
 #include <botan/p11.h>
+#include <span>
 
 #if defined(BOTAN_HAS_ECDH)
 
@@ -86,7 +87,7 @@ class BOTAN_PUBLIC_API(2, 0) PKCS11_ECDH_PrivateKey final : public virtual PKCS1
       * @note no persistent public key object will be created
       */
       PKCS11_ECDH_PrivateKey(Session& session,
-                             const std::vector<uint8_t>& ec_params,
+                             std::span<const uint8_t> ec_params,
                              const EC_PrivateKeyGenerationProperties& props) :
             PKCS11_EC_PrivateKey(session, ec_params, props) {}
 

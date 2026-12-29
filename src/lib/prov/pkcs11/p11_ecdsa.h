@@ -11,6 +11,7 @@
 
 #include <botan/p11.h>
 #include <botan/pk_keys.h>
+#include <span>
 
 #if defined(BOTAN_HAS_ECDSA)
 
@@ -89,7 +90,7 @@ class BOTAN_PUBLIC_API(2, 0) PKCS11_ECDSA_PrivateKey final : public PKCS11_EC_Pr
       * @note no persistent public key object will be created
       */
       PKCS11_ECDSA_PrivateKey(Session& session,
-                              const std::vector<uint8_t>& ec_params,
+                              std::span<const uint8_t> ec_params,
                               const EC_PrivateKeyGenerationProperties& props) :
             PKCS11_EC_PrivateKey(session, ec_params, props) {}
 

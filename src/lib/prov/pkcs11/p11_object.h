@@ -16,6 +16,7 @@
 #include <concepts>
 #include <functional>
 #include <list>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -69,17 +70,16 @@ class BOTAN_PUBLIC_API(2, 0) AttributeContainer {
       * @param value binary attribute value to add
       * @param length size of the binary attribute value in bytes
       */
-      void add_binary(AttributeType attribute, const uint8_t* value, size_t length);
+      void add_binary(AttributeType attribute, const uint8_t* value, size_t length) {
+         add_binary(attribute, std::span{value, length});
+      }
 
       /**
       * Add a binary attribute (e.g. CKA_ID / AttributeType::Id).
       * @param attribute attribute type
       * @param binary binary attribute value to add
       */
-      template <typename TAlloc>
-      void add_binary(AttributeType attribute, const std::vector<uint8_t, TAlloc>& binary) {
-         add_binary(attribute, binary.data(), binary.size());
-      }
+      void add_binary(AttributeType attribute, std::span<const uint8_t> binary);
 
       /**
       * Add a bool attribute (e.g. CKA_SENSITIVE / AttributeType::Sensitive).
@@ -207,12 +207,10 @@ class BOTAN_PUBLIC_API(2, 0) DataObjectProperties final : public StorageObjectPr
       inline void set_application(std::string_view value) { add_string(AttributeType::Application, value); }
 
       /// @param object_id DER-encoding of the object identifier indicating the data object type
-      inline void set_object_id(const std::vector<uint8_t>& object_id) {
-         add_binary(AttributeType::ObjectId, object_id);
-      }
+      inline void set_object_id(std::span<const uint8_t> object_id) { add_binary(AttributeType::ObjectId, object_id); }
 
       /// @param value value of the object
-      inline void set_value(const secure_vector<uint8_t>& value) { add_binary(AttributeType::Value, value); }
+      inline void set_value(std::span<const uint8_t> value) { add_binary(AttributeType::Value, value); }
 };
 
 /// Common attributes of all certificate objects
@@ -233,7 +231,7 @@ class BOTAN_PUBLIC_API(2, 0) CertificateProperties : public StorageObjectPropert
       * @param checksum the value of this attribute is derived from the certificate by taking the
       * first three bytes of the SHA - 1 hash of the certificate object's `CKA_VALUE` attribute
       */
-      inline void set_check_value(const std::vector<uint8_t>& checksum) {
+      inline void set_check_value(std::span<const uint8_t> checksum) {
          add_binary(AttributeType::CheckValue, checksum);
       }
 
@@ -248,7 +246,7 @@ class BOTAN_PUBLIC_API(2, 0) CertificateProperties : public StorageObjectPropert
       }
 
       /// @param pubkey_info DER-encoding of the SubjectPublicKeyInfo for the public key contained in this certificate
-      inline void set_public_key_info(const std::vector<uint8_t>& pubkey_info) {
+      inline void set_public_key_info(std::span<const uint8_t> pubkey_info) {
          add_binary(AttributeType::PublicKeyInfo, pubkey_info);
       }
 
@@ -269,7 +267,7 @@ class BOTAN_PUBLIC_API(2, 0) KeyProperties : public StorageObjectProperties {
       KeyProperties(ObjectClass object_class, KeyType key_type);
 
       /// @param id key identifier for key
-      inline void set_id(const std::vector<uint8_t>& id) { add_binary(AttributeType::Id, id); }
+      inline void set_id(std::span<const uint8_t> id) { add_binary(AttributeType::Id, id); }
 
       /// @param date start date for the key
       inline void set_start_date(Date date) {
@@ -308,7 +306,7 @@ class BOTAN_PUBLIC_API(2, 0) PublicKeyProperties : public KeyProperties {
       BOTAN_FUTURE_EXPLICIT PublicKeyProperties(KeyType key_type);
 
       /// @param subject DER-encoding of the key subject name
-      inline void set_subject(const std::vector<uint8_t>& subject) { add_binary(AttributeType::Subject, subject); }
+      inline void set_subject(std::span<const uint8_t> subject) { add_binary(AttributeType::Subject, subject); }
 
       /// @param value true if the key supports encryption
       inline void set_encrypt(bool value) { add_bool(AttributeType::Encrypt, value); }
@@ -341,7 +339,7 @@ class BOTAN_PUBLIC_API(2, 0) PublicKeyProperties : public KeyProperties {
       }
 
       /// @param pubkey_info DER-encoding of the SubjectPublicKeyInfo for this public key
-      inline void set_public_key_info(const std::vector<uint8_t>& pubkey_info) {
+      inline void set_public_key_info(std::span<const uint8_t> pubkey_info) {
          add_binary(AttributeType::PublicKeyInfo, pubkey_info);
       }
 };
@@ -353,7 +351,7 @@ class BOTAN_PUBLIC_API(2, 0) PrivateKeyProperties : public KeyProperties {
       BOTAN_FUTURE_EXPLICIT PrivateKeyProperties(KeyType key_type);
 
       /// @param subject DER-encoding of the key subject name
-      inline void set_subject(const std::vector<uint8_t>& subject) { add_binary(AttributeType::Subject, subject); }
+      inline void set_subject(std::span<const uint8_t> subject) { add_binary(AttributeType::Subject, subject); }
 
       /// @param value true if the key is sensitive
       inline void set_sensitive(bool value) { add_bool(AttributeType::Sensitive, value); }
@@ -392,7 +390,7 @@ class BOTAN_PUBLIC_API(2, 0) PrivateKeyProperties : public KeyProperties {
       }
 
       /// @param pubkey_info DER-encoding of the SubjectPublicKeyInfo for this public key
-      inline void set_public_key_info(const std::vector<uint8_t>& pubkey_info) {
+      inline void set_public_key_info(std::span<const uint8_t> pubkey_info) {
          add_binary(AttributeType::PublicKeyInfo, pubkey_info);
       }
 };
@@ -440,7 +438,7 @@ class BOTAN_PUBLIC_API(2, 0) SecretKeyProperties final : public KeyProperties {
       inline void set_trusted(bool value) { add_bool(AttributeType::Trusted, value); }
 
       /// @param checksum the key check value of this key
-      inline void set_check_value(const std::vector<uint8_t>& checksum) {
+      inline void set_check_value(std::span<const uint8_t> checksum) {
          add_binary(AttributeType::CheckValue, checksum);
       }
 
@@ -519,11 +517,11 @@ class BOTAN_PUBLIC_API(2, 0) Object {
 
       /// Searches for all objects of the given type using the id (`CKA_ID`)
       template <typename T>
-      static std::vector<T> search(Session& session, const std::vector<uint8_t>& id);
+      static std::vector<T> search(Session& session, std::span<const uint8_t> id);
 
       /// Searches for all objects of the given type using the label (`CKA_LABEL`) and id (`CKA_ID`)
       template <typename T>
-      static std::vector<T> search(Session& session, std::string_view label, const std::vector<uint8_t>& id);
+      static std::vector<T> search(Session& session, std::string_view label, std::span<const uint8_t> id);
 
       /// Searches for all objects of the given type
       template <typename T>
@@ -533,7 +531,7 @@ class BOTAN_PUBLIC_API(2, 0) Object {
       secure_vector<uint8_t> get_attribute_value(AttributeType attribute) const;
 
       /// Sets the given value for the attribute (using `C_SetAttributeValue`)
-      void set_attribute_value(AttributeType attribute, const secure_vector<uint8_t>& value) const;
+      void set_attribute_value(AttributeType attribute, std::span<const uint8_t> value) const;
 
       /**
       * Destroys the object
@@ -612,14 +610,14 @@ std::vector<T> Object::search(Session& session, std::string_view label) {
 }
 
 template <typename T>
-std::vector<T> Object::search(Session& session, const std::vector<uint8_t>& id) {
+std::vector<T> Object::search(Session& session, std::span<const uint8_t> id) {
    AttributeContainer search_template = search_template_for<T>();
    search_template.add_binary(AttributeType::Id, id);
    return search<T>(session, search_template.attributes());
 }
 
 template <typename T>
-std::vector<T> Object::search(Session& session, std::string_view label, const std::vector<uint8_t>& id) {
+std::vector<T> Object::search(Session& session, std::string_view label, std::span<const uint8_t> id) {
    AttributeContainer search_template = search_template_for<T>();
    search_template.add_string(AttributeType::Label, label);
    search_template.add_binary(AttributeType::Id, id);
