@@ -136,7 +136,7 @@ bool verify_signature(const std::array<uint8_t, 32>& pk,
 std::array<uint8_t, 64> hashLeaf(const std::array<uint8_t, 64>& leaf) {
    std::array<uint8_t, 64> ret{};
    auto hash = HashFunction::create_or_throw("SHA-512");
-   hash->update(0);
+   hash->update(std::array<uint8_t, 1>{0x00});
    hash->update(leaf);
    hash->final(ret.data());
    return ret;
@@ -144,7 +144,7 @@ std::array<uint8_t, 64> hashLeaf(const std::array<uint8_t, 64>& leaf) {
 
 void hashNode(std::span<uint8_t, 64> hash, std::span<const uint8_t, 64> node, bool reverse) {
    auto h = HashFunction::create_or_throw("SHA-512");
-   h->update(1);
+   h->update(std::array<uint8_t, 1>{0x01});
    if(reverse) {
       h->update(node);
       h->update(hash);

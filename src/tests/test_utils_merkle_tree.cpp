@@ -59,7 +59,7 @@ class Merkle_Tree_Test final : public Test {
                batches->push_back(count);
             }
             for(uint32_t i = 0; i != count; ++i) {
-               hash->update(seed);
+               hash->update({&seed, 1});
                hash->update_be(first_leaf + i);
                hash->final(out.subspan(i * N, N));
             }

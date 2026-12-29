@@ -12,6 +12,7 @@
 #include <botan/internal/hash_engine.h>
 
 #include <algorithm>
+#include <array>
 #include <span>
 
 namespace Botan {
@@ -52,7 +53,7 @@ class XMSS_Hash final {
                                  std::span<const uint8_t> key,
                                  std::span<const uint8_t> data) {
          m_hash->update(m_zero_padding);
-         m_hash->update(hash_id);
+         m_hash->update({&hash_id, 1});
          m_hash->update(key.data(), key.size());
          m_hash->update(data.data(), data.size());
          m_hash->final(result);
@@ -127,7 +128,7 @@ class XMSS_Hash final {
                                    std::span<const uint8_t> index_bytes,
                                    std::span<const uint8_t> data) {
          m_hash->update(m_zero_padding);
-         m_hash->update(0x02);
+         m_hash->update(std::array<uint8_t, 1>{0x02});
          m_hash->update(randomness);
          m_hash->update(root);
          m_hash->update(index_bytes);

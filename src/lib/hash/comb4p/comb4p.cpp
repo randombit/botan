@@ -11,6 +11,7 @@
 #include <botan/mem_ops.h>
 #include <botan/internal/buffer_stuffer.h>
 #include <botan/internal/fmt.h>
+#include <array>
 
 namespace Botan {
 
@@ -21,8 +22,8 @@ void comb4p_round(secure_vector<uint8_t>& out,
                   uint8_t round_no,
                   HashFunction& h1,
                   HashFunction& h2) {
-   h1.update(round_no);
-   h2.update(round_no);
+   h1.update({&round_no, 1});
+   h2.update({&round_no, 1});
 
    h1.update(in.data(), in.size());
    h2.update(in.data(), in.size());
@@ -79,8 +80,8 @@ void Comb4P::clear() {
    m_hash2->clear();
 
    // Prep for processing next message, if any
-   m_hash1->update(0);
-   m_hash2->update(0);
+   m_hash1->update(std::array<uint8_t, 1>{0x00});
+   m_hash2->update(std::array<uint8_t, 1>{0x00});
 }
 
 std::unique_ptr<HashFunction> Comb4P::copy_state() const {
@@ -114,8 +115,8 @@ void Comb4P::final_result(std::span<uint8_t> output) {
    copy_mem(out.next(h2.size()).data(), h2.data(), h2.size());
 
    // Prep for processing next message, if any
-   m_hash1->update(0);
-   m_hash2->update(0);
+   m_hash1->update(std::array<uint8_t, 1>{0x00});
+   m_hash2->update(std::array<uint8_t, 1>{0x00});
 }
 
 }  // namespace Botan
