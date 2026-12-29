@@ -314,7 +314,7 @@ Response http_sync_until(const http_exch_fn& http_transact,
                          std::string_view verb,
                          const URI& uri,
                          std::string_view content_type,
-                         const std::vector<uint8_t>& body,
+                         std::span<const uint8_t> body,
                          const RequestLimits& limits,
                          std::chrono::steady_clock::time_point deadline) {
    if(uri.scheme() != "http") {
@@ -414,7 +414,7 @@ Response http_sync(const http_exch_fn& http_transact,
                    std::string_view verb,
                    const URI& uri,
                    std::string_view content_type,
-                   const std::vector<uint8_t>& body,
+                   std::span<const uint8_t> body,
                    const RequestLimits& limits) {
    const auto deadline = std::chrono::steady_clock::now() + limits.timeout();
    return http_sync_until(http_transact, verb, uri, content_type, body, limits, deadline);
@@ -423,7 +423,7 @@ Response http_sync(const http_exch_fn& http_transact,
 Response http_sync(std::string_view verb,
                    const URI& uri,
                    std::string_view content_type,
-                   const std::vector<uint8_t>& body,
+                   std::span<const uint8_t> body,
                    const RequestLimits& limits) {
    return http_sync(http_transact, verb, uri, content_type, body, limits);
 }
@@ -434,7 +434,7 @@ Response GET_sync(const URI& uri, const RequestLimits& limits) {
 
 Response POST_sync(const URI& uri,
                    std::string_view content_type,
-                   const std::vector<uint8_t>& body,
+                   std::span<const uint8_t> body,
                    const RequestLimits& limits) {
    return http_sync("POST", uri, content_type, body, limits);
 }

@@ -505,10 +505,8 @@ int botan_pkcs_hash_id(const char* hash_name, uint8_t pkcs_id[], size_t* pkcs_id
       return BOTAN_FFI_ERROR_NULL_POINTER;
    }
 #if defined(BOTAN_HAS_HASH_ID)
-   return ffi_guard_thunk(__func__, [=]() -> int {
-      const std::vector<uint8_t> hash_id = Botan::pkcs_hash_id(hash_name);
-      return write_output(pkcs_id, pkcs_id_len, hash_id.data(), hash_id.size());
-   });
+   return ffi_guard_thunk(
+      __func__, [=]() -> int { return write_vec_output(pkcs_id, pkcs_id_len, Botan::pkcs_hash_id(hash_name)); });
 #else
    BOTAN_UNUSED(hash_name, pkcs_id, pkcs_id_len);
    return BOTAN_FFI_ERROR_NOT_IMPLEMENTED;

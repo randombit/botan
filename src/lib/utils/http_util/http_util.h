@@ -14,6 +14,7 @@
 #include <chrono>
 #include <functional>
 #include <map>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -139,20 +140,20 @@ Response BOTAN_TEST_API http_sync(const http_exch_fn& fn,
                                   std::string_view verb,
                                   const URI& uri,
                                   std::string_view content_type,
-                                  const std::vector<uint8_t>& body,
+                                  std::span<const uint8_t> body,
                                   const RequestLimits& limits);
 
 Response http_sync(std::string_view verb,
                    const URI& uri,
                    std::string_view content_type,
-                   const std::vector<uint8_t>& body,
+                   std::span<const uint8_t> body,
                    const RequestLimits& limits = {});
 
 Response BOTAN_TEST_API GET_sync(const URI& uri, const RequestLimits& limits = {});
 
 Response POST_sync(const URI& uri,
                    std::string_view content_type,
-                   const std::vector<uint8_t>& body,
+                   std::span<const uint8_t> body,
                    const RequestLimits& limits = {});
 
 std::string BOTAN_TEST_API url_encode(std::string_view url);

@@ -365,7 +365,7 @@ std::vector<uint8_t> online_request(std::string_view uri, const Nonce& nonce, st
    }
 
    const auto encoded = encode_request(nonce);
-   socket->write(encoded.data(), encoded.size());
+   socket->write(encoded);
 
    if(std::chrono::system_clock::now() - start_time > timeout) {
       throw System_Error("Timeout during socket write");

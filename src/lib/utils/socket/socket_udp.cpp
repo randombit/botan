@@ -90,12 +90,13 @@ class Asio_SocketUDP final : public OS::SocketUDP {
          }
       }
 
-      void write(const uint8_t buf[], size_t len) override {
+      void write(std::span<const uint8_t> buf) override {
          m_timer.expires_after(m_timeout);
 
          boost::system::error_code ec = boost::asio::error::would_block;
 
-         m_udp.async_send(boost::asio::buffer(buf, len), [&ec](boost::system::error_code e, size_t) { ec = e; });
+         m_udp.async_send(boost::asio::buffer(buf.data(), buf.size()),
+                          [&ec](boost::system::error_code e, size_t) { ec = e; });
 
          while(ec == boost::asio::error::would_block) {
             m_io.run_one();
@@ -244,9 +245,9 @@ class BSD_SocketUDP final : public OS::SocketUDP {
       BSD_SocketUDP& operator=(const BSD_SocketUDP& other) = delete;
       BSD_SocketUDP& operator=(BSD_SocketUDP&& other) = delete;
 
-      void write(const uint8_t buf[], size_t len) override {
+      void write(std::span<const uint8_t> buf) override {
          size_t sent_so_far = 0;
-         while(sent_so_far != len) {
+         while(sent_so_far != buf.size()) {
             fd_set write_set;
             FD_ZERO(&write_set);
             FD_SET(m_socket, &write_set);
@@ -265,9 +266,9 @@ class BSD_SocketUDP final : public OS::SocketUDP {
                throw System_Error("Timeout during socket write");
             }
 
-            const size_t left = len - sent_so_far;
+            const auto left = buf.subspan(sent_so_far);
             const socket_op_ret_type sent =
-               ::send(m_socket, cast_uint8_ptr_to_char(buf + sent_so_far), static_cast<sendrecv_len_type>(left), 0);
+               ::send(m_socket, cast_uint8_ptr_to_char(left.data()), static_cast<sendrecv_len_type>(left.size()), 0);
             if(sent < 0) {
                if(last_error_is_retryable()) {
                   continue;

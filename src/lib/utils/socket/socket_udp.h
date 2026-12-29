@@ -11,6 +11,7 @@
 #include <botan/types.h>
 #include <chrono>
 #include <memory>
+#include <span>
 #include <string_view>
 
 namespace Botan::OS {
@@ -37,7 +38,7 @@ class BOTAN_TEST_API SocketUDP /* NOLINT(*-special-member-functions) */ {
       * Write to the socket. Returns immediately.
       * Throws on error.
       */
-      virtual void write(const uint8_t buf[], size_t len) = 0;
+      virtual void write(std::span<const uint8_t> buf) = 0;
 
       /**
       * Reads up to len bytes, returns bytes written to buf.
