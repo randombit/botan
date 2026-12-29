@@ -241,6 +241,20 @@ std::optional<size_t> Text_Policy::dtls_maximum_hello_verify_requests() const {
    return to_u32bit(v);
 }
 
+std::optional<size_t> Text_Policy::downgrade_transcript_buffer_limit() const {
+   const std::string v = get_str("downgrade_transcript_buffer_limit");
+
+   if(v.empty()) {
+      return Policy::downgrade_transcript_buffer_limit();
+   }
+
+   if(v == "none") {
+      return std::nullopt;
+   }
+
+   return to_u32bit(v);
+}
+
 std::optional<size_t> Text_Policy::max_useless_records() const {
    const std::string v = get_str("max_useless_records");
 

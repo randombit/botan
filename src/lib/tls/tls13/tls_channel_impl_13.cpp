@@ -13,11 +13,13 @@
 #include <botan/tls_callbacks.h>
 #include <botan/tls_exceptn.h>
 #include <botan/tls_messages_13.h>
+#include <botan/tls_policy.h>
 #include <botan/internal/stl_util.h>
 #include <botan/internal/tls_channel_io.h>
 #include <botan/internal/tls_cipher_state.h>
 #include <botan/internal/tls_transcript_hash_13.h>
 
+#include <limits>
 #include <utility>
 
 namespace Botan::TLS {
@@ -84,14 +86,16 @@ size_t Channel_Impl_13::from_peer(std::span<const uint8_t> data) {
    }
 
    try {
+      // First, ingest all incoming data. For DTLS we might legitimately decide
+      // to drop the incoming datagram for various reasons. Such datagrams won't
+      // be kept for later re-processing after a protocol downgrade either.
+      [[maybe_unused]] const bool data_accepted = m_channel_io->copy_data(data);
+
 #if defined(BOTAN_HAS_TLS_DOWNGRADE_SUPPORT)
-      if(expects_downgrade()) {
+      if(data_accepted && expects_downgrade()) {
          preserve_peer_transcript(data);
       }
 #endif
-
-      // First, ingest all incoming data...
-      m_channel_io->copy_data(data);
 
       // ... then, process all pending events (i.e. decoded handshake messages,
       // alerts, application data, etc.) until we either run out of events and
@@ -401,6 +405,7 @@ void Channel_Impl_13::expect_downgrade(const Server_Information& server_info,
    Downgrade_Information di{
       {},
       {},
+      m_policy->downgrade_transcript_buffer_limit().value_or(std::numeric_limits<size_t>::max()),
       {},
       server_info,
       next_protocols,

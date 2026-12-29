@@ -21,4 +21,31 @@ void Channel_Impl::note_useless_record(const Policy& policy) {
    }
 }
 
+#if defined(BOTAN_HAS_TLS_DOWNGRADE_SUPPORT)
+
+void Channel_Impl::preserve_peer_transcript(std::span<const uint8_t> input) {
+   BOTAN_STATE_CHECK(m_downgrade_info);
+
+   if(input.empty()) {
+      return;
+   }
+
+   auto& info = *m_downgrade_info;
+   if(input.size() > info.peer_transcript_bytes_remaining) {
+      throw TLS_Exception(Alert::HandshakeFailure, "Downgrade transcript buffer limit exceeded");
+   }
+
+   if(info.flavor.is_datagram() || info.peer_transcript.empty()) {
+      info.peer_transcript.emplace_back(input.begin(), input.end());
+   } else {
+      BOTAN_ASSERT_NOMSG(info.peer_transcript.size() == 1);
+      auto& buf = info.peer_transcript.back();
+      buf.insert(buf.end(), input.begin(), input.end());
+   }
+
+   info.peer_transcript_bytes_remaining -= input.size();
+}
+
+#endif
+
 }  // namespace Botan::TLS

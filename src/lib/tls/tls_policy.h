@@ -710,6 +710,14 @@ class BOTAN_PUBLIC_API(2, 0) Policy /* NOLINT(*-special-member-functions) */ {
       virtual size_t maximum_handshake_message_size() const;
 
       /**
+      * @return the maximum number of bytes of peer traffic to buffer for
+      * replay while a downgrade to (D)TLS 1.2 is possible. This includes
+      * record headers and spans all reads or datagrams. Exceeding the limit
+      * aborts the handshake. Return std:nullopt to disable the limit.
+      */
+      virtual std::optional<size_t> downgrade_transcript_buffer_limit() const;
+
+      /**
       * @return the maximum size of the certificate chain, in bytes.
       * Return 0 to disable this and accept any size.
       */
@@ -1040,6 +1048,8 @@ class BOTAN_PUBLIC_API(2, 0) Text_Policy : public Policy {
       std::optional<size_t> dtls_maximum_hello_verify_requests() const override;
 
       std::optional<std::chrono::seconds> dtls_cookie_lifetime() const override;
+
+      std::optional<size_t> downgrade_transcript_buffer_limit() const override;
 
       std::optional<size_t> max_useless_records() const override;
 
