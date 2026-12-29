@@ -12,7 +12,9 @@
 #include <botan/exceptn.h>
 #include <botan/mem_ops.h>
 #include <array>
+#include <span>
 #include <string>
+#include <string_view>
 #include <type_traits>
 
 namespace Botan {
@@ -22,33 +24,28 @@ namespace Botan {
 * @param base object giving access to the encodings specifications
 * @param output an array of at least base.encode_max_output bytes
 * @param input is some binary data
-* @param input_length length of input in bytes
 * @param input_consumed is an output parameter which says how many
 *        bytes of input were actually consumed. If less than
-*        input_length, then the range input[consumed:length]
+*        input.size(), then the remaining range input.subspan(consumed)
 *        should be passed in later along with more input.
 * @param final_inputs true iff this is the last input, in which case
          padding chars will be applied if needed
 * @return number of bytes written to output
 */
 template <class Base>
-size_t base_encode(const Base& base,
-                   char output[],
-                   const uint8_t input[],
-                   size_t input_length,
-                   size_t& input_consumed,
-                   bool final_inputs) {
+size_t base_encode(
+   const Base& base, char output[], std::span<const uint8_t> input, size_t& input_consumed, bool final_inputs) {
    input_consumed = 0;
 
    // TODO(Botan4) Check if we can use just base. or Base:: here instead
    constexpr size_t encoding_bytes_in = std::remove_reference_t<Base>::encoding_bytes_in();
    constexpr size_t encoding_bytes_out = std::remove_reference_t<Base>::encoding_bytes_out();
 
-   size_t input_remaining = input_length;
+   size_t input_remaining = input.size();
    size_t output_produced = 0;
 
    while(input_remaining >= encoding_bytes_in) {
-      base.encode(output + output_produced, input + input_consumed);
+      base.encode(output + output_produced, input.data() + input_consumed);
 
       input_consumed += encoding_bytes_in;
       output_produced += encoding_bytes_out;
@@ -81,18 +78,18 @@ size_t base_encode(const Base& base,
 }
 
 template <typename Base>
-std::string base_encode_to_string(const Base& base, const uint8_t input[], size_t input_length) {
-   const size_t output_length = base.encode_max_output(input_length);
+std::string base_encode_to_string(const Base& base, std::span<const uint8_t> input) {
+   const size_t output_length = base.encode_max_output(input.size());
    std::string output(output_length, 0);
 
    size_t consumed = 0;
    size_t produced = 0;
 
    if(output_length > 0) {
-      produced = base_encode(base, &output.front(), input, input_length, consumed, true);
+      produced = base_encode(base, &output.front(), input, consumed, true);
    }
 
-   BOTAN_ASSERT_EQUAL(consumed, input_length, "Consumed the entire input");
+   BOTAN_ASSERT_EQUAL(consumed, input.size(), "Consumed the entire input");
    BOTAN_ASSERT_EQUAL(produced, output.size(), "Produced expected size");
 
    return output;
@@ -103,10 +100,9 @@ std::string base_encode_to_string(const Base& base, const uint8_t input[], size_
 * @param base object giving access to the encodings specifications
 * @param output an array of at least Base::decode_max_output bytes
 * @param input some base input
-* @param input_length length of input in bytes
 * @param input_consumed is an output parameter which says how many
 *        bytes of input were actually consumed. If less than
-*        input_length, then the range input[consumed:length]
+*        input.size(), then the remaining range input.substr(consumed)
 *        should be passed in later along with more input.
 * @param final_inputs true iff this is the last input, in which case
          padding is allowed
@@ -117,8 +113,7 @@ std::string base_encode_to_string(const Base& base, const uint8_t input[], size_
 template <typename Base>
 size_t base_decode(const Base& base,
                    uint8_t output[],
-                   const char input[],
-                   size_t input_length,
+                   std::string_view input,
                    size_t& input_consumed,
                    bool final_inputs,
                    bool ignore_ws = true) {
@@ -134,9 +129,9 @@ size_t base_decode(const Base& base,
    size_t final_truncate = 0;
    bool seen_padding = false;
 
-   clear_mem(output, base.decode_max_output(input_length));
+   clear_mem(output, base.decode_max_output(input.size()));
 
-   for(size_t i = 0; i != input_length; ++i) {
+   for(size_t i = 0; i != input.size(); ++i) {
       const uint8_t bin = base.lookup_binary_value(input[i]);
 
       // This call might throw Invalid_Argument
@@ -155,7 +150,7 @@ size_t base_decode(const Base& base,
       /*
       * If we're at the end of the input, pad with 0s and truncate
       */
-      if(final_inputs && (i == input_length - 1)) {
+      if(final_inputs && (i == input.size() - 1)) {
          if(decode_buf_pos) {
             const size_t bits_per_symbol = base.bits_consumed();
             const size_t pad_bits = (decode_buf_pos * bits_per_symbol) % 8;
@@ -191,7 +186,7 @@ size_t base_decode(const Base& base,
       }
    }
 
-   while(input_consumed < input_length && base.lookup_binary_value(input[input_consumed]) == 0x80) {
+   while(input_consumed < input.size() && base.lookup_binary_value(input[input_consumed]) == 0x80) {
       ++input_consumed;
    }
 
@@ -201,11 +196,11 @@ size_t base_decode(const Base& base,
 }
 
 template <typename Base>
-size_t base_decode_full(const Base& base, uint8_t output[], const char input[], size_t input_length, bool ignore_ws) {
+size_t base_decode_full(const Base& base, uint8_t output[], std::string_view input, bool ignore_ws) {
    size_t consumed = 0;
-   const size_t written = base_decode(base, output, input, input_length, consumed, true, ignore_ws);
+   const size_t written = base_decode(base, output, input, consumed, true, ignore_ws);
 
-   if(consumed != input_length) {
+   if(consumed != input.size()) {
       throw Invalid_Argument(base.name() + " decoding failed, input did not have full bytes");
    }
 
@@ -213,11 +208,11 @@ size_t base_decode_full(const Base& base, uint8_t output[], const char input[], 
 }
 
 template <typename Vector, typename Base>
-Vector base_decode_to_vec(const Base& base, const char input[], size_t input_length, bool ignore_ws) {
-   const size_t output_length = base.decode_max_output(input_length);
+Vector base_decode_to_vec(const Base& base, std::string_view input, bool ignore_ws) {
+   const size_t output_length = base.decode_max_output(input.size());
    Vector bin(output_length);
 
-   const size_t written = base_decode_full(base, bin.data(), input, input_length, ignore_ws);
+   const size_t written = base_decode_full(base, bin.data(), input, ignore_ws);
 
    bin.resize(written);
    return bin;

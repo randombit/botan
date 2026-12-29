@@ -165,38 +165,37 @@ bool Base64::check_bad_char(uint8_t bin, char input, bool ignore_ws) {
 
 }  // namespace
 
-size_t base64_encode(char out[], const uint8_t in[], size_t input_length, size_t& input_consumed, bool final_inputs) {
+size_t base64_encode(char out[], std::span<const uint8_t> in, size_t& input_consumed, bool final_inputs) {
    size_t consumed = 0;
    size_t produced = 0;
 
 #if defined(BOTAN_HAS_BASE64_AVX512)
-   if(input_length >= 48 && CPUID::has(CPUID::Feature::AVX512)) {
-      consumed = base64_encode_avx512(out, in, input_length);
-      BOTAN_ASSERT_NOMSG(consumed <= input_length && consumed % 3 == 0);
+   if(in.size() >= 48 && CPUID::has(CPUID::Feature::AVX512)) {
+      consumed = base64_encode_avx512(out, in);
+      BOTAN_ASSERT_NOMSG(consumed <= in.size() && consumed % 3 == 0);
       produced = consumed / 3 * 4;
    }
 #endif
 
    size_t remainder_consumed = 0;
-   produced +=
-      base_encode(Base64(), out + produced, in + consumed, input_length - consumed, remainder_consumed, final_inputs);
+   produced += base_encode(Base64(), out + produced, in.subspan(consumed), remainder_consumed, final_inputs);
 
    input_consumed = consumed + remainder_consumed;
    return produced;
 }
 
-std::string base64_encode(const uint8_t input[], size_t input_length) {
-   const size_t output_length = Base64::encode_max_output(input_length);
+std::string base64_encode(std::span<const uint8_t> input) {
+   const size_t output_length = Base64::encode_max_output(input.size());
    std::string output(output_length, 0);
 
    size_t consumed = 0;
    size_t produced = 0;
 
    if(output_length > 0) {
-      produced = base64_encode(&output.front(), input, input_length, consumed, true);
+      produced = base64_encode(&output.front(), input, consumed, true);
    }
 
-   BOTAN_ASSERT_EQUAL(consumed, input_length, "Consumed the entire input");
+   BOTAN_ASSERT_EQUAL(consumed, input.size(), "Consumed the entire input");
    BOTAN_ASSERT_EQUAL(produced, output.size(), "Produced expected size");
 
    return output;
@@ -204,74 +203,63 @@ std::string base64_encode(const uint8_t input[], size_t input_length) {
 
 size_t base64_decode(
    uint8_t out[], const char in[], size_t input_length, size_t& input_consumed, bool final_inputs, bool ignore_ws) {
-   return base_decode(Base64(), out, in, input_length, input_consumed, final_inputs, ignore_ws);
+   return base_decode(Base64(), out, std::string_view{in, input_length}, input_consumed, final_inputs, ignore_ws);
 }
 
-size_t base64_decode(uint8_t output[], const char input[], size_t input_length, bool ignore_ws) {
+size_t base64_decode(uint8_t output[], std::string_view input, bool ignore_ws) {
 #if defined(BOTAN_HAS_BASE64_AVX512)
-   if(input_length >= 128 && CPUID::has(CPUID::Feature::AVX512, CPUID::Feature::POPCNT)) {
+   if(input.size() >= 128 && CPUID::has(CPUID::Feature::AVX512, CPUID::Feature::POPCNT)) {
       // Decoding directly stops at the first block containing whitespace,
       // padding, or an invalid character
-      const uint8_t* in8 = as_span_of_bytes(input, input_length).data();
-      const size_t bulk = base64_decode_avx512(output, in8, input_length);
-      BOTAN_ASSERT_NOMSG(bulk <= input_length && bulk % 4 == 0);
+      const auto input_bytes = as_span_of_bytes(input);
+      const size_t bulk = base64_decode_avx512(output, input_bytes);
+      BOTAN_ASSERT_NOMSG(bulk <= input_bytes.size() && bulk % 4 == 0);
       size_t written = bulk / 4 * 3;
 
-      const uint8_t* rest = in8 + bulk;
-      size_t rest_len = input_length - bulk;
+      auto rest = input_bytes.subspan(bulk);
 
       // If the stop may have been due to whitespace, compact the remainder
       // and continue decoding
       secure_vector<uint8_t> compacted;
-      if(ignore_ws && rest_len > 128) {
-         compacted.resize(rest_len);
-         const size_t clean_len = base64_strip_ws_avx512(compacted.data(), rest, rest_len);
+      if(ignore_ws && rest.size() > 128) {
+         compacted.resize(rest.size());
+         const size_t clean_len = base64_strip_ws_avx512(compacted.data(), rest);
          BOTAN_ASSERT_NOMSG(clean_len <= compacted.size());
-         rest = compacted.data();
-         rest_len = clean_len;
+         rest = std::span{compacted}.first(clean_len);
 
-         const size_t bulk2 = base64_decode_avx512(output + written, rest, rest_len);
-         BOTAN_ASSERT_NOMSG(bulk2 <= rest_len && bulk2 % 4 == 0);
+         const size_t bulk2 = base64_decode_avx512(output + written, rest);
+         BOTAN_ASSERT_NOMSG(bulk2 <= rest.size() && bulk2 % 4 == 0);
          written += bulk2 / 4 * 3;
-         rest += bulk2;
-         rest_len -= bulk2;
+         rest = rest.subspan(bulk2);
       }
 
       // The scalar decoder may write up to its maximum output for the remainder
-      BOTAN_ASSERT_NOMSG(written + Base64::decode_max_output(rest_len) <= Base64::decode_max_output(input_length));
+      BOTAN_ASSERT_NOMSG(written + Base64::decode_max_output(rest.size()) <= Base64::decode_max_output(input.size()));
 
       // The scalar decoder handles the final blocks, and with them all of
       // the padding logic and error reporting
-      const size_t tail_written =
-         base_decode_full(Base64(), output + written, cast_uint8_ptr_to_char(rest), rest_len, ignore_ws);
+      const std::string_view tail{cast_uint8_ptr_to_char(rest.data()), rest.size()};
+      const size_t tail_written = base_decode_full(Base64(), output + written, tail, ignore_ws);
 
       return written + tail_written;
    }
 #endif
 
-   return base_decode_full(Base64(), output, input, input_length, ignore_ws);
-}
-
-size_t base64_decode(uint8_t output[], std::string_view input, bool ignore_ws) {
-   return base64_decode(output, input.data(), input.length(), ignore_ws);
+   return base_decode_full(Base64(), output, input, ignore_ws);
 }
 
 size_t base64_decode(std::span<uint8_t> output, std::string_view input, bool ignore_ws) {
    if(output.size() < base64_decode_max_output(input.size())) {
       throw Invalid_Argument("base64_decode: output buffer is too short");
    }
-   return base64_decode(output.data(), input.data(), input.length(), ignore_ws);
-}
-
-secure_vector<uint8_t> base64_decode(const char input[], size_t input_length, bool ignore_ws) {
-   secure_vector<uint8_t> bin(Base64::decode_max_output(input_length));
-   const size_t written = base64_decode(bin.data(), input, input_length, ignore_ws);
-   bin.resize(written);
-   return bin;
+   return base64_decode(output.data(), input, ignore_ws);
 }
 
 secure_vector<uint8_t> base64_decode(std::string_view input, bool ignore_ws) {
-   return base64_decode(input.data(), input.size(), ignore_ws);
+   secure_vector<uint8_t> bin(Base64::decode_max_output(input.size()));
+   const size_t written = base64_decode(bin.data(), input, ignore_ws);
+   bin.resize(written);
+   return bin;
 }
 
 size_t base64_encode_max_output(size_t input_length) {

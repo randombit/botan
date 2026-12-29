@@ -143,33 +143,25 @@ bool Base32::check_bad_char(uint8_t bin, char input, bool ignore_ws) {
 
 }  // namespace
 
-size_t base32_encode(char out[], const uint8_t in[], size_t input_length, size_t& input_consumed, bool final_inputs) {
-   return base_encode(Base32(), out, in, input_length, input_consumed, final_inputs);
+size_t base32_encode(char out[], std::span<const uint8_t> in, size_t& input_consumed, bool final_inputs) {
+   return base_encode(Base32(), out, in, input_consumed, final_inputs);
 }
 
-std::string base32_encode(const uint8_t input[], size_t input_length) {
-   return base_encode_to_string(Base32(), input, input_length);
+std::string base32_encode(std::span<const uint8_t> input) {
+   return base_encode_to_string(Base32(), input);
 }
 
 size_t base32_decode(
    uint8_t out[], const char in[], size_t input_length, size_t& input_consumed, bool final_inputs, bool ignore_ws) {
-   return base_decode(Base32(), out, in, input_length, input_consumed, final_inputs, ignore_ws);
-}
-
-size_t base32_decode(uint8_t output[], const char input[], size_t input_length, bool ignore_ws) {
-   return base_decode_full(Base32(), output, input, input_length, ignore_ws);
+   return base_decode(Base32(), out, std::string_view{in, input_length}, input_consumed, final_inputs, ignore_ws);
 }
 
 size_t base32_decode(uint8_t output[], std::string_view input, bool ignore_ws) {
-   return base32_decode(output, input.data(), input.length(), ignore_ws);
-}
-
-secure_vector<uint8_t> base32_decode(const char input[], size_t input_length, bool ignore_ws) {
-   return base_decode_to_vec<secure_vector<uint8_t>>(Base32(), input, input_length, ignore_ws);
+   return base_decode_full(Base32(), output, input, ignore_ws);
 }
 
 secure_vector<uint8_t> base32_decode(std::string_view input, bool ignore_ws) {
-   return base32_decode(input.data(), input.size(), ignore_ws);
+   return base_decode_to_vec<secure_vector<uint8_t>>(Base32(), input, ignore_ws);
 }
 
 size_t base32_encode_max_output(size_t input_length) {

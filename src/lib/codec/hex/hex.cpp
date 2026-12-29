@@ -31,20 +31,20 @@ uint16_t hex_encode_2nibble(uint8_t n8, bool uppercase) {
 
 }  // namespace
 
-void hex_encode(char output[], const uint8_t input[], size_t input_length, bool uppercase) {
-   for(size_t i = 0; i != input_length; ++i) {
+void hex_encode(char output[], std::span<const uint8_t> input, bool uppercase) {
+   for(size_t i = 0; i != input.size(); ++i) {
       const uint16_t h = hex_encode_2nibble(input[i], uppercase);
       output[2 * i] = get_byte<0>(h);
       output[2 * i + 1] = get_byte<1>(h);
    }
 }
 
-std::string hex_encode(const uint8_t input[], size_t input_length, bool uppercase) {
-   const size_t output_length = mul_or_throw<size_t>(2, input_length, "Input too large to hex encode");
+std::string hex_encode(std::span<const uint8_t> input, bool uppercase) {
+   const size_t output_length = mul_or_throw<size_t>(2, input.size(), "Input too large to hex encode");
    std::string output(output_length, 0);
 
-   if(input_length > 0) {
-      hex_encode(&output.front(), input, input_length, uppercase);
+   if(!input.empty()) {
+      hex_encode(&output.front(), input, uppercase);
    }
 
    return output;
@@ -117,52 +117,40 @@ size_t hex_decode(uint8_t output[], const char input[], size_t input_length, siz
    return (out_ptr - output);
 }
 
-size_t hex_decode(uint8_t output[], const char input[], size_t input_length, bool ignore_ws) {
+size_t hex_decode(uint8_t output[], std::string_view input, bool ignore_ws) {
    size_t consumed = 0;
-   const size_t written = hex_decode(output, input, input_length, consumed, ignore_ws);
+   const size_t written = hex_decode(output, input.data(), input.size(), consumed, ignore_ws);
 
-   if(consumed != input_length) {
+   if(consumed != input.size()) {
       throw Invalid_Argument("hex_decode: input did not have full bytes");
    }
 
    return written;
 }
 
-size_t hex_decode(uint8_t output[], std::string_view input, bool ignore_ws) {
-   return hex_decode(output, input.data(), input.length(), ignore_ws);
-}
-
 size_t hex_decode(std::span<uint8_t> output, std::string_view input, bool ignore_ws) {
    if(output.size() < input.length() / 2) {
       throw Invalid_Argument("hex_decode: output buffer too small");
    }
-   return hex_decode(output.data(), input.data(), input.length(), ignore_ws);
-}
-
-secure_vector<uint8_t> hex_decode_locked(const char input[], size_t input_length, bool ignore_ws) {
-   secure_vector<uint8_t> bin(1 + input_length / 2);
-
-   const size_t written = hex_decode(bin.data(), input, input_length, ignore_ws);
-
-   bin.resize(written);
-   return bin;
+   return hex_decode(output.data(), input, ignore_ws);
 }
 
 secure_vector<uint8_t> hex_decode_locked(std::string_view input, bool ignore_ws) {
-   return hex_decode_locked(input.data(), input.size(), ignore_ws);
-}
+   secure_vector<uint8_t> bin(1 + input.size() / 2);
 
-std::vector<uint8_t> hex_decode(const char input[], size_t input_length, bool ignore_ws) {
-   std::vector<uint8_t> bin(1 + input_length / 2);
-
-   const size_t written = hex_decode(bin.data(), input, input_length, ignore_ws);
+   const size_t written = hex_decode(bin.data(), input, ignore_ws);
 
    bin.resize(written);
    return bin;
 }
 
 std::vector<uint8_t> hex_decode(std::string_view input, bool ignore_ws) {
-   return hex_decode(input.data(), input.size(), ignore_ws);
+   std::vector<uint8_t> bin(1 + input.size() / 2);
+
+   const size_t written = hex_decode(bin.data(), input, ignore_ws);
+
+   bin.resize(written);
+   return bin;
 }
 
 }  // namespace Botan

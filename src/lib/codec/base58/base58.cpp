@@ -23,12 +23,12 @@ namespace Botan {
 
 namespace {
 
-uint32_t sha256_d_checksum(const uint8_t input[], size_t input_length) {
+uint32_t sha256_d_checksum(std::span<const uint8_t> input) {
    auto sha256 = HashFunction::create_or_throw("SHA-256");
 
    std::vector<uint8_t> checksum(32);
 
-   sha256->update(input, input_length);
+   sha256->update(input);
    sha256->final(checksum);
 
    sha256->update(checksum);
@@ -288,38 +288,36 @@ std::optional<uint64_t> base58_values_of_8(uint64_t w) {
 
 }  // namespace
 
-std::string base58_encode(const uint8_t input[], size_t input_length) {
-   const auto in = std::span{input, input_length};
-   const auto poison_guard = CT::scoped_poison(in);
+std::string base58_encode(std::span<const uint8_t> input) {
+   const auto poison_guard = CT::scoped_poison(input);
 
-   const size_t leading_zeros = ct_count_leading_eq(in, 0);
+   const size_t leading_zeros = ct_count_leading_eq(input, 0);
    CT::unpoison(leading_zeros);
 
-   auto v = to_le_words(in);
+   auto v = to_le_words(input);
    return base58_encode(v, leading_zeros);
 }
 
-std::string base58_check_encode(const uint8_t input[], size_t input_length) {
-   const auto in = std::span{input, input_length};
-   const auto poison_guard = CT::scoped_poison(in);
+std::string base58_check_encode(std::span<const uint8_t> input) {
+   const auto poison_guard = CT::scoped_poison(input);
 
-   const size_t leading_zeros = ct_count_leading_eq(in, 0);
+   const size_t leading_zeros = ct_count_leading_eq(input, 0);
    CT::unpoison(leading_zeros);
 
-   secure_vector<uint8_t> buf(input_length + 4);
-   copy_mem(buf.data(), input, input_length);
-   store_be(sha256_d_checksum(input, input_length), buf.data() + input_length);
+   secure_vector<uint8_t> buf(input.size() + 4);
+   copy_mem(std::span{buf}.first(input.size()), input);
+   store_be(sha256_d_checksum(input), buf.data() + input.size());
 
    auto v = to_le_words(buf);
    return base58_encode(v, leading_zeros);
 }
 
-std::vector<uint8_t> base58_decode(const char input[], size_t input_length) {
-   const auto in = as_span_of_bytes(input, input_length);
+std::vector<uint8_t> base58_decode(std::string_view input) {
+   const auto in = as_span_of_bytes(input);
 
    const size_t leading_zeros = ct_count_leading_eq(in, static_cast<uint8_t>('1'));
 
-   secure_vector<uint8_t> digits(input_length - leading_zeros);
+   secure_vector<uint8_t> digits(in.size() - leading_zeros);
    size_t digit_count = 0;
 
    auto chars = in.subspan(leading_zeros);
@@ -406,14 +404,14 @@ std::vector<uint8_t> base58_decode(const char input[], size_t input_length) {
    return output;
 }
 
-std::vector<uint8_t> base58_check_decode(const char input[], size_t input_length) {
-   std::vector<uint8_t> dec = base58_decode(input, input_length);
+std::vector<uint8_t> base58_check_decode(std::string_view input) {
+   std::vector<uint8_t> dec = base58_decode(input);
 
    if(dec.size() < 4) {
       throw Decoding_Error("Invalid base58 too short for checksum");
    }
 
-   const uint32_t computed_checksum = sha256_d_checksum(dec.data(), dec.size() - 4);
+   const uint32_t computed_checksum = sha256_d_checksum(std::span{dec}.first(dec.size() - 4));
    const uint32_t checksum = load_be<uint32_t>(&dec[dec.size() - 4], 0);
 
    if(checksum != computed_checksum) {

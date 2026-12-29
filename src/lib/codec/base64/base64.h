@@ -19,6 +19,21 @@ namespace Botan {
 * Perform base64 encoding
 * @param output an array of at least base64_encode_max_output bytes
 * @param input is some binary data
+* @param input_consumed is an output parameter which says how many
+*        bytes of input were actually consumed. If less than
+*        input.size(), then the remaining range input.subspan(consumed)
+*        should be passed in later along with more input.
+* @param final_inputs true iff this is the last input, in which case
+         padding chars will be applied if needed
+* @return number of bytes written to output
+*/
+size_t BOTAN_PUBLIC_API(3, 15)
+   base64_encode(char output[], std::span<const uint8_t> input, size_t& input_consumed, bool final_inputs);
+
+/**
+* Perform base64 encoding
+* @param output an array of at least base64_encode_max_output bytes
+* @param input is some binary data
 * @param input_length length of input in bytes
 * @param input_consumed is an output parameter which says how many
 *        bytes of input were actually consumed. If less than
@@ -28,8 +43,17 @@ namespace Botan {
          padding chars will be applied if needed
 * @return number of bytes written to output
 */
-size_t BOTAN_PUBLIC_API(2, 0)
-   base64_encode(char output[], const uint8_t input[], size_t input_length, size_t& input_consumed, bool final_inputs);
+inline size_t base64_encode(
+   char output[], const uint8_t input[], size_t input_length, size_t& input_consumed, bool final_inputs) {
+   return base64_encode(output, std::span{input, input_length}, input_consumed, final_inputs);
+}
+
+/**
+* Perform base64 encoding
+* @param input some input
+* @return base64adecimal representation of input
+*/
+std::string BOTAN_PUBLIC_API(3, 15) base64_encode(std::span<const uint8_t> input);
 
 /**
 * Perform base64 encoding
@@ -37,15 +61,8 @@ size_t BOTAN_PUBLIC_API(2, 0)
 * @param input_length length of input in bytes
 * @return base64adecimal representation of input
 */
-std::string BOTAN_PUBLIC_API(2, 0) base64_encode(const uint8_t input[], size_t input_length);
-
-/**
-* Perform base64 encoding
-* @param input some input
-* @return base64adecimal representation of input
-*/
-inline std::string base64_encode(std::span<const uint8_t> input) {
-   return base64_encode(input.data(), input.size());
+inline std::string base64_encode(const uint8_t input[], size_t input_length) {
+   return base64_encode(std::span{input, input_length});
 }
 
 /**
@@ -74,23 +91,24 @@ size_t BOTAN_PUBLIC_API(2, 0) base64_decode(uint8_t output[],
 * Perform base64 decoding
 * @param output an array of at least base64_decode_max_output bytes
 * @param input some base64 input
-* @param input_length length of input in bytes
-* @param ignore_ws ignore whitespace on input; if false, throw an
-                   exception if whitespace is encountered
-* @return number of bytes written to output
-*/
-size_t BOTAN_PUBLIC_API(2, 0)
-   base64_decode(uint8_t output[], const char input[], size_t input_length, bool ignore_ws = true);
-
-/**
-* Perform base64 decoding
-* @param output an array of at least base64_decode_max_output bytes
-* @param input some base64 input
 * @param ignore_ws ignore whitespace on input; if false, throw an
                    exception if whitespace is encountered
 * @return number of bytes written to output
 */
 size_t BOTAN_PUBLIC_API(3, 0) base64_decode(uint8_t output[], std::string_view input, bool ignore_ws = true);
+
+/**
+* Perform base64 decoding
+* @param output an array of at least base64_decode_max_output bytes
+* @param input some base64 input
+* @param input_length length of input in bytes
+* @param ignore_ws ignore whitespace on input; if false, throw an
+                   exception if whitespace is encountered
+* @return number of bytes written to output
+*/
+inline size_t base64_decode(uint8_t output[], const char input[], size_t input_length, bool ignore_ws = true) {
+   return base64_decode(output, std::string_view{input, input_length}, ignore_ws);
+}
 
 /**
 * Perform base64 decoding
@@ -105,22 +123,23 @@ size_t BOTAN_PUBLIC_API(3, 0) base64_decode(std::span<uint8_t> output, std::stri
 /**
 * Perform base64 decoding
 * @param input some base64 input
-* @param input_length the length of input in bytes
-* @param ignore_ws ignore whitespace on input; if false, throw an
-                   exception if whitespace is encountered
-* @return decoded base64 output
-*/
-secure_vector<uint8_t> BOTAN_PUBLIC_API(2, 0)
-   base64_decode(const char input[], size_t input_length, bool ignore_ws = true);
-
-/**
-* Perform base64 decoding
-* @param input some base64 input
 * @param ignore_ws ignore whitespace on input; if false, throw an
                    exception if whitespace is encountered
 * @return decoded base64 output
 */
 secure_vector<uint8_t> BOTAN_PUBLIC_API(3, 0) base64_decode(std::string_view input, bool ignore_ws = true);
+
+/**
+* Perform base64 decoding
+* @param input some base64 input
+* @param input_length the length of input in bytes
+* @param ignore_ws ignore whitespace on input; if false, throw an
+                   exception if whitespace is encountered
+* @return decoded base64 output
+*/
+inline secure_vector<uint8_t> base64_decode(const char input[], size_t input_length, bool ignore_ws = true) {
+   return base64_decode(std::string_view{input, input_length}, ignore_ws);
+}
 
 /**
 * Calculate the size of output buffer for base64_encode

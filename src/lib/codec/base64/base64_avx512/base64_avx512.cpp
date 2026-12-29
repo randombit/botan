@@ -19,7 +19,7 @@ namespace Botan {
 * speed of a memory copy" (https://arxiv.org/abs/1910.05109)
 */
 
-BOTAN_FN_ISA_AVX512 size_t base64_encode_avx512(char out[], const uint8_t in[], size_t length) {
+BOTAN_FN_ISA_AVX512 size_t base64_encode_avx512(char out[], std::span<const uint8_t> in) {
    // Expands each 3 byte input group g to the 4 bytes [b1,b0,b2,b1], placing
    // the group in a 32-bit word where vpmultishiftqb can reach each 6-bit field
    alignas(64) constexpr auto B64_ENC_SHUFFLE = []() {
@@ -43,8 +43,8 @@ BOTAN_FN_ISA_AVX512 size_t base64_encode_avx512(char out[], const uint8_t in[], 
 
    size_t consumed = 0;
 
-   while(length - consumed >= 48) {
-      const __m512i x = _mm512_maskz_loadu_epi8(LOW_48, in + consumed);
+   while(in.size() - consumed >= 48) {
+      const __m512i x = _mm512_maskz_loadu_epi8(LOW_48, in.data() + consumed);
 
       const __m512i expanded = _mm512_permutexvar_epi8(shuffle, x);
       // The two high junk bits of each extracted byte are ignored by vpermb
@@ -60,15 +60,15 @@ BOTAN_FN_ISA_AVX512 size_t base64_encode_avx512(char out[], const uint8_t in[], 
    return consumed;
 }
 
-BOTAN_FN_ISA_AVX512_POPCNT size_t base64_strip_ws_avx512(uint8_t out[], const uint8_t in[], size_t length) {
+BOTAN_FN_ISA_AVX512_POPCNT size_t base64_strip_ws_avx512(uint8_t out[], std::span<const uint8_t> in) {
    size_t written = 0;
    size_t pos = 0;
 
-   while(pos < length) {
-      const size_t todo = std::min<size_t>(64, length - pos);
+   while(pos < in.size()) {
+      const size_t todo = std::min<size_t>(64, in.size() - pos);
       const __mmask64 valid = (todo == 64) ? ~__mmask64(0) : ((__mmask64(1) << todo) - 1);
 
-      const __m512i x = _mm512_maskz_loadu_epi8(valid, in + pos);
+      const __m512i x = _mm512_maskz_loadu_epi8(valid, in.data() + pos);
 
       const __mmask64 ws =
          _mm512_cmpeq_epi8_mask(x, _mm512_set1_epi8(' ')) | _mm512_cmpeq_epi8_mask(x, _mm512_set1_epi8('\n')) |
@@ -83,7 +83,7 @@ BOTAN_FN_ISA_AVX512_POPCNT size_t base64_strip_ws_avx512(uint8_t out[], const ui
    return written;
 }
 
-BOTAN_FN_ISA_AVX512_POPCNT size_t base64_decode_avx512(uint8_t out[], const uint8_t in[], size_t length) {
+BOTAN_FN_ISA_AVX512_POPCNT size_t base64_decode_avx512(uint8_t out[], std::span<const uint8_t> in) {
    // Maps the low 7 bits of an ASCII character to its base64 value; any
    // character that is not one of the 64 data characters maps to 0x80
    alignas(64) constexpr auto B64_DEC_TABLE = []() {
@@ -128,8 +128,8 @@ BOTAN_FN_ISA_AVX512_POPCNT size_t base64_decode_avx512(uint8_t out[], const uint
 
    size_t consumed = 0;
 
-   while(length - consumed > 64) {
-      const __m512i x = _mm512_loadu_si512(in + consumed);
+   while(in.size() - consumed > 64) {
+      const __m512i x = _mm512_loadu_si512(in.data() + consumed);
 
       const __m512i values = _mm512_permutex2var_epi8(lut_lo, x, lut_hi);
 
