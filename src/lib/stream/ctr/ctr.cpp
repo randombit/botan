@@ -93,28 +93,27 @@ std::string CTR_BE::name() const {
    }
 }
 
-void CTR_BE::cipher_bytes(const uint8_t in[], uint8_t out[], size_t length) {
+void CTR_BE::cipher_bytes(std::span<const uint8_t> in, std::span<uint8_t> out) {
    assert_key_material_set();
 
    if(m_ctr_size < sizeof(uint64_t)) {
-      if(length > m_bytes_remaining) {
+      if(in.size() > m_bytes_remaining) {
          throw Invalid_State(fmt("CTR_BE with {}-byte counter has exhausted its keystream", m_ctr_size));
       }
-      m_bytes_remaining -= length;
+      m_bytes_remaining -= in.size();
    }
 
-   const uint8_t* pad_bits = m_pad.data();
-   const size_t pad_size = m_pad.size();
+   const auto pad = std::span<const uint8_t>{m_pad};
+   const size_t pad_size = pad.size();
 
    /* Consume any already computed keystream in m_pad */
 
    if(m_pad_pos > 0) {
       const size_t avail = pad_size - m_pad_pos;
-      const size_t take = std::min(length, avail);
-      xor_buf(out, in, pad_bits + m_pad_pos, take);
-      length -= take;
-      in += take;
-      out += take;
+      const size_t take = std::min(in.size(), avail);
+      xor_buf(out.first(take), in.first(take), pad.subspan(m_pad_pos, take));
+      in = in.subspan(take);
+      out = out.subspan(take);
       m_pad_pos += take;
 
       if(take == avail) {
@@ -129,63 +128,58 @@ void CTR_BE::cipher_bytes(const uint8_t in[], uint8_t out[], size_t length) {
    [[maybe_unused]] const bool can_use_bs16_ctr4_fastpath = m_block_size == 16 && m_ctr_size == 4 && pad_size % 64 == 0;
 
 #if defined(BOTAN_HAS_CTR_BE_SIMD8X32)
-   if(length >= pad_size && can_use_bs16_ctr4_fastpath && CPUID::has(CPUID::Feature::SIMD_8X32)) {
-      const size_t consumed = ctr_proc_bs16_ctr4_simd8x32(in, out, length);
-      in += consumed;
-      out += consumed;
-      length -= consumed;
+   if(in.size() >= pad_size && can_use_bs16_ctr4_fastpath && CPUID::has(CPUID::Feature::SIMD_8X32)) {
+      const size_t consumed = ctr_proc_bs16_ctr4_simd8x32(in.data(), out.data(), in.size());
+      in = in.subspan(consumed);
+      out = out.subspan(consumed);
    }
 #endif
 
 #if defined(BOTAN_HAS_CTR_BE_SIMD32)
-   if(length >= pad_size && can_use_bs16_ctr4_fastpath && CPUID::has(CPUID::Feature::SIMD_4X32)) {
-      const size_t consumed = ctr_proc_bs16_ctr4_simd32(in, out, length);
-      in += consumed;
-      out += consumed;
-      length -= consumed;
+   if(in.size() >= pad_size && can_use_bs16_ctr4_fastpath && CPUID::has(CPUID::Feature::SIMD_4X32)) {
+      const size_t consumed = ctr_proc_bs16_ctr4_simd32(in.data(), out.data(), in.size());
+      in = in.subspan(consumed);
+      out = out.subspan(consumed);
    }
 #endif
 
-   while(length >= pad_size) {
-      xor_buf(out, in, pad_bits, pad_size);
-      length -= pad_size;
-      in += pad_size;
-      out += pad_size;
+   while(in.size() >= pad_size) {
+      xor_buf(out.first(pad_size), in.first(pad_size), pad);
+      in = in.subspan(pad_size);
+      out = out.subspan(pad_size);
 
       add_counter(m_ctr_blocks);
       m_cipher->encrypt_n(m_counter.data(), m_pad.data(), m_ctr_blocks);
    }
 
-   /* Now if length > 0 then we have some remaining text, and m_pad is full - consume as required */
-   if(length > 0) {
-      xor_buf(out, in, pad_bits, length);
-      m_pad_pos = length;
+   /* Now if in is not empty then we have some remaining text, and m_pad is full - consume as required */
+   if(!in.empty()) {
+      xor_buf(out, in, pad.first(in.size()));
+      m_pad_pos = in.size();
    }
 }
 
-void CTR_BE::generate_keystream(uint8_t out[], size_t length) {
+void CTR_BE::generate_keystream(std::span<uint8_t> out) {
    assert_key_material_set();
 
    if(m_ctr_size < sizeof(uint64_t)) {
-      if(length > m_bytes_remaining) {
+      if(out.size() > m_bytes_remaining) {
          throw Invalid_State(fmt("CTR_BE with {}-byte counter has exhausted its keystream", m_ctr_size));
       }
-      m_bytes_remaining -= length;
+      m_bytes_remaining -= out.size();
    }
 
    const size_t avail = m_pad.size() - m_pad_pos;
-   const size_t take = std::min(length, avail);
-   copy_mem(out, &m_pad[m_pad_pos], take);
-   length -= take;
-   out += take;
+   const size_t take = std::min(out.size(), avail);
+   copy_mem(out.first(take), std::span{m_pad}.subspan(m_pad_pos, take));
+   out = out.subspan(take);
    m_pad_pos += take;
 
-   while(length >= m_pad.size()) {
+   while(out.size() >= m_pad.size()) {
       add_counter(m_ctr_blocks);
-      m_cipher->encrypt_n(m_counter.data(), out, m_ctr_blocks);
+      m_cipher->encrypt_n(m_counter.data(), out.data(), m_ctr_blocks);
 
-      length -= m_pad.size();
-      out += m_pad.size();
+      out = out.subspan(m_pad.size());
    }
 
    if(m_pad_pos == m_pad.size()) {
@@ -194,19 +188,19 @@ void CTR_BE::generate_keystream(uint8_t out[], size_t length) {
       m_pad_pos = 0;
    }
 
-   copy_mem(out, m_pad.data(), length);
-   m_pad_pos += length;
+   copy_mem(out, std::span{m_pad}.first(out.size()));
+   m_pad_pos += out.size();
    BOTAN_ASSERT_NOMSG(m_pad_pos < m_pad.size());
 }
 
-void CTR_BE::set_iv_bytes(const uint8_t iv[], size_t iv_len) {
-   if(!valid_iv_length(iv_len)) {
-      throw Invalid_IV_Length(name(), iv_len);
+void CTR_BE::set_iv_bytes(std::span<const uint8_t> iv) {
+   if(!valid_iv_length(iv.size())) {
+      throw Invalid_IV_Length(name(), iv.size());
    }
 
    m_iv.resize(m_block_size);
    zeroise(m_iv);
-   copy_mem(m_iv.data(), iv, iv_len);
+   copy_mem(std::span{m_iv}.first(iv.size()), iv);
 
    seek(0);
 }

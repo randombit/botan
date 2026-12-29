@@ -11,6 +11,7 @@
 
 #include <botan/stream_cipher.h>
 #include <botan/internal/keccak_perm.h>
+#include <span>
 
 namespace Botan {
 
@@ -44,15 +45,15 @@ class SHAKE_Cipher : public StreamCipher {
       /**
       * Produce more XOF output
       */
-      void cipher_bytes(const uint8_t in[], uint8_t out[], size_t length) final;
-      void generate_keystream(uint8_t out[], size_t length) override;
+      void cipher_bytes(std::span<const uint8_t> in, std::span<uint8_t> out) final;
+      void generate_keystream(std::span<uint8_t> out) override;
 
       void generate_keystream_internal(std::span<uint8_t> out);
 
       /**
       * IV not supported, this function will throw unless iv_len == 0
       */
-      void set_iv_bytes(const uint8_t iv[], size_t iv_len) final;
+      void set_iv_bytes(std::span<const uint8_t> iv) final;
 
    private:
       Keccak_Permutation m_keccak;

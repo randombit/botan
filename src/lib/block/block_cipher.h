@@ -222,7 +222,14 @@ class BOTAN_PUBLIC_API(2, 8) Tweakable_Block_Cipher : public BlockCipher {
       * Different algorithms support different tweak length(s). If called with
       * an unsupported length, Invalid_Argument will be thrown.
       */
-      virtual void set_tweak(const uint8_t tweak[], size_t len) = 0;
+      virtual void set_tweak(std::span<const uint8_t> tweak) = 0;
+
+      /**
+      * Set the tweak value
+      * @param tweak the tweak
+      * @param len the length of tweak in bytes
+      */
+      void set_tweak(const uint8_t tweak[], size_t len) { set_tweak(std::span{tweak, len}); }
 };
 
 /**

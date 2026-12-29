@@ -101,7 +101,7 @@ class Block_Cipher_Tests final : public Text_Based_Test {
                if(tbc == nullptr) {
                   result.test_failure("Tweak set in test data but cipher is not a Tweakable_Block_Cipher");
                } else {
-                  tbc->set_tweak(tweak.data(), tweak.size());
+                  tbc->set_tweak(tweak);
                }
             }
 

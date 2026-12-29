@@ -56,8 +56,6 @@ class Skein_512 final : public HashFunction {
 
       void ubi_512(std::span<const uint8_t> msg);
 
-      void ubi_512(const uint8_t msg[], size_t length) { ubi_512({msg, length}); }
-
       void initial_block();
       void reset_tweak(type_code type, bool is_final);
 

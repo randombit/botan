@@ -464,11 +464,11 @@ SIMD_4x32 BOTAN_FN_ISA_SIMD_4X32 aes_schedule_192_smear(SIMD_4x32 x, SIMD_4x32 y
 
 // NOLINTBEGIN(readability-container-data-pointer)
 
-void BOTAN_FN_ISA_SIMD_4X32 AES_128::vperm_key_schedule(const uint8_t keyb[], size_t /*unused*/) {
+void BOTAN_FN_ISA_SIMD_4X32 AES_128::vperm_key_schedule(std::span<const uint8_t> keyb) {
    m_EK.resize(11 * 4);
    m_DK.resize(11 * 4);
 
-   SIMD_4x32 key = SIMD_4x32::load_le(keyb);
+   SIMD_4x32 key = SIMD_4x32::load_le(keyb.data());
 
    shiftrows(key, 2).store_le(&m_DK[4 * 10]);
 
@@ -488,12 +488,12 @@ void BOTAN_FN_ISA_SIMD_4X32 AES_128::vperm_key_schedule(const uint8_t keyb[], si
    aes_schedule_mangle_last_dec(key).store_le(&m_DK[0]);
 }
 
-void BOTAN_FN_ISA_SIMD_4X32 AES_192::vperm_key_schedule(const uint8_t keyb[], size_t /*unused*/) {
+void BOTAN_FN_ISA_SIMD_4X32 AES_192::vperm_key_schedule(std::span<const uint8_t> keyb) {
    m_EK.resize(13 * 4);
    m_DK.resize(13 * 4);
 
-   SIMD_4x32 key1 = SIMD_4x32::load_le(keyb);
-   SIMD_4x32 key2 = SIMD_4x32::load_le(keyb + 8);
+   SIMD_4x32 key1 = SIMD_4x32::load_le(keyb.data());
+   SIMD_4x32 key2 = SIMD_4x32::load_le(keyb.data() + 8);
 
    shiftrows(key1, 0).store_le(&m_DK[12 * 4]);
 
@@ -531,12 +531,12 @@ void BOTAN_FN_ISA_SIMD_4X32 AES_192::vperm_key_schedule(const uint8_t keyb[], si
    }
 }
 
-void BOTAN_FN_ISA_SIMD_4X32 AES_256::vperm_key_schedule(const uint8_t keyb[], size_t /*unused*/) {
+void BOTAN_FN_ISA_SIMD_4X32 AES_256::vperm_key_schedule(std::span<const uint8_t> keyb) {
    m_EK.resize(15 * 4);
    m_DK.resize(15 * 4);
 
-   SIMD_4x32 key1 = SIMD_4x32::load_le(keyb);
-   SIMD_4x32 key2 = SIMD_4x32::load_le(keyb + 16);
+   SIMD_4x32 key1 = SIMD_4x32::load_le(keyb.data());
+   SIMD_4x32 key2 = SIMD_4x32::load_le(keyb.data() + 16);
 
    shiftrows(key1, 2).store_le(&m_DK[4 * 14]);
 

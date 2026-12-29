@@ -527,7 +527,7 @@ inline void bs_store(uint8_t out[], const W B[8], size_t n_blocks) {
 /*
 * AES Encryption
 */
-void aes_encrypt_n(const uint8_t in[], uint8_t out[], size_t blocks, const secure_vector<uint32_t>& EK) {
+void aes_encrypt_n(const uint8_t in[], uint8_t out[], size_t blocks, std::span<const uint32_t> EK) {
    BOTAN_ASSERT(EK.size() == 44 || EK.size() == 52 || EK.size() == 60, "Key was set");
 
    const size_t rounds = (EK.size() - 4) / 4;
@@ -586,7 +586,7 @@ void aes_encrypt_n(const uint8_t in[], uint8_t out[], size_t blocks, const secur
 /*
 * AES Decryption
 */
-void aes_decrypt_n(const uint8_t in[], uint8_t out[], size_t blocks, const secure_vector<uint32_t>& DK) {
+void aes_decrypt_n(const uint8_t in[], uint8_t out[], size_t blocks, std::span<const uint32_t> DK) {
    BOTAN_ASSERT(DK.size() == 44 || DK.size() == 52 || DK.size() == 60, "Key was set");
 
    const size_t rounds = (DK.size() - 4) / 4;
@@ -687,7 +687,7 @@ uint32_t SE_word(uint32_t x) {
    return x;
 }
 
-void aes_key_schedule(const uint8_t key[], size_t length, secure_vector<uint32_t>& EK, secure_vector<uint32_t>& DK) {
+void aes_key_schedule(std::span<const uint8_t> key, secure_vector<uint32_t>& EK, secure_vector<uint32_t>& DK) {
    static const uint32_t RC[10] = {0x01000000,
                                    0x02000000,
                                    0x04000000,
@@ -699,24 +699,24 @@ void aes_key_schedule(const uint8_t key[], size_t length, secure_vector<uint32_t
                                    0x1B000000,
                                    0x36000000};
 
-   const size_t X = length / 4;
+   const size_t X = key.size() / 4;
 
    // Can't happen, but make static analyzers happy
    BOTAN_ASSERT_NOMSG(X == 4 || X == 6 || X == 8);
 
-   const size_t rounds = (length / 4) + 6;
+   const size_t rounds = (key.size() / 4) + 6;
 
    // Help the optimizer
    BOTAN_ASSERT_NOMSG(rounds == 10 || rounds == 12 || rounds == 14);
 
-   CT::poison(key, length);
+   CT::poison(key);
 
-   const size_t KS_len = length + 28;
+   const size_t KS_len = key.size() + 28;
    EK.resize(KS_len);
    DK.resize(KS_len);
 
    for(size_t i = 0; i != X; ++i) {
-      EK[i] = load_be<uint32_t>(key, i);
+      EK[i] = load_be<uint32_t>(key.data(), i);
    }
 
    for(size_t i = X; i < 4 * (rounds + 1); i += X) {
@@ -746,7 +746,7 @@ void aes_key_schedule(const uint8_t key[], size_t length, secure_vector<uint32_t
 
    CT::unpoison(EK.data(), EK.size());
    CT::unpoison(DK.data(), DK.size());
-   CT::unpoison(key, length);
+   CT::unpoison(key);
 }
 
 size_t aes_parallelism() {
@@ -889,11 +889,11 @@ void AES_128::key_schedule(std::span<const uint8_t> key) {
 
 #if defined(BOTAN_HAS_AES_VPERM)
    if(CPUID::has(CPUID::Feature::SIMD_4X32)) {
-      return vperm_key_schedule(key.data(), key.size());
+      return vperm_key_schedule(key);
    }
 #endif
 
-   aes_key_schedule(key.data(), key.size(), m_EK, m_DK);
+   aes_key_schedule(key, m_EK, m_DK);
 }
 
 void AES_128::clear() {
@@ -958,11 +958,11 @@ void AES_192::key_schedule(std::span<const uint8_t> key) {
 
 #if defined(BOTAN_HAS_AES_VPERM)
    if(CPUID::has(CPUID::Feature::SIMD_4X32)) {
-      return vperm_key_schedule(key.data(), key.size());
+      return vperm_key_schedule(key);
    }
 #endif
 
-   aes_key_schedule(key.data(), key.size(), m_EK, m_DK);
+   aes_key_schedule(key, m_EK, m_DK);
 }
 
 void AES_192::clear() {
@@ -1027,11 +1027,11 @@ void AES_256::key_schedule(std::span<const uint8_t> key) {
 
 #if defined(BOTAN_HAS_AES_VPERM)
    if(CPUID::has(CPUID::Feature::SIMD_4X32)) {
-      return vperm_key_schedule(key.data(), key.size());
+      return vperm_key_schedule(key);
    }
 #endif
 
-   aes_key_schedule(key.data(), key.size(), m_EK, m_DK);
+   aes_key_schedule(key, m_EK, m_DK);
 }
 
 void AES_256::clear() {

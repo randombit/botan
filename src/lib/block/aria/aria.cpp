@@ -169,7 +169,7 @@ inline void ARIA_FE(uint32_t& T0, uint32_t& T1, uint32_t& T2, uint32_t& T3) {
 /*
 * ARIA encryption and decryption
 */
-void transform(const uint8_t in[], uint8_t out[], size_t blocks, const secure_vector<uint32_t>& KS) {
+void transform(const uint8_t in[], uint8_t out[], size_t blocks, std::span<const uint32_t> KS) {
    prefetch_arrays(S1, S2, X1, X2);
 
    const size_t ROUNDS = (KS.size() / 4) - 1;

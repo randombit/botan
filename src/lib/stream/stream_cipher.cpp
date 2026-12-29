@@ -134,16 +134,16 @@ std::vector<std::string> StreamCipher::providers(std::string_view algo_spec) {
 
 void StreamCipher::cipher(std::span<const uint8_t> in, std::span<uint8_t> out) {
    BOTAN_ARG_CHECK(in.size() <= out.size(), "Output buffer of stream cipher must be at least as long as input buffer");
-   cipher_bytes(in.data(), out.data(), in.size());
+   cipher_bytes(in, out.first(in.size()));
 }
 
 size_t StreamCipher::default_iv_length() const {
    return 0;
 }
 
-void StreamCipher::generate_keystream(uint8_t out[], size_t len) {
-   clear_mem(out, len);
-   cipher1(out, len);
+void StreamCipher::generate_keystream(std::span<uint8_t> out) {
+   clear_mem(out);
+   cipher1(out);
 }
 
 }  // namespace Botan

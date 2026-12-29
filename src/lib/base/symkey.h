@@ -97,7 +97,7 @@ class BOTAN_PUBLIC_API(2, 0) OctetString final {
       * @param in is an array
       * @param len is the length of in in bytes
       */
-      OctetString(const uint8_t in[], size_t len);
+      OctetString(const uint8_t in[], size_t len) : OctetString(std::span{in, len}) {}
 
       /**
       * Create a new OctetString

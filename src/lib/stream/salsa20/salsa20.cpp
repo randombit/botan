@@ -211,46 +211,43 @@ void Salsa20::salsa20(uint8_t output[], size_t output_blocks, uint32_t state[16]
 /*
 * Combine cipher stream with message
 */
-void Salsa20::cipher_bytes(const uint8_t in[], uint8_t out[], size_t length) {
+void Salsa20::cipher_bytes(std::span<const uint8_t> in, std::span<uint8_t> out) {
    assert_key_material_set();
 
-   while(length >= m_buffer.size() - m_position) {
+   while(in.size() >= m_buffer.size() - m_position) {
       const size_t available = m_buffer.size() - m_position;
 
-      xor_buf(out, in, &m_buffer[m_position], available);
+      xor_buf(out.first(available), in.first(available), std::span{m_buffer}.subspan(m_position));
       salsa20(m_buffer.data(), m_buffer.size() / 64, m_state.data(), 20);
 
-      length -= available;
-      in += available;
-      out += available;
-
+      in = in.subspan(available);
+      out = out.subspan(available);
       m_position = 0;
    }
 
-   xor_buf(out, in, &m_buffer[m_position], length);
+   xor_buf(out, in, std::span{m_buffer}.subspan(m_position, in.size()));
 
-   m_position += length;
+   m_position += in.size();
 }
 
-void Salsa20::generate_keystream(uint8_t out[], size_t length) {
+void Salsa20::generate_keystream(std::span<uint8_t> out) {
    assert_key_material_set();
 
-   while(length >= m_buffer.size() - m_position) {
+   while(out.size() >= m_buffer.size() - m_position) {
       const size_t available = m_buffer.size() - m_position;
 
       // TODO: this could write directly to the output buffer
       // instead of bouncing it through m_buffer first
-      copy_mem(out, &m_buffer[m_position], available);
+      copy_mem(out.first(available), std::span{m_buffer}.subspan(m_position));
       salsa20(m_buffer.data(), m_buffer.size() / 64, m_state.data(), 20);
 
-      length -= available;
-      out += available;
+      out = out.subspan(available);
       m_position = 0;
    }
 
-   copy_mem(out, &m_buffer[m_position], length);
+   copy_mem(out, std::span{m_buffer}.subspan(m_position, out.size()));
 
-   m_position += length;
+   m_position += out.size();
 }
 
 void Salsa20::initialize_state() {
@@ -317,29 +314,29 @@ void Salsa20::key_schedule(std::span<const uint8_t> key) {
 /*
 * Set the Salsa IV
 */
-void Salsa20::set_iv_bytes(const uint8_t iv[], size_t length) {
+void Salsa20::set_iv_bytes(std::span<const uint8_t> iv) {
    assert_key_material_set();
 
-   if(!valid_iv_length(length)) {
-      throw Invalid_IV_Length(name(), length);
+   if(!valid_iv_length(iv.size())) {
+      throw Invalid_IV_Length(name(), iv.size());
    }
 
    initialize_state();
 
-   if(length == 0) {
+   if(iv.empty()) {
       // Salsa20 null IV
       m_state[6] = 0;
       m_state[7] = 0;
-   } else if(length == 8) {
+   } else if(iv.size() == 8) {
       // Salsa20
-      m_state[6] = load_le<uint32_t>(iv, 0);
-      m_state[7] = load_le<uint32_t>(iv, 1);
+      m_state[6] = load_le<uint32_t>(iv.data(), 0);
+      m_state[7] = load_le<uint32_t>(iv.data(), 1);
    } else {
       // XSalsa20
-      m_state[6] = load_le<uint32_t>(iv, 0);
-      m_state[7] = load_le<uint32_t>(iv, 1);
-      m_state[8] = load_le<uint32_t>(iv, 2);
-      m_state[9] = load_le<uint32_t>(iv, 3);
+      m_state[6] = load_le<uint32_t>(iv.data(), 0);
+      m_state[7] = load_le<uint32_t>(iv.data(), 1);
+      m_state[8] = load_le<uint32_t>(iv.data(), 2);
+      m_state[9] = load_le<uint32_t>(iv.data(), 3);
 
       secure_vector<uint32_t> hsalsa(8);
       hsalsa20(hsalsa.data(), m_state.data());
@@ -348,8 +345,8 @@ void Salsa20::set_iv_bytes(const uint8_t iv[], size_t length) {
       m_state[2] = hsalsa[1];
       m_state[3] = hsalsa[2];
       m_state[4] = hsalsa[3];
-      m_state[6] = load_le<uint32_t>(iv, 4);
-      m_state[7] = load_le<uint32_t>(iv, 5);
+      m_state[6] = load_le<uint32_t>(iv.data(), 4);
+      m_state[7] = load_le<uint32_t>(iv.data(), 5);
       m_state[11] = hsalsa[4];
       m_state[12] = hsalsa[5];
       m_state[13] = hsalsa[6];

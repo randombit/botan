@@ -39,7 +39,7 @@ class AES_128 final : public Block_Cipher_Fixed_Params<16, 16> {
 #if defined(BOTAN_HAS_AES_VPERM)
       void vperm_encrypt_n(const uint8_t in[], uint8_t out[], size_t blocks) const;
       void vperm_decrypt_n(const uint8_t in[], uint8_t out[], size_t blocks) const;
-      void vperm_key_schedule(const uint8_t key[], size_t length);
+      void vperm_key_schedule(std::span<const uint8_t> key);
 #endif
 
 #if defined(BOTAN_HAS_AES_HWAES)
@@ -79,7 +79,7 @@ class AES_192 final : public Block_Cipher_Fixed_Params<16, 24> {
 #if defined(BOTAN_HAS_AES_VPERM)
       void vperm_encrypt_n(const uint8_t in[], uint8_t out[], size_t blocks) const;
       void vperm_decrypt_n(const uint8_t in[], uint8_t out[], size_t blocks) const;
-      void vperm_key_schedule(const uint8_t key[], size_t length);
+      void vperm_key_schedule(std::span<const uint8_t> key);
 #endif
 
 #if defined(BOTAN_HAS_AES_HWAES)
@@ -121,7 +121,7 @@ class AES_256 final : public Block_Cipher_Fixed_Params<16, 32> {
 #if defined(BOTAN_HAS_AES_VPERM)
       void vperm_encrypt_n(const uint8_t in[], uint8_t out[], size_t blocks) const;
       void vperm_decrypt_n(const uint8_t in[], uint8_t out[], size_t blocks) const;
-      void vperm_key_schedule(const uint8_t key[], size_t length);
+      void vperm_key_schedule(std::span<const uint8_t> key);
 #endif
 
 #if defined(BOTAN_HAS_AES_HWAES)

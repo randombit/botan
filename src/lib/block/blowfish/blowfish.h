@@ -10,6 +10,7 @@
 
 #include <botan/block_cipher.h>
 #include <botan/secmem.h>
+#include <span>
 
 namespace Botan {
 
@@ -24,10 +25,8 @@ class BOTAN_TEST_API Blowfish final : public Block_Cipher_Fixed_Params<8, 1, 72>
       /**
       * Modified EKSBlowfish key schedule, used for bcrypt password hashing
       */
-      void salted_set_key(const uint8_t key[],
-                          size_t key_length,
-                          const uint8_t salt[],
-                          size_t salt_length,
+      void salted_set_key(std::span<const uint8_t> key,
+                          std::span<const uint8_t> salt,
                           size_t workfactor,
                           bool salt_first = false);
 
@@ -42,14 +41,10 @@ class BOTAN_TEST_API Blowfish final : public Block_Cipher_Fixed_Params<8, 1, 72>
    private:
       void key_schedule(std::span<const uint8_t> key) override;
 
-      void key_expansion(const uint8_t key[], size_t key_length, const uint8_t salt[], size_t salt_length);
+      void key_expansion(std::span<const uint8_t> key, std::span<const uint8_t> salt);
 
-      void generate_sbox(secure_vector<uint32_t>& box,
-                         uint32_t& L,
-                         uint32_t& R,
-                         const uint8_t salt[],
-                         size_t salt_length,
-                         size_t salt_off) const;
+      void generate_sbox(
+         secure_vector<uint32_t>& box, uint32_t& L, uint32_t& R, std::span<const uint8_t> salt, size_t salt_off) const;
 
       secure_vector<uint32_t> m_S, m_P;
 };

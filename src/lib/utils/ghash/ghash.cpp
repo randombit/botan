@@ -69,7 +69,7 @@ void GHASH::ghash_multiply(std::span<uint8_t, GCM_BS> x, std::span<const uint8_t
 }
 
 void GHASH::ghash_multiply_base(std::span<uint8_t, GCM_BS> x,
-                                const secure_vector<uint64_t>& HM,
+                                std::span<const uint64_t> HM,
                                 std::span<const uint8_t> input,
                                 size_t blocks) {
    const auto scope = CT::scoped_poison(x);

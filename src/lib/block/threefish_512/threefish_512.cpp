@@ -147,7 +147,7 @@ BOTAN_FORCE_INLINE void d8_rounds(uint64_t& X0,
 
 }  // namespace Threefish_F
 
-void Threefish_512::skein_feedfwd(const secure_vector<uint64_t>& M, const secure_vector<uint64_t>& T) {
+void Threefish_512::skein_feedfwd(std::span<const uint64_t> M, std::span<const uint64_t> T) {
    using namespace Threefish_F;
 
    BOTAN_ASSERT(m_K.size() == 9, "Key was set");
@@ -260,12 +260,12 @@ void Threefish_512::decrypt_n(const uint8_t in[], uint8_t out[], size_t blocks) 
    }
 }
 
-void Threefish_512::set_tweak(const uint8_t tweak[], size_t len) {
-   BOTAN_ARG_CHECK(len == 16, "Threefish-512 requires 128 bit tweak");
+void Threefish_512::set_tweak(std::span<const uint8_t> tweak) {
+   BOTAN_ARG_CHECK(tweak.size() == 16, "Threefish-512 requires 128 bit tweak");
 
    m_T.resize(3);
-   m_T[0] = load_le<uint64_t>(tweak, 0);
-   m_T[1] = load_le<uint64_t>(tweak, 1);
+   m_T[0] = load_le<uint64_t>(tweak.data(), 0);
+   m_T[1] = load_le<uint64_t>(tweak.data(), 1);
    m_T[2] = m_T[0] ^ m_T[1];
 }
 

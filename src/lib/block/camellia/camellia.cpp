@@ -171,7 +171,7 @@ inline uint64_t FLINV(uint64_t v, uint64_t K) {
 /*
 * Camellia Encryption
 */
-void encrypt(const uint8_t in[], uint8_t out[], size_t blocks, const secure_vector<uint64_t>& SK, size_t rounds) {
+void encrypt(const uint8_t in[], uint8_t out[], size_t blocks, std::span<const uint64_t> SK, size_t rounds) {
    prefetch_arrays(SBOX1, SBOX2, SBOX3, SBOX4);
 
    for(size_t i = 0; i < blocks; ++i) {
@@ -209,7 +209,7 @@ void encrypt(const uint8_t in[], uint8_t out[], size_t blocks, const secure_vect
 /*
 * Camellia Decryption
 */
-void decrypt(const uint8_t in[], uint8_t out[], size_t blocks, const secure_vector<uint64_t>& SK, size_t rounds) {
+void decrypt(const uint8_t in[], uint8_t out[], size_t blocks, std::span<const uint64_t> SK, size_t rounds) {
    prefetch_arrays(SBOX1, SBOX2, SBOX3, SBOX4);
 
    for(size_t i = 0; i < blocks; ++i) {

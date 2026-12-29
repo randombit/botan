@@ -239,59 +239,57 @@ void ChaCha::chacha(uint8_t output[], size_t output_blocks, uint32_t state[16], 
 /*
 * Combine cipher stream with message
 */
-void ChaCha::cipher_bytes(const uint8_t in[], uint8_t out[], size_t length) {
+void ChaCha::cipher_bytes(std::span<const uint8_t> in, std::span<uint8_t> out) {
    assert_key_material_set();
 
    if(m_iv_length == 12) {
-      if(length > m_bytes_remaining) {
+      if(in.size() > m_bytes_remaining) {
          throw Invalid_State("ChaCha 96-bit nonce keystream exhausted");
       }
-      m_bytes_remaining -= length;
+      m_bytes_remaining -= in.size();
    }
 
-   while(length >= m_buffer.size() - m_position) {
+   while(in.size() >= m_buffer.size() - m_position) {
       const size_t available = m_buffer.size() - m_position;
 
-      xor_buf(out, in, &m_buffer[m_position], available);
+      xor_buf(out.first(available), in.first(available), std::span{m_buffer}.subspan(m_position));
       chacha(m_buffer.data(), m_buffer.size() / 64, m_state.data(), m_rounds);
 
-      length -= available;
-      in += available;
-      out += available;
+      in = in.subspan(available);
+      out = out.subspan(available);
       m_position = 0;
    }
 
-   xor_buf(out, in, &m_buffer[m_position], length);
+   xor_buf(out, in, std::span{m_buffer}.subspan(m_position, in.size()));
 
-   m_position += length;
+   m_position += in.size();
 }
 
-void ChaCha::generate_keystream(uint8_t out[], size_t length) {
+void ChaCha::generate_keystream(std::span<uint8_t> out) {
    assert_key_material_set();
 
    if(m_iv_length == 12) {
-      if(length > m_bytes_remaining) {
+      if(out.size() > m_bytes_remaining) {
          throw Invalid_State("ChaCha 96-bit nonce keystream exhausted");
       }
-      m_bytes_remaining -= length;
+      m_bytes_remaining -= out.size();
    }
 
-   while(length >= m_buffer.size() - m_position) {
+   while(out.size() >= m_buffer.size() - m_position) {
       const size_t available = m_buffer.size() - m_position;
 
       // TODO: this could write directly to the output buffer
       // instead of bouncing it through m_buffer first
-      copy_mem(out, &m_buffer[m_position], available);
+      copy_mem(out.first(available), std::span{m_buffer}.subspan(m_position));
       chacha(m_buffer.data(), m_buffer.size() / 64, m_state.data(), m_rounds);
 
-      length -= available;
-      out += available;
+      out = out.subspan(available);
       m_position = 0;
    }
 
-   copy_mem(out, &m_buffer[m_position], length);
+   copy_mem(out, std::span{m_buffer}.subspan(m_position, out.size()));
 
-   m_position += length;
+   m_position += out.size();
 }
 
 void ChaCha::initialize_state() {
@@ -373,31 +371,31 @@ bool ChaCha::valid_iv_length(size_t iv_len) const {
    return (iv_len == 0 || iv_len == 8 || iv_len == 12 || iv_len == 24);
 }
 
-void ChaCha::set_iv_bytes(const uint8_t iv[], size_t length) {
+void ChaCha::set_iv_bytes(std::span<const uint8_t> iv) {
    assert_key_material_set();
 
-   if(!valid_iv_length(length)) {
-      throw Invalid_IV_Length(name(), length);
+   if(!valid_iv_length(iv.size())) {
+      throw Invalid_IV_Length(name(), iv.size());
    }
 
    initialize_state();
 
-   if(length == 0) {
+   if(iv.empty()) {
       // Treat zero length IV same as an all-zero IV
       m_state[14] = 0;
       m_state[15] = 0;
-   } else if(length == 8) {
-      m_state[14] = load_le<uint32_t>(iv, 0);
-      m_state[15] = load_le<uint32_t>(iv, 1);
-   } else if(length == 12) {
-      m_state[13] = load_le<uint32_t>(iv, 0);
-      m_state[14] = load_le<uint32_t>(iv, 1);
-      m_state[15] = load_le<uint32_t>(iv, 2);
-   } else if(length == 24) {
-      m_state[12] = load_le<uint32_t>(iv, 0);
-      m_state[13] = load_le<uint32_t>(iv, 1);
-      m_state[14] = load_le<uint32_t>(iv, 2);
-      m_state[15] = load_le<uint32_t>(iv, 3);
+   } else if(iv.size() == 8) {
+      m_state[14] = load_le<uint32_t>(iv.data(), 0);
+      m_state[15] = load_le<uint32_t>(iv.data(), 1);
+   } else if(iv.size() == 12) {
+      m_state[13] = load_le<uint32_t>(iv.data(), 0);
+      m_state[14] = load_le<uint32_t>(iv.data(), 1);
+      m_state[15] = load_le<uint32_t>(iv.data(), 2);
+   } else if(iv.size() == 24) {
+      m_state[12] = load_le<uint32_t>(iv.data(), 0);
+      m_state[13] = load_le<uint32_t>(iv.data(), 1);
+      m_state[14] = load_le<uint32_t>(iv.data(), 2);
+      m_state[15] = load_le<uint32_t>(iv.data(), 3);
 
       secure_vector<uint32_t> hc(8);
       hchacha(hc.data(), m_state.data(), m_rounds);
@@ -412,13 +410,13 @@ void ChaCha::set_iv_bytes(const uint8_t iv[], size_t length) {
       m_state[11] = hc[7];
       m_state[12] = 0;
       m_state[13] = 0;
-      m_state[14] = load_le<uint32_t>(iv, 4);
-      m_state[15] = load_le<uint32_t>(iv, 5);
+      m_state[14] = load_le<uint32_t>(iv.data(), 4);
+      m_state[15] = load_le<uint32_t>(iv.data(), 5);
    }
 
-   m_iv_length = length;
+   m_iv_length = iv.size();
    m_state13_post_iv = m_state[13];
-   if(length == 12) {
+   if(iv.size() == 12) {
       m_bytes_remaining = chacha_96bit_nonce_cap;
    }
 

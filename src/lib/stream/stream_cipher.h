@@ -58,7 +58,7 @@ class BOTAN_PUBLIC_API(2, 0) StreamCipher : public SymmetricAlgorithm {
       * @param out the byte array to hold the output, i.e. the ciphertext
       * @param len the length of both in and out in bytes
       */
-      void cipher(const uint8_t in[], uint8_t out[], size_t len) { cipher_bytes(in, out, len); }
+      void cipher(const uint8_t in[], uint8_t out[], size_t len) { cipher_bytes({in, len}, {out, len}); }
 
       /**
       * Encrypt or decrypt a message
@@ -76,7 +76,7 @@ class BOTAN_PUBLIC_API(2, 0) StreamCipher : public SymmetricAlgorithm {
       * @param out the byte array to hold the keystream
       * @param len the length of out in bytes
       */
-      void write_keystream(uint8_t out[], size_t len) { generate_keystream(out, len); }
+      void write_keystream(uint8_t out[], size_t len) { generate_keystream({out, len}); }
 
       /**
       * Fill a given buffer with keystream bytes
@@ -85,7 +85,7 @@ class BOTAN_PUBLIC_API(2, 0) StreamCipher : public SymmetricAlgorithm {
       *
       * @param out the byte array to hold the keystream
       */
-      void write_keystream(std::span<uint8_t> out) { generate_keystream(out.data(), out.size()); }
+      void write_keystream(std::span<uint8_t> out) { generate_keystream(out); }
 
       /**
       * Get @p bytes from the keystream
@@ -107,35 +107,35 @@ class BOTAN_PUBLIC_API(2, 0) StreamCipher : public SymmetricAlgorithm {
       * @param buf the plaintext / ciphertext
       * @param len the length of buf in bytes
       */
-      void cipher1(uint8_t buf[], size_t len) { cipher(buf, buf, len); }
+      void cipher1(uint8_t buf[], size_t len) { cipher1(std::span{buf, len}); }
 
       /**
       * Encrypt or decrypt a message
       * The message is encrypted/decrypted in place.
       * @param buf the plaintext / ciphertext
       */
-      void cipher1(std::span<uint8_t> buf) { cipher(buf, buf); }
+      void cipher1(std::span<uint8_t> buf) { cipher_bytes(buf, buf); }
 
       /**
       * Encrypt a message
       * The message is encrypted/decrypted in place.
       * @param inout the plaintext / ciphertext
       */
-      void encipher(std::span<uint8_t> inout) { cipher(inout.data(), inout.data(), inout.size()); }
+      void encipher(std::span<uint8_t> inout) { cipher_bytes(inout, inout); }
 
       /**
       * Encrypt a message
       * The message is encrypted in place.
       * @param inout the plaintext / ciphertext
       */
-      void encrypt(std::span<uint8_t> inout) { cipher(inout.data(), inout.data(), inout.size()); }
+      void encrypt(std::span<uint8_t> inout) { cipher_bytes(inout, inout); }
 
       /**
       * Decrypt a message in place
       * The message is decrypted in place.
       * @param inout the plaintext / ciphertext
       */
-      void decrypt(std::span<uint8_t> inout) { cipher(inout.data(), inout.data(), inout.size()); }
+      void decrypt(std::span<uint8_t> inout) { cipher_bytes(inout, inout); }
 
       /**
       * Return the optimium buffer size to use with this cipher
@@ -165,14 +165,14 @@ class BOTAN_PUBLIC_API(2, 0) StreamCipher : public SymmetricAlgorithm {
       * @param iv the initialization vector
       * @param iv_len the length of the IV in bytes
       */
-      void set_iv(const uint8_t iv[], size_t iv_len) { set_iv_bytes(iv, iv_len); }
+      void set_iv(const uint8_t iv[], size_t iv_len) { set_iv_bytes({iv, iv_len}); }
 
       /**
       * Resync the cipher using the IV
       * @param iv the initialization vector
       * @throws Invalid_IV_Length if an incompatible IV was passed.
       */
-      void set_iv(std::span<const uint8_t> iv) { set_iv_bytes(iv.data(), iv.size()); }
+      void set_iv(std::span<const uint8_t> iv) { set_iv_bytes(iv); }
 
       /**
       * Return the default (preferred) nonce length
@@ -254,18 +254,21 @@ class BOTAN_PUBLIC_API(2, 0) StreamCipher : public SymmetricAlgorithm {
    protected:
       /**
       * Encrypt or decrypt a message
+      * @param in the input message
+      * @param out the output buffer, always the same length as @p in. May be
+      *            the same buffer as @p in
       */
-      virtual void cipher_bytes(const uint8_t in[], uint8_t out[], size_t len) = 0;
+      virtual void cipher_bytes(std::span<const uint8_t> in, std::span<uint8_t> out) = 0;
 
       /**
       * Write keystream bytes to a buffer
       */
-      virtual void generate_keystream(uint8_t out[], size_t len);
+      virtual void generate_keystream(std::span<uint8_t> out);
 
       /**
       * Resync the cipher using the IV
       */
-      virtual void set_iv_bytes(const uint8_t iv[], size_t iv_len) = 0;
+      virtual void set_iv_bytes(std::span<const uint8_t> iv) = 0;
 };
 
 }  // namespace Botan
