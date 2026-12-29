@@ -141,25 +141,34 @@ class Message_Auth_Tests final : public Text_Based_Test {
 
             result.test_is_true(provider + " verify mac", mac->verify_mac(expected.data(), expected.size()));
 
-            if(input.size() > 2) {
-               mac->set_key(key);  // Poly1305 requires the re-key
-               mac->start(iv);
+            mac->set_key(key);  // Poly1305 requires the re-key
+            mac->start(iv);
+            for(const auto piece : random_pieces(rng(), input)) {
+               mac->update(piece);
+            }
+            result.test_bin_eq(provider + " split mac", mac->final(), expected);
 
-               mac->update(input[0]);
-               mac->update(&input[1], input.size() - 2);
-               mac->update(input[input.size() - 1]);
+            // do the same to test verify_mac()
+            mac->set_key(key);
+            mac->start(iv);
+            for(const auto piece : random_pieces(rng(), input)) {
+               mac->update(piece);
+            }
+            result.test_is_true(provider + " split mac", mac->verify_mac(expected.data(), expected.size()));
 
-               result.test_bin_eq(provider + " split mac", mac->final(), expected);
+            // If the message is empty then calling update is optional
+            mac->set_key(key);
+            mac->start(iv);
+            mac->update(std::span<const uint8_t>{});
+            const auto empty_mac = mac->final();
 
-               // do the same to test verify_mac()
+            mac->set_key(key);
+            mac->start(iv);
+            result.test_bin_eq(provider + " mac without update", mac->final(), empty_mac);
+
+            if(iv.empty()) {
                mac->set_key(key);
-               mac->start(iv);
-
-               mac->update(input[0]);
-               mac->update(&input[1], input.size() - 2);
-               mac->update(input[input.size() - 1]);
-
-               result.test_is_true(provider + " split mac", mac->verify_mac(expected.data(), expected.size()));
+               result.test_bin_eq(provider + " mac without start or update", mac->final(), empty_mac);
             }
 
             mac->clear();

@@ -82,6 +82,8 @@ The Botan MAC computation is split into five stages.
 
   .. cpp:function:: void update(uint8_t in)
 
+    .. deprecated:: 3.15.0
+
     Process a single byte.
 
   .. cpp:function:: void final(uint8_t* out)

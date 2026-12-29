@@ -264,7 +264,7 @@ class BOTAN_PUBLIC_API(2, 0) PK_Signer final {
       * Add a message part (single byte).
       * @param in the byte to add
       */
-      void update(uint8_t in) { update(std::span{&in, 1}); }
+      BOTAN_DEPRECATED("Use the span based interface") void update(uint8_t in) { update(std::span{&in, 1}); }
 
       /**
       * Add a message part.
@@ -404,7 +404,7 @@ class BOTAN_PUBLIC_API(2, 0) PK_Verifier final {
       * signature to be verified.
       * @param in the byte to add
       */
-      void update(uint8_t in) { update(std::span{&in, 1}); }
+      BOTAN_DEPRECATED("Use the span based interface") void update(uint8_t in) { update(std::span{&in, 1}); }
 
       /**
       * Add a message part of the message corresponding to the

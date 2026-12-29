@@ -205,10 +205,12 @@ void Stream_Decompression::process(secure_vector<uint8_t>& buf, size_t offset, u
 }
 
 void Stream_Decompression::update(secure_vector<uint8_t>& buf, size_t offset) {
+   // zlib and lzma can treat a call without any input as an error
+   if(buf.size() == offset) {
+      return;
+   }
+
    if(!m_stream) {
-      if(buf.size() == offset) {
-         return;
-      }
       // Previous stream ended cleanly; re-initialize for a concatenated stream
       start();
    }

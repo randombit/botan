@@ -5,7 +5,7 @@
 * Botan is released under the Simplified BSD License (see license.txt)
 */
 
-#include "tests.h"
+#include "test_modes.h"
 
 #if defined(BOTAN_HAS_AEAD_MODES)
    #include <botan/aead.h>
@@ -209,6 +209,11 @@ class AEAD_Tests final : public Text_Based_Test {
                result.test_bin_eq("encrypt process", buf, expected);
             }
          }
+
+         enc->reset();  // NOLINT(*-ambiguous-smartptr-reset-call)
+         enc->set_associated_data(ad);
+         enc->start(nonce);
+         result.test_bin_eq("encrypt in pieces", process_in_pieces(*enc, input, rng), expected);
 
          // After reset, a new call to start must be made before finish is called.
          // Also verify that after the exception, the input buffer was not modified.
@@ -483,6 +488,10 @@ class AEAD_Tests final : public Text_Based_Test {
                result.test_bin_eq("decrypt process", buf, expected);
             }
 
+            dec->reset();  // NOLINT(*-ambiguous-smartptr-reset-call)
+            dec->set_associated_data(ad);
+            dec->start(nonce);
+            result.test_bin_eq("decrypt in pieces", process_in_pieces(*dec, input, rng), expected);
          } catch(Botan::Exception& e) {
             result.test_failure("Failure processing AEAD ciphertext", e.what());
          }

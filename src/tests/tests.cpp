@@ -1121,6 +1121,25 @@ size_t Test::random_index(Botan::RandomNumberGenerator& rng, size_t max) {
    return Botan::load_be(rng.random_array<8>()) % max;
 }
 
+std::vector<std::span<const uint8_t>> Test::random_pieces(Botan::RandomNumberGenerator& rng,
+                                                          std::span<const uint8_t> data,
+                                                          size_t granularity) {
+   if(data.size() % granularity != 0) {
+      throw Test_Error("Test::random_pieces data is not a multiple of the granularity");
+   }
+
+   const auto coin_flip = [&]() { return rng.next_byte() % 2 == 0; };
+
+   std::vector<std::span<const uint8_t>> pieces;
+   do {  // NOLINT(*-avoid-do-while)
+      const size_t units = coin_flip() ? 0 : random_index(rng, data.size() / granularity + 1);
+      pieces.push_back(data.first(units * granularity));
+      data = data.subspan(units * granularity);
+   } while(!data.empty() || coin_flip());
+
+   return pieces;
+}
+
 void VarMap::clear() {
    m_vars.clear();
 }

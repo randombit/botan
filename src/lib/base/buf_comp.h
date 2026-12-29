@@ -87,7 +87,7 @@ class BOTAN_PUBLIC_API(2, 0) Buffered_Computation /* NOLINT(*special-member-func
       * Process a single byte.
       * @param in the byte to process
       */
-      void update(uint8_t in) { add_data({&in, 1}); }
+      BOTAN_DEPRECATED("Use the span based interface") void update(uint8_t in) { add_data({&in, 1}); }
 
       /**
       * Complete the computation and retrieve the final result.

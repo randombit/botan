@@ -29,6 +29,7 @@
    #include <botan/pk_options.h>
    #include <botan/pkcs8.h>
    #include <botan/pubkey.h>
+   #include <botan/internal/fmt.h>
 
    #if defined(BOTAN_HAS_X509) && defined(BOTAN_TARGET_OS_HAS_FILESYSTEM)
       #include <botan/pkix_enums.h>
@@ -83,14 +84,20 @@ class ML_DSA_Sign_Edge_Case_Tests final : public Text_Based_Test {
 
          const Botan::ML_DSA_PrivateKey priv_key(seed, mode);
          Botan::PK_Signer signer(priv_key, this->rng(), Botan::PK_Signature_Options().with_deterministic_signature());
-         const auto signature = signer.sign_message(msg, this->rng());
 
          auto sha3_256 = Botan::HashFunction::create_or_throw("SHA-3(256)");
-         result.test_bin_eq("generated expected signature hash", sha3_256->process(signature), ref_sig_hash);
+
+         std::vector<uint8_t> signature;
+         for(const auto input : message_inputs(msg)) {
+            signature = sign_message(signer, input, msg, this->rng(), this->rng());
+            result.test_bin_eq(Botan::fmt("generated expected signature hash (message {})", to_string(input)),
+                               sha3_256->process(signature),
+                               ref_sig_hash);
+         }
 
          const Botan::ML_DSA_PublicKey pub_key(priv_key.public_key_bits(), mode);
          Botan::PK_Verifier verifier(pub_key, Botan::PK_Signature_Options());
-         result.test_is_true("signature verifies", verifier.verify_message(msg, signature));
+         check_verification(result, "signature verifies", verifier, msg, signature, true, this->rng());
          result.test_is_false("modified signature rejected",
                               verifier.verify_message(msg, Test::mutate_vec(signature, this->rng())));
 

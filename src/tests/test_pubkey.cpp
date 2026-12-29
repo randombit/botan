@@ -85,6 +85,69 @@ void check_invalid_signatures(Test::Result& result,
 
 }  // namespace
 
+std::vector<Message_Input> message_inputs(std::span<const uint8_t> msg) {
+   std::vector<Message_Input> inputs = {Message_Input::AllAtOnce, Message_Input::InPieces};
+   if(msg.empty()) {
+      inputs.push_back(Message_Input::NoUpdate);
+   }
+   return inputs;
+}
+
+std::string to_string(Message_Input input) {
+   switch(input) {
+      case Message_Input::AllAtOnce:
+         return "all at once";
+      case Message_Input::InPieces:
+         return "in pieces";
+      case Message_Input::NoUpdate:
+         return "without update";
+   }
+
+   throw Test_Error("Unknown Message_Input");
+}
+
+std::vector<uint8_t> sign_message(Botan::PK_Signer& signer,
+                                  Message_Input input,
+                                  std::span<const uint8_t> msg,
+                                  Botan::RandomNumberGenerator& sig_rng,
+                                  Botan::RandomNumberGenerator& rng) {
+   if(input == Message_Input::AllAtOnce) {
+      return signer.sign_message(msg, sig_rng);
+   }
+
+   if(input == Message_Input::InPieces) {
+      for(const auto piece : Test::random_pieces(rng, msg)) {
+         signer.update(piece);
+      }
+   }
+   return signer.signature(sig_rng);
+}
+
+void check_verification(Test::Result& result,
+                        std::string_view what,
+                        Botan::PK_Verifier& verifier,
+                        std::span<const uint8_t> msg,
+                        std::span<const uint8_t> sig,
+                        bool expected_valid,
+                        Botan::RandomNumberGenerator& rng) {
+   for(const auto input : message_inputs(msg)) {
+      const bool valid = [&]() {
+         if(input == Message_Input::AllAtOnce) {
+            return verifier.verify_message(msg, sig);
+         }
+
+         if(input == Message_Input::InPieces) {
+            for(const auto piece : Test::random_pieces(rng, msg)) {
+               verifier.update(piece);
+            }
+         }
+         return verifier.check_signature(sig);
+      }();
+
+      result.test_bool_eq(Botan::fmt("{} (message {})", what, to_string(input)), valid, expected_valid);
+   }
+}
+
 // Exposed for DLIES tests
 void check_invalid_ciphertexts(Test::Result& result,
                                const Botan::PK_Decryptor& decryptor,
@@ -178,11 +241,11 @@ Test::Result PK_Signature_Generation_Test::run_one_test(const std::string& pad_h
          continue;
       }
 
-      result.test_is_true("KAT signature valid", verifier->verify_message(message, signature));
+      check_verification(result, "KAT signature valid", *verifier, message, signature, true, this->rng());
 
       check_invalid_signatures(result, *verifier, message, signature, this->rng());
 
-      result.test_is_true("KAT signature valid (try 2)", verifier->verify_message(message, signature));
+      check_verification(result, "KAT signature valid, try 2", *verifier, message, signature, true, this->rng());
 
       verifiers.push_back(std::move(verifier));
    }
@@ -190,33 +253,40 @@ Test::Result PK_Signature_Generation_Test::run_one_test(const std::string& pad_h
    for(const auto& sign_provider : possible_providers(algo_name())) {
       std::unique_ptr<Botan::PK_Signer> signer;
 
-      std::vector<uint8_t> generated_signature;
-
       try {
          signer = std::make_unique<Botan::PK_Signer>(
             *privkey, this->rng(), padding, Botan::Signature_Format::Standard, sign_provider);
-
-         if(vars.has_key("Nonce")) {
-            auto rng = test_rng(vars.get_req_bin("Nonce"));
-            generated_signature = signer->sign_message(message, *rng);
-         } else {
-            generated_signature = signer->sign_message(message, this->rng());
-         }
-
-         result.test_sz_lte(
-            "Generated signature within announced bound", generated_signature.size(), signer->signature_length());
       } catch(Botan::Lookup_Error&) {
          //result.test_note("Skipping signing", sign_provider);
          continue;
       }
 
-      if(sign_provider == "base") {
-         result.test_bin_eq("generated signature matches KAT", generated_signature, signature);
-      } else if(generated_signature != signature) {
-         for(std::unique_ptr<Botan::PK_Verifier>& verifier : verifiers) {
-            if(!result.test_is_true("generated signature valid",
-                                    verifier->verify_message(message, generated_signature))) {
-               result.test_failure("generated signature", generated_signature);
+      for(const auto input : message_inputs(message)) {
+         std::vector<uint8_t> generated_signature;
+
+         if(vars.has_key("Nonce")) {
+            auto rng = test_rng(vars.get_req_bin("Nonce"));
+            generated_signature = sign_message(*signer, input, message, *rng, this->rng());
+         } else {
+            generated_signature = sign_message(*signer, input, message, this->rng(), this->rng());
+         }
+
+         result.test_sz_lte(
+            "Generated signature within announced bound", generated_signature.size(), signer->signature_length());
+
+         // Each signature from a stateful key is different, so only the first matches
+         const bool matches_kat = input == Message_Input::AllAtOnce || !privkey->stateful_operation();
+
+         if(sign_provider == "base" && matches_kat) {
+            result.test_bin_eq(Botan::fmt("generated signature matches KAT (message {})", to_string(input)),
+                               generated_signature,
+                               signature);
+         } else if(generated_signature != signature) {
+            for(std::unique_ptr<Botan::PK_Verifier>& verifier : verifiers) {
+               if(!result.test_is_true(Botan::fmt("generated signature valid (message {})", to_string(input)),
+                                       verifier->verify_message(message, generated_signature))) {
+                  result.test_failure("generated signature", generated_signature);
+               }
             }
          }
       }
@@ -263,16 +333,17 @@ Test::Result PK_Signature_Verification_Test::run_one_test(const std::string& pad
 
       if(verifier) {
          try {
-            const bool verified = verifier->verify_message(message, signature);
+            check_verification(
+               result,
+               Botan::fmt("{} signature with {}", expected_valid ? "correct" : "incorrect", verify_provider),
+               *verifier,
+               message,
+               signature,
+               expected_valid,
+               this->rng());
 
-            if(expected_valid) {
-               result.test_is_true("correct signature valid with " + verify_provider, verified);
-
-               if(test_random_invalid_sigs()) {
-                  check_invalid_signatures(result, *verifier, message, signature, this->rng());
-               }
-            } else {
-               result.test_is_true("incorrect signature is rejected", verified == false);
+            if(expected_valid && test_random_invalid_sigs()) {
+               check_invalid_signatures(result, *verifier, message, signature, this->rng());
             }
          } catch(std::exception& e) {
             result.test_failure("verification threw exception", e.what());
@@ -298,7 +369,8 @@ Test::Result PK_Signature_NonVerification_Test::run_one_test(const std::string& 
       try {
          verifier =
             std::make_unique<Botan::PK_Verifier>(*pubkey, padding, Botan::Signature_Format::Standard, verify_provider);
-         result.test_is_false("incorrect signature rejected", verifier->verify_message(message, invalid_signature));
+         check_verification(
+            result, "incorrect signature rejected", *verifier, message, invalid_signature, false, this->rng());
       } catch(Botan::Lookup_Error&) {
          result.test_note("Skipping verifying", verify_provider);
       }

@@ -50,6 +50,8 @@ internal state is reset to begin hashing a new message.
 
   .. cpp:function:: void update(uint8_t input)
 
+    .. deprecated:: 3.15.0
+
     Updates the computation with *input*.
 
   .. cpp:function:: void update(const std::vector<uint8_t>& input)
