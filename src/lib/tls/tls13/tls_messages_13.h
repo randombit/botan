@@ -115,6 +115,7 @@ class BOTAN_UNSTABLE_API Server_Hello_13 : public Server_Hello {
       // (called from Server_Hello_13::create())
       Server_Hello_13(const Client_Hello_13& ch,
                       std::optional<Named_Group> key_exchange_group,
+                      uint16_t ciphersuite_code,
                       Session_Manager& session_mgr,
                       Credentials_Manager& credentials_mgr,
                       RandomNumberGenerator& rng,
@@ -126,7 +127,8 @@ class BOTAN_UNSTABLE_API Server_Hello_13 : public Server_Hello {
 
    public:
       static std::variant<Hello_Retry_Request, Server_Hello_13> create(const Client_Hello_13& ch,
-                                                                       bool hello_retry_request_allowed,
+                                                                       const Hello_Retry_Request* hrr,
+                                                                       Transcript_Hash_State& transcript_hash,
                                                                        Session_Manager& session_mgr,
                                                                        Credentials_Manager& credentials_mgr,
                                                                        RandomNumberGenerator& rng,
@@ -152,9 +154,13 @@ class BOTAN_UNSTABLE_API Server_Hello_13 : public Server_Hello {
 class BOTAN_UNSTABLE_API Hello_Retry_Request final : public Server_Hello_13 {
    protected:
       friend class Server_Hello_13;  // to allow construction by Server_Hello_13::parse() and ::create()
-      Hello_Retry_Request(std::unique_ptr<Server_Hello_Internal> data, TLS_Flavor flavor);
+      Hello_Retry_Request(std::unique_ptr<Server_Hello_Internal> data,
+                          TLS_Flavor flavor,
+                          Transcript_Hash initial_client_hello_hash = {});
       Hello_Retry_Request(const Client_Hello_13& ch,
+                          Transcript_Hash initial_client_hello_hash,
                           Named_Group selected_group,
+                          uint16_t selected_ciphersuite,
                           const Policy& policy,
                           Credentials_Manager& credentials_manager,
                           Callbacks& cb,
@@ -164,6 +170,17 @@ class BOTAN_UNSTABLE_API Hello_Retry_Request final : public Server_Hello_13 {
       Handshake_Type type() const override { return Handshake_Type::HelloRetryRequest; }
 
       Handshake_Type wire_type() const override { return Handshake_Type::ServerHello; }
+
+      std::optional<std::span<const uint8_t>> initial_client_hello_hash() const {
+         if(!m_initial_client_hello_hash.empty()) {
+            return m_initial_client_hello_hash;
+         } else {
+            return std::nullopt;
+         }
+      }
+
+   private:
+      Transcript_Hash m_initial_client_hello_hash;
 };
 
 class BOTAN_UNSTABLE_API Encrypted_Extensions final : public Handshake_Message {

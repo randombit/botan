@@ -19,15 +19,64 @@
 #include <botan/internal/loadstor.h>
 #include <botan/internal/stl_util.h>
 #include <botan/internal/tls_messages_internal.h>
+#include <botan/internal/tls_transcript_hash_13.h>
 
 namespace Botan::TLS {
+
+namespace {
+
+uint16_t choose_ciphersuite(const Client_Hello_13& ch, const Policy& policy, TLS_Flavor flavor) {
+   auto pref_list = ch.ciphersuites();
+   const auto version = flavor.tls_13_version();
+   auto other_list = policy.ciphersuite_list(version);
+
+   if(policy.server_uses_own_ciphersuite_preferences()) {
+      std::swap(pref_list, other_list);
+   }
+
+   for(const auto suite_id : pref_list) {
+      // TODO: take potentially available PSKs into account to select a
+      //       compatible ciphersuite.
+      //
+      // Assuming the client sent one or more PSKs, we would first need to find
+      // the hash functions they are associated to. For session tickets, that
+      // would mean decrypting the ticket and comparing the cipher suite used in
+      // those tickets. For (currently not yet supported) pre-assigned PSKs, the
+      // hash function needs to be specified along with them.
+      //
+      // Then we could refine the ciphersuite selection using the required hash
+      // function for the PSK(s) we are wishing to use down the road.
+      //
+      // For now, we just negotiate the cipher suite blindly and hope for the
+      // best. As long as PSKs are used for session resumption only, this has a
+      // high chance of success. Previous handshakes with this client have very
+      // likely selected the same ciphersuite anyway.
+      //
+      // See also RFC 8446 4.2.11
+      //    When session resumption is the primary use case of PSKs, the most
+      //    straightforward way to implement the PSK/cipher suite matching
+      //    requirements is to negotiate the cipher suite first [...].
+      if(value_exists(other_list, suite_id)) {
+         return suite_id;
+      }
+   }
+
+   // RFC 8446 4.1.1
+   //     If the server is unable to negotiate a supported set of parameters
+   //     [...], it MUST abort the handshake with either a "handshake_failure"
+   //     or "insufficient_security" fatal alert [...].
+   throw TLS_Exception(Alert::HandshakeFailure, "Can't agree on a ciphersuite with client");
+}
+
+}  // namespace
 
 const Server_Hello_13::Server_Hello_Tag Server_Hello_13::as_server_hello;
 const Server_Hello_13::Hello_Retry_Request_Tag Server_Hello_13::as_hello_retry_request;
 const Server_Hello_13::Hello_Retry_Request_Creation_Tag Server_Hello_13::as_new_hello_retry_request;
 
 std::variant<Hello_Retry_Request, Server_Hello_13> Server_Hello_13::create(const Client_Hello_13& ch,
-                                                                           bool hello_retry_request_allowed,
+                                                                           const Hello_Retry_Request* hrr,
+                                                                           Transcript_Hash_State& transcript_hash,
                                                                            Session_Manager& session_mgr,
                                                                            Credentials_Manager& credentials_mgr,
                                                                            RandomNumberGenerator& rng,
@@ -48,6 +97,11 @@ std::variant<Hello_Retry_Request, Server_Hello_13> Server_Hello_13::create(const
    const auto offered_by_client =
       groups_usable_in_version(exts.get<Key_Share>()->offered_groups(), Protocol_Version::TLS_V13);
    const auto selected_group = policy.choose_key_exchange_group(supported_by_client, offered_by_client);
+   const auto selected_ciphersuite = (hrr != nullptr) ? hrr->ciphersuite() : choose_ciphersuite(ch, policy, flavor);
+
+   const auto ciphersuite = Ciphersuite::by_id(selected_ciphersuite);
+   BOTAN_ASSERT_NOMSG(ciphersuite.has_value());
+   transcript_hash.set_algorithm(ciphersuite->prf_algo());
 
    // RFC 8446 4.1.1
    //    If there is no overlap between the received "supported_groups" and the
@@ -87,10 +141,12 @@ std::variant<Hello_Retry_Request, Server_Hello_13> Server_Hello_13::create(const
    const bool hrr_for_cookie = flavor.is_datagram() &&  //
                                policy.dtls_server_require_cookie_exchange();
 
-   if(hello_retry_request_allowed && (hrr_for_cookie || hrr_for_key_exchange)) {
-      return Hello_Retry_Request(ch, selected_group, policy, credentials_mgr, cb, flavor);
+   if(hrr == nullptr && (hrr_for_cookie || hrr_for_key_exchange)) {
+      return Hello_Retry_Request(
+         ch, transcript_hash.current(), selected_group, selected_ciphersuite, policy, credentials_mgr, cb, flavor);
    } else {
-      return Server_Hello_13(ch, selected_group, session_mgr, credentials_mgr, rng, cb, policy, flavor);
+      return Server_Hello_13(
+         ch, selected_group, selected_ciphersuite, session_mgr, credentials_mgr, rng, cb, policy, flavor);
    }
 }
 
@@ -266,54 +322,9 @@ Server_Hello_13::Server_Hello_13(std::unique_ptr<Server_Hello_Internal> data,
                                  Hello_Retry_Request_Creation_Tag /*tag*/) :
       Server_Hello(std::move(data)) {}
 
-namespace {
-
-uint16_t choose_ciphersuite(const Client_Hello_13& ch, const Policy& policy, TLS_Flavor flavor) {
-   auto pref_list = ch.ciphersuites();
-   const auto version = flavor.tls_13_version();
-   auto other_list = policy.ciphersuite_list(version);
-
-   if(policy.server_uses_own_ciphersuite_preferences()) {
-      std::swap(pref_list, other_list);
-   }
-
-   for(const auto suite_id : pref_list) {
-      // TODO: take potentially available PSKs into account to select a
-      //       compatible ciphersuite.
-      //
-      // Assuming the client sent one or more PSKs, we would first need to find
-      // the hash functions they are associated to. For session tickets, that
-      // would mean decrypting the ticket and comparing the cipher suite used in
-      // those tickets. For (currently not yet supported) pre-assigned PSKs, the
-      // hash function needs to be specified along with them.
-      //
-      // Then we could refine the ciphersuite selection using the required hash
-      // function for the PSK(s) we are wishing to use down the road.
-      //
-      // For now, we just negotiate the cipher suite blindly and hope for the
-      // best. As long as PSKs are used for session resumption only, this has a
-      // high chance of success. Previous handshakes with this client have very
-      // likely selected the same ciphersuite anyway.
-      //
-      // See also RFC 8446 4.2.11
-      //    When session resumption is the primary use case of PSKs, the most
-      //    straightforward way to implement the PSK/cipher suite matching
-      //    requirements is to negotiate the cipher suite first [...].
-      if(value_exists(other_list, suite_id)) {
-         return suite_id;
-      }
-   }
-
-   // RFC 8446 4.1.1
-   //     If the server is unable to negotiate a supported set of parameters
-   //     [...], it MUST abort the handshake with either a "handshake_failure"
-   //     or "insufficient_security" fatal alert [...].
-   throw TLS_Exception(Alert::HandshakeFailure, "Can't agree on a ciphersuite with client");
-}
-}  // namespace
-
 Server_Hello_13::Server_Hello_13(const Client_Hello_13& ch,
                                  std::optional<Named_Group> key_exchange_group,
+                                 uint16_t ciphersuite,
                                  Session_Manager& session_mgr,
                                  Credentials_Manager& credentials_mgr,
                                  RandomNumberGenerator& rng,
@@ -331,7 +342,7 @@ Server_Hello_13::Server_Hello_13(const Client_Hello_13& ch,
          //    client [...].
          flavor.is_streaming() ? ch.session_id() : Session_ID{},
          make_server_hello_random(rng, flavor.tls_13_version(), cb, policy, flavor),
-         choose_ciphersuite(ch, policy, flavor),
+         ciphersuite,
          uint8_t(0) /* compression method */
          )) {
    // RFC 8446 4.2.1
@@ -398,11 +409,16 @@ Protocol_Version Server_Hello_13::selected_version() const {
    return versions.front();
 }
 
-Hello_Retry_Request::Hello_Retry_Request(std::unique_ptr<Server_Hello_Internal> data, TLS_Flavor flavor) :
-      Server_Hello_13(std::move(data), flavor, Server_Hello_13::as_hello_retry_request) {}
+Hello_Retry_Request::Hello_Retry_Request(std::unique_ptr<Server_Hello_Internal> data,
+                                         TLS_Flavor flavor,
+                                         Transcript_Hash initial_client_hello_hash) :
+      Server_Hello_13(std::move(data), flavor, Server_Hello_13::as_hello_retry_request),
+      m_initial_client_hello_hash(std::move(initial_client_hello_hash)) {}
 
 Hello_Retry_Request::Hello_Retry_Request(const Client_Hello_13& ch,
+                                         Transcript_Hash initial_client_hello_hash,
                                          Named_Group selected_group,
+                                         uint16_t selected_ciphersuite,
                                          const Policy& policy,
                                          Credentials_Manager& credentials_manager,
                                          Callbacks& cb,
@@ -414,11 +430,12 @@ Hello_Retry_Request::Hello_Retry_Request(const Client_Hello_13& ch,
                          //    client [...].
                          flavor.is_datagram() ? Session_ID{} : ch.session_id(),
                          std::vector<uint8_t>(HELLO_RETRY_REQUEST_MARKER.begin(), HELLO_RETRY_REQUEST_MARKER.end()),
-                         choose_ciphersuite(ch, policy, flavor),
+                         selected_ciphersuite,
                          uint8_t(0) /* compression method */,
                          true /* is Hello Retry Request */
                          ),
-                      as_new_hello_retry_request) {
+                      as_new_hello_retry_request),
+      m_initial_client_hello_hash(std::move(initial_client_hello_hash)) {
    // RFC 8446 4.1.4
    //     As with the ServerHello, a HelloRetryRequest MUST NOT contain any
    //     extensions that were not first offered by the client in its

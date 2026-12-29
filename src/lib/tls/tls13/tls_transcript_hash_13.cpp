@@ -2,6 +2,7 @@
 * TLS transcript hash implementation for TLS 1.3
 * (C) 2022 Jack Lloyd
 *     2022 Hannes Rantzsch, René Meusel - neXenio GmbH
+*     2026 René Meusel - Rohde & Schwarz Networks and Cybersecurity GmbH
 *
 * Botan is released under the Simplified BSD License (see license.txt)
 */
@@ -9,9 +10,12 @@
 #include <botan/internal/tls_transcript_hash_13.h>
 
 #include <botan/hash.h>
+#include <botan/tls_ciphersuite.h>
 #include <botan/tls_exceptn.h>
 #include <botan/tls_extensions.h>
+#include <botan/tls_messages_13.h>
 #include <botan/internal/stl_util.h>
+#include <botan/internal/tls_handshake_layer_13.h>
 #include <botan/internal/tls_reader.h>
 
 #include <utility>
@@ -37,38 +41,6 @@ Transcript_Hash_State::Transcript_Hash_State(const Transcript_Hash_State& other)
       m_current(other.m_current),
       m_previous(other.m_previous),
       m_truncated(other.m_truncated) {}
-
-Transcript_Hash_State Transcript_Hash_State::recreate_after_hello_retry_request(
-   std::string_view algo_spec, const Transcript_Hash_State& prev_transcript_hash_state) {
-   // make sure that we have seen exactly 'client_hello' and 'hello_retry_request'
-   // before re-creating the transcript hash state
-   BOTAN_STATE_CHECK(prev_transcript_hash_state.m_hash == nullptr);
-   BOTAN_STATE_CHECK(prev_transcript_hash_state.m_unprocessed_transcript.size() == 2);
-
-   Transcript_Hash_State transcript_hash(prev_transcript_hash_state.m_flavor, algo_spec);
-
-   const auto& client_hello_1 = prev_transcript_hash_state.m_unprocessed_transcript.front();
-   const auto& hello_retry_request = prev_transcript_hash_state.m_unprocessed_transcript.back();
-
-   const auto hash_length = transcript_hash.m_hash->output_length();
-   BOTAN_DEBUG_ASSERT(hash_length <= 0xFF);
-
-   // RFC 9846 4.1
-   //    [...], when the server responds to a ClientHello with a HelloRetryRequest,
-   //    the value of ClientHello1 is replaced with a special synthetic handshake
-   //    message of handshake type "message_hash" [...]:
-   const auto message_hash_header =
-      HandshakeProtocolHeader({to_underlying(Handshake_Type::MessageHash), 0, 0, static_cast<uint8_t>(hash_length)});
-
-   transcript_hash.m_hash->update(client_hello_1.first);
-   transcript_hash.m_hash->update(client_hello_1.second);
-   const auto message_hash_msg = transcript_hash.m_hash->final<SerializedHandshakeMessage>();
-
-   transcript_hash.update(message_hash_header, message_hash_msg);
-   transcript_hash.update(hello_retry_request.first, hello_retry_request.second);
-
-   return transcript_hash;
-}
 
 namespace {
 
@@ -187,6 +159,34 @@ void Transcript_Hash_State::update(HandshakeProtocolHeader tls_message_header,
    }
 }
 
+void Transcript_Hash_State::respawn_after_hello_retry_request(
+   const Hello_Retry_Request& hello_retry_request, std::optional<std::span<const uint8_t>> initial_client_hello_hash) {
+   BOTAN_STATE_CHECK(m_unprocessed_transcript.empty());
+
+   auto cipher = Ciphersuite::by_id(hello_retry_request.ciphersuite());
+   BOTAN_ARG_CHECK(cipher.has_value(), "Unknown ciphersuite in HelloRetryRequest");
+   initialize_hash(cipher->prf_algo());
+
+   const auto ch1_hash = [&] {
+      if(initial_client_hello_hash.has_value()) {
+         return StrongSpan<const SerializedHandshakeMessage>(*initial_client_hello_hash);
+      } else if(hello_retry_request.initial_client_hello_hash().has_value()) {
+         return StrongSpan<const SerializedHandshakeMessage>(*hello_retry_request.initial_client_hello_hash());
+      } else {
+         throw Invalid_State("No initial ClientHello hash provided for transcript hash respawn");
+      }
+   }();
+
+   // RFC 9846 4.1
+   //    [...], when the server responds to a ClientHello with a HelloRetryRequest,
+   //    the value of ClientHello1 is replaced with a special synthetic handshake
+   //    message of handshake type "message_hash" [...]:
+   update(TLS_Handshake_Layer::prepare_header(Handshake_Type::MessageHash, ch1_hash.size()), ch1_hash);
+
+   const auto serialized_hrr = Handshake_Layer::serialize(hello_retry_request);
+   update(TLS_Handshake_Layer::prepare_header(hello_retry_request.wire_type(), serialized_hrr.size()), serialized_hrr);
+}
+
 const Transcript_Hash& Transcript_Hash_State::current() const {
    BOTAN_STATE_CHECK(!m_current.empty());
    return m_current;
@@ -208,6 +208,10 @@ void Transcript_Hash_State::set_algorithm(std::string_view algo_spec) {
       return;
    }
 
+   initialize_hash(algo_spec);
+}
+
+void Transcript_Hash_State::initialize_hash(std::string_view algo_spec) {
    m_hash = HashFunction::create_or_throw(algo_spec);
    for(const auto& [header, msg] : m_unprocessed_transcript) {
       update(header, msg);

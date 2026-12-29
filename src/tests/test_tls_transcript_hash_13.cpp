@@ -12,6 +12,7 @@
    #include <botan/exceptn.h>
    #include <botan/hash.h>
    #include <botan/hex.h>
+   #include <botan/tls_messages_13.h>
    #include <botan/internal/concat_util.h>
    #include <botan/internal/loadstor.h>
    #include <botan/internal/stl_util.h>
@@ -46,6 +47,26 @@ auto reference_hash(const std::vector<std::pair<Handshake_Type, std::string_view
       hash->update(msg);
    }
    return hash->final_stdvec();
+}
+
+/*
+ * A minimal HelloRetryRequest (without its handshake message header) selecting
+ * TLS_AES_128_GCM_SHA256 (PRF: SHA-256) and requesting an x25519 key share.
+ * Note that a HelloRetryRequest parsed off the wire does not carry the hash of
+ * the initial ClientHello.
+ */
+auto wire_hello_retry_request() {
+   const auto msg = Botan::hex_decode(
+      "03 03"                                                              // legacy version
+      "CF 21 AD 74 E5 9A 61 11 BE 1D 8C 02 1E 65 B8 91 C2 A2 11 16 7A BB"  // HelloRetryRequest
+      "8C 5E 07 9E 09 E2 C8 A8 33 9C"                                      //   ... random marker
+      "00"                                                                 // empty session ID
+      "13 01"                                                              // TLS_AES_128_GCM_SHA256
+      "00"                                                                 // compression
+      "00 0c"                                                              // extensions block
+      "00 2b 00 02 03 04"                                                  // supported_versions: TLS 1.3
+      "00 33 00 02 00 1d");                                                // key_share: x25519
+   return std::get<Hello_Retry_Request>(Server_Hello_13::parse(msg, TLS_Flavor::TLS));
 }
 
 std::vector<Test::Result> transcript_hash() {
@@ -222,22 +243,39 @@ std::vector<Test::Result> transcript_hash() {
 
       CHECK("recreation after hello retry request",
             [&](Test::Result& result) {
-               Transcript_Hash_State h1(TLS_Flavor::TLS);
+               const auto hrr = wire_hello_retry_request();
+               const auto serialized_hrr = hrr.serialize();
 
-               const auto [header1, msg1] = make_header_and_msg(Handshake_Type::ClientHello, "c0cac01a");
-               const auto [header2, msg2] = make_header_and_msg(Handshake_Type::HelloRetryRequest, "c001f00d");
-               h1.update(header1, msg1);
-               h1.update(header2, msg2);
+               const auto [header1, msg1] = make_header_and_msg(Handshake_Type::ClientHello, client_hello_no_psk);
+               const auto [header2, msg2] = make_header_and_msg(hrr.wire_type(), serialized_hrr);
 
-               const auto h2 = Transcript_Hash_State::recreate_after_hello_retry_request("SHA-256", h1);
+               Transcript_Hash_State h(TLS_Flavor::TLS);
+               h.update(header1, msg1);
+               h.update(header2, msg2);
+
+               // The ciphersuite of the HelloRetryRequest (TLS_AES_128_GCM_SHA256)
+               // determines the hash algorithm to be used. Replaying the
+               // buffered messages reveals the hash of the initial ClientHello
+               // as the previous transcript hash.
+               h.set_algorithm("SHA-256");
+               const auto ch1_hash = h.previous();
+
+               // The stateful respawn (as performed on the client) replaces the
+               // transcript hash with a synthetic "message_hash" message
+               // conveying the initial ClientHello's hash, followed by the
+               // HelloRetryRequest itself.
+               h.respawn_after_hello_retry_request(hrr, ch1_hash);
 
                // RFC 8446 4.4.1
-               const auto hash_of_client_hello =
-                  Botan::hex_encode(reference_hash({{Handshake_Type::ClientHello, "c0cac01a"}}));
+               const auto hash_of_client_hello = Botan::hex_encode(
+                  reference_hash({{Handshake_Type::ClientHello, Botan::hex_encode(client_hello_no_psk)}}));
                result.test_bin_eq("transcript hash of hello retry request",
-                                  h2.current(),
+                                  h.current(),
                                   reference_hash({{Handshake_Type::MessageHash, hash_of_client_hello},
-                                                  {Handshake_Type::HelloRetryRequest, "c001f00d"}}));
+                                                  {hrr.wire_type(), Botan::hex_encode(serialized_hrr)}}));
+               result.test_bin_eq("previous hash is the synthetic message hash",
+                                  h.previous(),
+                                  reference_hash({{Handshake_Type::MessageHash, hash_of_client_hello}}));
             }),
 
       CHECK("truncated transcript hash in client hellos with PSK",
@@ -288,6 +326,44 @@ std::vector<Test::Result> transcript_hash() {
                const auto [header2, msg2] = make_header_and_msg(Handshake_Type::ClientHello, client_hello_no_psk);
                h.update(header2, msg2);
                result.test_throws("truncated hash is cleared", [&] { h.truncated(); });
+            }),
+
+      CHECK("respawning requires the initial ClientHello hash",
+            [&](Test::Result& result) {
+               const auto hrr = wire_hello_retry_request();
+
+               const auto [header, msg] = make_header_and_msg(Handshake_Type::ClientHello, client_hello_no_psk);
+               const auto [hrr_header, hrr_msg] = make_header_and_msg(hrr.wire_type(), hrr.serialize());
+
+               Transcript_Hash_State h(TLS_Flavor::TLS);
+               h.update(header, msg);
+               h.update(hrr_header, hrr_msg);
+
+               // A respawn requires the transcript state to have consumed all
+               // received messages (typically via `set_algorithm()` once the hash
+               // algorithm became known).
+               result.test_throws<Botan::Invalid_State>("respawn with unprocessed messages throws", [&] {
+                  h.respawn_after_hello_retry_request(hrr, std::span<const uint8_t>{});
+               });
+
+               // Once the messages were consumed, the hash of the initial
+               // ClientHello is available as the previous transcript hash.
+               h.set_algorithm("SHA-256");
+               const auto ch1_hash =
+                  reference_hash({{Handshake_Type::ClientHello, Botan::hex_encode(client_hello_no_psk)}});
+               result.test_bin_eq("previous hash covers the initial ClientHello only", h.previous(), ch1_hash);
+
+               // A HelloRetryRequest that does not carry the initial ClientHello
+               // hash (e.g. freshly parsed off the wire) cannot respawn the
+               // transcript hash on its own.
+               result.test_throws<Botan::Invalid_State>("respawn without hash source throws",
+                                                        [&] { h.respawn_after_hello_retry_request(hrr); });
+
+               // ... and a failed respawn attempt leaves the state untouched
+               result.test_bin_eq("state is unaffected",
+                                  h.current(),
+                                  reference_hash({{Handshake_Type::ClientHello, Botan::hex_encode(client_hello_no_psk)},
+                                                  {hrr.wire_type(), Botan::hex_encode(hrr.serialize())}}));
             }),
    };
 }
