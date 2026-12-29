@@ -10,6 +10,7 @@
 
 #include <botan/secmem.h>
 #include <botan/tls_version.h>
+#include <span>
 
 namespace Botan::TLS {
 
@@ -18,9 +19,7 @@ namespace Botan::TLS {
 */
 class Handshake_Hash final {
    public:
-      void update(const uint8_t in[], size_t length) { m_data += std::make_pair(in, length); }
-
-      void update(const std::vector<uint8_t>& in) { m_data += in; }
+      void update(std::span<const uint8_t> in) { m_data += in; }
 
       std::vector<uint8_t> final(std::string_view mac_algo) const;
 

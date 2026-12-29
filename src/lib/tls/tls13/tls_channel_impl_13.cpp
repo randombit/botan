@@ -307,7 +307,7 @@ void Channel_Impl_13::process(Post_Handshake_Message_13 post_handshake_msg) {
 }
 
 void Channel_Impl_13::process(const Alert_Record& alert_record) {
-   const Alert alert(alert_record.payload);
+   const Alert alert(std::span{alert_record.payload});
 
    if(is_close_notify_alert(alert)) {
       m_can_read = false;

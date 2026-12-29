@@ -9,6 +9,7 @@
 #define BOTAN_TLS_ALERT_H_
 
 #include <botan/secmem.h>
+#include <span>
 #include <string>
 
 namespace Botan::TLS {
@@ -120,7 +121,14 @@ class BOTAN_PUBLIC_API(2, 0) Alert final {
       * Deserialize an Alert message
       * @param buf the serialized alert
       */
-      explicit Alert(const secure_vector<uint8_t>& buf);
+      explicit Alert(std::span<const uint8_t> buf);
+
+      /**
+      * Deserialize an Alert message
+      * @param buf the serialized alert
+      */
+      BOTAN_DEPRECATED("Use the constructor taking a std::span")
+      explicit Alert(const secure_vector<uint8_t>& buf) : Alert(std::span{buf}) {}
 
       /**
       * Create a new Alert

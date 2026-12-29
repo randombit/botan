@@ -95,14 +95,13 @@ Protocol_Version Stream_Handshake_IO::initial_record_version() const {
    return Protocol_Version::TLS_V12;
 }
 
-void Stream_Handshake_IO::add_record(const uint8_t record[],
-                                     size_t record_len,
+void Stream_Handshake_IO::add_record(std::span<const uint8_t> record,
                                      Record_Type record_type,
                                      uint64_t /*sequence_number*/) {
    if(record_type == Record_Type::Handshake) {
-      m_queue.insert(m_queue.end(), record, record + record_len);
+      m_queue.insert(m_queue.end(), record.begin(), record.end());
    } else if(record_type == Record_Type::ChangeCipherSpec) {
-      if(record_len != 1 || record[0] != 1) {
+      if(record.size() != 1 || record[0] != 1) {
          throw Decoding_Error("Invalid ChangeCipherSpec");
       }
 
@@ -164,7 +163,7 @@ std::pair<Handshake_Type, std::vector<uint8_t>> Stream_Handshake_IO::get_next_re
    return std::make_pair(Handshake_Type::None, std::vector<uint8_t>());
 }
 
-std::vector<uint8_t> Stream_Handshake_IO::format(const std::vector<uint8_t>& msg, Handshake_Type type) const {
+std::vector<uint8_t> Stream_Handshake_IO::format(std::span<const uint8_t> msg, Handshake_Type type) const {
    std::vector<uint8_t> send_buf(4 + msg.size());
 
    const size_t buf_size = msg.size();
@@ -173,9 +172,7 @@ std::vector<uint8_t> Stream_Handshake_IO::format(const std::vector<uint8_t>& msg
 
    store_be24(&send_buf[1], buf_size);
 
-   if(!msg.empty()) {
-      copy_mem(&send_buf[4], msg.data(), msg.size());
-   }
+   copy_mem(std::span{send_buf}.subspan(4), msg);
 
    return send_buf;
 }
@@ -438,22 +435,19 @@ std::optional<std::chrono::milliseconds> Datagram_Handshake_IO::next_retransmiss
    return std::chrono::milliseconds(remaining_ms <= fudge_ms ? 0 : remaining_ms);
 }
 
-void Datagram_Handshake_IO::add_record(const uint8_t record[],
-                                       size_t record_len,
+void Datagram_Handshake_IO::add_record(std::span<const uint8_t> record,
                                        Record_Type record_type,
                                        uint64_t record_sequence) {
-   add_record(record, record_len, record_type, record_sequence, false);
+   add_record(record, record_type, record_sequence, false);
 }
 
-void Datagram_Handshake_IO::add_retransmitted_record(const uint8_t record[],
-                                                     size_t record_len,
+void Datagram_Handshake_IO::add_retransmitted_record(std::span<const uint8_t> record,
                                                      Record_Type record_type,
                                                      uint64_t record_sequence) {
-   add_record(record, record_len, record_type, record_sequence, true);
+   add_record(record, record_type, record_sequence, true);
 }
 
-bool Datagram_Handshake_IO::reassemble_retransmitted_fragment(const uint8_t fragment[],
-                                                              size_t fragment_length,
+bool Datagram_Handshake_IO::reassemble_retransmitted_fragment(std::span<const uint8_t> fragment,
                                                               size_t fragment_offset,
                                                               uint16_t epoch,
                                                               Handshake_Type msg_type,
@@ -480,14 +474,8 @@ bool Datagram_Handshake_IO::reassemble_retransmitted_fragment(const uint8_t frag
 
    // These buffers hold unauthenticated input, so they are charged against the
    // same budget as the main reassembly path rather than growing on their own.
-   if(!charged_add_fragment(reassembly,
-                            m_max_pending_reassembly,
-                            fragment,
-                            fragment_length,
-                            fragment_offset,
-                            epoch,
-                            msg_type,
-                            msg_length)) {
+   if(!charged_add_fragment(
+         reassembly, m_max_pending_reassembly, fragment, fragment_offset, epoch, msg_type, msg_length)) {
       return false;
    }
 
@@ -502,8 +490,7 @@ bool Datagram_Handshake_IO::reassemble_retransmitted_fragment(const uint8_t frag
 
 bool Datagram_Handshake_IO::charged_add_fragment(Handshake_Reassembly& reassembly,
                                                  size_t ceiling,
-                                                 const uint8_t fragment[],
-                                                 size_t fragment_length,
+                                                 std::span<const uint8_t> fragment,
                                                  size_t fragment_offset,
                                                  uint16_t epoch,
                                                  Handshake_Type msg_type,
@@ -530,7 +517,7 @@ bool Datagram_Handshake_IO::charged_add_fragment(Handshake_Reassembly& reassembl
       m_pending_reassembly_bytes += msg_length;
    }
 
-   reassembly.add_fragment(fragment, fragment_length, fragment_offset, epoch, msg_type, msg_length);
+   reassembly.add_fragment(fragment, fragment_offset, epoch, msg_type, msg_length);
    return true;
 }
 
@@ -539,8 +526,7 @@ void Datagram_Handshake_IO::release_reassembly_bytes(const Handshake_Reassembly&
    m_pending_reassembly_bytes -= reassembly.msg_length();
 }
 
-bool Datagram_Handshake_IO::process_previous_handshake_fragment(const uint8_t fragment[],
-                                                                size_t fragment_length,
+bool Datagram_Handshake_IO::process_previous_handshake_fragment(std::span<const uint8_t> fragment,
                                                                 size_t fragment_offset,
                                                                 uint16_t epoch,
                                                                 Handshake_Type msg_type,
@@ -550,7 +536,7 @@ bool Datagram_Handshake_IO::process_previous_handshake_fragment(const uint8_t fr
    // Empty fragments of non-empty messages add no information and must not
    // trigger a flight retransmission. A zero-length message such as
    // ServerHelloDone is not an empty fragment in this sense.
-   if(fragment_length == 0 && msg_length != 0) {
+   if(fragment.empty() && msg_length != 0) {
       return false;
    }
 
@@ -585,7 +571,6 @@ bool Datagram_Handshake_IO::process_previous_handshake_fragment(const uint8_t fr
          charged_add_fragment(m_retransmitted_client_hello->second,
                               m_max_pending_reassembly / 2,
                               fragment,
-                              fragment_length,
                               fragment_offset,
                               epoch,
                               msg_type,
@@ -601,8 +586,7 @@ bool Datagram_Handshake_IO::process_previous_handshake_fragment(const uint8_t fr
          return false;
       }
 
-      return reassemble_retransmitted_fragment(
-         fragment, fragment_length, fragment_offset, epoch, msg_type, msg_length, message_seq);
+      return reassemble_retransmitted_fragment(fragment, fragment_offset, epoch, msg_type, msg_length, message_seq);
    }
 
    // Only an association that has already completed its handshake answers a
@@ -626,8 +610,7 @@ bool Datagram_Handshake_IO::process_previous_handshake_fragment(const uint8_t fr
    // be one is spoofable off-path, and must not clear a ChangeCipherSpec we
    // have legitimately saved to pair against the real Finished.
    if(msg_type == Handshake_Type::Finished && epoch > 0 &&
-      reassemble_retransmitted_fragment(
-         fragment, fragment_length, fragment_offset, epoch, msg_type, msg_length, message_seq)) {
+      reassemble_retransmitted_fragment(fragment, fragment_offset, epoch, msg_type, msg_length, message_seq)) {
       // A final-flight retransmission includes CCS, but UDP may deliver its
       // records in either order. Wait until both have been observed.
       if(m_retransmitted_ccs_epoch == epoch) {
@@ -645,8 +628,7 @@ bool Datagram_Handshake_IO::process_previous_handshake_fragment(const uint8_t fr
    return false;
 }
 
-void Datagram_Handshake_IO::add_record(const uint8_t record[],
-                                       size_t record_len,
+void Datagram_Handshake_IO::add_record(std::span<const uint8_t> record,
                                        Record_Type record_type,
                                        uint64_t record_sequence,
                                        bool retransmitted_flight) {
@@ -668,7 +650,7 @@ void Datagram_Handshake_IO::add_record(const uint8_t record[],
    }
 
    if(record_type == Record_Type::ChangeCipherSpec) {
-      if(record_len != 1 || record[0] != 1) {
+      if(record.size() != 1 || record[0] != 1) {
          throw Decoding_Error("Invalid ChangeCipherSpec");
       }
 
@@ -694,8 +676,8 @@ void Datagram_Handshake_IO::add_record(const uint8_t record[],
 
    bool retransmit_response = false;
 
-   while(record_len > 0) {
-      if(record_len < DTLS_HANDSHAKE_HEADER_SIZE) {
+   while(!record.empty()) {
+      if(record.size() < DTLS_HANDSHAKE_HEADER_SIZE) {
          return;  // completely bogus? at least degenerate/weird
       }
 
@@ -717,7 +699,7 @@ void Datagram_Handshake_IO::add_record(const uint8_t record[],
 
       const size_t total_size = DTLS_HANDSHAKE_HEADER_SIZE + fragment_length;
 
-      if(record_len < total_size) {
+      if(record.size() < total_size) {
          throw Decoding_Error("Bad lengths in DTLS header");
       }
 
@@ -733,8 +715,7 @@ void Datagram_Handshake_IO::add_record(const uint8_t record[],
          // A wrapped counter would alias new messages onto long-delivered
          // sequence numbers. No legitimate handshake gets here, so go quiet.
          if(m_in_message_seq_wrapped) {
-            record += total_size;
-            record_len -= total_size;
+            record = record.subspan(total_size);
             continue;
          }
 
@@ -744,8 +725,7 @@ void Datagram_Handshake_IO::add_record(const uint8_t record[],
          // so without this such a record can occupy a slot the current
          // handshake still needs.
          if(epoch < m_last_delivered_epoch) {
-            record += total_size;
-            record_len -= total_size;
+            record = record.subspan(total_size);
             continue;
          }
 
@@ -757,8 +737,7 @@ void Datagram_Handshake_IO::add_record(const uint8_t record[],
          // actually expected is a protocol error and has to be reported as one,
          // which BoGo's WrongMessageType-ServerHelloDone-DTLS checks.
          if(msg_len == 0 && message_seq != m_in_message_seq && dtls_handshake_type_requires_body(msg_type)) {
-            record += total_size;
-            record_len -= total_size;
+            record = record.subspan(total_size);
             continue;
          }
 
@@ -776,8 +755,7 @@ void Datagram_Handshake_IO::add_record(const uint8_t record[],
          is never replaced, so verification fails against the wrong transcript.
          */
          if(msg_type == Handshake_Type::Finished && epoch <= m_initial_epoch) {
-            record += total_size;
-            record_len -= total_size;
+            record = record.subspan(total_size);
             continue;
          }
 
@@ -838,22 +816,20 @@ void Datagram_Handshake_IO::add_record(const uint8_t record[],
          */
          if(client_hello_before_first_flight && message_seq > m_in_message_seq &&
             message_seq < MAX_PRE_COMMIT_CLIENT_HELLOS && fragment_offset == 0 && fragment_length == msg_len &&
-            client_hello_carries_cookie({&record[DTLS_HANDSHAKE_HEADER_SIZE], fragment_length})) {
+            client_hello_carries_cookie(record.subspan(DTLS_HANDSHAKE_HEADER_SIZE, fragment_length))) {
             discard_pending_messages();
             m_in_message_seq = message_seq;
          }
 
          if(server_awaiting_first_flight() &&
             (message_seq != m_in_message_seq || m_in_message_seq >= MAX_PRE_COMMIT_CLIENT_HELLOS)) {
-            record += total_size;
-            record_len -= total_size;
+            record = record.subspan(total_size);
             continue;
          }
 
          if(retransmitted_flight) {
             if(fragment_length == 0) {
-               record += total_size;
-               record_len -= total_size;
+               record = record.subspan(total_size);
                continue;
             }
 
@@ -863,8 +839,7 @@ void Datagram_Handshake_IO::add_record(const uint8_t record[],
          // An empty fragment for a non-empty message is garbage; drop it
          // before it can create and charge a reassembly slot.
          if(fragment_length == 0 && msg_len > 0) {
-            record += total_size;
-            record_len -= total_size;
+            record = record.subspan(total_size);
             continue;
          }
 
@@ -898,8 +873,7 @@ void Datagram_Handshake_IO::add_record(const uint8_t record[],
 
          const bool accepted = charged_add_fragment(it->second,
                                                     ceiling,
-                                                    &record[DTLS_HANDSHAKE_HEADER_SIZE],
-                                                    fragment_length,
+                                                    record.subspan(DTLS_HANDSHAKE_HEADER_SIZE, fragment_length),
                                                     fragment_offset,
                                                     epoch,
                                                     msg_type,
@@ -914,21 +888,20 @@ void Datagram_Handshake_IO::add_record(const uint8_t record[],
             m_seqs.follow_client_epoch0_sequence(record_sequence);
          }
 
-         retransmit_response |= process_previous_handshake_fragment(&record[DTLS_HANDSHAKE_HEADER_SIZE],
-                                                                    fragment_length,
-                                                                    fragment_offset,
-                                                                    epoch,
-                                                                    msg_type,
-                                                                    msg_len,
-                                                                    message_seq,
-                                                                    retransmitted_flight);
+         retransmit_response |=
+            process_previous_handshake_fragment(record.subspan(DTLS_HANDSHAKE_HEADER_SIZE, fragment_length),
+                                                fragment_offset,
+                                                epoch,
+                                                msg_type,
+                                                msg_len,
+                                                message_seq,
+                                                retransmitted_flight);
       }
       // else: beyond the reassembly window is not a retransmission of anything
       // we have seen, so it must not be able to pull a flight replay out of
       // us. Drop it silently: the sender has proven nothing at this point.
 
-      record += total_size;
-      record_len -= total_size;
+      record = record.subspan(total_size);
    }
 
    if(retransmit_response && (!m_finished || m_retransmit_terminal_flight)) {
@@ -1060,8 +1033,7 @@ std::pair<Handshake_Type, std::vector<uint8_t>> Datagram_Handshake_IO::get_next_
    return result;
 }
 
-void Datagram_Handshake_IO::Handshake_Reassembly::add_fragment(const uint8_t fragment[],
-                                                               size_t fragment_length,
+void Datagram_Handshake_IO::Handshake_Reassembly::add_fragment(std::span<const uint8_t> fragment,
                                                                size_t fragment_offset,
                                                                uint16_t epoch,
                                                                Handshake_Type msg_type,
@@ -1090,13 +1062,13 @@ void Datagram_Handshake_IO::Handshake_Reassembly::add_fragment(const uint8_t fra
       throw Decoding_Error("Fragment offset past end of message");
    }
 
-   if(fragment_offset + fragment_length > m_msg_length) {
+   if(fragment_offset + fragment.size() > m_msg_length) {
       throw Decoding_Error("Fragment overlaps past end of message");
    }
 
    BOTAN_ASSERT_NOMSG(m_received_mask.size() == m_msg_length);
 
-   for(size_t i = 0; i != fragment_length; ++i) {
+   for(size_t i = 0; i != fragment.size(); ++i) {
       const size_t off = fragment_offset + i;
       if(m_received_mask[off] != 0) {
          // RFC 6347 4.2.3 permits overlapping retransmissions, but the
@@ -1118,7 +1090,7 @@ void Datagram_Handshake_IO::Handshake_Reassembly::add_fragment(const uint8_t fra
             }
             m_bytes_received = 0;
             std::fill(m_received_mask.begin(), m_received_mask.end(), 0);
-            add_fragment(fragment, fragment_length, fragment_offset, epoch, msg_type, msg_length);
+            add_fragment(fragment, fragment_offset, epoch, msg_type, msg_length);
             return;
          }
       } else {
@@ -1141,13 +1113,12 @@ std::pair<Handshake_Type, std::vector<uint8_t>> Datagram_Handshake_IO::Handshake
    return std::make_pair(m_msg_type, m_message);
 }
 
-std::vector<uint8_t> Datagram_Handshake_IO::format_fragment(const uint8_t fragment[],
-                                                            size_t frag_len,
+std::vector<uint8_t> Datagram_Handshake_IO::format_fragment(std::span<const uint8_t> fragment,
                                                             uint32_t frag_offset,
                                                             uint32_t msg_len,
                                                             Handshake_Type type,
                                                             uint16_t msg_sequence) {
-   std::vector<uint8_t> send_buf(12 + frag_len);
+   std::vector<uint8_t> send_buf(12 + fragment.size());
 
    send_buf[0] = static_cast<uint8_t>(type);
 
@@ -1156,19 +1127,17 @@ std::vector<uint8_t> Datagram_Handshake_IO::format_fragment(const uint8_t fragme
    store_be(msg_sequence, &send_buf[4]);
 
    store_be24(&send_buf[6], frag_offset);
-   store_be24(&send_buf[9], frag_len);
+   store_be24(&send_buf[9], fragment.size());
 
-   if(frag_len > 0) {
-      copy_mem(&send_buf[12], fragment, frag_len);
-   }
+   copy_mem(std::span{send_buf}.subspan(12), fragment);
 
    return send_buf;
 }
 
-std::vector<uint8_t> Datagram_Handshake_IO::format_w_seq(const std::vector<uint8_t>& msg,
+std::vector<uint8_t> Datagram_Handshake_IO::format_w_seq(std::span<const uint8_t> msg,
                                                          Handshake_Type type,
                                                          uint16_t msg_sequence) {
-   return format_fragment(msg.data(), msg.size(), 0, static_cast<uint32_t>(msg.size()), type, msg_sequence);
+   return format_fragment(msg, 0, static_cast<uint32_t>(msg.size()), type, msg_sequence);
 }
 
 std::optional<Datagram_Handshake_IO::Unfragmented_Client_Hello> Datagram_Handshake_IO::parse_unfragmented_client_hello(
@@ -1191,7 +1160,7 @@ std::optional<Datagram_Handshake_IO::Unfragmented_Client_Hello> Datagram_Handsha
    return Unfragmented_Client_Hello{.message_seq = message_seq, .body = record.subspan(DTLS_HANDSHAKE_HEADER_SIZE)};
 }
 
-std::vector<uint8_t> Datagram_Handshake_IO::format(const std::vector<uint8_t>& msg, Handshake_Type type) const {
+std::vector<uint8_t> Datagram_Handshake_IO::format(std::span<const uint8_t> msg, Handshake_Type type) const {
    // Formats the message just delivered, so the guard is that one exists, not
    // that the counter is non-zero. Those differ once m_in_message_seq wraps,
    // where the subtraction wraps to 65535 of its own accord, which is the
@@ -1262,7 +1231,7 @@ std::vector<uint8_t> Datagram_Handshake_IO::start_with_client_hello_from_downgra
 std::vector<uint8_t> Datagram_Handshake_IO::send_message(uint16_t msg_seq,
                                                          uint16_t epoch,
                                                          Handshake_Type msg_type,
-                                                         const std::vector<uint8_t>& msg_bits) {
+                                                         std::span<const uint8_t> msg_bits) {
    auto no_fragment = format_w_seq(msg_bits, msg_type, msg_seq);
 
    /**
@@ -1289,8 +1258,7 @@ std::vector<uint8_t> Datagram_Handshake_IO::send_message(uint16_t msg_seq,
       while(frag_offset != msg_bits.size()) {
          const size_t frag_len = std::min<size_t>(msg_bits.size() - frag_offset, max_rec_size);
 
-         const std::vector<uint8_t> frag = format_fragment(&msg_bits[frag_offset],
-                                                           frag_len,
+         const std::vector<uint8_t> frag = format_fragment(msg_bits.subspan(frag_offset, frag_len),
                                                            static_cast<uint32_t>(frag_offset),
                                                            static_cast<uint32_t>(msg_bits.size()),
                                                            msg_type,

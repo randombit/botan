@@ -10,6 +10,7 @@
 
 #include <botan/secmem.h>
 #include <botan/tls_magic.h>
+#include <span>
 
 namespace Botan::TLS {
 
@@ -60,7 +61,7 @@ class Session_Keys final {
       * @param pre_master_secret the pre-master secret
       * @param resuming whether this TLS session is resumed
       */
-      Session_Keys(const Handshake_State* state, const secure_vector<uint8_t>& pre_master_secret, bool resuming);
+      Session_Keys(const Handshake_State* state, std::span<const uint8_t> pre_master_secret, bool resuming);
 
    private:
       secure_vector<uint8_t> m_master_sec;

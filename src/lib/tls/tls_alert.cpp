@@ -11,7 +11,7 @@
 
 namespace Botan::TLS {
 
-Alert::Alert(const secure_vector<uint8_t>& buf) {
+Alert::Alert(std::span<const uint8_t> buf) {
    if(buf.size() != 2) {
       throw Decoding_Error("Bad size (" + std::to_string(buf.size()) + ") for TLS alert message");
    }

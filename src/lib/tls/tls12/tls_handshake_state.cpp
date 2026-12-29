@@ -157,7 +157,7 @@ void Handshake_State::compute_session_keys() {
    m_session_keys = Session_Keys(this, client_kex().pre_master_secret(), false);
 }
 
-void Handshake_State::compute_session_keys(const secure_vector<uint8_t>& resume_master_secret) {
+void Handshake_State::compute_session_keys(std::span<const uint8_t> resume_master_secret) {
    m_session_keys = Session_Keys(this, resume_master_secret, true);
 }
 

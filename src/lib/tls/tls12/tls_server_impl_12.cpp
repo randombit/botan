@@ -597,7 +597,7 @@ Protocol_Version select_version(const TLS::Policy& policy,
 * Process a Client Hello Message
 */
 void Server_Impl_12::process_client_hello_msg(Server_Handshake_State& pending_state,
-                                              const std::vector<uint8_t>& contents) {
+                                              std::span<const uint8_t> contents) {
    const bool initial_handshake = !active_state().has_value();
 
    // A renegotiation that we asked for with a HelloRequest is not client initiated
@@ -782,8 +782,7 @@ void Server_Impl_12::process_client_hello_msg(Server_Handshake_State& pending_st
    maybe_arm_dtls_retransmission_timer();
 }
 
-void Server_Impl_12::process_certificate_msg(Server_Handshake_State& pending_state,
-                                             const std::vector<uint8_t>& contents) {
+void Server_Impl_12::process_certificate_msg(Server_Handshake_State& pending_state, std::span<const uint8_t> contents) {
    pending_state.client_certs(std::make_unique<Certificate_12>(contents, policy()));
 
    // CERTIFICATE_REQUIRED would make more sense but BoGo expects handshake failure alert
@@ -795,7 +794,7 @@ void Server_Impl_12::process_certificate_msg(Server_Handshake_State& pending_sta
 }
 
 void Server_Impl_12::process_client_key_exchange_msg(Server_Handshake_State& pending_state,
-                                                     const std::vector<uint8_t>& contents) {
+                                                     std::span<const uint8_t> contents) {
    if(pending_state.has_client_certs() && !pending_state.client_certs().empty()) {
       pending_state.set_expected_next(Handshake_Type::CertificateVerify);
    } else {
@@ -823,7 +822,7 @@ void Server_Impl_12::process_change_cipher_spec_msg(Server_Handshake_State& pend
 
 void Server_Impl_12::process_certificate_verify_msg(Server_Handshake_State& pending_state,
                                                     Handshake_Type type,
-                                                    const std::vector<uint8_t>& contents) {
+                                                    std::span<const uint8_t> contents) {
    pending_state.client_verify(std::make_unique<Certificate_Verify_12>(contents));
 
    const std::vector<X509_Certificate>& client_certs = pending_state.client_certs().cert_chain();
@@ -875,7 +874,7 @@ void Server_Impl_12::process_certificate_verify_msg(Server_Handshake_State& pend
 
 void Server_Impl_12::process_finished_msg(Server_Handshake_State& pending_state,
                                           Handshake_Type type,
-                                          const std::vector<uint8_t>& contents) {
+                                          std::span<const uint8_t> contents) {
    pending_state.set_expected_next(Handshake_Type::None);
 
    if(pending_state.handshake_io().have_more_data()) {
@@ -952,7 +951,7 @@ void Server_Impl_12::process_finished_msg(Server_Handshake_State& pending_state,
 */
 void Server_Impl_12::process_handshake_msg(Handshake_State& state_base,
                                            Handshake_Type type,
-                                           const std::vector<uint8_t>& contents) {
+                                           std::span<const uint8_t> contents) {
    Server_Handshake_State& state = dynamic_cast<Server_Handshake_State&>(state_base);
    state.confirm_transition_to(type);
 

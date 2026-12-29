@@ -475,8 +475,7 @@ class TLS_Message_Parsing_Test final : public Text_Based_Test {
                   }
                   result.test_bin_eq("Hello extensions", buf, extensions);
                } else if(algo == "alert") {
-                  const Botan::secure_vector<uint8_t> sb(buffer.begin(), buffer.end());
-                  const Botan::TLS::Alert message(sb);
+                  const Botan::TLS::Alert message(buffer);
                   result.test_sz_lt(
                      "Alert type vectors result to UNKNOWN_CA or ACCESS_DENIED, which is shorter than 15",
                      message.type_string().size(),
@@ -529,10 +528,8 @@ class TLS_Message_Parsing_Test final : public Text_Based_Test {
                   const Botan::TLS::Server_Hello_12 message(buffer, Botan::TLS::TLS_Flavor::TLS);
                });
             } else if(algo == "alert") {
-               result.test_throws("invalid alert input", exception, [&buffer]() {
-                  const Botan::secure_vector<uint8_t> sb(buffer.begin(), buffer.end());
-                  const Botan::TLS::Alert message(sb);
-               });
+               result.test_throws(
+                  "invalid alert input", exception, [&buffer]() { const Botan::TLS::Alert message(buffer); });
             } else {
                throw Test_Error("Unknown message type " + algo + " in TLS parsing tests");
             }

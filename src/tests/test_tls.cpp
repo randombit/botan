@@ -5,6 +5,7 @@
 */
 
 #include "tests.h"
+#include <array>
 #include <fstream>
 #include <memory>
 
@@ -770,11 +771,11 @@ class Test_TLS_Alert_Strings : public Test {
             seen.insert(str);
          }
 
-         const Botan::TLS::Alert unknown_alert = Botan::TLS::Alert({01, 66});
+         const Botan::TLS::Alert unknown_alert = Botan::TLS::Alert(std::array<uint8_t, 2>{01, 66});
 
          result.test_str_eq("Unknown alert str", unknown_alert.type_string(), "unrecognized_alert_66");
 
-         const Botan::TLS::Alert general_error = Botan::TLS::Alert({02, 117});
+         const Botan::TLS::Alert general_error = Botan::TLS::Alert(std::array<uint8_t, 2>{02, 117});
          result.test_str_eq("general_error str", general_error.type_string(), "general_error");
 
          result.test_is_true("Alert with type 255 is valid",

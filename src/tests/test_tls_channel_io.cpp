@@ -366,7 +366,7 @@ std::string describe(const std::vector<TLS::Channel_IO::ReceiveEvent>& events) {
             [](const TLS::ChangeCipherSpec_Record& r) { return "change_cipher_spec " + Botan::hex_encode(r.payload); },
             [](const TLS::ApplicationData_Record& r) { return "application_data " + Botan::hex_encode(r.payload); },
             [](const TLS::Alert_Record& r) {
-               const TLS::Alert alert(r.payload);
+               const TLS::Alert alert(std::span{r.payload});
                return (alert.is_fatal() ? "fatal alert " : "warning alert ") + alert.type_string();
             },
             [](TLS::BytesNeeded) { return std::string("bytes_needed"); },
