@@ -7,7 +7,7 @@
 #include <botan/internal/x509_cert_cache.h>
 
 #include <botan/hash.h>
-#include <iterator>
+#include <algorithm>
 
 namespace Botan {
 
@@ -28,7 +28,8 @@ X509_Certificate X509_Certificate_Cache::find_or_insert(std::span<const uint8_t>
    {
       const lock_guard_type<mutex_type> lock(m_mutex);
       if(const auto it = m_cache.find(hash); it != m_cache.end()) {
-         return it->second;
+         it->second.last_used = ++m_lookups;
+         return it->second.cert;
       }
    }
 
@@ -40,28 +41,22 @@ X509_Certificate X509_Certificate_Cache::find_or_insert(std::span<const uint8_t>
 
    // Check for a cache hit (possibly racing with another thread)
    if(const auto it = m_cache.find(hash); it != m_cache.end()) {
-      return it->second;
+      it->second.last_used = ++m_lookups;
+      return it->second.cert;
    }
 
-   // Evict if required
-   //
-   // Drop a pseudo-random entry, chosen by the hash of the new one. Erasing
-   // begin() is not a random drop: the standard library implementations
-   // insert a node whose bucket was empty at the front of the list, so that
-   // would often evict the entry inserted immediately before, and two
-   // certificates that are looked up alternately could evict each other on
-   // every lookup.
-   //
-   // Might make sense to add LRU here
-   if(m_cache.size() >= m_max_entries) {
-      auto victim = m_cache.begin();
-      std::advance(victim, hash.hash() % m_cache.size());
+   // Evict the least recently used entry if required
+   while(m_cache.size() >= m_max_entries) {
+      // Linear scan is fine here, since the cache size is bounded and small
+      const auto victim = std::min_element(m_cache.begin(), m_cache.end(), [](const auto& a, const auto& b) {
+         return a.second.last_used < b.second.last_used;
+      });
       m_cache.erase(victim);
    }
 
    // Add the newly deserialized cert to the cache
-   const auto it = m_cache.emplace(hash, std::move(cert)).first;
-   return it->second;
+   const auto it = m_cache.emplace(hash, Entry{std::move(cert), ++m_lookups}).first;
+   return it->second.cert;
 }
 
 }  // namespace Botan

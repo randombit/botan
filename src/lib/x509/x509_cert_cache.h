@@ -31,7 +31,8 @@ class BOTAN_TEST_API X509_Certificate_Cache final {
    public:
       /**
       * @param max_entries maximum number of certificates to cache.
-      *        When the cache is full, an entry is evicted to make room.
+      *        When the cache is full, the least recently used entry is
+      *        evicted to make room.
       *        If 0, caching is disabled entirely.
       */
       explicit X509_Certificate_Cache(size_t max_entries = 64);
@@ -77,9 +78,15 @@ class BOTAN_TEST_API X509_Certificate_Cache final {
             size_t operator()(const DER_Hash& h) const noexcept { return h.hash(); }
       };
 
+      struct Entry {
+            X509_Certificate cert;
+            uint64_t last_used;  // value of m_lookups when last returned
+      };
+
       size_t m_max_entries;
       mutex_type m_mutex;
-      std::unordered_map<DER_Hash, X509_Certificate, DER_Hash_Fn> m_cache;
+      uint64_t m_lookups = 0;
+      std::unordered_map<DER_Hash, Entry, DER_Hash_Fn> m_cache;
 };
 
 }  // namespace Botan
