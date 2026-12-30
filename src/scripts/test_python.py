@@ -201,6 +201,20 @@ class BotanPythonTests(unittest.TestCase):
         output = botan.argon2('Argon2id', out_len, passphrase, salt, m, 2, p)
         self.assertEqual(hex_encode(output), 'dfc6f1993cb9f0090c1c6e25629e607b')
 
+    def test_argon2id(self):
+        # https://www.rfc-editor.org/info/rfc9106/#name-argon2id-test-vectors
+        m = 32
+        t = 3
+        p = 4
+        passphrase = hex_decode("01"*32)
+        salt = hex_decode("02"*16)
+        secret = hex_decode("03"*8)
+        ad = hex_decode("04"*12)
+        out_len = 32
+
+        output = botan.argon2_ad("Argon2id", out_len, passphrase, salt, ad, secret, m, t, p)
+        self.assertEqual(hex_encode(output), "0d640df58d78766c08c037a34a8b53c9d01ef0452d75b65eb52520e96b01e659")
+
     def test_scrypt(self):
         scrypt = botan.scrypt(10, '', '', 16, 1, 1)
         self.assertEqual(hex_encode(scrypt), "77d6576238657b203b19")

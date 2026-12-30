@@ -61,6 +61,24 @@ int botan_pwdhash(const char* algo,
                   size_t password_len,
                   const uint8_t salt[],
                   size_t salt_len) {
+   return botan_pwdhash_ad(
+      algo, param1, param2, param3, out, out_len, password, password_len, salt, salt_len, nullptr, 0, nullptr, 0);
+}
+
+int botan_pwdhash_ad(const char* algo,
+                     size_t param1,
+                     size_t param2,
+                     size_t param3,
+                     uint8_t out[],
+                     size_t out_len,
+                     const char* password,
+                     size_t password_len,
+                     const uint8_t salt[],
+                     size_t salt_len,
+                     const uint8_t ad[],
+                     size_t ad_len,
+                     const uint8_t key[],
+                     size_t key_len) {
    if(any_null_pointers(algo, password)) {
       return BOTAN_FFI_ERROR_NULL_POINTER;
    }
@@ -70,7 +88,12 @@ int botan_pwdhash(const char* algo,
    if(salt_len > 0 && salt == nullptr) {
       return BOTAN_FFI_ERROR_NULL_POINTER;
    }
-
+   if(ad_len > 0 && ad == nullptr) {
+      return BOTAN_FFI_ERROR_NULL_POINTER;
+   }
+   if(key_len > 0 && key == nullptr) {
+      return BOTAN_FFI_ERROR_NULL_POINTER;
+   }
    if(password_len == 0) {
       password_len = std::strlen(password);
    }
@@ -84,7 +107,7 @@ int botan_pwdhash(const char* algo,
 
       auto pwdhash = pwdhash_fam->from_params(param1, param2, param3);
 
-      pwdhash->hash({out, out_len}, {password, password_len}, {salt, salt_len});
+      pwdhash->hash({out, out_len}, {password, password_len}, {salt, salt_len}, {ad, ad_len}, {key, key_len});
 
       return BOTAN_FFI_SUCCESS;
    });

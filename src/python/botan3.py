@@ -325,6 +325,8 @@ def _set_prototypes(dll):
             [c_char_p, c_size_t, c_size_t, c_size_t, c_char_p, c_size_t, c_char_p, c_size_t, c_char_p, c_size_t])
     ffi_api(dll.botan_pwdhash_timed,
             [c_char_p, c_uint32, POINTER(c_size_t), POINTER(c_size_t), POINTER(c_size_t), c_char_p, c_size_t, c_char_p, c_size_t, c_char_p, c_size_t])
+    ffi_api(dll.botan_pwdhash_ad,
+            [c_char_p, c_size_t, c_size_t, c_size_t, c_char_p, c_size_t, c_char_p, c_size_t, c_char_p, c_size_t, c_char_p, c_size_t, c_char_p, c_size_t])
 
     ffi_api(dll.botan_scrypt,
             [c_char_p, c_size_t, c_char_p, c_char_p, c_size_t, c_size_t, c_size_t, c_size_t])
@@ -1831,6 +1833,28 @@ def argon2(variant: str, out_len: int, password: str, salt: str | bytes, m: int 
                        out_buf, out_len,
                        passbits, len(passbits),
                        saltbits, len(saltbits))
+
+    return out_buf.raw
+
+
+def argon2_ad(variant: str, out_len: int, password: str, salt: str | bytes, ad: str | bytes, key: str | bytes, m: int, t: int, p: int) -> bytes:
+    """Runs the Argon2 password hashing function, returning ``out_len`` bytes
+
+    The ``variant`` should be "Argon2i", "Argon2d", or "Argon2id".
+    ``m`` specifies the memory used during processing, in kibibytes,
+    ``t`` the number of passes, and ``p`` the parallelism."""
+    out_buf = create_string_buffer(out_len)
+    passbits = _ctype_bits(password)
+    saltbits = _ctype_bits(salt)
+    adbits = _ctype_bits(ad)
+    keybits = _ctype_bits(key)
+
+    _DLL.botan_pwdhash_ad(_ctype_str(variant), m, t, p,
+                       out_buf, out_len,
+                       passbits, len(passbits),
+                       saltbits, len(saltbits),
+                       adbits, len(adbits),
+                       keybits, len(keybits))
 
     return out_buf.raw
 

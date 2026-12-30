@@ -996,6 +996,41 @@ int botan_pwdhash_timed(const char* algo,
                         size_t salt_len);
 
 /**
+* Derive a key from a passphrase
+* @param algo PBKDF algorithm, e.g., "Scrypt" or "PBKDF2(SHA-256)". Only "Argon2", "Argon2i" and "Argon2id" are supported when `ad` or `key` are non-empty
+* @param param1 the first PBKDF algorithm parameter
+* @param param2 the second PBKDF algorithm parameter (may be zero if unneeded)
+* @param param3 the third PBKDF algorithm parameter (may be zero if unneeded)
+* @param out buffer to store the derived key, must be of out_len bytes
+* @param out_len the desired length of the key to produce
+* @param passphrase the password to derive the key from
+* @param passphrase_len if > 0, specifies length of password. If len == 0, then
+*        strlen will be called on passphrase to compute the length.
+* @param salt a randomly chosen salt
+* @param salt_len length of salt in bytes
+* @param ad some associated data
+* @param ad_len length of the associated data
+* @param key an additional secret
+* @param key_len length of the additional secret
+* @return 0 on success, a negative value on failure
+*/
+BOTAN_FFI_EXPORT(3, 15)
+int botan_pwdhash_ad(const char* algo,
+                     size_t param1,
+                     size_t param2,
+                     size_t param3,
+                     uint8_t out[],
+                     size_t out_len,
+                     const char* passphrase,
+                     size_t passphrase_len,
+                     const uint8_t salt[],
+                     size_t salt_len,
+                     const uint8_t ad[],
+                     size_t ad_len,
+                     const uint8_t key[],
+                     size_t key_len);
+
+/**
 * Derive a key using scrypt
 * Deprecated; use
 * botan_pwdhash("Scrypt", N, r, p, out, out_len, password, 0, salt, salt_len);
