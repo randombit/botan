@@ -11,6 +11,8 @@
 #ifndef BOTAN_TLS_MESSAGES_INTERNAL_H_
 #define BOTAN_TLS_MESSAGES_INTERNAL_H_
 
+#include <botan/tls_crypto_operations.h>
+
 #include <botan/tls_extensions.h>
 #include <botan/tls_session.h>
 #include <botan/tls_version.h>
@@ -18,6 +20,7 @@
 #include <chrono>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -48,7 +51,10 @@ constexpr auto HELLO_RETRY_REQUEST_MARKER =
  * Depending on the policy, the RNG output may be hashed and if TLS 1.2 is
  * offered, the random value may contain a timestamp.
  */
-std::vector<uint8_t> make_hello_random(RandomNumberGenerator& rng, Callbacks& cb, const Policy& policy);
+std::vector<uint8_t> make_hello_random(RandomNumberGenerator& rng,
+                                       Callbacks& cb,
+                                       const Policy& policy,
+                                       const CryptoOperations& crypto);
 
 /**
  * Generate a server hello random value for the given protocol version.
@@ -62,7 +68,8 @@ std::vector<uint8_t> make_server_hello_random(RandomNumberGenerator& rng,
                                               Protocol_Version offered_version,
                                               Callbacks& cb,
                                               const Policy& policy,
-                                              TLS_Flavor flavor);
+                                              TLS_Flavor flavor,
+                                              const CryptoOperations& crypto);
 
 /**
  * The Brainpool group code points of RFC 7027 are only defined up to TLS 1.2,
@@ -108,6 +115,7 @@ BOTAN_TEST_API std::vector<uint8_t> calculate_cookie(std::span<const uint8_t> cl
                                                      std::string_view client_identity,
                                                      std::span<const uint8_t> cookie_secret,
                                                      std::chrono::system_clock::time_point now,
+                                                     const CryptoOperations& crypto,
                                                      std::span<const uint8_t> association = {});
 
 /**
@@ -125,7 +133,8 @@ BOTAN_TEST_API bool verify_dtls_cookie(std::span<const uint8_t> cookie,
                                        std::string_view client_identity,
                                        std::span<const uint8_t> cookie_secret,
                                        std::chrono::system_clock::time_point now,
-                                       std::optional<std::chrono::seconds> lifetime);
+                                       std::optional<std::chrono::seconds> lifetime,
+                                       const CryptoOperations& crypto);
 
 /**
  * As verify_dtls_cookie(), and the cookie must also be one that
@@ -137,7 +146,14 @@ BOTAN_TEST_API bool verify_dtls_cookie_for_association(std::span<const uint8_t> 
                                                        std::span<const uint8_t> cookie_secret,
                                                        std::chrono::system_clock::time_point now,
                                                        std::optional<std::chrono::seconds> lifetime,
+                                                       const CryptoOperations& crypto,
                                                        std::span<const uint8_t> association);
+
+/**
+ * Name of the TLS 1.2 PRF, as passed to CryptoOperations::create_kdf(), for
+ * a ciphersuite's prf_algo()
+ */
+std::string tls12_prf_name(std::string_view prf_algo);
 
 /**
  * Parse a "status_request" extension. In a ClientHello, a request for any
@@ -158,7 +174,9 @@ class Client_Hello_Internal {
    public:
       Client_Hello_Internal() : m_comp_methods({0}) {}
 
-      explicit Client_Hello_Internal(std::span<const uint8_t> buf, TLS_Flavor flavor);
+      explicit Client_Hello_Internal(std::span<const uint8_t> buf,
+                                     TLS_Flavor flavor,
+                                     const CryptoOperations& crypto = CryptoOperations());
 
       /**
        * This distinguishes between a TLS 1.3 compliant Client Hello (containing
