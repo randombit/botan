@@ -2996,13 +2996,11 @@ class X509_Cert_Cache_Tests final : public Test {
             cache.find_or_insert(encodings[i]);
          }
 
-         // ... then look up pairs of further certificates alternately. Every
-         // miss evicts an entry; the eviction must not systematically pick the
-         // entry inserted last, otherwise two certificates that are looked up
-         // alternately evict each other on every single lookup.
+         // ... then look up pairs of further certificates alternately. Only the
+         // first lookup of each may miss; since the least recently used entry is
+         // evicted, the two certificates can never evict each other.
          const size_t rounds = 50;
          size_t misses = 0;
-         size_t lookups = 0;
          for(size_t p = cache_size; p + 1 < count; p += 2) {
             auto a = cache.find_or_insert(encodings[p]);
             auto b = cache.find_or_insert(encodings[p + 1]);
@@ -3017,11 +3015,9 @@ class X509_Cert_Cache_Tests final : public Test {
                   ++misses;
                   b = b2;
                }
-               lookups += 2;
             }
          }
-         result.test_note("misses after overflow: " + std::to_string(misses) + " of " + std::to_string(lookups));
-         result.test_sz_lt("alternating lookups after overflow mostly hit the cache", misses, lookups / 4);
+         result.test_sz_eq("alternating lookups after overflow always hit the cache", misses, 0);
 
          return {result};
       }
