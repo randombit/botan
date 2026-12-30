@@ -79,6 +79,15 @@ ML_KEM_Mode::Mode ml_kem_mode_from_oid(const OID& oid) {
    throw Invalid_Argument(fmt("OID '{}' is not registered as a Kyber/ML-KEM mode", oid));
 }
 
+ML_KEM_Mode ml_kem_mode_from_alg_id(const AlgorithmIdentifier& alg_id, std::string_view key_type) {
+   const ML_KEM_Mode mode(alg_id.oid());
+   // The parameter set is identified by the OID; no parameters are defined.
+   if(!alg_id.parameters_are_empty()) {
+      throw Decoding_Error(fmt("Unexpected parameters for ML-KEM/Kyber {} key", key_type));
+   }
+   return mode;
+}
+
 }  // namespace
 
 ML_KEM_Mode::ML_KEM_Mode(Mode mode) : m_mode(mode) {}
@@ -184,12 +193,7 @@ size_t ML_KEM_PublicKey::estimated_strength() const {
 }
 
 ML_KEM_PublicKey::ML_KEM_PublicKey(const AlgorithmIdentifier& alg_id, std::span<const uint8_t> key_bits) :
-      ML_KEM_PublicKey(key_bits, ML_KEM_Mode(alg_id.oid())) {
-   // The parameter set is identified by the OID; no parameters are defined.
-   if(!alg_id.parameters_are_empty()) {
-      throw Decoding_Error("Unexpected parameters for ML-KEM/Kyber public key");
-   }
-}
+      ML_KEM_PublicKey(key_bits, ml_kem_mode_from_alg_id(alg_id, "public")) {}
 
 ML_KEM_PublicKey::ML_KEM_PublicKey(std::span<const uint8_t> pub_key, ML_KEM_Mode mode) {
    m_public = std::make_shared<ML_KEM_PublicKeyInternal>(mode, MlKemSerializedPublicKey(pub_key));
@@ -238,12 +242,7 @@ ML_KEM_PrivateKey::ML_KEM_PrivateKey(RandomNumberGenerator& rng, ML_KEM_Mode mod
 }
 
 ML_KEM_PrivateKey::ML_KEM_PrivateKey(const AlgorithmIdentifier& alg_id, std::span<const uint8_t> key_bits) :
-      ML_KEM_PrivateKey(key_bits, ML_KEM_Mode(alg_id.oid())) {
-   // The parameter set is identified by the OID; no parameters are defined.
-   if(!alg_id.parameters_are_empty()) {
-      throw Decoding_Error("Unexpected parameters for ML-KEM/Kyber private key");
-   }
-}
+      ML_KEM_PrivateKey(key_bits, ml_kem_mode_from_alg_id(alg_id, "private")) {}
 
 ML_KEM_PrivateKey::ML_KEM_PrivateKey(std::span<const uint8_t> sk, ML_KEM_Mode m) :
       m_private_key_format(MlPrivateKeyFormat::Expanded) {

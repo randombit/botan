@@ -74,6 +74,15 @@ ML_DSA_Mode::Mode ml_dsa_mode_from_oid(const OID& oid) {
    throw Invalid_Argument(fmt("OID '{}' is not registered as a Dilithium/ML-DSA mode", oid));
 }
 
+ML_DSA_Mode ml_dsa_mode_from_alg_id(const AlgorithmIdentifier& alg_id, std::string_view key_type) {
+   const ML_DSA_Mode mode(alg_id.oid());
+   // The parameter set is identified by the OID; no parameters are defined.
+   if(!alg_id.parameters_are_empty()) {
+      throw Decoding_Error(fmt("Unexpected parameters for ML-DSA/Dilithium {} key", key_type));
+   }
+   return mode;
+}
+
 }  // namespace
 
 ML_DSA_Mode::ML_DSA_Mode(const OID& oid) : m_mode(ml_dsa_mode_from_oid(oid)) {}
@@ -192,9 +201,7 @@ class ML_DSA_Signature_Operation final : public PK_Ops::Signature {
             m_s1(ntt(m_keypair.second->s1().clone())),
             m_s2(ntt(m_keypair.second->s2().clone())),
             m_t0(ntt(m_keypair.second->t0().clone())),
-            m_A(ML_DSA_Algos::expand_A(m_keypair.first->rho(), m_keypair.second->mode())) {
-         validate_ml_dsa_options(options, m_keypair.second->mode().mode());
-      }
+            m_A(ML_DSA_Algos::expand_A(m_keypair.first->rho(), m_keypair.second->mode())) {}
 
       void update(std::span<const uint8_t> input) override { m_h->update(input); }
 
@@ -380,12 +387,7 @@ class ML_DSA_Verification_Operation final : public PK_Ops::Verification {
 };
 
 ML_DSA_PublicKey::ML_DSA_PublicKey(const AlgorithmIdentifier& alg_id, std::span<const uint8_t> pk) :
-      ML_DSA_PublicKey(pk, ML_DSA_Mode(alg_id.oid())) {
-   // The parameter set is identified by the OID; no parameters are defined.
-   if(!alg_id.parameters_are_empty()) {
-      throw Decoding_Error("Unexpected parameters for ML-DSA/Dilithium public key");
-   }
-}
+      ML_DSA_PublicKey(pk, ml_dsa_mode_from_alg_id(alg_id, "public")) {}
 
 ML_DSA_PublicKey::ML_DSA_PublicKey(std::span<const uint8_t> pk, ML_DSA_Mode m) {
    MlDsaConstants mode(m);
@@ -486,12 +488,7 @@ ML_DSA_PrivateKey::ML_DSA_PrivateKey(RandomNumberGenerator& rng, ML_DSA_Mode m) 
 }
 
 ML_DSA_PrivateKey::ML_DSA_PrivateKey(const AlgorithmIdentifier& alg_id, std::span<const uint8_t> sk) :
-      ML_DSA_PrivateKey(sk, ML_DSA_Mode(alg_id.oid())) {
-   // The parameter set is identified by the OID; no parameters are defined.
-   if(!alg_id.parameters_are_empty()) {
-      throw Decoding_Error("Unexpected parameters for ML-DSA/Dilithium private key");
-   }
-}
+      ML_DSA_PrivateKey(sk, ml_dsa_mode_from_alg_id(alg_id, "private")) {}
 
 ML_DSA_PrivateKey::ML_DSA_PrivateKey(std::span<const uint8_t> sk, ML_DSA_Mode m) {
    MlDsaConstants mode(m);
@@ -544,6 +541,8 @@ bool ML_DSA_PrivateKey::is_dilithium_round3() const {
 std::unique_ptr<PK_Ops::Signature> ML_DSA_PrivateKey::_create_signature_op(
    RandomNumberGenerator& rng, const PK_Signature_Options_Reader& options) const {
    BOTAN_UNUSED(rng);
+
+   validate_ml_dsa_options(options, m_private->mode().mode());
 
    require_software_provider(options, algo_name());
 

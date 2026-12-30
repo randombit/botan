@@ -457,7 +457,12 @@ BOTAN_REGISTER_TEST("pubkey", "ml_dsa_context", ML_DSA_Context_Tests);
 
 class ML_DSA_Key_Validation_Tests final : public Test {
    public:
-      std::vector<Test::Result> run() override { return {ml_dsa_expanded_private_key(), ml_dsa_seed()}; }
+      std::vector<Test::Result> run() override {
+         return {ml_dsa_expanded_private_key(),
+                 ml_dsa_seed(),
+                 ml_dsa_algorithm_identifier_parameters(),
+                 ml_dsa_signer_option_validation()};
+      }
 
    private:
       static Test::Result ml_dsa_expanded_private_key() {
@@ -546,6 +551,103 @@ class ML_DSA_Key_Validation_Tests final : public Test {
                Botan::ML_DSA_PrivateKey(std::vector<uint8_t>(len), mode);
             });
          }
+
+         return result;
+      }
+
+      static Test::Result ml_dsa_algorithm_identifier_parameters() {
+         Test::Result result("ML-DSA AlgorithmIdentifier parameter validation ordering");
+
+         const std::vector<uint8_t> truncated_bits = {0x00};
+         const std::vector<uint8_t> der_int_zero = {0x02, 0x01, 0x00};
+
+         for(const Botan::ML_DSA_Mode mode :
+             {Botan::ML_DSA_Mode::ML_DSA_4x4, Botan::ML_DSA_Mode::ML_DSA_6x5, Botan::ML_DSA_Mode::ML_DSA_8x7}) {
+            if(!mode.is_available()) {
+               result.note_missing(mode.to_string());
+               continue;
+            }
+
+            const Botan::AlgorithmIdentifier alg_null(mode.object_identifier(),
+                                                      Botan::AlgorithmIdentifier::USE_NULL_PARAM);
+            const Botan::AlgorithmIdentifier alg_extra(mode.object_identifier(), der_int_zero);
+
+            // Parameters must be rejected before attempting to decode key bits.
+            result.test_throws<Botan::Decoding_Error>(
+               mode.to_string() + " public key with DER NULL params fails before key decode",
+               "Unexpected parameters for ML-DSA/Dilithium public key",
+               [&] { static_cast<void>(Botan::ML_DSA_PublicKey(alg_null, truncated_bits)); });
+
+            result.test_throws<Botan::Decoding_Error>(
+               mode.to_string() + " private key with DER NULL params fails before key decode",
+               "Unexpected parameters for ML-DSA/Dilithium private key",
+               [&] { static_cast<void>(Botan::ML_DSA_PrivateKey(alg_null, truncated_bits)); });
+
+            result.test_throws<Botan::Decoding_Error>(
+               mode.to_string() + " public key with non-empty params fails before key decode",
+               "Unexpected parameters for ML-DSA/Dilithium public key",
+               [&] { static_cast<void>(Botan::ML_DSA_PublicKey(alg_extra, truncated_bits)); });
+
+            result.test_throws<Botan::Decoding_Error>(
+               mode.to_string() + " private key with non-empty params fails before key decode",
+               "Unexpected parameters for ML-DSA/Dilithium private key",
+               [&] { static_cast<void>(Botan::ML_DSA_PrivateKey(alg_extra, truncated_bits)); });
+         }
+
+         const Botan::ML_DSA_Mode mode(Botan::ML_DSA_Mode::ML_DSA_8x7);
+         if(mode.is_available()) {
+            auto rng = Test::new_rng(__func__);
+            const Botan::ML_DSA_PrivateKey sk(*rng, mode);
+            const Botan::ML_DSA_PublicKey pk_from_alg(sk.algorithm_identifier(), sk.public_key_bits());
+            const Botan::ML_DSA_PrivateKey sk_from_alg(sk.algorithm_identifier(), sk.private_key_bits());
+            result.test_bin_eq(
+               "empty params public key round-trips", pk_from_alg.public_key_bits(), sk.public_key_bits());
+            result.test_bin_eq(
+               "empty params private key round-trips", sk_from_alg.public_key_bits(), sk.public_key_bits());
+         }
+
+         return result;
+      }
+
+      static Test::Result ml_dsa_signer_option_validation() {
+         Test::Result result("ML-DSA signer option validation");
+
+         const Botan::ML_DSA_Mode mode(Botan::ML_DSA_Mode::ML_DSA_8x7);
+         if(!mode.is_available()) {
+            result.note_missing(mode.to_string());
+            return result;
+         }
+
+         auto rng = Test::new_rng(__func__);
+         const Botan::ML_DSA_PrivateKey sk(*rng, mode);
+         const auto pk = sk.public_key();
+
+         const std::vector<uint8_t> ctx256(256, 0x42);
+         result.test_throws<Botan::Invalid_Argument>(
+            "PK_Signer rejects >255-byte context immediately", "ML-DSA context must not exceed 255 bytes", [&] {
+               const Botan::PK_Signer signer(sk, *rng, Botan::PK_Signature_Options().with_context(ctx256));
+            });
+
+         result.test_throws<Botan::Invalid_Argument>(
+            "PK_Signer rejects invalid salt_size immediately", "ML-DSA-8x7 can only be used with a 32 byte salt", [&] {
+               const Botan::PK_Signer signer(sk, *rng, Botan::PK_Signature_Options().with_salt_size(16));
+            });
+
+         result.test_throws<Botan::Invalid_Argument>(
+            "PK_Signer rejects salt_size with deterministic signature",
+            "Dilithium cannot support a salt while also being deterministic",
+            [&] {
+               const Botan::PK_Signer signer(
+                  sk, *rng, Botan::PK_Signature_Options().with_salt_size(32).with_deterministic_signature());
+            });
+
+         const std::vector<uint8_t> ctx255(255, 0x42);
+         const std::vector<uint8_t> msg = {0x43, 0x4E, 0x53, 0x41, 0x32};
+         const auto valid_opts = Botan::PK_Signature_Options().with_context(ctx255).with_deterministic_signature();
+         Botan::PK_Signer signer(sk, *rng, valid_opts);
+         Botan::PK_Verifier verifier(*pk, valid_opts);
+         result.test_is_true("valid 255-byte context signs and verifies",
+                             verifier.verify_message(msg, signer.sign_message(msg, *rng)));
 
          return result;
       }
