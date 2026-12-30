@@ -80,13 +80,13 @@ void spake2p_exchange_kat(Test::Result& result,
    Botan::SPAKE2p::VerifierContext verifier(params, record2, prover_id, verifier_id, context);
 
    Fixed_Output_RNG x_rng(rng);
-   x_rng.add_entropy(vars.get_req_bin("X"));
+   x_rng.add_entropy(rng_output_for_mod_n(vars.get_req_bin("X")));
    const auto share_p = prover.generate_message(x_rng);
    result.test_bin_eq("shareP", share_p, exp_share_p);
    result.test_sz_eq("share size", share_p.size(), params.share_size());
 
    Fixed_Output_RNG y_rng(rng);
-   y_rng.add_entropy(vars.get_req_bin("Y"));
+   y_rng.add_entropy(rng_output_for_mod_n(vars.get_req_bin("Y")));
    const auto verifier_msg = verifier.process_message(share_p, y_rng);
    result.test_bin_eq("shareV || confirmV", verifier_msg, exp_verifier_msg);
 

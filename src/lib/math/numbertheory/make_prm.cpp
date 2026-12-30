@@ -234,10 +234,9 @@ BigInt random_prime_with_sieve(RandomNumberGenerator& rng,
    }
 
    while(true) {
-      BigInt p(rng, bits);
+      BigInt p = BigInt::random_of_exact_length(rng, bits);
 
       // Force lowest and two top bits on
-      p.set_bit(bits - 1);
       p.set_bit(bits - 2);
       p.set_bit(0);
 
@@ -403,7 +402,7 @@ BigInt generate_rsa_prime(RandomNumberGenerator& keygen_rng,
    const bool coprime_is_prime = small_odd_is_prime(coprime_u64);
 
    while(true) {
-      BigInt p(keygen_rng, bits);
+      BigInt p = BigInt::random_of_exact_length(keygen_rng, bits);
 
       const auto scope = CT::scoped_poison(p);
 
@@ -415,7 +414,6 @@ BigInt generate_rsa_prime(RandomNumberGenerator& keygen_rng,
       with o odd, which allows a fastpath and avoids leaking any information about the
       structure of the prime.
       */
-      p.set_bit(bits - 1);
       p.set_bit(bits - 2);
       p.set_bit(1);
       p.set_bit(0);

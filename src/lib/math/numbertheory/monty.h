@@ -16,6 +16,7 @@
 namespace Botan {
 
 class Barrett_Reduction;
+class RandomNumberGenerator;
 
 /**
 * Parameters for Montgomery Reduction
@@ -153,6 +154,11 @@ class BOTAN_TEST_API Montgomery_Int final {
       * Wide reduction - input can be at most 2*bytes long
       */
       static Montgomery_Int from_wide_int(const Montgomery_Params& params, const BigInt& x);
+
+      /**
+      * Return a random integer in [1,p)
+      */
+      static Montgomery_Int random(const Montgomery_Params& params, RandomNumberGenerator& rng);
 
       std::vector<uint8_t> serialize() const;
 

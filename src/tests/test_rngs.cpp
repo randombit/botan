@@ -7,6 +7,7 @@
 #include "test_rng.h"
 
 #include <botan/hex.h>
+#include <algorithm>
 #include <array>
 
 #if defined(BOTAN_HAS_AES)
@@ -15,6 +16,17 @@
 #endif
 
 namespace Botan_Tests {
+
+std::vector<uint8_t> rng_output_for_mod_n(std::span<const uint8_t> k) {
+   // Must match the value in big_rand.cpp
+   constexpr size_t BigIntRandomModOversampleBytes = 16;
+
+   // Sized up front since GCC gives a bogus -Warray-bounds if k is appended instead
+   std::vector<uint8_t> out(k.size() + BigIntRandomModOversampleBytes);
+   // Leave the first bytes all zero so the reduction results in exactly k
+   std::copy(k.begin(), k.end(), out.begin() + BigIntRandomModOversampleBytes);
+   return out;
+}
 
 uint8_t Fixed_Output_RNG::random() {
    if(m_buf_pos >= m_buf.size()) {

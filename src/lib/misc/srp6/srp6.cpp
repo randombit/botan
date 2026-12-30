@@ -114,7 +114,7 @@ std::pair<BigInt, SymmetricKey> srp6_client_agree(std::string_view identifier,
                                                   const BigInt& B,
                                                   const size_t a_bits,
                                                   RandomNumberGenerator& rng) {
-   BOTAN_ARG_CHECK(a_bits <= group.p_bits(), "Invalid a_bits");
+   BOTAN_ARG_CHECK(a_bits >= 128 && a_bits <= group.p_bits(), "Invalid a_bits");
 
    const BigInt& g = group.get_g();
    const BigInt& p = group.get_p();
@@ -130,7 +130,7 @@ std::pair<BigInt, SymmetricKey> srp6_client_agree(std::string_view identifier,
    const BigInt k = hash_seq(*hash_fn, p_bytes, p, g);
    BOTAN_ASSERT_NOMSG(!k.is_zero());
 
-   const BigInt a(rng, a_bits);
+   const BigInt a = BigInt::random_of_exact_length(rng, a_bits);
    CT::poison(a);
 
    const BigInt A = DL_Element::g_pow(group, a, a_bits).to_bigint();
@@ -215,7 +215,7 @@ BigInt SRP6_Server_Session::step1(
    const BigInt& p = m_group->get_p();
 
    m_v = v;
-   m_b = BigInt(rng, m_b_bits);
+   m_b = BigInt::random_of_exact_length(rng, m_b_bits);
    m_hash_id = hash_id;
 
    auto hash_fn = create_srp6_hash(hash_id, *m_group);

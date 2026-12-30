@@ -621,25 +621,25 @@ def cli_argon2_tests(_tmp_dir):
 def cli_gen_dl_group_tests(_tmp_dir):
 
     pem = """-----BEGIN X9.42 DH PARAMETERS-----
-MIIBJAKBgwVq1368y4XfD30ol/o0bpEYqDLuBaucJeaZgEc1MrBzX7B0JuGZK6Rm
-/svFImxGo9p7bggWvAcdfmImhXMIkqmpcd1AqDOJCeNGV0Cye+nC+xccRV6e30VU
-qWymo18P4e7B3rWY5kmhL6sEDs6X4o7RHTyRm2zNDoVxxa5LtGZ3gEVlAoGDATNS
-C+7tBeq5QbqpVgT31KLBu08Vi1p1fwy3lmee4KwMKSRlp/UiI4L+xSiOjqbbbKpf
-U6eWrxXREwt17TD1MF4GZPaU3pmc0M0AAaV+V7JCWKAdZAbsUbLgo1vTGrk4oZBR
-CGRWwbJU2BZVKe0hC2miyVkCBYmTOrtXejmMS7tyak8CFjgPiPatvmWssQw2AuZ9
+MIIBJAKBgwc5GzqK5AGpl7fHMPaJB47Hd4kSJFX8ucvhjSWODbbiPqdGKEGPcUM2
+H9SRjIHZpFNgoE+CNhNY7EVA4cV2ZSccVRgieyYHiuKlkxKxiG/CWg6plB+cY65K
+IcIFPhV8KIq4L85N3z14Nv8s+IOnKS+TZrq4WLgvqYJhU55O63U78IABAoGDANEF
+IV8oICCOezn3lw6Og3ut3aWTaU5JRHKtE6BTZjBqRO+bqCRSQILOVk3rV8MG3zPQ
+7IL6heDj3s068iIBq4NDJk/v6w7ZLHU/iukxM3Z4VRxb4W9BnhQqjbKkXNqrrbSW
+ZuJFexjUOxYBcP35VnRORygfOyQqYvuvsymUY9UYfloCFjgPiPatvmWssQw2AuZ9
 mFvAZ/8wZ90=
 -----END X9.42 DH PARAMETERS-----"""
 
     test_cli("gen_dl_group", ["--pbits=1043", "--qbits=174"], pem)
 
     dsa_grp = """-----BEGIN DSA PARAMETERS-----
-MIIBHgKBgQCyP1vosC/axliM2hmJ9EOSdd1zBkuzMP25CYD8PFkRVrPLr1ClSUtn
-eXTIsHToJ7d7sRwtidQGW9BrvUEyiAWE06W/wnLPxB3/g2/l/P2EhbNmNHAO7rV7
-ZVz/uKR4Xcvzxg9uk5MpT1VsxA8H6VEwzefNF1Rya92rqGgBTNT3/wIVAL8IVgyt
-8mRJqYXO3cJePyd2afjFAoGALscsvwAa7e2onFOTWI2CiOM6JKt4ufqKEDxHyRCd
-FcNM20MrP33oocYid8wG6tQjXM8zfGpsdzQK9TU1/zt6eE8it63MlwWCIJas0VQg
-LbnM8SOnSzf8REdPgGLVMAFnePphQRB+eeP71euIood/Za1fRPgVeiu+cqrfSb3f
-ivM=
+MIIBHgKBgQDQg98ebiAH8v01raFVLe1CYIKdt20FZSCigus2aIxLnLkgHEwMbBeC
+q95M7C0bB5GTQN/z0xUfcYPF00N2KrT2P7r8Wgmv9LKSh77GLEvsHfbfppXgCV6X
+6QFyk6bju5Eg8IaTu6X2O7pstnx0WRLQm0Zj4QJ6rY20YduuWus6uQIVAIbgELs1
+sI+P/7KQ9g2FtfNaRS81AoGACKsjs8i+JfSA5tYcdko2we3Wyx37i/xGiHmcpAyf
+SLm5gCT2OkJmI2M9Z4vb6qJdmCBhrZDvk4OHBfrq2/AIKRI4g1N0qSULcjsjKBzJ
+VkVk77OmyGFivkUu91/F+ksNrmUp2xq1qo5/BFXWHLwFjPb++/MxbGkQLkUIjNe6
+/+o=
 -----END DSA PARAMETERS-----"""
 
     test_cli("gen_dl_group", ["--type=dsa", "--pbits=1024"], dsa_grp)
@@ -653,9 +653,9 @@ ivM=
 def cli_key_tests(tmp_dir):
 
     pem = """-----BEGIN PRIVATE KEY-----
-MIGEAgEAMBAGByqGSM49AgEGBSuBBAAKBG0wawIBAQQg2A+I9q2+ZayxDDYC5n2Y
-W8Bn/zBm4D3mwS5qMwADRDehRANCAATwnDFqsjXL9SD/Rr1Vy4pb79PswXdQNZBN
-mlLtJ5JvZ0/p6zP3x+Y9yPIrAR8L/acG5ItSrAKXzzuqQQZMv4aN
+MIGEAgEAMBAGByqGSM49AgEGBSuBBAAKBG0wawIBAQQg0vgym2TdpsyNmfkmyaWL
+/8izjzglJaHYj81Szv4KLdWhRANCAAQCzj2cVmUPWhwECswuiPH6X1MIY/OoVANW
+mHtGhi9KCPb8XSjDNrYrqhwAsiXSswmyFGi1KpAyhYZzUphdY5Ni
 -----END PRIVATE KEY-----"""
 
     priv_key = os.path.join(tmp_dir, 'priv.pem')
@@ -687,25 +687,25 @@ mlLtJ5JvZ0/p6zP3x+Y9yPIrAR8L/acG5ItSrAKXzzuqQQZMv4aN
         logging.error("Problem decrypting PKCS8 key")
 
     test_cli("fingerprint", ['--no-fsname', pub_key],
-             "83:FC:67:87:30:C7:0C:9C:54:9A:E7:A1:FA:25:83:4C:77:A4:43:16:33:6D:47:3C:CE:4B:91:62:30:97:62:D4")
+             "CA:BB:90:4F:E6:0F:3D:4B:C3:C6:B6:4D:A5:4D:0D:8F:18:2D:50:90:20:A1:D8:CC:0C:C6:46:E9:37:F8:6E:2F")
 
     test_cli("fingerprint", ['--no-fsname', pub_der_key],
-             "83:FC:67:87:30:C7:0C:9C:54:9A:E7:A1:FA:25:83:4C:77:A4:43:16:33:6D:47:3C:CE:4B:91:62:30:97:62:D4")
+             "CA:BB:90:4F:E6:0F:3D:4B:C3:C6:B6:4D:A5:4D:0D:8F:18:2D:50:90:20:A1:D8:CC:0C:C6:46:E9:37:F8:6E:2F")
 
     test_cli("fingerprint", ['--no-fsname', pub_key, pub_der_key],
-             "83:FC:67:87:30:C7:0C:9C:54:9A:E7:A1:FA:25:83:4C:77:A4:43:16:33:6D:47:3C:CE:4B:91:62:30:97:62:D4\n"
-             "83:FC:67:87:30:C7:0C:9C:54:9A:E7:A1:FA:25:83:4C:77:A4:43:16:33:6D:47:3C:CE:4B:91:62:30:97:62:D4")
+             "CA:BB:90:4F:E6:0F:3D:4B:C3:C6:B6:4D:A5:4D:0D:8F:18:2D:50:90:20:A1:D8:CC:0C:C6:46:E9:37:F8:6E:2F\n"
+             "CA:BB:90:4F:E6:0F:3D:4B:C3:C6:B6:4D:A5:4D:0D:8F:18:2D:50:90:20:A1:D8:CC:0C:C6:46:E9:37:F8:6E:2F")
 
     test_cli("fingerprint", [pub_der_key],
              pub_der_key +
-             ": 83:FC:67:87:30:C7:0C:9C:54:9A:E7:A1:FA:25:83:4C:77:A4:43:16:33:6D:47:3C:CE:4B:91:62:30:97:62:D4")
+             ": CA:BB:90:4F:E6:0F:3D:4B:C3:C6:B6:4D:A5:4D:0D:8F:18:2D:50:90:20:A1:D8:CC:0C:C6:46:E9:37:F8:6E:2F")
 
     test_cli("fingerprint", ['-'],
-             "83:FC:67:87:30:C7:0C:9C:54:9A:E7:A1:FA:25:83:4C:77:A4:43:16:33:6D:47:3C:CE:4B:91:62:30:97:62:D4",
+             "CA:BB:90:4F:E6:0F:3D:4B:C3:C6:B6:4D:A5:4D:0D:8F:18:2D:50:90:20:A1:D8:CC:0C:C6:46:E9:37:F8:6E:2F",
              open(pub_key, 'rb').read().decode())
 
     # RFC 6979 deterministic signature, so it does not depend on the RNG
-    valid_sig = "nI4mI1ec14Y7nYUWs2edysAVvkob0TWpmGh5rrYWDA+/W9Fj0ZM21qJw8qa3/avAOIVBO6hoMEVmfJYXlS+ReA=="
+    valid_sig = "HlDTkXbEAdZGDZ8pKEbqY+drIkNtWZA+GlChqtjDsIhObpqOVrblMpNAdYaSAdG6YucV6sgt4CMCcd0MttAh1A=="
 
     test_cli("sign", "--deterministic %s %s" % (priv_key, pub_key), valid_sig)
 
@@ -727,7 +727,7 @@ mlLtJ5JvZ0/p6zP3x+Y9yPIrAR8L/acG5ItSrAKXzzuqQQZMv4aN
 
     if cert_info.find('Subject: CN="CA",C="VT"') < 0:
         logging.error('Unexpected output for cert_info command %s', cert_info)
-    if cert_info.find('Subject keyid: F4E2C7A1E26C971BEC4EE971363D8A28AD437F01') < 0:
+    if cert_info.find('Subject keyid: 3B573928ABFDC82052E78CEB913B85418578EB2B') < 0:
         logging.error('Unexpected output for cert_info command %s', cert_info)
 
     test_cli("gen_pkcs10", "%s User --output=%s" % (priv_key, crt_req))
@@ -2136,7 +2136,7 @@ def cli_pk_encrypt_tests(tmp_dir):
 
     test_cli("keygen", ["--algo=RSA", "--params=2048", "--output=%s" % (rsa_priv_key)], "")
 
-    key_hash = "E9B8A4513B30FC66320F46F43D98C60F1E2D114C6348373D619E99C79149B419"
+    key_hash = "EC2C788B2E89A3A7E530C68115A3D14C42519D04463F2AB583BEEE1DA24A164B"
     test_cli("hash", ["--no-fsname", "--algo=SHA-256", rsa_priv_key], key_hash)
 
     test_cli("pkcs8", ["--pub-out", "%s/rsa.priv" % (tmp_dir), "--output=%s" % (rsa_pub_key)], "")
@@ -2146,7 +2146,7 @@ def cli_pk_encrypt_tests(tmp_dir):
 
     # Because we used a fixed DRBG for each invocation the same ctext is generated each time
     rng_output_hash = "32F5E7B61357DE8397EFDA1E598379DFD5EE21767BDF4E2A435F05117B836AC6"
-    ctext_hash = "740CC47283E5EFE55A338EC47E2FB092B0F3BD172B0A960F294EB739913B2406"
+    ctext_hash = "B08D5148D90EA1B0337AF2E0C0C0FDCB743F8694FF505A1FAF672CEEA9FF6452"
 
     test_cli("hash", ["--no-fsname", "--algo=SHA-256", input_file], rng_output_hash)
 

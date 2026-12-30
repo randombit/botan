@@ -259,13 +259,27 @@ class Miller_Rabin_Test final {
       /**
       * Perform a single Miller-Rabin test with the specified base
       */
-      bool passes(const BigInt& a) const {
+      bool passes(const Montgomery_Int& a) const {
          if(m_vartime) {
-            const auto powm_a = monty_precompute(m_monty_n, a, vartime_window_bits(m_d_bits));
+            const auto powm_a = monty_precompute(a, vartime_window_bits(m_d_bits));
             return this->check_power(monty_execute_vartime(*powm_a, m_d));
          } else {
-            const auto powm_a = monty_precompute(m_monty_n, a, 4);
+            const auto powm_a = monty_precompute(a, 4);
             return this->check_power(monty_execute(*powm_a, m_d, m_d_bits));
+         }
+      }
+
+      /**
+      * Return a random base in [2,n)
+      */
+      Montgomery_Int random_base(RandomNumberGenerator& rng) const {
+         for(;;) {
+            auto a = Montgomery_Int::random(m_monty_n, rng);
+
+            // Conditional ok: this reveals only that a base we did not use was 1
+            if(!is_one(a)) {
+               return a;
+            }
          }
       }
 
@@ -336,9 +350,7 @@ bool miller_rabin_test(const BigInt& n,
    const Miller_Rabin_Test mr(n, monty_n, vartime);
 
    for(size_t i = 0; i != test_iterations; ++i) {
-      const BigInt a = BigInt::random_integer(rng, BigInt::from_word(2), n);
-
-      if(!mr.passes(a)) {
+      if(!mr.passes(mr.random_base(rng))) {
          return false;
       }
    }
@@ -378,10 +390,8 @@ bool miller_rabin_lucas_test(
 
    const Miller_Rabin_Test mr(n, monty_n, vartime);
 
-   const auto random_base = [&]() { return BigInt::random_integer(rng, BigInt::from_word(2), n); };
-
    // A single test first, since that alone rejects almost all composites
-   if(!mr.passes(random_base())) {
+   if(!mr.passes(mr.random_base(rng))) {
       return false;
    }
    t -= 1;
@@ -393,10 +403,10 @@ bool miller_rabin_lucas_test(
    // The Lucas test costs about as much as three Miller-Rabin tests
    if(pool.worker_count() > 0 && t > 0 && t + 3 >= tests_per_job) {
       // The jobs cannot share the RNG, so draw all of the bases here
-      std::vector<BigInt> bases;
+      std::vector<Montgomery_Int> bases;
       bases.reserve(t);
       for(size_t i = 0; i != t; ++i) {
-         bases.push_back(random_base());
+         bases.push_back(mr.random_base(rng));
       }
 
       // Split the tests into jobs of (nearly) equal size
@@ -436,7 +446,7 @@ bool miller_rabin_lucas_test(
 #endif
 
    for(size_t i = 0; i != t; ++i) {
-      if(!mr.passes(random_base())) {
+      if(!mr.passes(mr.random_base(rng))) {
          return false;
       }
    }

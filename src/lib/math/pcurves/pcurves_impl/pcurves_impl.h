@@ -886,10 +886,10 @@ class IntMod final {
       /**
       * Return a random integer value in [1,p)
       *
-      * This uses rejection sampling. This could have alternatively been implemented
-      * by oversampling the random number generator and then performing a wide
-      * reduction. The main reason that approach is avoided here is because it makes
-      * testing ECDSA-style known answer tests more difficult.
+      * This reduces a random value 128 bits longer than p, so the bias is
+      * negligible. The extra bytes are the high order ones, so an RNG which
+      * outputs 16 zero bytes followed by the big-endian encoding of some k
+      * in [1,p) causes k to be returned.
       *
       * This function avoids returning zero since in almost all contexts where a
       * random integer is desired we want a random integer in Z_p*
@@ -897,23 +897,21 @@ class IntMod final {
       static Self random(RandomNumberGenerator& rng) {
          constexpr size_t MAX_ATTEMPTS = 1000;
 
-         std::array<uint8_t, Self::BYTES> buf{};
+         constexpr size_t L = Self::BYTES + 16;
+
+         // Montgomery reduction requires the input to be less than p*R
+         static_assert(8 * L <= 2 * Self::BITS - 1);
+
+         std::array<uint8_t, L> buf{};
 
          for(size_t i = 0; i != MAX_ATTEMPTS; ++i) {
             rng.randomize(buf);
 
-            // Zero off high bits that if set would certainly cause us
-            // to be out of range
-            if constexpr(Self::BITS % 8 != 0) {
-               constexpr uint8_t mask = 0xFF >> (8 - (Self::BITS % 8));
-               buf[0] &= mask;
-            }
+            const auto s = Self::from_wide_bytes(std::span<const uint8_t, L>(buf));
 
-            // Conditionals ok: rejection sampling reveals only values we didn't use
-            if(auto s = Self::deserialize(buf)) {
-               if(s.value().is_nonzero().as_bool()) {
-                  return s.value();
-               }
+            // Conditional ok: this reveals only that a value we did not use was zero
+            if(s.is_nonzero().as_bool()) {
+               return s;
             }
          }
 

@@ -116,7 +116,7 @@ class MP_Unit_Tests final : public Test {
          }
 
          for(const size_t n : sizes) {
-            Botan::BigInt p(rng, word_bits * n, true);
+            Botan::BigInt p = Botan::BigInt::random_of_exact_length(rng, word_bits * n);
             p.set_bit(0);
 
             const Botan::BigInt x = Botan::BigInt::random_integer(rng, Botan::BigInt::zero(), p);
@@ -171,7 +171,7 @@ class MP_Unit_Tests final : public Test {
          constexpr size_t word_bits = Botan::WordInfo<Botan::word>::bits;
 
          for(size_t n = 2; n <= 200; ++n) {
-            Botan::BigInt p(rng, word_bits * n, true);
+            Botan::BigInt p = Botan::BigInt::random_of_exact_length(rng, word_bits * n);
             p.set_bit(0);
             const Botan::Montgomery_Params params(p);
 

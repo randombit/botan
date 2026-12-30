@@ -142,7 +142,7 @@ class ECDSA_Signature_KAT_Tests final : public PK_Signature_Generation_Test {
       std::unique_ptr<Botan::RandomNumberGenerator> test_rng(const std::vector<uint8_t>& nonce) const override {
          // probabilistic ecdsa signature generation extracts more random than just the nonce,
          // but the nonce is extracted first
-         return std::make_unique<Fixed_Output_Position_RNG>(nonce, 1, this->rng());
+         return std::make_unique<Fixed_Output_Position_RNG>(rng_output_for_mod_n(nonce), 1, this->rng());
       }
 };
 
@@ -253,6 +253,11 @@ class ECDSA_Keygen_Tests final : public PK_Key_Generation_Test {
 class ECDSA_Keygen_Stability_Tests final : public PK_Key_Generation_Stability_Test {
    public:
       ECDSA_Keygen_Stability_Tests() : PK_Key_Generation_Stability_Test("ECDSA", "pubkey/ecdsa_keygen.vec") {}
+
+   protected:
+      std::vector<uint8_t> fixed_rng_output(const std::vector<uint8_t>& seed) const override {
+         return rng_output_for_mod_n(seed);
+      }
 };
 
    #if defined(BOTAN_HAS_EMSA_RAW)

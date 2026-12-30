@@ -44,7 +44,7 @@ class ECKCDSA_Signature_KAT_Tests final : public PK_Signature_Generation_Test {
       std::unique_ptr<Botan::RandomNumberGenerator> test_rng(const std::vector<uint8_t>& nonce) const override {
          // eckcdsa signature generation extracts more random than just the nonce,
          // but the nonce is extracted first
-         return std::make_unique<Fixed_Output_Position_RNG>(nonce, 1, this->rng());
+         return std::make_unique<Fixed_Output_Position_RNG>(rng_output_for_mod_n(nonce), 1, this->rng());
       }
 };
 

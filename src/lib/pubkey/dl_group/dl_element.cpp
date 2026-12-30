@@ -26,7 +26,8 @@ DL_Element DL_Element::from_bigint(const DL_Group& group, const BigInt& x) {
 
 //static
 DL_Element DL_Element::random(const DL_Group& group, RandomNumberGenerator& rng) {
-   return DL_Element::from_bigint(group, BigInt::random_integer(rng, BigInt::one(), group.get_p()));
+   const auto& data = group._data();
+   return DL_Element(data, Montgomery_Int::random(data->monty_params_p(), rng));
 }
 
 //static
