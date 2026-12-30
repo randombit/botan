@@ -331,7 +331,7 @@ void SEED::key_schedule(std::span<const uint8_t> key) {
 
    prefetch_arrays(SEED_S0, SEED_S1);
 
-   seed_key_schedule(m_K, key, SEED_G);
+   seed_key_schedule(m_K, key, [](uint32_t x) { return SEED_G(x); });
 }
 
 void SEED::clear() {
