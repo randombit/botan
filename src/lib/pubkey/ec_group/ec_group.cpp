@@ -857,7 +857,7 @@ std::vector<uint8_t> EC_Group::DER_encode(EC_Group_Encoding form) const {
    } else if(form == EC_Group_Encoding::NamedCurve) {
       return this->DER_encode();
    } else if(form == EC_Group_Encoding::ImplicitCA) {
-      return {0x00, 0x05};
+      throw Not_Implemented("EC_Group implicitCA encoding is not implemented");
    } else {
       throw Internal_Error("EC_Group::DER_encode: Unknown encoding");
    }
