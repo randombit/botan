@@ -787,7 +787,7 @@ void Server_Impl_13::handle(const Certificate_Verify_13& certificate_verify_msg)
    BOTAN_ASSERT_NOMSG(m_handshake->state.has_client_certificate_msg() &&
                       !m_handshake->state.client_certificate().empty());
    const bool sig_valid = certificate_verify_msg.verify(
-      *m_handshake->state.client_certificate().public_key(), callbacks(), m_transcript_hash->previous());
+      m_handshake->state.client_certificate(), callbacks(), m_transcript_hash->previous());
 
    // RFC 8446 4.4.3
    //   If the verification fails, the receiver MUST terminate the handshake

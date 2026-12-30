@@ -672,6 +672,15 @@ void Client_Impl_12::process_handshake_msg(Handshake_State& state_base,
          throw TLS_Exception(Alert::IllegalParameter, "Certificate key type did not match ciphersuite");
       }
 
+      // RFC 4055 1.2
+      //    When a certificate conveys an RSA public key with the id-RSASSA-PSS
+      //    object identifier, the certificate user MUST only use the certified
+      //    RSA public key for RSASSA-PSS operations
+      if(state.ciphersuite().kex_method() == Kex_Algo::STATIC_RSA &&
+         server_cert.subject_public_key_algo().oid() != OID::from_string("RSA")) {
+         throw TLS_Exception(Alert::IllegalParameter, "Certificate's public key OID does not allow RSA key exchange");
+      }
+
       if(!key_usage_matches_ciphersuite(server_cert.constraints(), state.ciphersuite())) {
          throw TLS_Exception(Alert::BadCertificate, "Certificate usage constraints do not allow this ciphersuite");
       }

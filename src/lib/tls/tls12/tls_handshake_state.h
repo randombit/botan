@@ -106,6 +106,11 @@ class Handshake_State {
                                                                  bool for_client_auth,
                                                                  const Policy& policy) const;
 
+      /**
+      * Return the OID which the certificate of the client or server uses for its public key
+      */
+      const OID& certificate_key_oid(bool for_client_auth) const;
+
       std::unique_ptr<KDF> protocol_specific_prf() const;
 
       Protocol_Version version() const { return m_version; }

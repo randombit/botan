@@ -9,6 +9,7 @@
 
 #include <botan/tls_messages_13.h>
 
+#include <botan/ber_dec.h>
 #include <botan/credentials_manager.h>
 #include <botan/ocsp.h>
 #include <botan/pk_keys.h>
@@ -89,6 +90,11 @@ const X509_Certificate& Certificate_13::leaf() const {
 const std::vector<uint8_t>& Certificate_13::raw_public_key_info() const {
    BOTAN_STATE_CHECK(is_raw_public_key());
    return m_entries.front().raw_public_key_info();
+}
+
+OID Certificate_13::public_key_oid() const {
+   BOTAN_STATE_CHECK(!empty());
+   return m_entries.front().public_key_oid();
 }
 
 void Certificate_13::verify(Callbacks& callbacks,
@@ -402,6 +408,16 @@ std::shared_ptr<const Public_Key> Certificate_13::Certificate_Entry::public_key(
 const std::vector<uint8_t>& Certificate_13::Certificate_Entry::raw_public_key_info() const {
    BOTAN_STATE_CHECK(!has_certificate());
    return m_raw_public_key_info;
+}
+
+OID Certificate_13::Certificate_Entry::public_key_oid() const {
+   if(has_certificate()) {
+      return m_certificate->subject_public_key_algo().oid();
+   }
+
+   AlgorithmIdentifier alg_id;
+   BER_Decoder(m_raw_public_key_info, BER_Decoder::Limits::DER()).start_sequence().decode(alg_id);
+   return alg_id.oid();
 }
 
 std::vector<uint8_t> Certificate_13::Certificate_Entry::serialize() const {

@@ -192,11 +192,17 @@ std::unique_ptr<KDF> Handshake_State::protocol_specific_prf() const {
    return m_callbacks.tls12_protocol_specific_kdf(ciphersuite().prf_algo());
 }
 
+const OID& Handshake_State::certificate_key_oid(bool for_client_auth) const {
+   const auto& certs = for_client_auth ? client_certs() : server_certs();
+   return certs.cert_chain().at(0).subject_public_key_algo().oid();
+}
+
 std::pair<std::string, Signature_Format> Handshake_State::choose_sig_format(const Private_Key& key,
                                                                             Signature_Scheme& chosen_scheme,
                                                                             bool for_client_auth,
                                                                             const Policy& policy) const {
    const std::string sig_algo = key.algo_name();
+   const OID& key_oid = certificate_key_oid(for_client_auth);
 
    const std::vector<Signature_Scheme> allowed = policy.allowed_signature_schemes();
 
@@ -208,7 +214,7 @@ std::pair<std::string, Signature_Format> Handshake_State::choose_sig_format(cons
          continue;
       }
 
-      if(scheme.algorithm_name() == sig_algo) {
+      if(scheme.algorithm_name() == sig_algo && scheme.key_algorithm_identifier().oid() == key_oid) {
          if(std::find(requested.begin(), requested.end(), scheme) != requested.end()) {
             chosen_scheme = scheme;
             break;
@@ -266,6 +272,13 @@ std::pair<std::string, Signature_Format> Handshake_State::parse_sig_format(
 
    if(key_type != scheme.algorithm_name()) {
       throw Decoding_Error("Counterparty sent inconsistent key and sig types");
+   }
+
+   // RFC 8446 4.2.3
+   //    If the public key is carried in an X.509 certificate, it MUST use the
+   //    rsaEncryption OID
+   if(scheme.key_algorithm_identifier().oid() != certificate_key_oid(for_client_auth)) {
+      throw TLS_Exception(Alert::IllegalParameter, "Signature scheme does not allow the certificate's public key OID");
    }
 
    if(for_client_auth && !has_cert_req()) {

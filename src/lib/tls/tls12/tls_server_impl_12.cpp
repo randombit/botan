@@ -350,8 +350,9 @@ std::map<std::string, std::vector<X509_Certificate>> get_server_certs(
       const std::vector<X509_Certificate> certs = creds.cert_chain_single_type(
          cert_type, to_algorithm_identifiers(cert_sig_schemes), "tls-server", std::string(hostname));
 
-      // The credentials manager might return a chain of another type than requested
-      if(!certs.empty() && certs.front().subject_public_key()->algo_name() == cert_type) {
+      // The credentials manager might return a chain of another type than requested,
+      // or an RSA key limited to PSS or OAEP, which no supported ciphersuite can use
+      if(!certs.empty() && certs.front().subject_public_key_algo().oid() == OID::from_string(cert_type)) {
          cert_chains[cert_type] = certs;
       }
    }
