@@ -13,6 +13,7 @@
 
 #include <botan/internal/buffer_slicer.h>
 #include <algorithm>
+#include <array>
 
 namespace Botan {
 
@@ -153,7 +154,7 @@ void Classic_McEliece_Decryptor::raw_kem_decrypt(std::span<uint8_t> out_shared_k
    auto hash_func = m_key->params().hash_func();
 
    if(m_key->params().is_pc()) {
-      hash_func->update(0x02);
+      hash_func->update(std::array<uint8_t, 1>{0x02});
       hash_func->update(e_bytes);
       const auto c1_p = hash_func->final_stdvec();
       const CT::Mask<uint8_t> eq_mask = CT::is_equal<uint8_t>(c1, c1_p);
@@ -161,7 +162,7 @@ void Classic_McEliece_Decryptor::raw_kem_decrypt(std::span<uint8_t> out_shared_k
       b = eq_mask.select(b, 0);
    }
 
-   hash_func->update(b);
+   hash_func->update({&b, 1});
    hash_func->update(e_bytes);
    hash_func->update(encapsulated_key);
    hash_func->final(out_shared_key);

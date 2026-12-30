@@ -13,6 +13,7 @@
 #include <botan/mem_ops.h>
 #include <botan/internal/fmt.h>
 #include <algorithm>
+#include <array>
 
 namespace Botan {
 
@@ -179,7 +180,7 @@ void HMAC_DRBG::generate_output(std::span<uint8_t> output, std::span<const uint8
 */
 void HMAC_DRBG::update(std::span<const uint8_t> input) {
    m_mac->update(m_V);
-   m_mac->update(0x00);
+   m_mac->update(std::array<uint8_t, 1>{0x00});
    if(!input.empty()) {
       m_mac->update(input);
    }
@@ -191,7 +192,7 @@ void HMAC_DRBG::update(std::span<const uint8_t> input) {
 
    if(!input.empty()) {
       m_mac->update(m_V);
-      m_mac->update(0x01);
+      m_mac->update(std::array<uint8_t, 1>{0x01});
       m_mac->update(input);
       m_mac->final(m_T);
       m_mac->set_key(m_T);

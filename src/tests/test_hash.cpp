@@ -113,6 +113,13 @@ class Hash_Function_Tests final : public Text_Based_Test {
 
             result.test_bin_eq(provider + " hashing after clear", hash->final(), expected);
 
+            // If the message is empty then calling update is optional
+            hash->update(std::span<const uint8_t>{});
+            const auto empty_hash = hash->final();
+            result.test_bin_eq(provider + " hashing without update", hash->final(), empty_hash);
+            result.test_bin_eq(
+               provider + " hashing without update (new object)", hash->new_object()->final(), empty_hash);
+
             // Test that misaligned inputs work
 
             if(!input.empty()) {
@@ -130,22 +137,14 @@ class Hash_Function_Tests final : public Text_Based_Test {
             }
 
             if(input.size() > 5) {
-               hash->update(input[0]);
+               hash->update(std::span{input}.first(1));
 
                auto fork = hash->copy_state();
                // verify fork copy doesn't affect original computation
                fork->update(&input[1], input.size() - 2);
 
-               size_t so_far = 1;
-               while(so_far < input.size()) {
-                  size_t take = this->rng().next_byte() % (input.size() - so_far);
-
-                  if(input.size() - so_far == 1) {
-                     take = 1;
-                  }
-
-                  hash->update(&input[so_far], take);
-                  so_far += take;
+               for(const auto piece : random_pieces(this->rng(), std::span{input}.subspan(1))) {
+                  hash->update(piece);
                }
                result.test_bin_eq(provider + " hashing split", hash->final(), expected);
 

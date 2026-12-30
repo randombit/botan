@@ -14,9 +14,15 @@
    #include <botan/filters.h>
    #include <botan/hex.h>
    #include <botan/pipe.h>
+   #include <botan/rng.h>
+   #include <botan/internal/mem_utils.h>
    #include <botan/internal/secqueue.h>
    #include <botan/internal/target_info.h>
    #include <sstream>
+#endif
+
+#if defined(BOTAN_HAS_CODEC_FILTERS)
+   #include <botan/base64.h>
 #endif
 
 #if defined(BOTAN_HAS_PIPE_UNIXFD_IO)
@@ -55,6 +61,7 @@ class Filter_Tests final : public Test {
          results.push_back(test_pipe_compress());
          results.push_back(test_pipe_compress_bzip2());
          results.push_back(test_pipe_codec());
+         results.push_back(test_pipe_write_in_pieces());
          results.push_back(test_fork());
          results.push_back(test_chain());
          results.push_back(test_threaded_fork());
@@ -601,6 +608,55 @@ class Filter_Tests final : public Test {
                             pipe.read_all_as_string(8),
                             "68657820656e636f\n64696e6720746869\n7320737472696e67\n");
    #endif
+
+         return result;
+      }
+
+      Test::Result test_pipe_write_in_pieces() {
+         Test::Result result("Pipe write in pieces");
+
+         // Takes ownership of the filter
+         [[maybe_unused]] const auto check = [&](std::string_view what,
+                                                 Botan::Filter* filter,
+                                                 std::span<const uint8_t> input,
+                                                 std::span<const uint8_t> expected) {
+            Botan::Pipe pipe(filter);
+            pipe.start_msg();
+            for(const auto piece : random_pieces(this->rng(), input)) {
+               pipe.write(piece);
+            }
+            pipe.end_msg();
+            result.test_bin_eq(what, pipe.read_all(), expected);
+         };
+
+         for(size_t i = 0; i != 50; ++i) {
+            const auto msg = this->rng().random_vec(random_index(this->rng(), 1500));
+
+   #if defined(BOTAN_HAS_CODEC_FILTERS)
+            const std::string hex = Botan::hex_encode(msg);
+            const std::string base64 = Botan::base64_encode(msg);
+
+            check("hex encoder", new Botan::Hex_Encoder, msg, Botan::as_span_of_bytes(hex));
+            check("hex decoder", new Botan::Hex_Decoder, Botan::as_span_of_bytes(hex), msg);
+            check("base64 encoder", new Botan::Base64_Encoder, msg, Botan::as_span_of_bytes(base64));
+            check("base64 decoder", new Botan::Base64_Decoder, Botan::as_span_of_bytes(base64), msg);
+   #endif
+
+   #if defined(BOTAN_HAS_AES) && defined(BOTAN_HAS_MODE_CBC) && defined(BOTAN_HAS_CIPHER_MODE_PADDING)
+            const std::string algo = "AES-128/CBC/PKCS7";
+            const Botan::SymmetricKey key(this->rng(), 16);
+            const Botan::InitializationVector iv(this->rng(), 16);
+
+            auto ctext = msg;
+            auto enc = Botan::Cipher_Mode::create_or_throw(algo, Botan::Cipher_Dir::Encryption);
+            enc->set_key(key);
+            enc->start(iv.bits_of());
+            enc->finish(ctext);
+
+            check("CBC encrypt", Botan::get_cipher(algo, key, iv, Botan::Cipher_Dir::Encryption), msg, ctext);
+            check("CBC decrypt", Botan::get_cipher(algo, key, iv, Botan::Cipher_Dir::Decryption), ctext, msg);
+   #endif
+         }
 
          return result;
       }

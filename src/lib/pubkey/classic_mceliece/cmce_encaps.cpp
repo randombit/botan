@@ -14,6 +14,7 @@
 #include <botan/rng.h>
 #include <botan/internal/buffer_slicer.h>
 #include <botan/internal/buffer_stuffer.h>
+#include <array>
 
 namespace Botan {
 
@@ -124,14 +125,14 @@ void Classic_McEliece_Encryptor::raw_kem_encrypt(std::span<uint8_t> out_encapsul
    big_c_0.to_bytes(big_c_stuf.next(ceil_tobytes(big_c_0.size())));
    if(params.is_pc()) {
       // Compute and store ciphertext C_1 from spec
-      hash_func->update(0x02);
+      hash_func->update(std::array<uint8_t, 1>{0x02});
       hash_func->update(e_bytes);
       hash_func->final(big_c_stuf.next(hash_func->output_length()));
    }
    BOTAN_ASSERT_NOMSG(big_c_stuf.full());
 
    // Compute K = Hash(1,e,C) from spec
-   hash_func->update(0x01);
+   hash_func->update(std::array<uint8_t, 1>{0x01});
    hash_func->update(e_bytes);
    hash_func->update(out_encapsulated_key);
    hash_func->final(out_shared_key);

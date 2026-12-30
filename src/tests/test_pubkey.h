@@ -11,7 +11,9 @@
 
 #if defined(BOTAN_HAS_PUBLIC_KEY_CRYPTO)
 
+   #include <span>
    #include <string>
+   #include <string_view>
    #include <vector>
 
 namespace Botan {
@@ -20,10 +22,58 @@ enum class Signature_Format : uint8_t;
 class Public_Key;
 class Private_Key;
 class PK_Decryptor;
+class PK_Signer;
+class PK_Verifier;
 
 }  // namespace Botan
 
 namespace Botan_Tests {
+
+/**
+* The ways a message can be provided to a PK_Signer or PK_Verifier. All of them
+* must have the same result.
+*/
+enum class Message_Input : uint8_t {
+   /** A single call to sign_message or verify_message */
+   AllAtOnce,
+   /** Split at random points between calls to update, some of which have an empty input */
+   InPieces,
+   /** update is never called; only possible if the message is empty */
+   NoUpdate,
+};
+
+/**
+* Return each way that this message can be provided
+*/
+std::vector<Message_Input> message_inputs(std::span<const uint8_t> msg);
+
+std::string to_string(Message_Input input);
+
+/**
+* Sign a message, providing it to the signer in the specified way
+* @param signer the signer
+* @param input how to provide the message
+* @param msg the message
+* @param sig_rng the RNG used to create the signature
+* @param rng the RNG used to split up the message
+*/
+std::vector<uint8_t> sign_message(Botan::PK_Signer& signer,
+                                  Message_Input input,
+                                  std::span<const uint8_t> msg,
+                                  Botan::RandomNumberGenerator& sig_rng,
+                                  Botan::RandomNumberGenerator& rng);
+
+/**
+* Check that verification has the expected result for each way that the message
+* can be provided to the verifier
+*/
+void check_verification(Test::Result& result,
+                        std::string_view what,
+                        Botan::PK_Verifier& verifier,
+                        std::span<const uint8_t> msg,
+                        std::span<const uint8_t> sig,
+                        bool expected_valid,
+                        Botan::RandomNumberGenerator& rng);
 
 class PK_Test : public Text_Based_Test {
    public:

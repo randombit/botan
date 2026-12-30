@@ -6,7 +6,7 @@
 * Botan is released under the Simplified BSD License (see license.txt)
 */
 
-#include "tests.h"
+#include "test_modes.h"
 
 #if defined(BOTAN_HAS_AEAD_CCM)
    #include <botan/aead.h>
@@ -20,6 +20,35 @@
 #endif
 
 namespace Botan_Tests {
+
+#if defined(BOTAN_HAS_CIPHER_MODES)
+
+Botan::secure_vector<uint8_t> process_in_pieces(Botan::Cipher_Mode& mode,
+                                                std::span<const uint8_t> msg,
+                                                Botan::RandomNumberGenerator& rng) {
+   const size_t granularity = mode.update_granularity();
+   const size_t min_final_bytes = mode.minimum_final_size();
+
+   const size_t max_units = msg.size() > min_final_bytes ? (msg.size() - min_final_bytes) / granularity : 0;
+   const size_t update_bytes = granularity * Test::random_index(rng, max_units + 1);
+
+   Botan::secure_vector<uint8_t> output;
+
+   for(const auto piece : Test::random_pieces(rng, msg.first(update_bytes), granularity)) {
+      Botan::secure_vector<uint8_t> buf(piece.begin(), piece.end());
+      mode.update(buf);
+      output += buf;
+   }
+
+   const auto remaining = msg.subspan(update_bytes);
+   Botan::secure_vector<uint8_t> final_bits(remaining.begin(), remaining.end());
+   mode.finish(final_bits);
+   output += final_bits;
+
+   return output;
+}
+
+#endif
 
 namespace {
 
@@ -244,6 +273,9 @@ class Cipher_Mode_Tests final : public Text_Based_Test {
             combined.insert(combined.end(), final_buf.begin() + test_offset, final_buf.end());
             result.test_bin_eq(direction + " update+finish with offset", combined, expected);
          }
+
+         mode.start(nonce);
+         result.test_bin_eq(direction + " in pieces", process_in_pieces(mode, input, rng), expected);
 
          // additionally test update() and process() if possible
          if(input.size() >= update_granularity + min_final_bytes) {

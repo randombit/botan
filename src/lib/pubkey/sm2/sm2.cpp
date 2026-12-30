@@ -14,7 +14,6 @@
 #include <botan/internal/ct_utils.h>
 #include <botan/internal/fmt.h>
 #include <botan/internal/keypair.h>
-#include <botan/internal/loadstor.h>
 #include <botan/internal/mem_utils.h>
 #include <botan/internal/pk_ops_impl.h>
 #include <botan/internal/pk_options_impl.h>
@@ -142,8 +141,7 @@ std::vector<uint8_t> sm2_compute_za(HashFunction& hash,
 
    const uint16_t uid_len = static_cast<uint16_t>(8 * user_id.size());
 
-   hash.update(get_byte<0>(uid_len));
-   hash.update(get_byte<1>(uid_len));
+   hash.update_be(uid_len);
    hash.update(user_id);
 
    const size_t p_bytes = group.get_p_bytes();

@@ -123,6 +123,41 @@ class Compression_Tests final : public Test {
       }
 
    private:
+      void run_compression_in_pieces(Test::Result& result,
+                                     size_t level,
+                                     Botan::Compression_Algorithm& c,
+                                     Botan::Decompression_Algorithm& d,
+                                     const Botan::secure_vector<uint8_t>& msg) {
+         try {
+            Botan::secure_vector<uint8_t> compressed;
+            c.start(level);
+            for(const auto piece : random_pieces(rng(), msg)) {
+               Botan::secure_vector<uint8_t> buf(piece.begin(), piece.end());
+               const bool flush = rng().next_byte() % 4 == 0;
+               c.update(buf, 0, flush);
+               compressed += buf;
+            }
+            Botan::secure_vector<uint8_t> final_bits;
+            c.finish(final_bits);
+            compressed += final_bits;
+
+            Botan::secure_vector<uint8_t> decompressed;
+            d.start();
+            for(const auto piece : random_pieces(rng(), compressed)) {
+               Botan::secure_vector<uint8_t> buf(piece.begin(), piece.end());
+               d.update(buf);
+               decompressed += buf;
+            }
+            Botan::secure_vector<uint8_t> final_outputs;
+            d.finish(final_outputs);
+            decompressed += final_outputs;
+
+            result.test_bin_eq("compression in pieces round tripped", decompressed, msg);
+         } catch(Botan::Exception& e) {
+            result.test_failure("compression in pieces", e.what());
+         }
+      }
+
       // Returns # of bytes of compressed message
       size_t run_compression(Test::Result& result,
                              size_t level,
@@ -162,6 +197,8 @@ class Compression_Tests final : public Test {
                result.test_failure(e.what());
             }
          }
+
+         run_compression_in_pieces(result, level, c, d, msg);
 
          return compressed.size();
       }
@@ -257,6 +294,47 @@ class Concatenated_Compression_Tests final : public Test {
 };
 
 BOTAN_REGISTER_TEST("compression", "concat_compression_tests", Concatenated_Compression_Tests);
+
+Test::Result test_decompression_empty_updates() {
+   Test::Result result("Decompression with empty updates");
+
+   const Botan::secure_vector<uint8_t> msg(1000, 0x42);
+
+   for(const std::string algo : {"zlib", "deflate", "gzip", "bz2", "lzma"}) {
+      auto c = Botan::Compression_Algorithm::create(algo);
+      auto d = Botan::Decompression_Algorithm::create(algo);
+
+      if(!c || !d) {
+         result.note_missing(algo);
+         continue;
+      }
+
+      auto compressed = msg;
+      c->start(6);
+      c->finish(compressed);
+
+      const std::span<const uint8_t> empty;
+      const auto first_half = std::span<const uint8_t>{compressed}.first(compressed.size() / 2);
+      const auto second_half = std::span<const uint8_t>{compressed}.subspan(first_half.size());
+
+      Botan::secure_vector<uint8_t> decompressed;
+      d->start();
+      for(const auto piece : {empty, empty, first_half, empty, empty, second_half, empty}) {
+         Botan::secure_vector<uint8_t> buf(piece.begin(), piece.end());
+         d->update(buf);
+         decompressed += buf;
+      }
+      Botan::secure_vector<uint8_t> final_outputs;
+      d->finish(final_outputs);
+      decompressed += final_outputs;
+
+      result.test_bin_eq(algo + " decompressed", decompressed, msg);
+   }
+
+   return result;
+}
+
+BOTAN_REGISTER_TEST_FN("compression", "decompression_empty_updates", test_decompression_empty_updates);
 
 class CompressionCreate_Tests final : public Test {
    public:

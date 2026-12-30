@@ -101,7 +101,7 @@ void HKDF_Expand::perform_kdf(std::span<uint8_t> key,
       m_prf->update(h);
       m_prf->update(label);
       m_prf->update(salt);
-      m_prf->update(counter);
+      m_prf->update({&counter, 1});
 
       // Write straight into the output buffer, except if the PRF output needs
       // a truncation in the final iteration.

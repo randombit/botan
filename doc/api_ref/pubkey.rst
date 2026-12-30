@@ -1804,10 +1804,15 @@ Signature generation is performed using
 
    .. cpp:function:: void update(const uint8_t* in, size_t length)
    .. cpp:function:: void update(std::span<const uint8_t> in)
-   .. cpp:function:: void update(uint8_t in)
 
       These add more data to be included in the signature computation. Typically, the
       input will be provided directly to a hash function.
+
+   .. cpp:function:: void update(uint8_t in)
+
+      .. deprecated:: 3.15.0
+
+      Add a single byte to the signature computation.
 
    .. cpp:function:: std::vector<uint8_t> signature(RandomNumberGenerator& rng)
 
@@ -1864,10 +1869,15 @@ Signatures are verified using
 
    .. cpp:function:: void update(const uint8_t* in, size_t length)
    .. cpp:function:: void update(std::span<const uint8_t> in)
-   .. cpp:function:: void update(uint8_t in)
 
       Add further message data that is purportedly associated with the
       signature that will be checked.
+
+   .. cpp:function:: void update(uint8_t in)
+
+      .. deprecated:: 3.15.0
+
+      Add a single byte of message data.
 
    .. cpp:function:: bool check_signature(const uint8_t* sig, size_t length)
    .. cpp:function:: bool check_signature(std::span<const uint8_t> sig)

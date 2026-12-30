@@ -577,6 +577,17 @@ class Test {
 
       static std::string random_password(Botan::RandomNumberGenerator& rng);
       static size_t random_index(Botan::RandomNumberGenerator& rng, size_t max);
+
+      /**
+      * Split data into pieces of random length, some of which are empty
+      * @param rng used to choose the lengths
+      * @param data the data to split; its length must be a multiple of granularity
+      * @param granularity the length of each piece is a multiple of this
+      */
+      static std::vector<std::span<const uint8_t>> random_pieces(Botan::RandomNumberGenerator& rng,
+                                                                 std::span<const uint8_t> data,
+                                                                 size_t granularity = 1);
+
       static uint64_t timestamp();  // nanoseconds arbitrary epoch
 
       static std::vector<Test::Result> flatten_result_lists(std::vector<std::vector<Test::Result>> result_lists);

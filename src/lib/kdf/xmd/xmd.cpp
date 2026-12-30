@@ -10,6 +10,7 @@
 #include <botan/hash.h>
 #include <botan/mem_ops.h>
 #include <botan/internal/fmt.h>
+#include <array>
 #include <vector>
 
 namespace Botan {
@@ -63,18 +64,18 @@ void expand_message_xmd(HashFunction& hash,
    hash.update(std::vector<uint8_t>(block_size));
    hash.update(input);
    hash.update_be(static_cast<uint16_t>(output.size()));
-   hash.update(0x00);
+   hash.update(std::array<uint8_t, 1>{0x00});
    hash.update(domain_sep);
-   hash.update(domain_sep_len);
+   hash.update({&domain_sep_len, 1});
 
    const secure_vector<uint8_t> b_0 = hash.final();
 
    // Compute b_1 = H(b_0 || 0x01 || DST_prime)
 
    hash.update(b_0);
-   hash.update(0x01);
+   hash.update(std::array<uint8_t, 1>{0x01});
    hash.update(domain_sep);
-   hash.update(domain_sep_len);
+   hash.update({&domain_sep_len, 1});
 
    secure_vector<uint8_t> b_i = hash.final();
 
@@ -93,9 +94,9 @@ void expand_message_xmd(HashFunction& hash,
 
       b_i ^= b_0;
       hash.update(b_i);
-      hash.update(cnt);
+      hash.update({&cnt, 1});
       hash.update(domain_sep);
-      hash.update(domain_sep_len);
+      hash.update({&domain_sep_len, 1});
       hash.final(b_i);
       cnt += 1;
    }

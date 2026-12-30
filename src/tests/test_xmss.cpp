@@ -91,10 +91,17 @@ class XMSS_Signature_Tests final : public Text_Based_Test {
 
          const auto pub_key = Botan::X509::load_key(Botan::X509::BER_encode(*priv_key.public_key()));
          Botan::PK_Verifier verifier(*pub_key, Botan::PK_Signature_Options());
-         result.test_is_true("signature verifies", verifier.verify_message(msg, signature));
+         check_verification(result, "signature verifies", verifier, msg, signature, true, this->rng());
          result.test_is_false("modified signature rejected",
                               verifier.verify_message(msg, Test::mutate_vec(signature, this->rng())));
          result.test_is_true("signature still verifies", verifier.verify_message(msg, signature));
+
+         // Each signature uses the next leaf index, so only the first one matches the KAT
+         for(const auto input : message_inputs(msg)) {
+            const auto next_signature = sign_message(signer, input, msg, this->rng(), this->rng());
+            result.test_is_true(Botan::fmt("next signature verifies (message {})", to_string(input)),
+                                verifier.verify_message(msg, next_signature));
+         }
 
          return result;
       }

@@ -15,6 +15,7 @@
 #include <botan/internal/fmt.h>
 #include <botan/internal/loadstor.h>
 
+#include <array>
 #include <limits>
 
 namespace Botan {
@@ -112,7 +113,7 @@ void SP800_108_Counter::perform_kdf(std::span<uint8_t> key,
    const auto prf_len = m_prf->output_length();
    const auto params = CounterParams::create_or_throw(key.size(), m_output_length_bits, m_counter_bits, prf_len);
 
-   constexpr uint8_t delim = 0;
+   constexpr std::array<uint8_t, 1> delim = {0x00};
 
    BufferStuffer k(key);
    m_prf->set_key(secret);
@@ -163,7 +164,7 @@ void SP800_108_Feedback::perform_kdf(std::span<uint8_t> key,
 
    const auto prf_len = m_prf->output_length();
    const auto iv_len = (salt.size() >= prf_len ? prf_len : 0);
-   constexpr uint8_t delim = 0;
+   constexpr std::array<uint8_t, 1> delim = {0x00};
    const auto params = CounterParams::create_or_throw(key.size(), m_output_length_bits, m_counter_bits, prf_len);
 
    BufferSlicer s(salt);
@@ -215,7 +216,7 @@ void SP800_108_Pipeline::perform_kdf(std::span<uint8_t> key,
    }
 
    const auto prf_len = m_prf->output_length();
-   constexpr uint8_t delim = 0;
+   constexpr std::array<uint8_t, 1> delim = {0x00};
    const auto params = CounterParams::create_or_throw(key.size(), m_output_length_bits, m_counter_bits, prf_len);
 
    BufferStuffer k(key);
@@ -223,7 +224,7 @@ void SP800_108_Pipeline::perform_kdf(std::span<uint8_t> key,
    secure_vector<uint8_t> scratch;
 
    params.generate_blocks([&](auto counter_encoded, auto outlen_encoded) {
-      const auto incorporate_constant_input = [label, salt, outlen_encoded](MessageAuthenticationCode* prf) {
+      const auto incorporate_constant_input = [label, delim, salt, outlen_encoded](MessageAuthenticationCode* prf) {
          prf->update(label);
          prf->update(delim);
          prf->update(salt);

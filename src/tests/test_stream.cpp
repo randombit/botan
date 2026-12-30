@@ -211,6 +211,24 @@ class Stream_Cipher_Tests final : public Text_Based_Test {
                   cipher->seek(seek);
                }
 
+               std::vector<uint8_t> output;
+               for(const auto piece : random_pieces(this->rng(), input)) {
+                  std::vector<uint8_t> buf(piece.begin(), piece.end());
+                  cipher->encrypt(buf);
+                  output.insert(output.end(), buf.begin(), buf.end());
+               }
+               result.test_bin_eq(provider + " encrypt in pieces", output, expected);
+            }
+
+            {
+               cipher->set_key(key);
+
+               cipher->set_iv(nonce.data(), nonce.size());
+
+               if(seek != 0) {
+                  cipher->seek(seek);
+               }
+
                std::vector<uint8_t> buf(input.size(), 0xAB);
 
                uint8_t* buf_ptr = buf.data();
