@@ -486,7 +486,7 @@ bool Server_Impl_12::process_dtls_epoch0_handshake_record(std::span<const uint8_
                                           client_identity,
                                           cookie_secret,
                                           now,
-                                          policy().dtls_cookie_lifetime(),
+                                          policy().cookie_lifetime(),
                                           association)) {
       const Hello_Verify_Request verify(
          client_hello->cookie_input_data(), client_identity, cookie_secret, now, association);
@@ -664,7 +664,7 @@ void Server_Impl_12::process_client_hello_msg(Server_Handshake_State& pending_st
       throw TLS_Exception(Alert::IllegalParameter, "Client did not offer NULL compression");
    }
 
-   if(initial_handshake && datagram && policy().dtls_server_require_cookie_exchange()) {
+   if(initial_handshake && datagram && policy().server_require_cookie_exchange(flavor())) {
       const auto cookie_secret = dtls_cookie_secret();
 
       const std::string client_identity = callbacks().tls_peer_network_identity();
@@ -691,7 +691,7 @@ void Server_Impl_12::process_client_hello_msg(Server_Handshake_State& pending_st
                              client_identity,
                              cookie_secret,
                              now,
-                             policy().dtls_cookie_lifetime())) {
+                             policy().cookie_lifetime())) {
          const Hello_Verify_Request verify(
             pending_state.client_hello().cookie_input_data(), client_identity, cookie_secret, now);
 

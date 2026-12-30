@@ -213,10 +213,25 @@ size_t Text_Policy::dtls_maximum_timeout() const {
    return get_len("dtls_maximum_timeout", Policy::dtls_maximum_timeout());
 }
 
-std::optional<std::chrono::seconds> Text_Policy::dtls_cookie_lifetime() const {
-   const std::string v = get_str("dtls_cookie_lifetime");
+bool Text_Policy::server_require_cookie_exchange(TLS_Flavor flavor) const {
+   // The text policy overrides any flavor-dependent default; the flavor only
+   // matters for the fallback when the policy does not mention the cookie
+   // exchange at all.
+   return get_bool("server_require_cookie_exchange", Policy::server_require_cookie_exchange(flavor));
+}
+
+std::optional<std::chrono::seconds> Text_Policy::cookie_lifetime() const {
+   std::string v = get_str("cookie_lifetime");
 
    if(v.empty()) {
+      // fall back to previously used name
+      v = get_str("dtls_cookie_lifetime");
+   }
+
+   if(v.empty()) {
+      // Call Policy::dtls_cookie_lifetime() directly instead of
+      // Policy::cookie_lifetime() to avoid recursing into
+      // Text_Policy::dtls_cookie_lifetime().
       return Policy::dtls_cookie_lifetime();
    }
 
@@ -225,6 +240,10 @@ std::optional<std::chrono::seconds> Text_Policy::dtls_cookie_lifetime() const {
    }
 
    return std::chrono::seconds(to_u32bit(v));
+}
+
+std::optional<std::chrono::seconds> Text_Policy::dtls_cookie_lifetime() const {
+   return cookie_lifetime();
 }
 
 std::optional<size_t> Text_Policy::dtls_maximum_hello_verify_requests() const {

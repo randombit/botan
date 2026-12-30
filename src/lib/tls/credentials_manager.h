@@ -194,14 +194,23 @@ class BOTAN_PUBLIC_API(2, 0) Credentials_Manager /* NOLINT(*-special-member-func
       virtual secure_vector<uint8_t> session_ticket_key();
 
       /**
-       * Provides a secret to authenticate DTLS hello cookies. The default
-       * implementation returns an empty key that effectively disables hello
-       * cookies. Applications that wish to use DTLS are strongly advised to
-       * implement this method.
+       * Provides a secret to authenticate (D)TLS hello cookies (used in
+       * DTLS 1.2 HelloVerifyRequest and (D)TLS 1.3 stateless HelloRetryRequest
+       * cookie exchanges). The default implementation returns an empty key
+       * that effectively disables hello cookies. Applications that wish to use
+       * DTLS or stateless HelloRetryRequest cookies in TLS 1.3 are strongly
+       * advised to implement this method.
        *
-       * @returns a secret value to authenticate DTLS hello cookies
+       * @returns a secret value to authenticate (D)TLS hello cookies
        */
-      virtual secure_vector<uint8_t> dtls_cookie_secret();
+      virtual secure_vector<uint8_t> cookie_secret();
+
+      /**
+       * Deprecated alias for cookie_secret().
+       *
+       * TODO(Botan4) remove this
+       */
+      BOTAN_DEPRECATED("Use cookie_secret") virtual secure_vector<uint8_t> dtls_cookie_secret();
 
       /**
       * Returns an identity hint which may be provided to the client. This can
@@ -239,7 +248,7 @@ class BOTAN_PUBLIC_API(2, 0) Credentials_Manager /* NOLINT(*-special-member-func
       *
       * Also, the default implementation delegates @p context "session-ticket"
       * and "dtls-cookie-secret" to the methods session_ticket_key() and
-      * dtls_cookie_secret() respectively. New applications should implement
+      * cookie_secret() respectively. New applications should implement
       * those methods and rely on the default implementation of psk().
       *
       * TODO(Botan4) remove this interface

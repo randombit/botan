@@ -1214,7 +1214,7 @@ policy settings from a file.
      association, unless ``Callbacks::tls_dtls_peer_restarted`` keeps it. Who
      conducts the new handshake is decided by ``dtls_epoch0_restart_in_place``.
 
-     This mechanism requires that both ``Credentials_Manager::dtls_cookie_secret``
+     This mechanism requires that both ``Credentials_Manager::cookie_secret``
      and ``Callbacks::tls_peer_network_identity`` be set. If they are not, the
      ClientHello is simply ignored. The ClientHello must also fit in a single
      record and be no larger than ``maximum_handshake_message_size``; one that is
@@ -1264,14 +1264,14 @@ policy settings from a file.
 
      Default: true
 
- .. cpp:function:: std::optional<std::chrono::seconds> dtls_cookie_lifetime() const
+ .. cpp:function:: std::optional<std::chrono::seconds> cookie_lifetime() const
 
-     How long the cookie in a DTLS 1.2 HelloVerifyRequest or a DTLS 1.3
-     HelloRetryRequest is good for.
+     How long the cookie in a DTLS 1.2 HelloVerifyRequest or a (D)TLS 1.3
+     HelloRetryRequest is good for. Applies to DTLS 1.2 and (D)TLS 1.3.
 
      A DTLS 1.2 ClientHello returning an older cookie is answered with another
      HelloVerifyRequest, as one without a cookie is, so a client that takes
-     longer than this to return its cookie needs one more round trip. DTLS 1.3
+     longer than this to return its cookie needs one more round trip. (D)TLS 1.3
      gives no second chance: the handshake is aborted, and the client has to
      start over with a new initial ClientHello.
 
@@ -1284,6 +1284,28 @@ policy settings from a file.
      until the cookie secret is rotated.
 
      Default: 60 seconds
+
+ .. cpp:function:: bool server_require_cookie_exchange(TLS_Flavor flavor) const
+
+     Controls whether a (D)TLS server requires a stateless cookie exchange.
+     This has an effect on DTLS 1.2 as well as (D)TLS 1.3. The *flavor*
+     tells whether the server negotiates DTLS or TLS.
+
+     For DTLS 1.2 and DTLS 1.3, this enforces the cookie exchange protocol
+     (via HelloVerifyRequest or HelloRetryRequest) to verify client reachability
+     and protect against DoS amplification attacks over connectionless datagram
+     transports like UDP. When enabled on a DTLS server,
+     ``Credentials_Manager::cookie_secret`` must return a non-empty secret and
+     ``Callbacks::tls_peer_network_identity`` must return a non-empty string.
+     It is unsafe to disable this cookie exchange if a DTLS server is exposed
+     to arbitrary Internet traffic.
+
+     For TLS 1.3 (stream-based) it enables support for stateless
+     HelloRetryRequests based on a cookie. This is opt-in for TLS: a server
+     that enables it must at least provide a cookie secret. Stream-based TLS 1.2
+     ignores this option, as it does not have such a mechanism.
+
+     Default: true for DTLS, false for TLS
 
  .. cpp:function:: bool tls_13_middlebox_compatibility_mode() const
 

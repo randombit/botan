@@ -193,7 +193,7 @@ class TLS_Server final : public Command {
             std::make_shared<Basic_Credentials_Manager>(server_cred, server_key, std::move(psk), psk_identity, psk_prf);
 
          if(!m_is_tcp) {
-            creds->set_dtls_cookie_secret(rng().random_vec(32));
+            creds->set_cookie_secret(rng().random_vec(32));
          }
 
          const socket_type server_fd = make_server_socket(port);

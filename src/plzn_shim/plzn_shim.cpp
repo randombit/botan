@@ -440,8 +440,8 @@ class Shim_Policy final : public Botan::TLS::Policy {
          return Botan::TLS::Policy::dtls_maximum_hello_verify_requests();
       }
 
-      bool dtls_server_require_cookie_exchange() const override {
-         return m_cfg.dtls_require_cookie.value_or(Botan::TLS::Policy::dtls_server_require_cookie_exchange());
+      bool server_require_cookie_exchange(Botan::TLS::TLS_Flavor flavor) const override {
+         return m_cfg.dtls_require_cookie.value_or(Botan::TLS::Policy::server_require_cookie_exchange(flavor));
       }
 
       bool allow_dtls_epoch0_restart() const override {
@@ -458,9 +458,9 @@ class Shim_Policy final : public Botan::TLS::Policy {
 
       // `uut { dtls_cookie_lifetime_s }`, where 0 asks for cookies that do
       // not expire
-      std::optional<std::chrono::seconds> dtls_cookie_lifetime() const override {
+      std::optional<std::chrono::seconds> cookie_lifetime() const override {
          if(!m_cfg.dtls_cookie_lifetime_s.has_value()) {
-            return Botan::TLS::Policy::dtls_cookie_lifetime();
+            return Botan::TLS::Policy::cookie_lifetime();
          }
          if(*m_cfg.dtls_cookie_lifetime_s == 0) {
             return std::nullopt;
@@ -844,7 +844,7 @@ class Shim_Credentials final : public Botan::Credentials_Manager {
       // allow refreshing the key), so a rotation takes effect on the next
       // hello: a cookie issued under the old generation no longer verifies
       // and the client is re-challenged (RFC 6347 4.2.1).
-      Botan::secure_vector<uint8_t> dtls_cookie_secret() override {
+      Botan::secure_vector<uint8_t> cookie_secret() override {
          auto secret = Botan::hex_decode_locked("F00FB00FD00F100F700F");
          secret.push_back(static_cast<uint8_t>(m_cookie_generation));
          return secret;

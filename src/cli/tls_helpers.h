@@ -227,9 +227,9 @@ class Basic_Credentials_Manager : public Botan::Credentials_Manager {
       }
 
       // The DTLS server refuses to run without a secret for the cookie exchange
-      void set_dtls_cookie_secret(Botan::secure_vector<uint8_t> secret) { m_dtls_cookie_secret = std::move(secret); }
+      void set_cookie_secret(Botan::secure_vector<uint8_t> secret) { m_cookie_secret = std::move(secret); }
 
-      Botan::secure_vector<uint8_t> dtls_cookie_secret() override { return m_dtls_cookie_secret; }
+      Botan::secure_vector<uint8_t> cookie_secret() override { return m_cookie_secret; }
 
       std::string psk_identity(const std::string& type,
                                const std::string& context,
@@ -278,7 +278,7 @@ class Basic_Credentials_Manager : public Botan::Credentials_Manager {
       std::optional<Botan::secure_vector<uint8_t>> m_psk;
       std::optional<std::string> m_psk_identity;
       std::string m_psk_prf;
-      Botan::secure_vector<uint8_t> m_dtls_cookie_secret;
+      Botan::secure_vector<uint8_t> m_cookie_secret;
 };
 
 class TLS_All_Policy final : public Botan::TLS::Policy {

@@ -1764,7 +1764,7 @@ class Shim_Credentials final : public Botan::Credentials_Manager {
          return Botan::hex_decode_locked("ABCDEF0123456789");
       }
 
-      Botan::secure_vector<uint8_t> dtls_cookie_secret() override {
+      Botan::secure_vector<uint8_t> cookie_secret() override {
          return Botan::hex_decode_locked("F00FB00FD00F100F700F");
       }
 
