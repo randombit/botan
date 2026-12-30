@@ -802,7 +802,7 @@ bool EC_Group::has_cofactor() const {
    return data().has_cofactor();
 }
 
-const OID& EC_Group::get_curve_oid() const {
+const OID& EC_Group::oid() const {
    return data().oid();
 }
 

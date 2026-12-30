@@ -219,7 +219,7 @@ uint16_t choose_ciphersuite(const Policy& policy,
       if(ec_key == nullptr) {
          return false;
       }
-      const auto group = Group_Params::from_string(ec_key->domain().get_curve_oid().human_name_or_empty());
+      const auto group = Group_Params::from_string(ec_key->domain().oid().human_name_or_empty());
       // The client cannot offer an application specific curve, which has no TLS code point
       if(!group.has_value()) {
          return true;

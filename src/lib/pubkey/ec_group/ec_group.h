@@ -559,7 +559,12 @@ class BOTAN_PUBLIC_API(2, 0) EC_Group final {
       * Return the OID of these domain parameters
       * @result the OID
       */
-      const OID& get_curve_oid() const;
+      BOTAN_DEPRECATED("Use EC_Group::oid") const OID& get_curve_oid() const { return oid(); }
+
+      /**
+      * Return the namedCurve OID of this group
+      */
+      const OID& oid() const;
 
       /**
       * Return the prime modulus of the field

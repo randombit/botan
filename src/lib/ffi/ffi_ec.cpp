@@ -141,7 +141,7 @@ int botan_ec_group_get_curve_oid(botan_asn1_oid_t* oid, botan_ec_group_t ec_grou
       if(oid == nullptr) {
          return BOTAN_FFI_ERROR_NULL_POINTER;
       }
-      auto oid_ptr = std::make_unique<Botan::OID>(g.get_curve_oid());
+      auto oid_ptr = std::make_unique<Botan::OID>(g.oid());
       return ffi_new_object(oid, std::move(oid_ptr));
    });
 }

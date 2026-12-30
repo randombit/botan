@@ -520,7 +520,7 @@ bool Signature_Scheme::is_suitable_for(const Private_Key& private_key) const {
    if(algorithm_name() == "ECDSA") {
       // Compare the curve itself, as an EC_PublicKey may be set to encode it explicitly
       if(const auto* ec_key = dynamic_cast<const EC_PublicKey*>(&private_key)) {
-         const auto& curve = ec_key->domain().get_curve_oid();
+         const auto& curve = ec_key->domain().oid();
          return curve.has_value() && curve.BER_encode() == key_algorithm_identifier().parameters();
       }
       return key_algorithm_identifier() == private_key.algorithm_identifier();

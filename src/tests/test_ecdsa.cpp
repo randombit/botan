@@ -408,7 +408,7 @@ class ECDSA_ExplicitCurveKey_Test : public Text_Based_Test {
 
                const auto& group = ecdsa->domain();
                result.test_is_true("Key is marked as explicit encoding", group.used_explicit_encoding());
-               result.test_is_true("Group has expected OID", group.get_curve_oid() == expected_oid);
+               result.test_is_true("Group has expected OID", group.oid() == expected_oid);
             } else {
                result.test_failure("Returned key was some other type");
             }

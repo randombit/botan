@@ -130,7 +130,7 @@ fields are supported.
             In Botan4 all support for elliptic curves group with a
             cofactor > 1 will be removed.
 
-      .. cpp:function:: const OID& get_curve_oid() const
+      .. cpp:function:: const OID& oid() const
 
          Return the OID used to identify this curve. May be empty.
 

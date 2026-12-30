@@ -559,7 +559,7 @@ class Shim_Credentials final : public Botan::Credentials_Manager {
          }
          if(algo == "ECDSA") {
             if(const auto* ec = dynamic_cast<const Botan::EC_PublicKey*>(key)) {
-               const std::string curve = ec->domain().get_curve_oid().to_formatted_string();
+               const std::string curve = ec->domain().oid().to_formatted_string();
                if(curve == "secp256r1") {
                   return "ecdsa_p256";
                }
