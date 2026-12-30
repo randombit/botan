@@ -212,6 +212,8 @@ std::unique_ptr<CRL_Data> decode_crl_body(const std::vector<uint8_t>& body, cons
       if(tbs_crl.get_next_object().is_set()) {
          throw Decoding_Error("Unknown tag following extensions in CRL");
       }
+   } else if(next.is_set()) {
+      throw BER_Bad_Tag("Unknown tag in X.509 CRL", next.tagging());
    }
 
    tbs_crl.verify_end("Unexpected trailing data after CRL");
