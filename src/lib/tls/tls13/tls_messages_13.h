@@ -10,6 +10,7 @@
 #ifndef BOTAN_TLS_MESSAGES_13_H_
 #define BOTAN_TLS_MESSAGES_13_H_
 
+#include <botan/tls_ciphersuite.h>
 #include <botan/tls_extensions.h>
 #include <botan/tls_external_psk.h>
 #include <botan/tls_messages.h>
@@ -89,6 +90,20 @@ class BOTAN_UNSTABLE_API Client_Hello_13 final : public Client_Hello {
 class Hello_Retry_Request;
 
 class BOTAN_UNSTABLE_API Server_Hello_13 : public Server_Hello {
+   public:
+      /**
+      * The negotiated crypto parameters a ServerHello or HelloRetryRequest is
+      * built from, as determined by negotiate_cipher_parameters().
+      */
+      struct Negotiated_Cipher_Parameters /* NOLINT(*-member-init) */ {
+            Ciphersuite ciphersuite;
+            Named_Group key_exchange_group;
+            /// true iff the client did not offer a key share for the selected group
+            bool hello_retry_request_needed;
+            /// true iff no HelloRetryRequest was sent to the client yet
+            bool hello_retry_request_allowed;
+      };
+
    protected:
       static const struct Server_Hello_Tag {
       } as_server_hello;
@@ -114,8 +129,7 @@ class BOTAN_UNSTABLE_API Server_Hello_13 : public Server_Hello {
       // Instantiate a Server Hello as response to a client's Client Hello
       // (called from Server_Hello_13::create())
       Server_Hello_13(const Client_Hello_13& ch,
-                      std::optional<Named_Group> key_exchange_group,
-                      uint16_t ciphersuite_code,
+                      const Negotiated_Cipher_Parameters& params,
                       Session_Manager& session_mgr,
                       Credentials_Manager& credentials_mgr,
                       RandomNumberGenerator& rng,
@@ -126,9 +140,24 @@ class BOTAN_UNSTABLE_API Server_Hello_13 : public Server_Hello {
       explicit Server_Hello_13(std::unique_ptr<Server_Hello_Internal> data, Hello_Retry_Request_Creation_Tag tag);
 
    public:
+      /**
+      * Determines the ciphersuite and key exchange group to be used in the
+      * ServerHello or HelloRetryRequest responding to @p ch. If @p hrr is set,
+      * the ciphersuite of that HelloRetryRequest is pinned (i.e. it was already
+      * sent to the client in response to its initial ClientHello).
+      *
+      * @throws TLS_Exception if the ClientHello does not offer acceptable
+      *                       parameters or does not comply with a previously
+      *                       sent HelloRetryRequest
+      */
+      static Negotiated_Cipher_Parameters negotiate_cipher_parameters(const Client_Hello_13& ch,
+                                                                      const Hello_Retry_Request* hrr,
+                                                                      const Policy& policy,
+                                                                      TLS_Flavor flavor);
+
       static std::variant<Hello_Retry_Request, Server_Hello_13> create(const Client_Hello_13& ch,
-                                                                       const Hello_Retry_Request* hrr,
-                                                                       Transcript_Hash_State& transcript_hash,
+                                                                       const Negotiated_Cipher_Parameters& params,
+                                                                       const Transcript_Hash_State& transcript_hash,
                                                                        Session_Manager& session_mgr,
                                                                        Credentials_Manager& credentials_mgr,
                                                                        RandomNumberGenerator& rng,
@@ -152,15 +181,37 @@ class BOTAN_UNSTABLE_API Server_Hello_13 : public Server_Hello {
 };
 
 class BOTAN_UNSTABLE_API Hello_Retry_Request final : public Server_Hello_13 {
+   private:
+      /**
+      * Assembles the HelloRetryRequest wire message with exactly the given
+      * parameters, keeping the message assembly separate from the policy-
+      * and callback-driven effects of the stateful HelloRetryRequest
+      * constructor below. Extensions are always added in the same order.
+      */
+      Hello_Retry_Request(TLS_Flavor flavor,
+                          const Session_ID& session_id,
+                          uint16_t ciphersuite,
+                          std::optional<Named_Group> requested_key_share_group,
+                          Transcript_Hash initial_client_hello_hash);
+
    protected:
       friend class Server_Hello_13;  // to allow construction by Server_Hello_13::parse() and ::create()
-      Hello_Retry_Request(std::unique_ptr<Server_Hello_Internal> data,
-                          TLS_Flavor flavor,
-                          Transcript_Hash initial_client_hello_hash = {});
+
+      /**
+      * Constructor for HelloRetryRequests that were parsed off the wire. Note
+      * that such messages never carry the initial ClientHello's hash.
+      */
+      Hello_Retry_Request(std::unique_ptr<Server_Hello_Internal> data, TLS_Flavor flavor);
+
+      /**
+      * Stateful HelloRetryRequest that requests a new key share from the client
+      * and/or carries a DTLS 1.3 cookie. The application's
+      * tls_modify_extensions() callback is invoked, hence the resulting message
+      * may still carry custom extensions.
+      */
       Hello_Retry_Request(const Client_Hello_13& ch,
+                          const Negotiated_Cipher_Parameters& params,
                           Transcript_Hash initial_client_hello_hash,
-                          Named_Group selected_group,
-                          uint16_t selected_ciphersuite,
                           const Policy& policy,
                           Credentials_Manager& credentials_manager,
                           Callbacks& cb,

@@ -74,24 +74,20 @@ const Server_Hello_13::Server_Hello_Tag Server_Hello_13::as_server_hello;
 const Server_Hello_13::Hello_Retry_Request_Tag Server_Hello_13::as_hello_retry_request;
 const Server_Hello_13::Hello_Retry_Request_Creation_Tag Server_Hello_13::as_new_hello_retry_request;
 
-std::variant<Hello_Retry_Request, Server_Hello_13> Server_Hello_13::create(const Client_Hello_13& ch,
-                                                                           const Hello_Retry_Request* hrr,
-                                                                           Transcript_Hash_State& transcript_hash,
-                                                                           Session_Manager& session_mgr,
-                                                                           Credentials_Manager& credentials_mgr,
-                                                                           RandomNumberGenerator& rng,
-                                                                           const Policy& policy,
-                                                                           Callbacks& cb,
-                                                                           TLS_Flavor flavor) {
+Server_Hello_13::Negotiated_Cipher_Parameters Server_Hello_13::negotiate_cipher_parameters(
+   const Client_Hello_13& ch, const Hello_Retry_Request* hrr, const Policy& policy, TLS_Flavor flavor) {
    const auto& exts = ch.extensions();
 
    // RFC 8446 4.2.9
    //    [With PSK with (EC)DHE key establishment], the client and server MUST
    //    supply "key_share" values [...].
    //
-   // Note: We currently do not support PSK without (EC)DHE, hence, we can
-   //       assume that those extensions are available.
-   BOTAN_ASSERT_NOMSG(exts.has<Supported_Groups>() && exts.has<Key_Share>());
+   // Note: We currently do not support PSK without (EC)DHE, hence, we expect
+   //       those extensions to be available.
+   if(!exts.has<Supported_Groups>() || !exts.has<Key_Share>()) {
+      throw TLS_Exception(Alert::MissingExtension, "PSK-only key exchange is not supported");
+   }
+
    const auto supported_by_client =
       groups_usable_in_version(exts.get<Supported_Groups>()->groups(), Protocol_Version::TLS_V13);
    const auto offered_by_client =
@@ -100,8 +96,9 @@ std::variant<Hello_Retry_Request, Server_Hello_13> Server_Hello_13::create(const
    const auto selected_ciphersuite = (hrr != nullptr) ? hrr->ciphersuite() : choose_ciphersuite(ch, policy, flavor);
 
    const auto ciphersuite = Ciphersuite::by_id(selected_ciphersuite);
-   BOTAN_ASSERT_NOMSG(ciphersuite.has_value());
-   transcript_hash.set_algorithm(ciphersuite->prf_algo());
+   if(!ciphersuite.has_value()) {
+      throw TLS_Exception(Alert::InternalError, "Application selected a ciphersuite that is not known");
+   }
 
    // RFC 8446 4.1.1
    //    If there is no overlap between the received "supported_groups" and the
@@ -118,6 +115,21 @@ std::variant<Hello_Retry_Request, Server_Hello_13> Server_Hello_13::create(const
       throw TLS_Exception(Alert::InternalError, "Application selected a group that is not supported by the client");
    }
 
+   const bool hrr_allowed = (hrr == nullptr);
+   const bool hrr_needed = !value_exists(offered_by_client, selected_group);
+
+   // RFC 9846 4.2.4
+   //    If a client receives a second HelloRetryRequest in the same connection
+   //    [...], it MUST abort the handshake with an "unexpected_message" alert.
+   //
+   // I.e., if we already sent a HelloRetryRequest to the client, we must not
+   // send another one.
+   if(!hrr_allowed && hrr_needed) {
+      throw TLS_Exception(
+         Alert::InternalError,
+         "Application selected a group not offered by the client, but we already sent a HelloRetryRequest");
+   }
+
    // RFC 8446 4.1.4
    //    The server will send this message in response to a ClientHello
    //    message if it is able to find an acceptable set of parameters but the
@@ -126,8 +138,23 @@ std::variant<Hello_Retry_Request, Server_Hello_13> Server_Hello_13::create(const
    //
    // Hence, we need a HelloRetryRequest if the client did not offer an
    // acceptable key share.
-   const bool hrr_for_key_exchange = !value_exists(offered_by_client, selected_group);
+   return {
+      .ciphersuite = *ciphersuite,
+      .key_exchange_group = selected_group,
+      .hello_retry_request_needed = hrr_needed,
+      .hello_retry_request_allowed = hrr_allowed,
+   };
+}
 
+std::variant<Hello_Retry_Request, Server_Hello_13> Server_Hello_13::create(const Client_Hello_13& ch,
+                                                                           const Negotiated_Cipher_Parameters& params,
+                                                                           const Transcript_Hash_State& transcript_hash,
+                                                                           Session_Manager& session_mgr,
+                                                                           Credentials_Manager& credentials_mgr,
+                                                                           RandomNumberGenerator& rng,
+                                                                           const Policy& policy,
+                                                                           Callbacks& cb,
+                                                                           TLS_Flavor flavor) {
    // RFC 9147 5.1
    //    Datagram security protocols are extremely susceptible to a variety of
    //    DoS attacks [...]. In order to counter [two] of these attacks, DTLS
@@ -143,12 +170,10 @@ std::variant<Hello_Retry_Request, Server_Hello_13> Server_Hello_13::create(const
    // statelessly.
    const bool hrr_for_cookie = policy.server_require_cookie_exchange(flavor);
 
-   if(hrr == nullptr && (hrr_for_cookie || hrr_for_key_exchange)) {
-      return Hello_Retry_Request(
-         ch, transcript_hash.current(), selected_group, selected_ciphersuite, policy, credentials_mgr, cb, flavor);
+   if(params.hello_retry_request_allowed && (hrr_for_cookie || params.hello_retry_request_needed)) {
+      return Hello_Retry_Request(ch, params, transcript_hash.current(), policy, credentials_mgr, cb, flavor);
    } else {
-      return Server_Hello_13(
-         ch, selected_group, selected_ciphersuite, session_mgr, credentials_mgr, rng, cb, policy, flavor);
+      return Server_Hello_13(ch, params, session_mgr, credentials_mgr, rng, cb, policy, flavor);
    }
 }
 
@@ -325,8 +350,7 @@ Server_Hello_13::Server_Hello_13(std::unique_ptr<Server_Hello_Internal> data,
       Server_Hello(std::move(data)) {}
 
 Server_Hello_13::Server_Hello_13(const Client_Hello_13& ch,
-                                 std::optional<Named_Group> key_exchange_group,
-                                 uint16_t ciphersuite,
+                                 const Negotiated_Cipher_Parameters& params,
                                  Session_Manager& session_mgr,
                                  Credentials_Manager& credentials_mgr,
                                  RandomNumberGenerator& rng,
@@ -344,7 +368,7 @@ Server_Hello_13::Server_Hello_13(const Client_Hello_13& ch,
          //    client [...].
          flavor.is_streaming() ? ch.session_id() : Session_ID{},
          make_server_hello_random(rng, flavor.tls_13_version(), cb, policy, flavor),
-         ciphersuite,
+         params.ciphersuite.ciphersuite_code(),
          uint8_t(0) /* compression method */
          )) {
    // RFC 8446 4.2.1
@@ -358,11 +382,10 @@ Server_Hello_13::Server_Hello_13(const Client_Hello_13& ch,
    const auto version = flavor.tls_13_version();
    m_data->extensions().add(new Supported_Versions(version));  // NOLINT(*-owning-memory)
 
-   if(key_exchange_group.has_value()) {
-      BOTAN_ASSERT_NOMSG(ch.extensions().has<Key_Share>());
-      m_data->extensions().add(Key_Share::create_as_encapsulation(
-         key_exchange_group.value(), *ch.extensions().get<Key_Share>(), policy, cb, rng));
-   }
+   BOTAN_ASSERT_NOMSG(params.key_exchange_group != Named_Group::NONE);
+   BOTAN_ASSERT_NOMSG(ch.extensions().has<Key_Share>());
+   m_data->extensions().add(Key_Share::create_as_encapsulation(
+      params.key_exchange_group, *ch.extensions().get<Key_Share>(), policy, cb, rng));
 
    const auto& ch_exts = ch.extensions();
 
@@ -411,44 +434,28 @@ Protocol_Version Server_Hello_13::selected_version() const {
    return versions.front();
 }
 
-Hello_Retry_Request::Hello_Retry_Request(std::unique_ptr<Server_Hello_Internal> data,
-                                         TLS_Flavor flavor,
-                                         Transcript_Hash initial_client_hello_hash) :
-      Server_Hello_13(std::move(data), flavor, Server_Hello_13::as_hello_retry_request),
-      m_initial_client_hello_hash(std::move(initial_client_hello_hash)) {}
+Hello_Retry_Request::Hello_Retry_Request(std::unique_ptr<Server_Hello_Internal> data, TLS_Flavor flavor) :
+      Server_Hello_13(std::move(data), flavor, Server_Hello_13::as_hello_retry_request) {}
 
-Hello_Retry_Request::Hello_Retry_Request(const Client_Hello_13& ch,
-                                         Transcript_Hash initial_client_hello_hash,
-                                         Named_Group selected_group,
-                                         uint16_t selected_ciphersuite,
-                                         const Policy& policy,
-                                         Credentials_Manager& credentials_manager,
-                                         Callbacks& cb,
-                                         TLS_Flavor flavor) :
+Hello_Retry_Request::Hello_Retry_Request(TLS_Flavor flavor,
+                                         const Session_ID& session_id,
+                                         uint16_t ciphersuite,
+                                         std::optional<Named_Group> requested_key_share_group,
+                                         Transcript_Hash initial_client_hello_hash) :
       Server_Hello_13(std::make_unique<Server_Hello_Internal>(
                          flavor.legacy_version(),
                          // RFC 9147 5.
                          //    DTLS servers MUST NOT echo the "legacy_session_id" value from the
                          //    client [...].
-                         flavor.is_datagram() ? Session_ID{} : ch.session_id(),
+                         flavor.is_datagram() ? Session_ID{} : session_id,
                          std::vector<uint8_t>(HELLO_RETRY_REQUEST_MARKER.begin(), HELLO_RETRY_REQUEST_MARKER.end()),
-                         selected_ciphersuite,
+                         ciphersuite,
                          uint8_t(0) /* compression method */,
                          true /* is Hello Retry Request */
                          ),
                       as_new_hello_retry_request),
       m_initial_client_hello_hash(std::move(initial_client_hello_hash)) {
-   // RFC 8446 4.1.4
-   //     As with the ServerHello, a HelloRetryRequest MUST NOT contain any
-   //     extensions that were not first offered by the client in its
-   //     ClientHello, with the exception of optionally the "cookie" [...]
-   //     extension.
-   BOTAN_STATE_CHECK(ch.extensions().has<Supported_Groups>());
-   BOTAN_STATE_CHECK(ch.extensions().has<Key_Share>());
-
-   // RFC 8446 4.1.4
-   //    The server's extensions MUST contain "supported_versions".
-   //
+   // NOLINTBEGIN(*-owning-memory)
    // RFC 8446 4.2.1
    //    A server which negotiates TLS 1.3 MUST respond by sending a
    //    "supported_versions" extension containing the selected version
@@ -457,21 +464,31 @@ Hello_Retry_Request::Hello_Retry_Request(const Client_Hello_13& ch,
    //
    // Note that the legacy version ((D)TLS 1.2) is set in this constructor's
    // initializer list, accordingly.
-   // NOLINTBEGIN(*-owning-memory)
-   const auto version = flavor.tls_13_version();
-   m_data->extensions().add(new Supported_Versions(version));
+   m_data->extensions().add(new Supported_Versions(flavor.tls_13_version()));
 
-   // RFC 9846 4.2.4
-   //    The server's [HelloRetryRequest] extensions SHOULD contain the minimal
-   //    set of extensions necessary for the client to generate a correct
-   //    ClientHello pair.
-   //
-   // I.e., if the client already offered a key share for our preferred group,
-   // we don't need to request a new key share for this particular group.
-   if(!value_exists(ch.extensions().get<Key_Share>()->offered_groups(), selected_group)) {
-      m_data->extensions().add(new Key_Share(selected_group));
+   if(requested_key_share_group.has_value()) {
+      // RFC 9846 4.2.4
+      //    The server's [HelloRetryRequest] extensions SHOULD contain the minimal
+      //    set of extensions necessary for the client to generate a correct
+      //    ClientHello pair.
+      m_data->extensions().add(new Key_Share(*requested_key_share_group));
    }
+   // NOLINTEND(*-owning-memory)
+}
 
+Hello_Retry_Request::Hello_Retry_Request(const Client_Hello_13& ch,
+                                         const Negotiated_Cipher_Parameters& params,
+                                         Transcript_Hash initial_client_hello_hash,
+                                         const Policy& policy,
+                                         Credentials_Manager& credentials_manager,
+                                         Callbacks& cb,
+                                         TLS_Flavor flavor) :
+      Hello_Retry_Request(
+         flavor,
+         ch.session_id(),
+         params.ciphersuite.ciphersuite_code(),
+         params.hello_retry_request_needed ? std::optional<Named_Group>(params.key_exchange_group) : std::nullopt,
+         std::move(initial_client_hello_hash)) {
    // RFC 9846 4.2.4
    //    A HelloRetryRequest MUST NOT contain any extensions that were not first
    //    offered by the client in its ClientHello, with the exception of
@@ -498,11 +515,12 @@ Hello_Retry_Request::Hello_Retry_Request(const Client_Hello_13& ch,
             "Since Botan 3.13 DTLS server requires tls_peer_network_identity() return a non-empty value");
       }
 
-      m_data->extensions().add(new Cookie(calculate_cookie(
-         ch.cookie_input_data(), client_identity, credentials_manager.cookie_secret(), cb.tls_current_timestamp())));
+      // NOLINTNEXTLINE(*-owning-memory)
+      m_data->extensions().add(new Cookie(calculate_cookie(ch.cookie_input_data(),
+                                                           client_identity,
+                                                           credentials_manager.dtls_cookie_secret(),
+                                                           cb.tls_current_timestamp())));
    }
-
-   // NOLINTEND(*-owning-memory)
 
    cb.tls_modify_extensions(m_data->extensions(), Connection_Side::Server, type());
 
