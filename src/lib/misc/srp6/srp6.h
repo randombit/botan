@@ -11,6 +11,7 @@
 #include <botan/bigint.h>
 #include <botan/dl_group.h>
 #include <botan/symkey.h>
+#include <span>
 #include <string>
 
 namespace Botan {
@@ -33,7 +34,7 @@ std::pair<BigInt, SymmetricKey> BOTAN_PUBLIC_API(2, 0) srp6_client_agree(std::st
                                                                          std::string_view password,
                                                                          std::string_view group_id,
                                                                          std::string_view hash_id,
-                                                                         const std::vector<uint8_t>& salt,
+                                                                         std::span<const uint8_t> salt,
                                                                          const BigInt& B,
                                                                          RandomNumberGenerator& rng);
 
@@ -54,7 +55,7 @@ std::pair<BigInt, SymmetricKey> BOTAN_PUBLIC_API(2, 11) srp6_client_agree(std::s
                                                                           std::string_view password,
                                                                           const DL_Group& group,
                                                                           std::string_view hash_id,
-                                                                          const std::vector<uint8_t>& salt,
+                                                                          std::span<const uint8_t> salt,
                                                                           const BigInt& B,
                                                                           size_t a_bits,
                                                                           RandomNumberGenerator& rng);
@@ -69,7 +70,7 @@ std::pair<BigInt, SymmetricKey> BOTAN_PUBLIC_API(2, 11) srp6_client_agree(std::s
 */
 BigInt BOTAN_PUBLIC_API(2, 0) srp6_generate_verifier(std::string_view identifier,
                                                      std::string_view password,
-                                                     const std::vector<uint8_t>& salt,
+                                                     std::span<const uint8_t> salt,
                                                      std::string_view group_id,
                                                      std::string_view hash_id);
 
@@ -83,7 +84,7 @@ BigInt BOTAN_PUBLIC_API(2, 0) srp6_generate_verifier(std::string_view identifier
 */
 BigInt BOTAN_PUBLIC_API(2, 11) srp6_generate_verifier(std::string_view identifier,
                                                       std::string_view password,
-                                                      const std::vector<uint8_t>& salt,
+                                                      std::span<const uint8_t> salt,
                                                       const DL_Group& group,
                                                       std::string_view hash_id);
 

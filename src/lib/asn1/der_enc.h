@@ -146,12 +146,12 @@ class BOTAN_PUBLIC_API(2, 0) DER_Encoder final {
       /**
       * Insert raw bytes directly into the output stream
       */
-      DER_Encoder& raw_bytes(const uint8_t val[], size_t len);
+      DER_Encoder& raw_bytes(std::span<const uint8_t> val);
 
       /**
       * Insert raw bytes directly into the output stream
       */
-      DER_Encoder& raw_bytes(std::span<const uint8_t> val) { return raw_bytes(val.data(), val.size()); }
+      DER_Encoder& raw_bytes(const uint8_t val[], size_t len) { return raw_bytes(std::span{val, len}); }
 
       /**
       * Encode a NULL
@@ -398,7 +398,9 @@ class BOTAN_PUBLIC_API(2, 0) DER_Encoder final {
       * @param rep the contents of the object
       * @param length the length of rep in bytes
       */
-      DER_Encoder& add_object(ASN1_Type type_tag, ASN1_Class class_tag, const uint8_t rep[], size_t length);
+      DER_Encoder& add_object(ASN1_Type type_tag, ASN1_Class class_tag, const uint8_t rep[], size_t length) {
+         return add_object(type_tag, class_tag, std::span{rep, length});
+      }
 
       /**
       * Write a tag and length header followed by the given contents
@@ -407,9 +409,7 @@ class BOTAN_PUBLIC_API(2, 0) DER_Encoder final {
       * @param class_tag the class tag to encode with
       * @param rep the contents of the object
       */
-      DER_Encoder& add_object(ASN1_Type type_tag, ASN1_Class class_tag, std::span<const uint8_t> rep) {
-         return add_object(type_tag, class_tag, rep.data(), rep.size());
-      }
+      DER_Encoder& add_object(ASN1_Type type_tag, ASN1_Class class_tag, std::span<const uint8_t> rep);
 
       /**
       * Write a tag and length header followed by the given contents
@@ -477,9 +477,9 @@ class BOTAN_PUBLIC_API(2, 0) DER_Encoder final {
 
             void push_contents(DER_Encoder& der);
 
-            void add_bytes(const uint8_t val[], size_t len);
+            void add_bytes(std::span<const uint8_t> val);
 
-            void add_bytes(const uint8_t hdr[], size_t hdr_len, const uint8_t val[], size_t val_len);
+            void add_bytes(std::span<const uint8_t> hdr, std::span<const uint8_t> val);
 
             DER_Sequence(ASN1_Type type_tag, ASN1_Class class_tag, bool sort_contents);
 

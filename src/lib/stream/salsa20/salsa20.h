@@ -9,6 +9,7 @@
 #define BOTAN_SALSA20_H_
 
 #include <botan/stream_cipher.h>
+#include <span>
 
 namespace Botan {
 
@@ -47,9 +48,9 @@ class Salsa20 final : public StreamCipher {
       static void hsalsa20(uint32_t output[8], const uint32_t input[16]);
 
    protected:
-      void cipher_bytes(const uint8_t in[], uint8_t out[], size_t length) override;
-      void generate_keystream(uint8_t out[], size_t len) override;
-      void set_iv_bytes(const uint8_t iv[], size_t iv_len) override;
+      void cipher_bytes(std::span<const uint8_t> in, std::span<uint8_t> out) override;
+      void generate_keystream(std::span<uint8_t> out) override;
+      void set_iv_bytes(std::span<const uint8_t> iv) override;
 
    private:
       void key_schedule(std::span<const uint8_t> key) override;

@@ -31,7 +31,7 @@ example "modp/srp/2048".
 .. cpp:function:: BigInt srp6_generate_verifier( \
           std::string_view identifier, \
           std::string_view password, \
-          const std::vector<uint8_t>& salt, \
+          std::span<const uint8_t> salt, \
           std::string_view group_id, \
           std::string_view hash_id)
 
@@ -69,7 +69,7 @@ example "modp/srp/2048".
                const std::string& password, \
                const std::string& group_id, \
                const std::string& hash_id, \
-               const std::vector<uint8_t>& salt, \
+               std::span<const uint8_t> salt, \
                const BigInt& B, \
                RandomNumberGenerator& rng)
 

@@ -76,9 +76,9 @@ class NIST_Keywrap_Tests final : public Text_Based_Test {
             std::vector<uint8_t> wrapped;
 
             if(typ == "KW") {
-               wrapped = nist_key_wrap(input.data(), input.size(), *bc);
+               wrapped = nist_key_wrap(input, *bc);
             } else if(typ == "KWP") {
-               wrapped = nist_key_wrap_padded(input.data(), input.size(), *bc);
+               wrapped = nist_key_wrap_padded(input, *bc);
             }
 
             result.test_bin_eq("key wrap", wrapped, expected);
@@ -86,9 +86,9 @@ class NIST_Keywrap_Tests final : public Text_Based_Test {
             try {
                Botan::secure_vector<uint8_t> unwrapped;
                if(typ == "KW") {
-                  unwrapped = nist_key_unwrap(expected.data(), expected.size(), *bc);
+                  unwrapped = nist_key_unwrap(expected, *bc);
                } else if(typ == "KWP") {
-                  unwrapped = nist_key_unwrap_padded(expected.data(), expected.size(), *bc);
+                  unwrapped = nist_key_unwrap_padded(expected, *bc);
                }
 
                result.test_bin_eq("key unwrap", unwrapped, input);

@@ -70,9 +70,9 @@ void CBC_Mode::key_schedule(std::span<const uint8_t> key) {
    m_state.clear();
 }
 
-void CBC_Mode::start_msg(const uint8_t nonce[], size_t nonce_len) {
-   if(!valid_nonce_length(nonce_len)) {
-      throw Invalid_IV_Length(name(), nonce_len);
+void CBC_Mode::start_msg(std::span<const uint8_t> nonce) {
+   if(!valid_nonce_length(nonce.size())) {
+      throw Invalid_IV_Length(name(), nonce.size());
    }
 
    assert_key_material_set();
@@ -82,8 +82,8 @@ void CBC_Mode::start_msg(const uint8_t nonce[], size_t nonce_len) {
    * as the new IV, as unfortunately some protocols require this. If
    * this is the first message then we use an IV of all zeros.
    */
-   if(nonce_len > 0) {
-      m_state.assign(nonce, nonce + nonce_len);
+   if(!nonce.empty()) {
+      m_state.assign(nonce.begin(), nonce.end());
    } else if(m_state.empty()) {
       m_state.resize(m_cipher->block_size());
    }

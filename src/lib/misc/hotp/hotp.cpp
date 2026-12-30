@@ -31,7 +31,7 @@ uint32_t hotp_truncate(uint32_t code, size_t digits) {
 
 }  // namespace
 
-HOTP::HOTP(const uint8_t key[], size_t key_len, std::string_view hash_algo, size_t digits) : m_digits(digits) {
+HOTP::HOTP(std::span<const uint8_t> key, std::string_view hash_algo, size_t digits) : m_digits(digits) {
    BOTAN_ARG_CHECK(m_digits == 6 || m_digits == 7 || m_digits == 8, "Invalid HOTP digits");
 
    /*
@@ -48,7 +48,7 @@ HOTP::HOTP(const uint8_t key[], size_t key_len, std::string_view hash_algo, size
       throw Invalid_Argument("Unsupported HOTP hash function");
    }
 
-   m_mac->set_key(key, key_len);
+   m_mac->set_key(key);
 }
 
 uint32_t HOTP::generate_hotp(uint64_t counter) {

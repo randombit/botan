@@ -168,7 +168,7 @@ BOTAN_FORCE_INLINE BOTAN_FN_ISA_HWAES void aes_256_round_keys(SIMD_4x32& K0, SIM
 * The decryption round keys are the encryption round keys in reverse order,
 * with the inner ones converted to the form the decryption instructions take
 */
-BOTAN_FN_ISA_HWAES void hw_aes_decryption_keys(const secure_vector<uint32_t>& EK, secure_vector<uint32_t>& DK) {
+BOTAN_FN_ISA_HWAES void hw_aes_decryption_keys(std::span<const uint32_t> EK, secure_vector<uint32_t>& DK) {
    const size_t rounds = EK.size() / 4 - 1;
    DK.resize(EK.size());
 

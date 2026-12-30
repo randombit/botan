@@ -92,9 +92,9 @@ secure_vector<uint8_t> PK_Ops::Key_Agreement_with_KDF::agree(size_t key_len,
       throw Invalid_Argument("PK_Key_Agreement::derive_key requires a KDF to use a salt");
    }
 
-   secure_vector<uint8_t> z = raw_agree(other_key.data(), other_key.size());
+   secure_vector<uint8_t> z = raw_agree(other_key);
    if(m_kdf) {
-      return m_kdf->derive_key(key_len, z, salt.data(), salt.size());
+      return m_kdf->derive_key(key_len, z, salt, {});
    }
    return z;
 }

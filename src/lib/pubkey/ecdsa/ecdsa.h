@@ -11,6 +11,7 @@
 #define BOTAN_ECDSA_KEY_H_
 
 #include <botan/ecc_key.h>
+#include <span>
 
 namespace Botan {
 
@@ -52,8 +53,7 @@ class BOTAN_PUBLIC_API(2, 0) ECDSA_PublicKey : public virtual EC_PublicKey {
       * @param s the s parameter of the signature
       * @param v the recovery ID
       */
-      ECDSA_PublicKey(
-         const EC_Group& group, const std::vector<uint8_t>& msg, const BigInt& r, const BigInt& s, uint8_t v);
+      ECDSA_PublicKey(const EC_Group& group, std::span<const uint8_t> msg, const BigInt& r, const BigInt& s, uint8_t v);
 
       /**
       * Get this keys algorithm name.
@@ -67,7 +67,7 @@ class BOTAN_PUBLIC_API(2, 0) ECDSA_PublicKey : public virtual EC_PublicKey {
 
       std::unique_ptr<Private_Key> generate_another(RandomNumberGenerator& rng) const override;
 
-      uint8_t recovery_param(const std::vector<uint8_t>& msg, const BigInt& r, const BigInt& s) const;
+      uint8_t recovery_param(std::span<const uint8_t> msg, const BigInt& r, const BigInt& s) const;
 
       std::unique_ptr<PK_Ops::Verification> _create_verification_op(
          const PK_Signature_Options_Reader& options) const override;

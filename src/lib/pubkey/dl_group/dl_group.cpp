@@ -418,7 +418,7 @@ DL_Group::DL_Group(RandomNumberGenerator& rng, PrimeType type, size_t pbits, siz
 /*
 * DL_Group Constructor
 */
-DL_Group::DL_Group(RandomNumberGenerator& rng, const std::vector<uint8_t>& seed, size_t pbits, size_t qbits) {
+DL_Group::DL_Group(RandomNumberGenerator& rng, std::span<const uint8_t> seed, size_t pbits, size_t qbits) {
    BigInt p;
    BigInt q;
 

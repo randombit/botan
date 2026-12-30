@@ -124,7 +124,7 @@ void FPE_FE1::key_schedule(std::span<const uint8_t> key) {
 
 BigInt FPE_FE1::F(const BigInt& R,
                   size_t round,
-                  const secure_vector<uint8_t>& tweak_mac,
+                  std::span<const uint8_t> tweak_mac,
                   secure_vector<uint8_t>& tmp) const {
    tmp = R.serialize<secure_vector<uint8_t>>();
 
@@ -132,28 +132,26 @@ BigInt FPE_FE1::F(const BigInt& R,
    m_mac->update_be(static_cast<uint32_t>(round));
 
    m_mac->update_be(static_cast<uint32_t>(tmp.size()));
-   m_mac->update(tmp.data(), tmp.size());
+   m_mac->update(tmp);
 
    tmp = m_mac->final();
    return BigInt::from_bytes(tmp);
 }
 
-secure_vector<uint8_t> FPE_FE1::compute_tweak_mac(const uint8_t tweak[], size_t tweak_len) const {
+secure_vector<uint8_t> FPE_FE1::compute_tweak_mac(std::span<const uint8_t> tweak) const {
    m_mac->update_be(static_cast<uint32_t>(m_n_bytes.size()));
-   m_mac->update(m_n_bytes.data(), m_n_bytes.size());
+   m_mac->update(m_n_bytes);
 
-   m_mac->update_be(static_cast<uint32_t>(tweak_len));
-   if(tweak_len > 0) {
-      m_mac->update(tweak, tweak_len);
-   }
+   m_mac->update_be(static_cast<uint32_t>(tweak.size()));
+   m_mac->update(tweak);
 
    return m_mac->final();
 }
 
-BigInt FPE_FE1::encrypt(const BigInt& input, const uint8_t tweak[], size_t tweak_len) const {
+BigInt FPE_FE1::encrypt(const BigInt& input, std::span<const uint8_t> tweak) const {
    BOTAN_ARG_CHECK(input.signum() >= 0 && input < m_n, "Invalid FPE_FE1 input");
 
-   const secure_vector<uint8_t> tweak_mac = compute_tweak_mac(tweak, tweak_len);
+   const secure_vector<uint8_t> tweak_mac = compute_tweak_mac(tweak);
 
    BigInt X = input;
    CT::poison(X);
@@ -173,10 +171,10 @@ BigInt FPE_FE1::encrypt(const BigInt& input, const uint8_t tweak[], size_t tweak
    return X;
 }
 
-BigInt FPE_FE1::decrypt(const BigInt& input, const uint8_t tweak[], size_t tweak_len) const {
+BigInt FPE_FE1::decrypt(const BigInt& input, std::span<const uint8_t> tweak) const {
    BOTAN_ARG_CHECK(input.signum() >= 0 && input < m_n, "Invalid FPE_FE1 input");
 
-   const secure_vector<uint8_t> tweak_mac = compute_tweak_mac(tweak, tweak_len);
+   const secure_vector<uint8_t> tweak_mac = compute_tweak_mac(tweak);
 
    BigInt X = input;
    CT::poison(X);
@@ -199,27 +197,27 @@ BigInt FPE_FE1::decrypt(const BigInt& input, const uint8_t tweak[], size_t tweak
 BigInt FPE_FE1::encrypt(const BigInt& x, uint64_t tweak) const {
    uint8_t tweak8[8];
    store_be(tweak, tweak8);
-   return encrypt(x, tweak8, sizeof(tweak8));
+   return encrypt(x, tweak8);
 }
 
 BigInt FPE_FE1::decrypt(const BigInt& x, uint64_t tweak) const {
    uint8_t tweak8[8];
    store_be(tweak, tweak8);
-   return decrypt(x, tweak8, sizeof(tweak8));
+   return decrypt(x, tweak8);
 }
 
 namespace FPE {
 
-BigInt fe1_encrypt(const BigInt& n, const BigInt& X, const SymmetricKey& key, const std::vector<uint8_t>& tweak) {
+BigInt fe1_encrypt(const BigInt& n, const BigInt& X, const SymmetricKey& key, std::span<const uint8_t> tweak) {
    FPE_FE1 fpe(n, 3, true, "HMAC(SHA-256)");
    fpe.set_key(key);
-   return fpe.encrypt(X, tweak.data(), tweak.size());
+   return fpe.encrypt(X, tweak);
 }
 
-BigInt fe1_decrypt(const BigInt& n, const BigInt& X, const SymmetricKey& key, const std::vector<uint8_t>& tweak) {
+BigInt fe1_decrypt(const BigInt& n, const BigInt& X, const SymmetricKey& key, std::span<const uint8_t> tweak) {
    FPE_FE1 fpe(n, 3, true, "HMAC(SHA-256)");
    fpe.set_key(key);
-   return fpe.decrypt(X, tweak.data(), tweak.size());
+   return fpe.decrypt(X, tweak);
 }
 
 }  // namespace FPE

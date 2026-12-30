@@ -14,6 +14,7 @@
 #include <botan/block_cipher.h>
 #include <botan/mac.h>
 #include <botan/stream_cipher.h>
+#include <span>
 
 namespace Botan {
 
@@ -63,7 +64,7 @@ class EAX_Mode : public AEAD_Mode {
       secure_vector<uint8_t> m_nonce_mac;  // NOLINT(*non-private-member-variable*)
 
    private:
-      void start_msg(const uint8_t nonce[], size_t nonce_len) final;
+      void start_msg(std::span<const uint8_t> nonce) final;
 
       void key_schedule(std::span<const uint8_t> key) final;
 };

@@ -13,6 +13,7 @@
 #include <botan/internal/cmce_gf.h>
 
 #include <optional>
+#include <span>
 
 namespace Botan {
 
@@ -151,7 +152,7 @@ class BOTAN_TEST_API Classic_McEliece_Polynomial_Ring final {
 
    private:
       // Creates a ring element from a coefficient vector
-      Classic_McEliece_Polynomial create_element_from_coef(const std::vector<CmceGfElem>& coeff_vec) const;
+      Classic_McEliece_Polynomial create_element_from_coef(std::span<const CmceGfElem> coeff_vec) const;
 
       /**
        * @brief Create a polynomial from bytes according to ISO Section 8.1 step 1 and 2.

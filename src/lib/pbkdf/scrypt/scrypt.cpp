@@ -94,7 +94,7 @@ std::unique_ptr<PasswordHash> Scrypt_Family::tune_params(size_t /*output_length*
 
    const uint64_t measured_time = measure_cost(tuning_msec, [&]() {
       uint8_t output[32] = {0};
-      pwdhash->derive_key(output, sizeof(output), "test", 4, nullptr, 0);
+      pwdhash->hash(output, "test", {});
    });
 
    const uint64_t target_nsec = desired_msec * static_cast<uint64_t>(1000000);
@@ -229,13 +229,12 @@ void scryptROMmix(size_t r, size_t N, uint8_t* B, secure_vector<uint8_t>& V) {
 
 }  // namespace
 
-void Scrypt::derive_key(uint8_t output[],
-                        size_t output_len,
-                        const char* password,
-                        size_t password_len,
-                        const uint8_t salt[],
-                        size_t salt_len) const {
-   if(output_len == 0) {
+void Scrypt::perform_hash(std::span<uint8_t> output,
+                          std::string_view password,
+                          std::span<const uint8_t> salt,
+                          std::span<const uint8_t> /*associated_data*/,
+                          std::span<const uint8_t> /*key*/) const {
+   if(output.empty()) {
       return;
    }
 
@@ -251,19 +250,19 @@ void Scrypt::derive_key(uint8_t output[],
    auto hmac_sha256 = MessageAuthenticationCode::create_or_throw("HMAC(SHA-256)");
 
    try {
-      hmac_sha256->set_key(as_span_of_bytes(password, password_len));
+      hmac_sha256->set_key(as_span_of_bytes(password));
    } catch(Invalid_Key_Length&) {
       throw Invalid_Argument("Scrypt cannot accept passphrases of the provided length");
    }
 
-   pbkdf2(*hmac_sha256, B.data(), B.size(), salt, salt_len, 1);
+   pbkdf2(*hmac_sha256, B.data(), B.size(), salt.data(), salt.size(), 1);
 
    // these can be parallel
    for(size_t i = 0; i != p; ++i) {
       scryptROMmix(r, N, &B[128 * r * i], V);
    }
 
-   pbkdf2(*hmac_sha256, output, output_len, B.data(), B.size(), 1);
+   pbkdf2(*hmac_sha256, output.data(), output.size(), B.data(), B.size(), 1);
 }
 
 }  // namespace Botan

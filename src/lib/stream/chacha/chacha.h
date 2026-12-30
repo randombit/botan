@@ -9,6 +9,7 @@
 #define BOTAN_CHACHA_H_
 
 #include <botan/stream_cipher.h>
+#include <span>
 
 namespace Botan {
 
@@ -57,11 +58,11 @@ class ChaCha final : public StreamCipher {
    private:
       void key_schedule(std::span<const uint8_t> key) override;
 
-      void cipher_bytes(const uint8_t in[], uint8_t out[], size_t length) override;
+      void cipher_bytes(std::span<const uint8_t> in, std::span<uint8_t> out) override;
 
-      void generate_keystream(uint8_t out[], size_t len) override;
+      void generate_keystream(std::span<uint8_t> out) override;
 
-      void set_iv_bytes(const uint8_t iv[], size_t iv_len) override;
+      void set_iv_bytes(std::span<const uint8_t> iv) override;
 
       void initialize_state();
 

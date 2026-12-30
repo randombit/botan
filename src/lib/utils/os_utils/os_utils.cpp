@@ -736,7 +736,7 @@ bool OS::Fork_Detector::fork_detected() const {
    return OS::get_process_id() != m_process_id || OS::get_fork_generation() != m_fork_generation;
 }
 
-void OS::free_locked_pages(const std::vector<void*>& pages) {
+void OS::free_locked_pages(std::span<void* const> pages) {
    const size_t page_size = OS::system_page_size();
 
    for(void* ptr : pages) {

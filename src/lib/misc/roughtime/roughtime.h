@@ -10,6 +10,7 @@
 
 #include <array>
 #include <chrono>
+#include <span>
 #include <vector>
 
 #include <botan/ed25519.h>
@@ -54,10 +55,10 @@ class BOTAN_PUBLIC_API(2, 13) Nonce final {
       Nonce() = default;
 
       /**
-      * Create a nonce from a 64 byte vector
+      * Create a nonce from 64 bytes
       * @param nonce the nonce bytes
       */
-      explicit Nonce(const std::vector<uint8_t>& nonce);
+      explicit Nonce(std::span<const uint8_t> nonce);
 
       /**
       * Create a random nonce
@@ -123,7 +124,7 @@ class BOTAN_PUBLIC_API(2, 13) Response final {
       * @param nonce the nonce which was sent in the request
       * @return the parsed response
       */
-      static Response from_bits(const std::vector<uint8_t>& response, const Nonce& nonce);
+      static Response from_bits(std::span<const uint8_t> response, const Nonce& nonce);
 
       /**
       * Check the signatures on this response
@@ -168,8 +169,8 @@ class BOTAN_PUBLIC_API(2, 13) Link final {
       * @param public_key the public key of the server which produced it
       * @param nonce_or_blind the nonce, or for later links the blind
       */
-      Link(const std::vector<uint8_t>& response, const Ed25519_PublicKey& public_key, const Nonce& nonce_or_blind) :
-            m_response{response}, m_public_key{public_key}, m_nonce_or_blind{nonce_or_blind} {}
+      Link(std::span<const uint8_t> response, const Ed25519_PublicKey& public_key, const Nonce& nonce_or_blind) :
+            m_response(response.begin(), response.end()), m_public_key{public_key}, m_nonce_or_blind{nonce_or_blind} {}
 
       /**
       * Access the raw response
@@ -260,7 +261,7 @@ class BOTAN_PUBLIC_API(2, 13) Chain final {
 * @return the derived nonce
 */
 BOTAN_PUBLIC_API(2, 13)
-Nonce nonce_from_blind(const std::vector<uint8_t>& previous_response, const Nonce& blind);
+Nonce nonce_from_blind(std::span<const uint8_t> previous_response, const Nonce& blind);
 
 /**
 * Makes an online Roughtime request via UDP and returns the Roughtime response.

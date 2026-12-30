@@ -75,16 +75,16 @@ class Stream_Cipher_Mode final : public Cipher_Mode {
          }
       }
 
-      void start_msg(const uint8_t nonce[], size_t nonce_len) override {
-         if(!valid_nonce_length(nonce_len)) {
-            throw Invalid_IV_Length(name(), nonce_len);
+      void start_msg(std::span<const uint8_t> nonce) override {
+         if(!valid_nonce_length(nonce.size())) {
+            throw Invalid_IV_Length(name(), nonce.size());
          }
 
          assert_key_material_set();
-         if(nonce_len == 0) {
+         if(nonce.empty()) {
             check_iv();
          } else {
-            m_cipher->set_iv(nonce, nonce_len);
+            m_cipher->set_iv(nonce);
             m_requires_iv = false;
          }
       }

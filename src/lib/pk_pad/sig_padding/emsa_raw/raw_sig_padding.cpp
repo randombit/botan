@@ -36,9 +36,9 @@ std::string SignRawBytes::name() const {
    return "Raw";
 }
 
-void SignRawBytes::update(const uint8_t input[], size_t length) {
+void SignRawBytes::update(std::span<const uint8_t> input) {
    // The input is just accumulated into the buffer
-   m_message += std::make_pair(input, length);
+   m_message.insert(m_message.end(), input.begin(), input.end());
 }
 
 std::vector<uint8_t> SignRawBytes::raw_data() {

@@ -108,8 +108,7 @@ void Session_Manager_SQL::create_with_latest_schema(std::string_view passphrase,
    constexpr uint32_t desired_runtime_msec = 100;
    auto pbkdf = pbkdf_fam->tune_params(derived_key.size(), desired_runtime_msec);
 
-   pbkdf->derive_key(
-      derived_key.data(), derived_key.size(), passphrase.data(), passphrase.size(), salt.data(), salt.size());
+   pbkdf->hash(derived_key, passphrase, salt);
 
    const size_t iterations = pbkdf->iterations();
    const size_t check_val = make_uint16(derived_key[0], derived_key[1]);
@@ -149,8 +148,7 @@ void Session_Manager_SQL::initialize_existing_database(std::string_view passphra
    auto pbkdf_fam = PasswordHashFamily::create_or_throw(pbkdf_name);
    auto pbkdf = pbkdf_fam->from_params(iterations);
 
-   pbkdf->derive_key(
-      derived_key.data(), derived_key.size(), passphrase.data(), passphrase.size(), salt.data(), salt.size());
+   pbkdf->hash(derived_key, passphrase, salt);
 
    const size_t check_val_created = make_uint16(derived_key[0], derived_key[1]);
 

@@ -10,6 +10,7 @@
 #define BOTAN_P11_X509_H_
 
 #include <botan/p11_object.h>
+#include <span>
 
 #if defined(BOTAN_HAS_X509_CERTIFICATES)
 
@@ -27,27 +28,27 @@ class BOTAN_PUBLIC_API(2, 0) X509_CertificateProperties final : public Certifica
       * @param subject DER-encoding of the certificate subject name
       * @param value BER-encoding of the certificate
       */
-      X509_CertificateProperties(const std::vector<uint8_t>& subject, const std::vector<uint8_t>& value);
+      X509_CertificateProperties(std::span<const uint8_t> subject, std::span<const uint8_t> value);
 
       BOTAN_FUTURE_EXPLICIT X509_CertificateProperties(const X509_Certificate& cert) :
             X509_CertificateProperties(cert.raw_subject_dn(), cert.BER_encode()) {}
 
       /// @param id key identifier for public/private key pair
-      inline void set_id(const std::vector<uint8_t>& id) { add_binary(AttributeType::Id, id); }
+      inline void set_id(std::span<const uint8_t> id) { add_binary(AttributeType::Id, id); }
 
       /// @param issuer DER-encoding of the certificate issuer name
-      inline void set_issuer(const std::vector<uint8_t>& issuer) { add_binary(AttributeType::Issuer, issuer); }
+      inline void set_issuer(std::span<const uint8_t> issuer) { add_binary(AttributeType::Issuer, issuer); }
 
       /// @param serial DER-encoding of the certificate serial number
-      inline void set_serial(const std::vector<uint8_t>& serial) { add_binary(AttributeType::SerialNumber, serial); }
+      inline void set_serial(std::span<const uint8_t> serial) { add_binary(AttributeType::SerialNumber, serial); }
 
       /// @param hash hash value of the subject public key
-      inline void set_subject_pubkey_hash(const std::vector<uint8_t>& hash) {
+      inline void set_subject_pubkey_hash(std::span<const uint8_t> hash) {
          add_binary(AttributeType::HashOfSubjectPublicKey, hash);
       }
 
       /// @param hash hash value of the issuer public key
-      inline void set_issuer_pubkey_hash(const std::vector<uint8_t>& hash) {
+      inline void set_issuer_pubkey_hash(std::span<const uint8_t> hash) {
          add_binary(AttributeType::HashOfIssuerPublicKey, hash);
       }
 

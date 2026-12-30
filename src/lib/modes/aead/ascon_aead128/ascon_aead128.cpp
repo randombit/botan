@@ -79,13 +79,13 @@ void Ascon_AEAD128_Mode::set_associated_data_n(size_t idx, std::span<const uint8
    m_ad.assign(ad.begin(), ad.end());
 }
 
-void Ascon_AEAD128_Mode::start_msg(const uint8_t nonce[], size_t nonce_len) {
-   BOTAN_ARG_CHECK(valid_nonce_length(nonce_len), "Invalid nonce length in Ascon-AEAD128");
+void Ascon_AEAD128_Mode::start_msg(std::span<const uint8_t> nonce) {
+   BOTAN_ARG_CHECK(valid_nonce_length(nonce.size()), "Invalid nonce length in Ascon-AEAD128");
 
    BOTAN_STATE_CHECK(has_keying_material());
    BOTAN_STATE_CHECK(!m_has_nonce);
 
-   m_ascon_p.state() = concat(std::array{ascon_aead_128_iv}, *m_key, as_array_of_uint64<2>({nonce, nonce_len}));
+   m_ascon_p.state() = concat(std::array{ascon_aead_128_iv}, *m_key, as_array_of_uint64<2>(nonce));
    m_ascon_p.initial_permute();
    xor2x64(m_ascon_p.range_of_state<3, 2>(), *m_key);
 

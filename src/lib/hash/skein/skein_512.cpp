@@ -63,7 +63,7 @@ void Skein_512::reset_tweak(type_code type, bool is_final) {
 void Skein_512::initial_block() {
    const uint8_t zeros[64] = {0};
 
-   m_threefish->set_key(zeros, sizeof(zeros));
+   m_threefish->set_key(std::span{zeros});
 
    // ASCII("SHA3") followed by version (0x0001) code
    uint8_t config_str[32] = {0x53, 0x48, 0x41, 0x33, 0x01, 0x00, 0};
@@ -119,13 +119,13 @@ void Skein_512::add_data(std::span<const uint8_t> input) {
 
    while(!in.empty()) {
       if(const auto one_block = m_buffer.handle_unaligned_data(in)) {
-         ubi_512(one_block->data(), one_block->size());
+         ubi_512(*one_block);
       }
 
       if(m_buffer.in_alignment()) {
          const auto [aligned_data, full_blocks] = m_buffer.aligned_data_to_process(in);
          if(full_blocks > 0) {
-            ubi_512(aligned_data.data(), aligned_data.size());
+            ubi_512(aligned_data);
          }
       }
    }
@@ -136,7 +136,7 @@ void Skein_512::final_result(std::span<uint8_t> out) {
 
    const auto pos = m_buffer.elements_in_buffer();
    m_buffer.fill_up_with_zeros();
-   ubi_512(m_buffer.consume().data(), pos);
+   ubi_512(m_buffer.consume().first(pos));
 
    std::array<uint8_t, 8> counter{};  // all zero
 

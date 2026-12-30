@@ -21,7 +21,7 @@ of same, are provided in ``psk_db.h``
       Return the set of valid names stored in the database, ie values for which
       ``get`` will return a value.
 
-   .. cpp:function:: void set(const std::string& name, const uint8_t psk[], size_t psk_len)
+   .. cpp:function:: void set(std::string_view name, std::span<const uint8_t> psk)
 
       Save a PSK. If ``name`` already exists, the current value will be
       overwritten.
@@ -53,7 +53,7 @@ encrypts both names and PSKs. It must be subclassed to provide the storage.
 
 .. cpp:class:: Encrypted_PSK_Database : public PSK_Database
 
-   .. cpp:function:: Encrypted_PSK_Database(const secure_vector<uint8_t>& master_key)
+   .. cpp:function:: Encrypted_PSK_Database(std::span<const uint8_t> master_key)
 
       Initializes or opens a PSK database. The master key is used the secure the
       contents. It may be of any length. If encrypting PSKs under a passphrase,
@@ -102,7 +102,7 @@ is also available.
 
 .. cpp:class:: Encrypted_PSK_Database_SQL : public Encrypted_PSK_Database
 
-  .. cpp:function:: Encrypted_PSK_Database_SQL(const secure_vector<uint8_t>& master_key, \
+  .. cpp:function:: Encrypted_PSK_Database_SQL(std::span<const uint8_t> master_key, \
                                  std::shared_ptr<SQL_Database> db, \
                                  const std::string& table_name)
 

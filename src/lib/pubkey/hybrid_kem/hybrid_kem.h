@@ -15,6 +15,7 @@
 #include <botan/pubkey.h>
 
 #include <memory>
+#include <span>
 #include <vector>
 
 namespace Botan {
@@ -122,7 +123,7 @@ class BOTAN_TEST_API Hybrid_PrivateKey : virtual public Private_Key {
 
    protected:
       static std::vector<std::unique_ptr<Public_Key>> extract_public_keys(
-         const std::vector<std::unique_ptr<Private_Key>>& private_keys);
+         std::span<const std::unique_ptr<Private_Key>> private_keys);
 
    private:
       std::vector<std::unique_ptr<Private_Key>> m_sks;

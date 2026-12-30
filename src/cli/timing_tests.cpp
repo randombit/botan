@@ -167,7 +167,7 @@ class Bleichenbacker_Timing_Test final : public Timing_Test {
 
       uint64_t measure_critical_function(const std::vector<uint8_t>& input) override {
          const TimingTestTimer timer;
-         m_dec.decrypt_or_random(input.data(), m_ctext_length, m_expected_content_size, timing_test_rng());
+         m_dec.decrypt_or_random(std::span{input}.first(m_ctext_length), m_expected_content_size, timing_test_rng());
          return timer.complete();
       }
 
@@ -690,7 +690,7 @@ class MARVIN_Test_Command final : public Command {
                }
 
                const TimingTestTimer timer;
-               op.decrypt_or_random(ciphertext.data(), modulus_bytes, expect_pt_len, rng);
+               op.decrypt_or_random(ciphertext, expect_pt_len, rng);
                const uint64_t duration = timer.complete();
                BOTAN_ASSERT_NOMSG(measurements[testcase].size() == r);
                measurements[testcase].push_back(duration);

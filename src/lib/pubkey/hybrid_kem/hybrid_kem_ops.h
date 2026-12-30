@@ -15,6 +15,7 @@
 #include <botan/internal/pk_ops_impl.h>
 
 #include <memory>
+#include <span>
 #include <vector>
 
 namespace Botan {
@@ -29,8 +30,7 @@ namespace Botan {
  */
 class KEM_Encryption_with_Combiner : public PK_Ops::KEM_Encryption {
    public:
-      KEM_Encryption_with_Combiner(const std::vector<std::unique_ptr<Public_Key>>& public_keys,
-                                   std::string_view provider);
+      KEM_Encryption_with_Combiner(std::span<const std::unique_ptr<Public_Key>> public_keys, std::string_view provider);
 
       void kem_encrypt(std::span<uint8_t> out_encapsulated_key,
                        std::span<uint8_t> out_shared_key,
@@ -52,7 +52,7 @@ class KEM_Encryption_with_Combiner : public PK_Ops::KEM_Encryption {
        * @param salt The salt. In this default implementation the salt must be empty.
        */
       virtual void combine_ciphertexts(std::span<uint8_t> out_ciphertext,
-                                       const std::vector<std::vector<uint8_t>>& ciphertexts,
+                                       std::span<const std::vector<uint8_t>> ciphertexts,
                                        std::span<const uint8_t> salt);
 
       /**
@@ -65,8 +65,8 @@ class KEM_Encryption_with_Combiner : public PK_Ops::KEM_Encryption {
        * @param salt the salt (input of kem_encrypt)
        */
       virtual void combine_shared_secrets(std::span<uint8_t> out_shared_secret,
-                                          const std::vector<secure_vector<uint8_t>>& shared_secrets,
-                                          const std::vector<std::vector<uint8_t>>& ciphertexts,
+                                          std::span<const secure_vector<uint8_t>> shared_secrets,
+                                          std::span<const std::vector<uint8_t>> ciphertexts,
                                           size_t desired_shared_key_len,
                                           std::span<const uint8_t> salt) = 0;
 
@@ -89,7 +89,7 @@ class KEM_Encryption_with_Combiner : public PK_Ops::KEM_Encryption {
  */
 class KEM_Decryption_with_Combiner : public PK_Ops::KEM_Decryption {
    public:
-      KEM_Decryption_with_Combiner(const std::vector<std::unique_ptr<Private_Key>>& private_keys,
+      KEM_Decryption_with_Combiner(std::span<const std::unique_ptr<Private_Key>> private_keys,
                                    RandomNumberGenerator& rng,
                                    std::string_view provider);
 
@@ -121,8 +121,8 @@ class KEM_Decryption_with_Combiner : public PK_Ops::KEM_Decryption {
        * @param salt the salt (input of kem_decrypt)
        */
       virtual void combine_shared_secrets(std::span<uint8_t> out_shared_secret,
-                                          const std::vector<secure_vector<uint8_t>>& shared_secrets,
-                                          const std::vector<std::vector<uint8_t>>& ciphertexts,
+                                          std::span<const secure_vector<uint8_t>> shared_secrets,
+                                          std::span<const std::vector<uint8_t>> ciphertexts,
                                           size_t desired_shared_key_len,
                                           std::span<const uint8_t> salt) = 0;
 

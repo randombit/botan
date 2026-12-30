@@ -11,7 +11,7 @@
 
 namespace Botan {
 
-Encrypted_PSK_Database_SQL::Encrypted_PSK_Database_SQL(const secure_vector<uint8_t>& master_key,
+Encrypted_PSK_Database_SQL::Encrypted_PSK_Database_SQL(std::span<const uint8_t> master_key,
                                                        std::shared_ptr<SQL_Database> db,
                                                        std::string_view table_name) :
       Encrypted_PSK_Database(master_key), m_db(std::move(db)), m_table_name(table_name) {

@@ -317,7 +317,7 @@ std::shared_ptr<HSS_LMS_PrivateKeyInternal> HSS_LMS_PrivateKeyInternal::from_byt
    return sk;
 }
 
-void HSS_LMS_PrivateKeyInternal::adopt_encoded_trees(HSS_Sig_Idx idx, const std::vector<Encoded_Tree>& encoded) {
+void HSS_LMS_PrivateKeyInternal::adopt_encoded_trees(HSS_Sig_Idx idx, std::span<const Encoded_Tree> encoded) {
    if(idx >= hss_params().max_sig_count()) {
       return;
    }

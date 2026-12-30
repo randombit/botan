@@ -24,7 +24,7 @@ specified with all parameters (say "Scrypt" with ``N`` = 8192, ``r`` = 64, and
 
    .. cpp:function:: void hash(std::span<uint8_t> out, \
                                std::string_view password, \
-                               std::span<uint8> salt)
+                               std::span<const uint8_t> salt)
 
       Derive a key from the specified *password* and *salt*, placing it into *out*.
 

@@ -340,7 +340,7 @@ class HSS_LMS_PrivateKeyInternal final {
        * @brief Keep the encoded trees which are consistent with each other,
        *        the root, and the index @p idx.
        */
-      void adopt_encoded_trees(HSS_Sig_Idx idx, const std::vector<Encoded_Tree>& encoded);
+      void adopt_encoded_trees(HSS_Sig_Idx idx, std::span<const Encoded_Tree> encoded);
 
       // The following compute whatever @p cache is missing to sign at @p pos.
       // This may wait on threads which are themselves signing with this key,

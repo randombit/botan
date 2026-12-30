@@ -11,6 +11,7 @@
 #include <botan/internal/sig_padding.h>
 
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -28,7 +29,7 @@ class PKCS1v15_SignaturePaddingScheme final : public SignaturePaddingScheme {
    public:
       explicit PKCS1v15_SignaturePaddingScheme(const PK_Signature_Options_Reader& options);
 
-      void update(const uint8_t input[], size_t length) override;
+      void update(std::span<const uint8_t> input) override;
 
       std::vector<uint8_t> raw_data() override;
 
@@ -56,7 +57,7 @@ class PKCS1v15_Raw_SignaturePaddingScheme final : public SignaturePaddingScheme 
    public:
       explicit PKCS1v15_Raw_SignaturePaddingScheme(const PK_Signature_Options_Reader& options);
 
-      void update(const uint8_t input[], size_t length) override;
+      void update(std::span<const uint8_t> input) override;
 
       std::vector<uint8_t> raw_data() override;
 

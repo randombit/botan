@@ -56,7 +56,7 @@ std::string argon2_generate_pwhash(const char* password,
    auto pwdhash_fam = PasswordHashFamily::create_or_throw(argon2_family(y));
    auto pwdhash = pwdhash_fam->from_params(M, t, p);
 
-   pwdhash->derive_key(output.data(), output.size(), password, password_len, salt.data(), salt.size());
+   pwdhash->hash(output, {password, password_len}, salt);
 
    const auto enc_salt = strip_padding(base64_encode(salt));
    const auto enc_output = strip_padding(base64_encode(output));
@@ -152,9 +152,9 @@ bool argon2_check_pwhash(const char* password, size_t password_len, std::string_
       auto pwdhash_fam = PasswordHashFamily::create_or_throw(argon2_family(family));
       auto pwdhash = pwdhash_fam->from_params(*M, *t, *p);
 
-      pwdhash->derive_key(generated.data(), generated.size(), password, password_len, salt.data(), salt.size());
+      pwdhash->hash(generated, {password, password_len}, salt);
 
-      return CT::is_equal(generated.data(), hash.data(), generated.size()).as_bool();
+      return CT::is_equal<uint8_t>(generated, hash).as_bool();
    } catch(...) {
       return false;
    }

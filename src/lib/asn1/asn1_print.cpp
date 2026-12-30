@@ -21,12 +21,12 @@ namespace Botan {
 
 namespace {
 
-bool all_printable_chars(const uint8_t bits[], size_t bits_len) {
+bool all_printable_chars(std::span<const uint8_t> bits) {
    // Printable here means fits into an ASN.1 "PRINTABLE STRING" type
    constexpr auto is_printable_char = CharacterValidityTable::alpha_numeric_plus(".:/-");
 
-   for(size_t i = 0; i != bits_len; ++i) {
-      if(!is_printable_char(bits[i])) {
+   for(const uint8_t b : bits) {
+      if(!is_printable_char(b)) {
          return false;
       }
    }
@@ -36,8 +36,8 @@ bool all_printable_chars(const uint8_t bits[], size_t bits_len) {
 /*
 * Special hack to handle GeneralName [2] and [6] (DNS name and URI)
 */
-bool possibly_a_general_name(const uint8_t bits[], size_t bits_len) {
-   if(bits_len <= 2) {
+bool possibly_a_general_name(std::span<const uint8_t> bits) {
+   if(bits.size() <= 2) {
       return false;
    }
 
@@ -45,11 +45,11 @@ bool possibly_a_general_name(const uint8_t bits[], size_t bits_len) {
       return false;
    }
 
-   if(bits[1] != bits_len - 2) {
+   if(bits[1] != bits.size() - 2) {
       return false;
    }
 
-   if(!all_printable_chars(bits + 2, bits_len - 2)) {
+   if(!all_printable_chars(bits.subspan(2))) {
       return false;
    }
 
@@ -58,18 +58,18 @@ bool possibly_a_general_name(const uint8_t bits[], size_t bits_len) {
 
 }  // namespace
 
-std::string ASN1_Formatter::print(const uint8_t in[], size_t len) const {
+std::string ASN1_Formatter::print(std::span<const uint8_t> in) const {
    std::ostringstream output;
-   print_to_stream(output, in, len);
+   print_to_stream(output, in);
    return output.str();
 }
 
-void ASN1_Formatter::print_to_stream(std::ostream& output, const uint8_t in[], size_t len) const {
+void ASN1_Formatter::print_to_stream(std::ostream& output, std::span<const uint8_t> in) const {
    // The pretty printer is a best-effort diagnostic tool, so in BER mode it
    // tolerates standalone EOC markers emitted by some BER producers.
    const auto decoder_limits =
       m_require_der ? BER_Decoder::Limits::DER() : BER_Decoder::Limits::BER().with_standalone_eoc_allowed();
-   BER_Decoder dec(std::span<const uint8_t>{in, len}, decoder_limits);
+   BER_Decoder dec(in, decoder_limits);
    decode(output, dec, 0);
 }
 
@@ -92,7 +92,7 @@ void ASN1_Formatter::decode(std::ostream& output, BER_Decoder& decoder, size_t l
             decode(output, cons_info, level + 1);  // recurse
          } else {
             std::vector<uint8_t> bits;
-            DER_Encoder(bits).add_object(type_tag, class_tag, obj.bits(), obj.length());
+            DER_Encoder(bits).add_object(type_tag, class_tag, obj.data());
             output << format(type_tag, class_tag, level, length, format_bin(type_tag, class_tag, bits));
          }
 
@@ -103,7 +103,7 @@ void ASN1_Formatter::decode(std::ostream& output, BER_Decoder& decoder, size_t l
       /* hack to insert the tag+length back in front of the stuff now
          that we've gotten the type info */
       std::vector<uint8_t> bits;
-      DER_Encoder(bits).add_object(type_tag, class_tag, obj.bits(), obj.length());
+      DER_Encoder(bits).add_object(type_tag, class_tag, obj.data());
 
       BER_Decoder data(bits, decoder.limits());
 
@@ -112,7 +112,7 @@ void ASN1_Formatter::decode(std::ostream& output, BER_Decoder& decoder, size_t l
 
          if(m_print_context_specific) {
             try {
-               if(possibly_a_general_name(bits.data(), bits.size())) {
+               if(possibly_a_general_name(bits)) {
                   output << format(type_tag, class_tag, level, length, bytes_to_string(std::span{bits}.subspan(2)));
                   success_parsing_cs = true;
                } else if(recurse_deeper) {
@@ -269,7 +269,7 @@ std::string ASN1_Pretty_Printer::format_bin(ASN1_Type /*type_tag*/,
       return "";
    }
 
-   if(all_printable_chars(vec.data(), vec.size())) {
+   if(all_printable_chars(vec)) {
       return bytes_to_string(vec);
    } else {
       return hex_encode(vec);

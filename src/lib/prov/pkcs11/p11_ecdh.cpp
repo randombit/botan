@@ -84,10 +84,10 @@ class PKCS11_ECDH_KA_Operation final : public PK_Ops::Key_Agreement {
 
          std::vector<uint8_t> der_encoded_other_key;
          if(m_key.point_encoding() == PublicPointEncoding::Der) {
-            DER_Encoder(der_encoded_other_key).encode(other_key.data(), other_key.size(), ASN1_Type::OctetString);
-            m_mechanism.set_ecdh_other_key(der_encoded_other_key.data(), der_encoded_other_key.size());
+            DER_Encoder(der_encoded_other_key).encode(other_key, ASN1_Type::OctetString);
+            m_mechanism.set_ecdh_other_key(der_encoded_other_key);
          } else {
-            m_mechanism.set_ecdh_other_key(other_key.data(), other_key.size());
+            m_mechanism.set_ecdh_other_key(other_key);
          }
 
          const bool raw_kdf = (m_mechanism.ecdh_kdf() == KeyDerivation::Null);
@@ -97,9 +97,9 @@ class PKCS11_ECDH_KA_Operation final : public PK_Ops::Key_Agreement {
          }
 
          if(salt.empty()) {
-            m_mechanism.set_ecdh_salt(nullptr, 0);
+            m_mechanism.set_ecdh_salt({});
          } else {
-            m_mechanism.set_ecdh_salt(salt.data(), salt.size());
+            m_mechanism.set_ecdh_salt(salt);
          }
 
          const size_t out_len = raw_kdf ? agreed_value_size() : key_len;

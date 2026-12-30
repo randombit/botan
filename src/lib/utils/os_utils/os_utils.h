@@ -13,6 +13,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -189,7 +190,7 @@ std::vector<void*> allocate_locked_pages(size_t count);
 * Free memory allocated by allocate_locked_pages
 * @param pages a list of pages returned by allocate_locked_pages
 */
-void free_locked_pages(const std::vector<void*>& pages);
+void free_locked_pages(std::span<void* const> pages);
 
 /**
 * Set the MMU to prohibit access to this page

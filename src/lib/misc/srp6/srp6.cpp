@@ -57,7 +57,7 @@ BigInt hash_seq(HashFunction& hash_fn, size_t p_bytes, const BigInt& in1, const 
 BigInt compute_x(HashFunction& hash_fn,
                  std::string_view identifier,
                  std::string_view password,
-                 const std::vector<uint8_t>& salt) {
+                 std::span<const uint8_t> salt) {
    hash_fn.update(identifier);
    hash_fn.update(":");
    hash_fn.update(password);
@@ -97,7 +97,7 @@ std::pair<BigInt, SymmetricKey> srp6_client_agree(std::string_view identifier,
                                                   std::string_view password,
                                                   std::string_view group_id,
                                                   std::string_view hash_id,
-                                                  const std::vector<uint8_t>& salt,
+                                                  std::span<const uint8_t> salt,
                                                   const BigInt& B,
                                                   RandomNumberGenerator& rng) {
    const auto group = DL_Group::from_name(group_id);
@@ -110,7 +110,7 @@ std::pair<BigInt, SymmetricKey> srp6_client_agree(std::string_view identifier,
                                                   std::string_view password,
                                                   const DL_Group& group,
                                                   std::string_view hash_id,
-                                                  const std::vector<uint8_t>& salt,
+                                                  std::span<const uint8_t> salt,
                                                   const BigInt& B,
                                                   const size_t a_bits,
                                                   RandomNumberGenerator& rng) {
@@ -171,7 +171,7 @@ std::pair<BigInt, SymmetricKey> srp6_client_agree(std::string_view identifier,
 
 BigInt srp6_generate_verifier(std::string_view identifier,
                               std::string_view password,
-                              const std::vector<uint8_t>& salt,
+                              std::span<const uint8_t> salt,
                               std::string_view group_id,
                               std::string_view hash_id) {
    const auto group = DL_Group::from_name(group_id);
@@ -180,7 +180,7 @@ BigInt srp6_generate_verifier(std::string_view identifier,
 
 BigInt srp6_generate_verifier(std::string_view identifier,
                               std::string_view password,
-                              const std::vector<uint8_t>& salt,
+                              std::span<const uint8_t> salt,
                               const DL_Group& group,
                               std::string_view hash_id) {
    auto hash_fn = create_srp6_hash(hash_id, group);

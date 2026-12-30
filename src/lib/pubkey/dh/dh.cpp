@@ -114,7 +114,7 @@ class DH_KA_Operation final : public PK_Ops::Key_Agreement_with_KDF {
 
       size_t agreed_value_size() const override { return group().p_bytes(); }
 
-      secure_vector<uint8_t> raw_agree(const uint8_t w[], size_t w_len) override;
+      secure_vector<uint8_t> raw_agree(std::span<const uint8_t> w) override;
 
    private:
       const DL_Group& group() const { return m_key->group(); }
@@ -123,8 +123,8 @@ class DH_KA_Operation final : public PK_Ops::Key_Agreement_with_KDF {
       DL_PrivateKey_Exponentiation m_powermod_x;
 };
 
-secure_vector<uint8_t> DH_KA_Operation::raw_agree(const uint8_t w[], size_t w_len) {
-   const BigInt v = BigInt::from_bytes(std::span{w, w_len});
+secure_vector<uint8_t> DH_KA_Operation::raw_agree(std::span<const uint8_t> w) {
+   const BigInt v = BigInt::from_bytes(w);
 
    if(v <= 1 || v >= group().get_p() - 1) {
       throw Invalid_Argument("DH agreement - invalid key provided");

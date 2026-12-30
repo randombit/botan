@@ -389,14 +389,14 @@ Test::Result test_c_init_token() {
    const std::string token_label = "Botan PKCS#11 tests";
    std::string_view label_view(token_label);
 
-   const auto sec_vec_binder = std::bind(
-      static_cast<bool (LowLevel::*)(SlotId, const secure_vector<uint8_t>&, std::string_view, ReturnValue*) const>(
-         &LowLevel::C_InitToken<secure_allocator<uint8_t>>),
-      p11_low_level.get(),
-      slot_vec.at(0),
-      SO_PIN(),
-      std::ref(label_view),
-      std::placeholders::_1);
+   const auto sec_vec_binder =
+      std::bind(static_cast<bool (LowLevel::*)(SlotId, std::span<const uint8_t>, std::string_view, ReturnValue*) const>(
+                   &LowLevel::C_InitToken),
+                p11_low_level.get(),
+                slot_vec.at(0),
+                SO_PIN(),
+                std::ref(label_view),
+                std::placeholders::_1);
 
    Test::Result result = test_function("C_InitToken", sec_vec_binder);
 
@@ -518,14 +518,14 @@ Test::Result login_logout_helper(const RAII_LowLevel& p11_low_level,
                                  std::string_view pin) {
    secure_vector<uint8_t> pin_as_sec_vec(pin.begin(), pin.end());
 
-   const auto login_secvec_binder = std::bind(
-      static_cast<bool (LowLevel::*)(SessionHandle, UserType, const secure_vector<uint8_t>&, ReturnValue*) const>(
-         &LowLevel::C_Login<secure_allocator<uint8_t>>),
-      p11_low_level.get(),
-      handle,
-      user_type,
-      std::ref(pin_as_sec_vec),
-      std::placeholders::_1);
+   const auto login_secvec_binder =
+      std::bind(static_cast<bool (LowLevel::*)(SessionHandle, UserType, std::span<const uint8_t>, ReturnValue*) const>(
+                   &LowLevel::C_Login),
+                p11_low_level.get(),
+                handle,
+                user_type,
+                std::ref(pin_as_sec_vec),
+                std::placeholders::_1);
 
    const auto logout_binder = std::bind(&LowLevel::C_Logout, p11_low_level.get(), handle, std::placeholders::_1);
 
@@ -570,8 +570,8 @@ Test::Result test_c_init_pin() {
    p11_low_level.login(UserType::SO, SO_PIN());
 
    const auto sec_vec_binder =
-      std::bind(static_cast<bool (LowLevel::*)(SessionHandle, const secure_vector<uint8_t>&, ReturnValue*) const>(
-                   &LowLevel::C_InitPIN<secure_allocator<uint8_t>>),
+      std::bind(static_cast<bool (LowLevel::*)(SessionHandle, std::span<const uint8_t>, ReturnValue*) const>(
+                   &LowLevel::C_InitPIN),
                 p11_low_level.get(),
                 session_handle,
                 PIN(),
@@ -593,9 +593,8 @@ Test::Result test_c_set_pin() {
                                 const secure_vector<uint8_t>& old_pin,
                                 const secure_vector<uint8_t>& new_pin) -> PKCS11_BoundTestFunction {
       return std::bind(
-         static_cast<bool (LowLevel::*)(
-            SessionHandle, const secure_vector<uint8_t>&, const secure_vector<uint8_t>&, ReturnValue*) const>(
-            &LowLevel::C_SetPIN<secure_allocator<uint8_t>>),
+         static_cast<bool (LowLevel::*)(SessionHandle, std::span<const uint8_t>, std::span<const uint8_t>, ReturnValue*)
+                        const>(&LowLevel::C_SetPIN),
          p11_low_level.get(),
          session_handle,
          old_pin,
@@ -890,6 +889,50 @@ class LowLevelTests final : public Test {
 };
 
 BOTAN_REGISTER_SERIALIZED_TEST("pkcs11", "pkcs11-lowlevel", LowLevelTests);
+
+// Has the signature of C_Encrypt, C_Decrypt and C_Sign. Produces the complement of the input plus a trailer
+CK_RV mock_single_part_op(
+   CK_SESSION_HANDLE /*session*/, CK_BYTE_PTR in, CK_ULONG in_len, CK_BYTE_PTR out, CK_ULONG_PTR out_len) {
+   const CK_ULONG required = in_len + 64;
+   if(out != nullptr) {
+      for(CK_ULONG i = 0; i != required; ++i) {
+         out[i] = (i < in_len) ? static_cast<CK_BYTE>(~in[i]) : 0xAA;
+      }
+   }
+   *out_len = required;
+   return CKR_OK;
+}
+
+// This does not require a PKCS #11 module
+Test::Result test_single_part_op_in_place() {
+   Test::Result result("PKCS #11 low level single part operation in place");
+
+   FunctionList functions{};
+   functions.C_Encrypt = mock_single_part_op;
+   functions.C_Decrypt = mock_single_part_op;
+   functions.C_Sign = mock_single_part_op;
+   const LowLevel low_level(&functions);
+
+   const std::vector<uint8_t> input(100, 0x55);
+   std::vector<uint8_t> expected(input.size(), 0xAA);
+   expected.resize(input.size() + 64, 0xAA);
+
+   auto buf = input;
+   low_level.C_Encrypt(0, buf, buf);
+   result.test_bin_eq("C_Encrypt", buf, expected);
+
+   buf = input;
+   low_level.C_Decrypt(0, buf, buf);
+   result.test_bin_eq("C_Decrypt", buf, expected);
+
+   buf = input;
+   low_level.C_Sign(0, buf, buf);
+   result.test_bin_eq("C_Sign", buf, expected);
+
+   return result;
+}
+
+BOTAN_REGISTER_TEST_FN("pkcs11", "p11_lowlevel_mock", test_single_part_op_in_place);
 
    #endif
 #endif

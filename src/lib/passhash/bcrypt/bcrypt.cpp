@@ -121,7 +121,7 @@ std::string make_bcrypt(std::string_view pass, std::span<const uint8_t> salt, ui
    secure_vector<uint8_t> pass_w_null(pass_w_null_len);
    copy_mem(std::span{pass_w_null}.first(pass.size()), as_span_of_bytes(pass));
 
-   blowfish.salted_set_key(pass_w_null.data(), pass_w_null.size(), salt.data(), salt.size(), work_factor);
+   blowfish.salted_set_key(pass_w_null, salt, work_factor);
 
    std::vector<uint8_t> ctext(BCRYPT_MAGIC, BCRYPT_MAGIC + 8 * 3);
 

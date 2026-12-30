@@ -30,9 +30,11 @@ const X509_Certificate& PKCS11_X509_Certificate::certificate() const {
    return (*this);
 }
 
-X509_CertificateProperties::X509_CertificateProperties(const std::vector<uint8_t>& subject,
-                                                       const std::vector<uint8_t>& value) :
-      CertificateProperties(CertificateType::X509), m_subject(subject), m_value(value) {
+X509_CertificateProperties::X509_CertificateProperties(std::span<const uint8_t> subject,
+                                                       std::span<const uint8_t> value) :
+      CertificateProperties(CertificateType::X509),
+      m_subject(subject.begin(), subject.end()),
+      m_value(value.begin(), value.end()) {
    add_binary(AttributeType::Subject, m_subject);
    add_binary(AttributeType::Value, m_value);
 }

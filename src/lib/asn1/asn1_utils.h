@@ -9,15 +9,41 @@
 
 #include <botan/asn1_obj.h>
 #include <span>
+#include <string>
 #include <vector>
 
 namespace Botan {
 
 class BigInt;
+class DataSource;
 
-}
+}  // namespace Botan
 
 namespace Botan::ASN1 {
+
+/**
+* Return the DER tag and length header of a SEQUENCE with the given contents length
+* @param contents_len the length in bytes of the SEQUENCE contents
+*/
+std::vector<uint8_t> der_sequence_header(size_t contents_len);
+
+/**
+* Return the contents wrapped in a DER SEQUENCE
+* @param val the contents of the SEQUENCE
+*/
+std::vector<uint8_t> put_in_sequence(std::span<const uint8_t> val);
+
+/**
+* Return the contents of a BER object interpreted as a string
+* @param obj the object whose contents are converted
+*/
+std::string to_string(const BER_Object& obj);
+
+/**
+* Heuristics tests; is this object possibly BER?
+* @param src a data source that will be peeked at but not modified
+*/
+bool maybe_BER(DataSource& src);
 
 /**
 * Return the contents octets of the DER encoding of the INTEGER @p n:

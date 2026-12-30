@@ -89,14 +89,13 @@ class BOTAN_PUBLIC_API(2, 8) RFC4880_S2K final : public PasswordHash {
 
       size_t iterations() const override { return m_iterations; }
 
-      void derive_key(uint8_t out[],
-                      size_t out_len,
-                      const char* password,
-                      size_t password_len,
-                      const uint8_t salt[],
-                      size_t salt_len) const override;
-
    private:
+      void perform_hash(std::span<uint8_t> out,
+                        std::string_view password,
+                        std::span<const uint8_t> salt,
+                        std::span<const uint8_t> associated_data,
+                        std::span<const uint8_t> key) const override;
+
       std::unique_ptr<HashFunction> m_hash;
       size_t m_iterations;
 };

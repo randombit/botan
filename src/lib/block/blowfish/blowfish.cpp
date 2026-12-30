@@ -139,7 +139,7 @@ const uint32_t S_INIT[1024] = {
 
 // clang-format on
 
-inline uint32_t BFF(uint32_t X, const secure_vector<uint32_t>& S) {
+inline uint32_t BFF(uint32_t X, std::span<const uint32_t> S) {
    const uint32_t s0 = S[get_byte<0>(X)];
    const uint32_t s1 = S[get_byte<1>(X) + 256];
    const uint32_t s2 = S[get_byte<2>(X) + 512];
@@ -315,52 +315,56 @@ void Blowfish::key_schedule(std::span<const uint8_t> key) {
    m_S.resize(1024);
    copy_mem(m_S.data(), S_INIT, 1024);
 
-   key_expansion(key.data(), key.size(), nullptr, 0);
+   key_expansion(key, {});
 }
 
-void Blowfish::key_expansion(const uint8_t key[], size_t length, const uint8_t salt[], size_t salt_length) {
-   BOTAN_ASSERT_NOMSG(length > 0);
-   BOTAN_ASSERT_NOMSG(salt_length % 4 == 0);
+void Blowfish::key_expansion(std::span<const uint8_t> key, std::span<const uint8_t> salt) {
+   BOTAN_ASSERT_NOMSG(!key.empty());
+   BOTAN_ASSERT_NOMSG(salt.size() % 4 == 0);
+
+   const size_t length = key.size();
 
    for(size_t i = 0, j = 0; i != 18; ++i, j += 4) {
       m_P[i] ^= make_uint32(key[(j) % length], key[(j + 1) % length], key[(j + 2) % length], key[(j + 3) % length]);
    }
 
-   const size_t P_salt_offset = (salt_length > 0) ? 18 % (salt_length / 4) : 0;
+   const size_t P_salt_offset = !salt.empty() ? 18 % (salt.size() / 4) : 0;
 
    uint32_t L = 0;
    uint32_t R = 0;
-   generate_sbox(m_P, L, R, salt, salt_length, 0);
-   generate_sbox(m_S, L, R, salt, salt_length, P_salt_offset);
+   generate_sbox(m_P, L, R, salt, 0);
+   generate_sbox(m_S, L, R, salt, P_salt_offset);
 }
 
 /*
 * Modified key schedule used for bcrypt password hashing
 */
-void Blowfish::salted_set_key(
-   const uint8_t key[], size_t length, const uint8_t salt[], size_t salt_length, size_t workfactor, bool salt_first) {
-   BOTAN_ARG_CHECK(salt_length > 0 && salt_length % 4 == 0, "Invalid salt length for Blowfish salted key schedule");
+void Blowfish::salted_set_key(std::span<const uint8_t> key,
+                              std::span<const uint8_t> salt,
+                              size_t workfactor,
+                              bool salt_first) {
+   BOTAN_ARG_CHECK(!salt.empty() && salt.size() % 4 == 0, "Invalid salt length for Blowfish salted key schedule");
 
    // Truncate longer passwords to the 72 char bcrypt limit
-   length = std::min<size_t>(length, 72);
+   key = key.first(std::min<size_t>(key.size(), 72));
 
    m_P.resize(18);
    copy_mem(m_P.data(), P_INIT, 18);
 
    m_S.resize(1024);
    copy_mem(m_S.data(), S_INIT, 1024);
-   key_expansion(key, length, salt, salt_length);
+   key_expansion(key, salt);
 
    if(workfactor > 0) {
       const size_t rounds = static_cast<size_t>(1) << workfactor;
 
       for(size_t r = 0; r != rounds; ++r) {
          if(salt_first) {
-            key_expansion(salt, salt_length, nullptr, 0);
-            key_expansion(key, length, nullptr, 0);
+            key_expansion(salt, {});
+            key_expansion(key, {});
          } else {
-            key_expansion(key, length, nullptr, 0);
-            key_expansion(salt, salt_length, nullptr, 0);
+            key_expansion(key, {});
+            key_expansion(salt, {});
          }
       }
    }
@@ -369,16 +373,12 @@ void Blowfish::salted_set_key(
 /*
 * Generate one of the Sboxes
 */
-void Blowfish::generate_sbox(secure_vector<uint32_t>& box,
-                             uint32_t& L,
-                             uint32_t& R,
-                             const uint8_t salt[],
-                             size_t salt_length,
-                             size_t salt_off) const {
+void Blowfish::generate_sbox(
+   secure_vector<uint32_t>& box, uint32_t& L, uint32_t& R, std::span<const uint8_t> salt, size_t salt_off) const {
    for(size_t i = 0; i != box.size(); i += 2) {
-      if(salt_length > 0) {
-         L ^= load_be<uint32_t>(salt, (i + salt_off) % (salt_length / 4));
-         R ^= load_be<uint32_t>(salt, (i + salt_off + 1) % (salt_length / 4));
+      if(!salt.empty()) {
+         L ^= load_be<uint32_t>(salt.data(), (i + salt_off) % (salt.size() / 4));
+         R ^= load_be<uint32_t>(salt.data(), (i + salt_off + 1) % (salt.size() / 4));
       }
 
       for(size_t r = 0; r != 16; r += 2) {

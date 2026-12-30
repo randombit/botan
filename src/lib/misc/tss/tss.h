@@ -9,6 +9,7 @@
 #define BOTAN_RTSS_H_
 
 #include <botan/secmem.h>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -26,6 +27,22 @@ class BOTAN_PUBLIC_API(2, 0) RTSS_Share final {
       * @param M the number of shares needed to reconstruct
       * @param N the number of shares generated
       * @param secret the secret to split
+      * @param identifier the share identifier, at most 16 bytes
+      * @param hash_fn the hash function to use for a checksum ("None", "SHA-1", "SHA-256")
+      * @param rng the random number generator to use
+      */
+      static std::vector<RTSS_Share> split(uint8_t M,
+                                           uint8_t N,
+                                           std::span<const uint8_t> secret,
+                                           std::span<const uint8_t> identifier,
+                                           std::string_view hash_fn,
+                                           RandomNumberGenerator& rng);
+
+      /**
+      * Split a secret into shares
+      * @param M the number of shares needed to reconstruct
+      * @param N the number of shares generated
+      * @param secret the secret to split
       * @param secret_len the length of the secret
       * @param identifier the 16 byte share identifier
       * @param rng the random number generator to use
@@ -35,7 +52,9 @@ class BOTAN_PUBLIC_API(2, 0) RTSS_Share final {
                                            const uint8_t secret[],
                                            uint16_t secret_len,
                                            const uint8_t identifier[16],
-                                           RandomNumberGenerator& rng);
+                                           RandomNumberGenerator& rng) {
+         return RTSS_Share::split(M, N, std::span{secret, secret_len}, std::span{identifier, 16}, "SHA-256", rng);
+      }
 
       /**
       * Split a secret into shares
@@ -51,15 +70,17 @@ class BOTAN_PUBLIC_API(2, 0) RTSS_Share final {
                                            uint8_t N,
                                            const uint8_t secret[],
                                            uint16_t secret_len,
-                                           const std::vector<uint8_t>& identifier,
+                                           std::span<const uint8_t> identifier,
                                            std::string_view hash_fn,
-                                           RandomNumberGenerator& rng);
+                                           RandomNumberGenerator& rng) {
+         return RTSS_Share::split(M, N, std::span{secret, secret_len}, identifier, hash_fn, rng);
+      }
 
       /**
       * Reconstruct a secret from a set of shares
       * @param shares the list of shares
       */
-      static secure_vector<uint8_t> reconstruct(const std::vector<RTSS_Share>& shares);
+      static secure_vector<uint8_t> reconstruct(std::span<const RTSS_Share> shares);
 
       /**
       * Create an uninitialized share
@@ -75,9 +96,15 @@ class BOTAN_PUBLIC_API(2, 0) RTSS_Share final {
       /**
       * Create a share from its binary representation
       * @param data the shared data
+      */
+      explicit RTSS_Share(std::span<const uint8_t> data);
+
+      /**
+      * Create a share from its binary representation
+      * @param data the shared data
       * @param len the length of data
       */
-      RTSS_Share(const uint8_t data[], size_t len);
+      RTSS_Share(const uint8_t data[], size_t len) : RTSS_Share(std::span{data, len}) {}
 
       /**
       * Access the binary representation of this share

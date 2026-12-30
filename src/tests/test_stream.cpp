@@ -117,12 +117,11 @@ class Stream_Cipher_Tests final : public Text_Based_Test {
             /*
             Test invalid nonce sizes. this assumes no implemented cipher supports a nonce of 65000
             */
-            const size_t large_nonce_size = 65000;
+            const std::vector<uint8_t> large_nonce(65000);
             result.test_is_true("Stream cipher does not support very large nonce",
-                                cipher->valid_iv_length(large_nonce_size) == false);
+                                cipher->valid_iv_length(large_nonce.size()) == false);
 
-            result.test_throws("Throws if invalid nonce size given",
-                               [&]() { cipher->set_iv(nullptr, large_nonce_size); });
+            result.test_throws("Throws if invalid nonce size given", [&]() { cipher->set_iv(large_nonce); });
 
             /*
             If the set_nonce call earlier succeeded, then we require that it also

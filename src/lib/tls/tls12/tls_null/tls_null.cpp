@@ -82,11 +82,9 @@ void TLS_NULL_HMAC_AEAD_Mode::key_schedule(std::span<const uint8_t> key) {
    reset();
 }
 
-void TLS_NULL_HMAC_AEAD_Mode::start_msg(const uint8_t nonce[], size_t nonce_len) {
-   BOTAN_UNUSED(nonce);
-
-   if(!valid_nonce_length(nonce_len)) {
-      throw Invalid_IV_Length(name(), nonce_len);
+void TLS_NULL_HMAC_AEAD_Mode::start_msg(std::span<const uint8_t> nonce) {
+   if(!valid_nonce_length(nonce.size())) {
+      throw Invalid_IV_Length(name(), nonce.size());
    }
 
    // The MAC always covers the record header

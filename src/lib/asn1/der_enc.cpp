@@ -108,35 +108,31 @@ void DER_Encoder::DER_Sequence::push_contents(DER_Encoder& der) {
       m_set_contents.clear();
    }
 
-   der.add_object(m_type_tag, real_class_tag, m_contents.data(), m_contents.size());
+   der.add_object(m_type_tag, real_class_tag, m_contents);
    m_contents.clear();
 }
 
 /*
 * Add an encoded value to the SEQUENCE/SET
 */
-void DER_Encoder::DER_Sequence::add_bytes(const uint8_t data[], size_t length) {
+void DER_Encoder::DER_Sequence::add_bytes(std::span<const uint8_t> val) {
    if(m_sort_contents) {
-      if(length > 0) {
-         m_set_contents.emplace_back(data, data + length);
-      } else {
-         m_set_contents.emplace_back();
-      }
+      m_set_contents.emplace_back(val.begin(), val.end());
    } else {
-      m_contents += std::make_pair(data, length);
+      m_contents += val;
    }
 }
 
-void DER_Encoder::DER_Sequence::add_bytes(const uint8_t hdr[], size_t hdr_len, const uint8_t val[], size_t val_len) {
+void DER_Encoder::DER_Sequence::add_bytes(std::span<const uint8_t> hdr, std::span<const uint8_t> val) {
    if(m_sort_contents) {
       secure_vector<uint8_t> m;
-      m.reserve(hdr_len + val_len);
-      m += std::make_pair(hdr, hdr_len);
-      m += std::make_pair(val, val_len);
+      m.reserve(hdr.size() + val.size());
+      m += hdr;
+      m += val;
       m_set_contents.push_back(std::move(m));
    } else {
-      m_contents += std::make_pair(hdr, hdr_len);
-      m_contents += std::make_pair(val, val_len);
+      m_contents += hdr;
+      m_contents += val;
    }
 }
 
@@ -234,13 +230,13 @@ DER_Encoder& DER_Encoder::end_explicit() {
 /*
 * Write raw bytes into the stream
 */
-DER_Encoder& DER_Encoder::raw_bytes(const uint8_t bytes[], size_t length) {
+DER_Encoder& DER_Encoder::raw_bytes(std::span<const uint8_t> bytes) {
    if(!m_subsequences.empty()) {
-      m_subsequences[m_subsequences.size() - 1].add_bytes(bytes, length);
+      m_subsequences[m_subsequences.size() - 1].add_bytes(bytes);
    } else if(m_append_output) {
-      m_append_output(bytes, length);
+      m_append_output(bytes.data(), bytes.size());
    } else {
-      m_default_outbuf += std::make_pair(bytes, length);
+      m_default_outbuf += bytes;
    }
 
    return (*this);
@@ -282,19 +278,19 @@ DER_Encoder& DER_Encoder::add_object_tlv(ASN1_Type type_tag, ASN1_Class class_ta
 /*
 * Write the encoding of the byte(s)
 */
-DER_Encoder& DER_Encoder::add_object(ASN1_Type type_tag, ASN1_Class class_tag, const uint8_t rep[], size_t length) {
+DER_Encoder& DER_Encoder::add_object(ASN1_Type type_tag, ASN1_Class class_tag, std::span<const uint8_t> rep) {
    std::vector<uint8_t> hdr;
    encode_tag(hdr, type_tag, class_tag);
-   encode_length(hdr, length);
+   encode_length(hdr, rep.size());
 
    if(!m_subsequences.empty()) {
-      m_subsequences[m_subsequences.size() - 1].add_bytes(hdr.data(), hdr.size(), rep, length);
+      m_subsequences[m_subsequences.size() - 1].add_bytes(hdr, rep);
    } else if(m_append_output) {
       m_append_output(hdr.data(), hdr.size());
-      m_append_output(rep, length);
+      m_append_output(rep.data(), rep.size());
    } else {
       m_default_outbuf += hdr;
-      m_default_outbuf += std::make_pair(rep, length);
+      m_default_outbuf += rep;
    }
 
    return (*this);
@@ -304,7 +300,7 @@ DER_Encoder& DER_Encoder::add_object(ASN1_Type type_tag, ASN1_Class class_tag, c
 * Encode a NULL object
 */
 DER_Encoder& DER_Encoder::encode_null() {
-   return add_object(ASN1_Type::Null, ASN1_Class::Universal, nullptr, 0);
+   return add_object(ASN1_Type::Null, ASN1_Class::Universal, std::span<const uint8_t>{});
 }
 
 /*
@@ -340,7 +336,7 @@ DER_Encoder& DER_Encoder::encode(std::span<const uint8_t> bytes, ASN1_Type real_
 */
 DER_Encoder& DER_Encoder::encode(bool is_true, ASN1_Type type_tag, ASN1_Class class_tag) {
    const uint8_t val = is_true ? 0xFF : 0x00;
-   return add_object(type_tag, class_tag, &val, 1);
+   return add_object(type_tag, class_tag, val);
 }
 
 /*

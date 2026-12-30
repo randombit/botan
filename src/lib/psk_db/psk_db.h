@@ -42,7 +42,13 @@ class BOTAN_PUBLIC_API(2, 4) PSK_Database /* NOLINT(*-special-member-functions) 
       * Set a value that can later be accessed with get().
       * If name already exists in the database, the old value will be overwritten.
       */
-      virtual void set(std::string_view name, const uint8_t psk[], size_t psk_len) = 0;
+      virtual void set(std::string_view name, std::span<const uint8_t> psk) = 0;
+
+      /**
+      * Set a value that can later be accessed with get().
+      * If name already exists in the database, the old value will be overwritten.
+      */
+      void set(std::string_view name, const uint8_t psk[], size_t psk_len) { set(name, std::span{psk, psk_len}); }
 
       /**
       * Remove the PSK with the given @p name from the database
@@ -69,7 +75,7 @@ class BOTAN_PUBLIC_API(2, 4) PSK_Database /* NOLINT(*-special-member-functions) 
       /**
       * Like set() but accepting an arbitrary contiguous byte array.
       */
-      void set_vec(std::string_view name, std::span<const uint8_t> psk) { set(name, psk.data(), psk.size()); }
+      void set_vec(std::string_view name, std::span<const uint8_t> psk) { set(name, psk); }
 
       virtual ~PSK_Database() = default;
 };
@@ -116,7 +122,7 @@ class BOTAN_PUBLIC_API(2, 4) Encrypted_PSK_Database : public PSK_Database /* NOL
       * using a password, it is recommended to use Argon2id to derive the database
       * master key.
       */
-      BOTAN_FUTURE_EXPLICIT Encrypted_PSK_Database(const secure_vector<uint8_t>& master_key);
+      BOTAN_FUTURE_EXPLICIT Encrypted_PSK_Database(std::span<const uint8_t> master_key);
 
       ~Encrypted_PSK_Database() override;
 
@@ -138,9 +144,10 @@ class BOTAN_PUBLIC_API(2, 4) Encrypted_PSK_Database : public PSK_Database /* NOL
       * If name already exists in the database, the old value will be overwritten.
       * @param name the name to store the PSK under
       * @param psk the PSK to store
-      * @param psk_len length of psk in bytes
       */
-      void set(std::string_view name, const uint8_t psk[], size_t psk_len) override;
+      void set(std::string_view name, std::span<const uint8_t> psk) override;
+
+      using PSK_Database::set;
 
       /**
       * Remove the PSK with the given name from the database
@@ -194,7 +201,7 @@ class BOTAN_PUBLIC_API(2, 4) Encrypted_PSK_Database_SQL : public Encrypted_PSK_D
       * Creates or uses the named table in @p db. The SQL schema of the table is
       * `(psk_name TEXT PRIMARY KEY, psk_value TEXT)`.
       */
-      Encrypted_PSK_Database_SQL(const secure_vector<uint8_t>& master_key,
+      Encrypted_PSK_Database_SQL(std::span<const uint8_t> master_key,
                                  std::shared_ptr<SQL_Database> db,
                                  std::string_view table_name);
 

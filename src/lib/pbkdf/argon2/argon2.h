@@ -25,27 +25,6 @@ class BOTAN_PUBLIC_API(2, 11) Argon2 final : public PasswordHash {
    public:
       Argon2(uint8_t family, size_t M, size_t t, size_t p);
 
-      /**
-      * Derive a new key under the current Argon2 parameter set
-      */
-      void derive_key(uint8_t out[],
-                      size_t out_len,
-                      const char* password,
-                      size_t password_len,
-                      const uint8_t salt[],
-                      size_t salt_len) const override;
-
-      void derive_key(uint8_t out[],
-                      size_t out_len,
-                      const char* password,
-                      size_t password_len,
-                      const uint8_t salt[],
-                      size_t salt_len,
-                      const uint8_t ad[],
-                      size_t ad_len,
-                      const uint8_t key[],
-                      size_t key_len) const override;
-
       std::string to_string() const override;
 
       size_t M() const { return m_M; }
@@ -72,6 +51,12 @@ class BOTAN_PUBLIC_API(2, 11) Argon2 final : public PasswordHash {
       static void blamka(uint64_t N[128], uint64_t T[128]);
 
    private:
+      void perform_hash(std::span<uint8_t> out,
+                        std::string_view password,
+                        std::span<const uint8_t> salt,
+                        std::span<const uint8_t> associated_data,
+                        std::span<const uint8_t> key) const override;
+
 #if defined(BOTAN_HAS_ARGON2_AVX512)
       static void blamka_avx512(uint64_t N[128], uint64_t T[128]);
 #endif
@@ -83,17 +68,6 @@ class BOTAN_PUBLIC_API(2, 11) Argon2 final : public PasswordHash {
 #if defined(BOTAN_HAS_ARGON2_SIMD64)
       static void blamka_simd64(uint64_t N[128], uint64_t T[128]);
 #endif
-
-      void argon2(uint8_t output[],
-                  size_t output_len,
-                  const char* password,
-                  size_t password_len,
-                  const uint8_t salt[],
-                  size_t salt_len,
-                  const uint8_t key[],
-                  size_t key_len,
-                  const uint8_t ad[],
-                  size_t ad_len) const;
 
       uint8_t m_family;
       size_t m_M, m_t, m_p;

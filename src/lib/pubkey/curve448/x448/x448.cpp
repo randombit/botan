@@ -176,12 +176,11 @@ class X448_KA_Operation final : public PK_Ops::Key_Agreement_with_KDF {
 
       size_t agreed_value_size() const override { return X448_LEN; }
 
-      secure_vector<uint8_t> raw_agree(const uint8_t w_data[], size_t w_len) override {
+      secure_vector<uint8_t> raw_agree(std::span<const uint8_t> w) override {
          const auto& sk = m_key->key();
          BOTAN_ASSERT_NOMSG(sk.size() == X448_LEN);
          const auto scope = CT::scoped_poison(sk);
 
-         const std::span<const uint8_t> w(w_data, w_len);
          if(w.size() != X448_LEN) {
             throw Decoding_Error("Invalid size for X448 public key");
          }

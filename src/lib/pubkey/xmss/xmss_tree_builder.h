@@ -35,8 +35,8 @@ class XMSS_Tree_Builder final {
    public:
       XMSS_Tree_Builder(const XMSS_WOTS_Parameters& wots_params,
                         WOTS_Derivation_Method wots_derivation_method,
-                        const secure_vector<uint8_t>& public_seed,
-                        const secure_vector<uint8_t>& private_seed) :
+                        std::span<const uint8_t> public_seed,
+                        std::span<const uint8_t> private_seed) :
             m_wots_params(wots_params),
             m_wots_derivation_method(wots_derivation_method),
             m_public_seed(public_seed),
@@ -51,7 +51,7 @@ class XMSS_Tree_Builder final {
 
       XMSS_WOTS_PrivateKey wots_private_key_for(const XMSS_Address& adrs, XMSS_Hash& hash) const;
 
-      const secure_vector<uint8_t>& public_seed() const { return m_public_seed; }
+      std::span<const uint8_t> public_seed() const { return m_public_seed; }
 
    private:
       /**
@@ -69,8 +69,8 @@ class XMSS_Tree_Builder final {
 
       XMSS_WOTS_Parameters m_wots_params;
       WOTS_Derivation_Method m_wots_derivation_method;
-      const secure_vector<uint8_t>& m_public_seed;
-      const secure_vector<uint8_t>& m_private_seed;
+      std::span<const uint8_t> m_public_seed;
+      std::span<const uint8_t> m_private_seed;
 };
 
 }  // namespace Botan

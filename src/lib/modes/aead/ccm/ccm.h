@@ -12,6 +12,7 @@
 #include <botan/aead.h>
 
 #include <botan/block_cipher.h>
+#include <span>
 
 namespace Botan {
 
@@ -66,7 +67,7 @@ class CCM_Mode : public AEAD_Mode {
       secure_vector<uint8_t> format_c0();
 
    private:
-      void start_msg(const uint8_t nonce[], size_t nonce_len) final;
+      void start_msg(std::span<const uint8_t> nonce) final;
       size_t process_msg(uint8_t buf[], size_t sz) final;
 
       void key_schedule(std::span<const uint8_t> key) final;

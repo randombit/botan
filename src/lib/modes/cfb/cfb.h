@@ -11,6 +11,7 @@
 
 #include <botan/block_cipher.h>
 #include <botan/cipher_mode.h>
+#include <span>
 
 namespace Botan {
 
@@ -57,7 +58,7 @@ class CFB_Mode : public Cipher_Mode {
       size_t m_keystream_pos = 0;          // NOLINT(*non-private-member-variable*)
 
    private:
-      void start_msg(const uint8_t nonce[], size_t nonce_len) override;
+      void start_msg(std::span<const uint8_t> nonce) override;
       void key_schedule(std::span<const uint8_t> key) override;
 
       std::unique_ptr<BlockCipher> m_cipher;

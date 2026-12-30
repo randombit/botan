@@ -10,6 +10,7 @@
 #include <botan/assert.h>
 #include <botan/ber_dec.h>
 #include <botan/der_enc.h>
+#include <botan/internal/asn1_utils.h>
 #include <botan/internal/charset.h>
 #include <botan/internal/fmt.h>
 #include <array>
@@ -152,7 +153,7 @@ void ASN1_String::encode_into(DER_Encoder& encoder) const {
       encoder.add_object(tagging(), ASN1_Class::Universal, m_utf8_str);
    } else {
       // BMP/Universal/Teletex: m_utf8_str is the UTF-8 conversion, m_data is the wire form
-      encoder.add_object(tagging(), ASN1_Class::Universal, m_data.data(), m_data.size());
+      encoder.add_object(tagging(), ASN1_Class::Universal, m_data);
    }
 }
 

@@ -168,8 +168,7 @@ class PK_Decrypt final : public Command {
 
          const Botan::PK_Decryptor_EME dec(*key, rng(), "OAEP(" + *oaep_hash + ")");
 
-         const Botan::secure_vector<uint8_t> file_key =
-            dec.decrypt_or_random(encrypted_key.data(), encrypted_key.size(), expected_keylen, rng());
+         const Botan::secure_vector<uint8_t> file_key = dec.decrypt_or_random(encrypted_key, expected_keylen, rng());
 
          aead->set_key(file_key);
          aead->set_associated_data(encrypted_key);

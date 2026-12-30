@@ -106,15 +106,15 @@ void TLS_CBC_HMAC_AEAD_Mode::key_schedule(std::span<const uint8_t> key) {
    cbc().set_key(key.subspan(m_mac_keylen, m_cipher_keylen));
 }
 
-void TLS_CBC_HMAC_AEAD_Mode::start_msg(const uint8_t nonce[], size_t nonce_len) {
-   if(!valid_nonce_length(nonce_len)) {
-      throw Invalid_IV_Length(name(), nonce_len);
+void TLS_CBC_HMAC_AEAD_Mode::start_msg(std::span<const uint8_t> nonce) {
+   if(!valid_nonce_length(nonce.size())) {
+      throw Invalid_IV_Length(name(), nonce.size());
    }
 
    m_msg.clear();
 
-   if(nonce_len > 0) {
-      m_cbc_state.assign(nonce, nonce + nonce_len);
+   if(!nonce.empty()) {
+      m_cbc_state.assign(nonce.begin(), nonce.end());
    }
 }
 

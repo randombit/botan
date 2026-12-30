@@ -32,14 +32,10 @@ const size_t SYNC_POINTS = 4;
 void argon2_H0(uint8_t H0[64],
                HashFunction& blake2b,
                size_t output_len,
-               const char* password,
-               size_t password_len,
-               const uint8_t salt[],
-               size_t salt_len,
-               const uint8_t key[],
-               size_t key_len,
-               const uint8_t ad[],
-               size_t ad_len,
+               std::string_view password,
+               std::span<const uint8_t> salt,
+               std::span<const uint8_t> key,
+               std::span<const uint8_t> ad,
                size_t y,
                size_t p,
                size_t M,
@@ -53,22 +49,22 @@ void argon2_H0(uint8_t H0[64],
    blake2b.update_le(static_cast<uint32_t>(v));
    blake2b.update_le(static_cast<uint32_t>(y));
 
-   blake2b.update_le(static_cast<uint32_t>(password_len));
-   blake2b.update(as_span_of_bytes(password, password_len));
+   blake2b.update_le(static_cast<uint32_t>(password.size()));
+   blake2b.update(as_span_of_bytes(password));
 
-   blake2b.update_le(static_cast<uint32_t>(salt_len));
-   blake2b.update(salt, salt_len);
+   blake2b.update_le(static_cast<uint32_t>(salt.size()));
+   blake2b.update(salt);
 
-   blake2b.update_le(static_cast<uint32_t>(key_len));
-   blake2b.update(key, key_len);
+   blake2b.update_le(static_cast<uint32_t>(key.size()));
+   blake2b.update(key);
 
-   blake2b.update_le(static_cast<uint32_t>(ad_len));
-   blake2b.update(ad, ad_len);
+   blake2b.update_le(static_cast<uint32_t>(ad.size()));
+   blake2b.update(ad);
 
    blake2b.final(H0);
 }
 
-void extract_key(uint8_t output[], size_t output_len, const secure_vector<uint64_t>& B, size_t memory, size_t threads) {
+void extract_key(std::span<uint8_t> output, std::span<const uint64_t> B, size_t memory, size_t threads) {
    const size_t lanes = memory / threads;
 
    uint64_t sum[128] = {0};
@@ -82,9 +78,9 @@ void extract_key(uint8_t output[], size_t output_len, const secure_vector<uint64
       }
    }
 
-   if(output_len <= 64) {
-      auto blake2b = HashFunction::create_or_throw(fmt("BLAKE2b({})", output_len * 8));
-      blake2b->update_le(static_cast<uint32_t>(output_len));
+   if(output.size() <= 64) {
+      auto blake2b = HashFunction::create_or_throw(fmt("BLAKE2b({})", output.size() * 8));
+      blake2b->update_le(static_cast<uint32_t>(output.size()));
       for(size_t i = 0; i != 128; ++i) {  // NOLINT(modernize-loop-convert)
          blake2b->update_le(sum[i]);
       }
@@ -93,28 +89,27 @@ void extract_key(uint8_t output[], size_t output_len, const secure_vector<uint64
       secure_vector<uint8_t> T(64);
 
       auto blake2b = HashFunction::create_or_throw("BLAKE2b(512)");
-      blake2b->update_le(static_cast<uint32_t>(output_len));
+      blake2b->update_le(static_cast<uint32_t>(output.size()));
       for(size_t i = 0; i != 128; ++i) {  // NOLINT(modernize-loop-convert)
          blake2b->update_le(sum[i]);
       }
       blake2b->final(std::span{T});
 
-      while(output_len > 64) {
-         copy_mem(output, T.data(), 32);
-         output_len -= 32;
-         output += 32;
+      while(output.size() > 64) {
+         copy_mem(output.first(32), std::span{T}.first(32));
+         output = output.subspan(32);
 
-         if(output_len > 64) {
+         if(output.size() > 64) {
             blake2b->update(T);
             blake2b->final(std::span{T});
          }
       }
 
-      if(output_len == 64) {
+      if(output.size() == 64) {
          blake2b->update(T);
          blake2b->final(output);
       } else {
-         auto blake2b_f = HashFunction::create_or_throw(fmt("BLAKE2b({})", output_len * 8));
+         auto blake2b_f = HashFunction::create_or_throw(fmt("BLAKE2b({})", output.size() * 8));
          blake2b_f->update(T);
          blake2b_f->final(output);
       }
@@ -389,41 +384,22 @@ void process_blocks(secure_vector<uint64_t>& B, size_t t, size_t memory, size_t 
 
 }  // namespace
 
-void Argon2::argon2(uint8_t output[],
-                    size_t output_len,
-                    const char* password,
-                    size_t password_len,
-                    const uint8_t salt[],
-                    size_t salt_len,
-                    const uint8_t key[],
-                    size_t key_len,
-                    const uint8_t ad[],
-                    size_t ad_len) const {
-   BOTAN_ARG_CHECK(output_len >= 4 && output_len <= std::numeric_limits<uint32_t>::max(),
+void Argon2::perform_hash(std::span<uint8_t> output,
+                          std::string_view password,
+                          std::span<const uint8_t> salt,
+                          std::span<const uint8_t> ad,
+                          std::span<const uint8_t> key) const {
+   BOTAN_ARG_CHECK(output.size() >= 4 && output.size() <= std::numeric_limits<uint32_t>::max(),
                    "Invalid Argon2 output length");
-   BOTAN_ARG_CHECK(password_len <= std::numeric_limits<uint32_t>::max(), "Invalid Argon2 password length");
-   BOTAN_ARG_CHECK(salt_len <= std::numeric_limits<uint32_t>::max(), "Invalid Argon2 salt length");
-   BOTAN_ARG_CHECK(key_len <= std::numeric_limits<uint32_t>::max(), "Invalid Argon2 key length");
-   BOTAN_ARG_CHECK(ad_len <= std::numeric_limits<uint32_t>::max(), "Invalid Argon2 ad length");
+   BOTAN_ARG_CHECK(password.size() <= std::numeric_limits<uint32_t>::max(), "Invalid Argon2 password length");
+   BOTAN_ARG_CHECK(salt.size() <= std::numeric_limits<uint32_t>::max(), "Invalid Argon2 salt length");
+   BOTAN_ARG_CHECK(key.size() <= std::numeric_limits<uint32_t>::max(), "Invalid Argon2 key length");
+   BOTAN_ARG_CHECK(ad.size() <= std::numeric_limits<uint32_t>::max(), "Invalid Argon2 ad length");
 
    auto blake2 = HashFunction::create_or_throw("BLAKE2b");
 
    uint8_t H0[64] = {0};
-   argon2_H0(H0,
-             *blake2,
-             output_len,
-             password,
-             password_len,
-             salt,
-             salt_len,
-             key,
-             key_len,
-             ad,
-             ad_len,
-             m_family,
-             m_p,
-             m_M,
-             m_t);
+   argon2_H0(H0, *blake2, output.size(), password, salt, key, ad, m_family, m_p, m_M, m_t);
 
    const size_t memory = (m_M / (SYNC_POINTS * m_p)) * (SYNC_POINTS * m_p);
 
@@ -433,8 +409,8 @@ void Argon2::argon2(uint8_t output[],
    init_blocks(B, *blake2, H0, memory, m_p);
    process_blocks(B, m_t, memory, m_p, m_family);
 
-   clear_mem(output, output_len);
-   extract_key(output, output_len, B, memory, m_p);
+   clear_mem(output);
+   extract_key(output, B, memory, m_p);
 }
 
 }  // namespace Botan

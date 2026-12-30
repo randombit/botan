@@ -76,9 +76,9 @@ class ECIES_ECDH_KA_Operation final : public PK_Ops::Key_Agreement_with_KDF {
 
       size_t agreed_value_size() const override { return m_key.domain().get_p_bytes(); }
 
-      secure_vector<uint8_t> raw_agree(const uint8_t w[], size_t w_len) override {
+      secure_vector<uint8_t> raw_agree(std::span<const uint8_t> w) override {
          const EC_Group& group = m_key.domain();
-         if(auto input_point = EC_AffinePoint::deserialize(group, {w, w_len})) {
+         if(auto input_point = EC_AffinePoint::deserialize(group, w)) {
             const auto scope = CT::scoped_poison(m_key._private_key());
             // Any further secret handling of the output is up to the caller
             return CT::driveby_unpoison(input_point->mul(m_key._private_key(), m_rng).x_bytes());
@@ -145,7 +145,7 @@ ECIES_KA_Operation::ECIES_KA_Operation(const PK_Key_Agreement_Key& private_key,
 /**
 * ECIES secret derivation according to ISO 18033-2
 */
-SymmetricKey ECIES_KA_Operation::derive_secret(const std::vector<uint8_t>& eph_public_key_bin,
+SymmetricKey ECIES_KA_Operation::derive_secret(std::span<const uint8_t> eph_public_key_bin,
                                                const EC_Point& other_public_key_point) const {
    if(other_public_key_point.is_zero()) {
       throw Invalid_Argument("ECIES: other public key point is zero");
@@ -165,15 +165,14 @@ SymmetricKey ECIES_KA_Operation::derive_secret(const std::vector<uint8_t>& eph_p
 
    // ISO 18033: encryption step e / decryption step g
    if(!m_params.single_hash_mode()) {
-      derivation_input += eph_public_key_bin;
+      derivation_input.assign(eph_public_key_bin.begin(), eph_public_key_bin.end());
    }
 
    // ISO 18033: encryption step f / decryption step h
    std::vector<uint8_t> other_public_key_bin = other_point.encode(m_params.point_format());
    // Note: the argument `m_params.secret_length()` passed for `key_len` will only be used by providers because
    // "Raw" is passed to the `PK_Key_Agreement` if the implementation of botan is used.
-   const SymmetricKey peh =
-      m_ka.derive_key(m_params.group().get_order_bytes(), other_public_key_bin.data(), other_public_key_bin.size());
+   const SymmetricKey peh = m_ka.derive_key(m_params.group().get_order_bytes(), other_public_key_bin);
    derivation_input.insert(derivation_input.end(), peh.begin(), peh.end());
 
    // ISO 18033: encryption step g / decryption step i
@@ -213,8 +212,7 @@ SymmetricKey ECIES_KA_Operation::derive_secret(std::span<const uint8_t> eph_publ
    std::vector<uint8_t> other_public_key_bin = other_point.serialize(m_params.point_format());
    // Note: the argument `m_params.secret_length()` passed for `key_len` will only be used by providers because
    // "Raw" is passed to the `PK_Key_Agreement` if the implementation of botan is used.
-   const SymmetricKey peh =
-      m_ka.derive_key(m_params.group().get_order_bytes(), other_public_key_bin.data(), other_public_key_bin.size());
+   const SymmetricKey peh = m_ka.derive_key(m_params.group().get_order_bytes(), other_public_key_bin);
    derivation_input.insert(derivation_input.end(), peh.begin(), peh.end());
 
    // ISO 18033: encryption step g / decryption step i
@@ -337,9 +335,7 @@ size_t ECIES_Encryptor::ciphertext_length(size_t ptext_len) const {
 /*
 * ECIES Encryption according to ISO 18033-2
 */
-std::vector<uint8_t> ECIES_Encryptor::enc(const uint8_t data[],
-                                          size_t length,
-                                          RandomNumberGenerator& /*unused*/) const {
+std::vector<uint8_t> ECIES_Encryptor::enc(std::span<const uint8_t> data, RandomNumberGenerator& /*unused*/) const {
    if(!m_other_point.has_value()) {
       throw Invalid_State("ECIES_Encryptor: peer key invalid or not set");
    }
@@ -361,7 +357,7 @@ std::vector<uint8_t> ECIES_Encryptor::enc(const uint8_t data[],
    m_cipher->start(m_iv->bits_of());
    m_iv.reset();
 
-   secure_vector<uint8_t> encrypted_data(data, data + length);
+   secure_vector<uint8_t> encrypted_data(data.begin(), data.end());
    m_cipher->finish(encrypted_data);
 
    // compute the MAC

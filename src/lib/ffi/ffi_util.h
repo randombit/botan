@@ -15,6 +15,7 @@
 #include <cstring>
 #include <exception>
 #include <memory>
+#include <span>
 #include <type_traits>
 
 namespace Botan_FFI {
@@ -423,27 +424,27 @@ inline int check_and_prepare_output_space(T out[], size_t* out_len, size_t requi
 }
 
 template <std::integral T>
-inline int write_output(T out[], size_t* out_len, const T buf[], size_t buf_len) {
+inline int write_output(T out[], size_t* out_len, std::span<const T> buf) {
    static_assert(sizeof(T) == 1, "T should be either uint8_t or char");
 
-   const auto rc = check_and_prepare_output_space(out, out_len, buf_len);
+   const auto rc = check_and_prepare_output_space(out, out_len, buf.size());
    if(rc != BOTAN_FFI_SUCCESS) {
       return rc;
    }
 
-   if(out != nullptr && buf != nullptr && buf_len > 0) {
-      std::memcpy(out, buf, sizeof(T) * buf_len);
+   if(out != nullptr && !buf.empty()) {
+      std::memcpy(out, buf.data(), buf.size_bytes());
    }
 
    return BOTAN_FFI_SUCCESS;
 }
 
 inline int write_vec_output(uint8_t out[], size_t* out_len, std::span<const uint8_t> buf) {
-   return write_output<uint8_t>(out, out_len, buf.data(), buf.size());
+   return write_output<uint8_t>(out, out_len, buf);
 }
 
 inline int write_str_output(char out[], size_t* out_len, const std::string& str) {
-   return write_output<char>(out, out_len, str.data(), str.size() + 1);
+   return write_output<char>(out, out_len, std::span{str.c_str(), str.size() + 1});
 }
 
 }  // namespace Botan_FFI

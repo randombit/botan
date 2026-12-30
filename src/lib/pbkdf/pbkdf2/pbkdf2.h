@@ -12,6 +12,8 @@
 #include <botan/mac.h>
 #include <botan/pbkdf.h>
 #include <botan/pwdhash.h>
+#include <span>
+#include <string_view>
 
 // Use pwdhash.h
 BOTAN_FUTURE_INTERNAL_HEADER(pbkdf2.h)
@@ -54,14 +56,13 @@ class BOTAN_PUBLIC_API(2, 8) PBKDF2 final : public PasswordHash {
 
       std::string to_string() const override;
 
-      void derive_key(uint8_t out[],
-                      size_t out_len,
-                      const char* password,
-                      size_t password_len,
-                      const uint8_t salt[],
-                      size_t salt_len) const override;
-
    private:
+      void perform_hash(std::span<uint8_t> out,
+                        std::string_view password,
+                        std::span<const uint8_t> salt,
+                        std::span<const uint8_t> associated_data,
+                        std::span<const uint8_t> key) const override;
+
       std::unique_ptr<MessageAuthenticationCode> m_prf;
       size_t m_iterations;
 };

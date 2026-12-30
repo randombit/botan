@@ -18,6 +18,7 @@
 #include <botan/symkey.h>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -257,7 +258,7 @@ class BOTAN_PUBLIC_API(2, 0) ECIES_KA_Operation {
       * @param eph_public_key_bin the encoded (ephemeral) public key which belongs to the used (ephemeral) private key
       * @param other_public_key_point public key point of the other party
       */
-      SymmetricKey derive_secret(const std::vector<uint8_t>& eph_public_key_bin,
+      SymmetricKey derive_secret(std::span<const uint8_t> eph_public_key_bin,
                                  const EC_Point& other_public_key_point) const;
 #endif
 
@@ -331,7 +332,7 @@ class BOTAN_PUBLIC_API(2, 0) ECIES_Encryptor final : public PK_Encryptor {
       void set_label(std::string_view label) { m_label.assign(label.begin(), label.end()); }
 
    private:
-      std::vector<uint8_t> enc(const uint8_t data[], size_t length, RandomNumberGenerator& rng) const override;
+      std::vector<uint8_t> enc(std::span<const uint8_t> data, RandomNumberGenerator& rng) const override;
 
       size_t maximum_input_size() const override;
 

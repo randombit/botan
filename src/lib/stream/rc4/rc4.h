@@ -10,6 +10,7 @@
 
 #include <botan/stream_cipher.h>
 #include <botan/types.h>
+#include <span>
 
 namespace Botan {
 
@@ -42,8 +43,8 @@ class RC4 final : public StreamCipher {
 
    private:
       void key_schedule(std::span<const uint8_t> key) override;
-      void cipher_bytes(const uint8_t in[], uint8_t out[], size_t length) override;
-      void set_iv_bytes(const uint8_t iv[], size_t iv_len) override;
+      void cipher_bytes(std::span<const uint8_t> in, std::span<uint8_t> out) override;
+      void set_iv_bytes(std::span<const uint8_t> iv) override;
       void generate();
 
       const size_t m_SKIP;

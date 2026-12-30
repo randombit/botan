@@ -39,14 +39,16 @@ const EC_PrivateKeyImportProperties& check_ec_params(const EC_PrivateKeyImportPr
 
 }  // namespace
 
-EC_PublicKeyGenerationProperties::EC_PublicKeyGenerationProperties(const std::vector<uint8_t>& ec_params) :
-      PublicKeyProperties(KeyType::Ec), m_ec_params(ec_params) {
+EC_PublicKeyGenerationProperties::EC_PublicKeyGenerationProperties(std::span<const uint8_t> ec_params) :
+      PublicKeyProperties(KeyType::Ec), m_ec_params(ec_params.begin(), ec_params.end()) {
    add_binary(AttributeType::EcParams, m_ec_params);
 }
 
-EC_PublicKeyImportProperties::EC_PublicKeyImportProperties(const std::vector<uint8_t>& ec_params,
-                                                           const std::vector<uint8_t>& ec_point) :
-      PublicKeyProperties(KeyType::Ec), m_ec_params(ec_params), m_ec_point(ec_point) {
+EC_PublicKeyImportProperties::EC_PublicKeyImportProperties(std::span<const uint8_t> ec_params,
+                                                           std::span<const uint8_t> ec_point) :
+      PublicKeyProperties(KeyType::Ec),
+      m_ec_params(ec_params.begin(), ec_params.end()),
+      m_ec_point(ec_point.begin(), ec_point.end()) {
    add_binary(AttributeType::EcParams, m_ec_params);
    add_binary(AttributeType::EcPoint, m_ec_point);
 }
@@ -69,9 +71,8 @@ PKCS11_EC_PublicKey::PKCS11_EC_PublicKey(Session& session, const EC_PublicKeyImp
    guard.release();
 }
 
-EC_PrivateKeyImportProperties::EC_PrivateKeyImportProperties(const std::vector<uint8_t>& ec_params,
-                                                             const BigInt& value) :
-      PrivateKeyProperties(KeyType::Ec), m_ec_params(ec_params), m_value(value) {
+EC_PrivateKeyImportProperties::EC_PrivateKeyImportProperties(std::span<const uint8_t> ec_params, const BigInt& value) :
+      PrivateKeyProperties(KeyType::Ec), m_ec_params(ec_params.begin(), ec_params.end()), m_value(value) {
    add_binary(AttributeType::EcParams, m_ec_params);
    add_binary(AttributeType::Value, m_value.serialize());
 }
@@ -83,7 +84,7 @@ PKCS11_EC_PrivateKey::PKCS11_EC_PrivateKey(Session& session, const EC_PrivateKey
       Object(session, check_ec_params(props)), m_domain_params(EC_Group(props.ec_params())) {}
 
 PKCS11_EC_PrivateKey::PKCS11_EC_PrivateKey(Session& session,
-                                           const std::vector<uint8_t>& ec_params,
+                                           std::span<const uint8_t> ec_params,
                                            const EC_PrivateKeyGenerationProperties& props) :
       Object(session), m_domain_params(ec_params) {
    EC_PublicKeyGenerationProperties pub_key_props(ec_params);

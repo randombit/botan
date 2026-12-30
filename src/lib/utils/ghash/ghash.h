@@ -90,7 +90,7 @@ class GHASH final : public SymmetricAlgorithm {
       static void ghash_precompute_base(std::span<const uint8_t, GCM_BS> key, secure_vector<uint64_t>& HM);
 
       static void ghash_multiply_base(std::span<uint8_t, GCM_BS> x,
-                                      const secure_vector<uint64_t>& HM,
+                                      std::span<const uint64_t> HM,
                                       std::span<const uint8_t> input,
                                       size_t blocks);
 

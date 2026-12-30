@@ -13,6 +13,7 @@
 #include <botan/der_enc.h>
 #include <botan/pem.h>
 #include <botan/pubkey.h>
+#include <botan/internal/asn1_utils.h>
 #include <botan/internal/fmt.h>
 #include <sstream>
 

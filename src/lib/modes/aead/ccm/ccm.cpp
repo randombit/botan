@@ -107,15 +107,15 @@ void CCM_Mode::set_associated_data_n(size_t idx, std::span<const uint8_t> ad) {
    }
 }
 
-void CCM_Mode::start_msg(const uint8_t nonce[], size_t nonce_len) {
+void CCM_Mode::start_msg(std::span<const uint8_t> nonce) {
    assert_key_material_set();
    BOTAN_STATE_CHECK(m_nonce.empty());
 
-   if(!valid_nonce_length(nonce_len)) {
-      throw Invalid_IV_Length(name(), nonce_len);
+   if(!valid_nonce_length(nonce.size())) {
+      throw Invalid_IV_Length(name(), nonce.size());
    }
 
-   m_nonce.assign(nonce, nonce + nonce_len);
+   m_nonce.assign(nonce.begin(), nonce.end());
    m_msg_buf.clear();
 }
 

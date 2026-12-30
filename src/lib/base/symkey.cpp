@@ -31,13 +31,6 @@ OctetString::OctetString(std::string_view hex_string) {
    }
 }
 
-/*
-* Create an OctetString from a byte string
-*/
-OctetString::OctetString(const uint8_t in[], size_t n) {
-   m_data.assign(in, in + n);
-}
-
 namespace {
 
 uint8_t odd_parity_of(uint8_t x) {
@@ -64,7 +57,7 @@ void OctetString::set_odd_parity() {
 * Hex encode an OctetString
 */
 std::string OctetString::to_string() const {
-   return hex_encode(m_data.data(), m_data.size());
+   return hex_encode(m_data);
 }
 
 /*

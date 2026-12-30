@@ -253,11 +253,9 @@ ISO_9796_DS2::ISO_9796_DS2(const PK_Signature_Options_Reader& options) :
  *  ISO-9796-2 signature scheme 2
  *  DS 2 is probabilistic
  */
-void ISO_9796_DS2::update(const uint8_t input[], size_t length) {
+void ISO_9796_DS2::update(std::span<const uint8_t> input) {
    //need to buffer message completely, before digest
-   if(length > 0) {
-      m_msg_buffer.insert(m_msg_buffer.end(), input, input + length);
-   }
+   m_msg_buffer.insert(m_msg_buffer.end(), input.begin(), input.end());
 }
 
 /*
@@ -306,11 +304,9 @@ ISO_9796_DS3::ISO_9796_DS3(const PK_Signature_Options_Reader& options) :
  *  ISO-9796-2 signature scheme 3
  *  DS 3 is deterministic and equals DS2 without salt
  */
-void ISO_9796_DS3::update(const uint8_t input[], size_t length) {
+void ISO_9796_DS3::update(std::span<const uint8_t> input) {
    //need to buffer message completely, before digest
-   if(length > 0) {
-      m_msg_buffer.insert(m_msg_buffer.end(), input, input + length);
-   }
+   m_msg_buffer.insert(m_msg_buffer.end(), input.begin(), input.end());
 }
 
 /*

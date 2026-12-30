@@ -13,6 +13,7 @@
 
 #include <botan/mac.h>
 #include <botan/stream_cipher.h>
+#include <span>
 
 namespace Botan {
 
@@ -63,7 +64,7 @@ class ChaCha20Poly1305_Mode : public AEAD_Mode {
       void update_len(uint64_t len);
 
    private:
-      void start_msg(const uint8_t nonce[], size_t nonce_len) override;
+      void start_msg(std::span<const uint8_t> nonce) override;
 
       void key_schedule(std::span<const uint8_t> key) override;
 };

@@ -8,6 +8,7 @@
 #define BOTAN_BASE64_AVX512_H_
 
 #include <botan/types.h>
+#include <span>
 
 namespace Botan {
 
@@ -15,13 +16,13 @@ namespace Botan {
 * Encode complete 48 byte groups of input, returning the number of
 * input bytes consumed (a multiple of 48)
 */
-size_t base64_encode_avx512(char out[], const uint8_t in[], size_t length);
+size_t base64_encode_avx512(char out[], std::span<const uint8_t> in);
 
 /**
 * Copy in to out, removing any of the whitespace characters that base64
 * decoding ignores. Returns the number of bytes written.
 */
-size_t base64_strip_ws_avx512(uint8_t out[], const uint8_t in[], size_t length);
+size_t base64_strip_ws_avx512(uint8_t out[], std::span<const uint8_t> in);
 
 /**
 * Decode complete 64 character blocks, stopping early if any block
@@ -31,7 +32,7 @@ size_t base64_strip_ws_avx512(uint8_t out[], const uint8_t in[], size_t length);
 * the scalar decoder. Returns the number of input characters consumed
 * (a multiple of 64); output written is consumed/4*3 bytes.
 */
-size_t base64_decode_avx512(uint8_t out[], const uint8_t in[], size_t length);
+size_t base64_decode_avx512(uint8_t out[], std::span<const uint8_t> in);
 
 }  // namespace Botan
 

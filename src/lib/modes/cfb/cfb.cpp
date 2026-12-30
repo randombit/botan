@@ -85,20 +85,20 @@ void CFB_Mode::key_schedule(std::span<const uint8_t> key) {
    reset();
 }
 
-void CFB_Mode::start_msg(const uint8_t nonce[], size_t nonce_len) {
-   if(!valid_nonce_length(nonce_len)) {
-      throw Invalid_IV_Length(name(), nonce_len);
+void CFB_Mode::start_msg(std::span<const uint8_t> nonce) {
+   if(!valid_nonce_length(nonce.size())) {
+      throw Invalid_IV_Length(name(), nonce.size());
    }
 
    assert_key_material_set();
 
-   if(nonce_len == 0) {
+   if(nonce.empty()) {
       if(m_state.empty()) {
          throw Invalid_State("CFB requires a non-empty initial nonce");
       }
       // No reason to encrypt state->keystream_buf, because no change
    } else {
-      m_state.assign(nonce, nonce + nonce_len);
+      m_state.assign(nonce.begin(), nonce.end());
       cipher().encrypt(m_state, m_keystream);
       m_keystream_pos = 0;
    }

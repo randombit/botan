@@ -176,16 +176,12 @@ void Sqlite3_Database::Sqlite3_Statement::bind(int column, std::chrono::system_c
    bind(column, static_cast<size_t>(timeval));
 }
 
-void Sqlite3_Database::Sqlite3_Statement::bind(int column, const std::vector<uint8_t>& val) {
-   bind(column, val.data(), val.size());
-}
-
-void Sqlite3_Database::Sqlite3_Statement::bind(int column, const uint8_t* p, size_t len) {
-   if(p == nullptr) {
+void Sqlite3_Database::Sqlite3_Statement::bind(int column, std::span<const uint8_t> val) {
+   if(val.data() == nullptr) {
       bind_null(column);
       return;
    }
-   const int rc = ::sqlite3_bind_blob64(m_stmt, column, p, len, SQLITE_TRANSIENT);
+   const int rc = ::sqlite3_bind_blob64(m_stmt, column, val.data(), val.size(), SQLITE_TRANSIENT);
    if(rc != SQLITE_OK) {
       throw SQL_DB_Error("sqlite3_bind_blob failed", rc);
    }

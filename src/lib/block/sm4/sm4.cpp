@@ -408,7 +408,7 @@ void sm4_bitsliced_blocks(const uint8_t in[], uint8_t out[], size_t blocks, cons
 }
 
 template <bool DECRYPT>
-void sm4_bitsliced(const uint8_t in[], uint8_t out[], size_t blocks, const secure_vector<sm4_bs_word>& KS) {
+void sm4_bitsliced(const uint8_t in[], uint8_t out[], size_t blocks, std::span<const sm4_bs_word> KS) {
    BOTAN_ASSERT_NOMSG(KS.size() == 32 * 8);
 
    while(blocks > 0) {

@@ -57,29 +57,30 @@ std::unique_ptr<StreamCipher> OFB::new_object() const {
    return std::make_unique<OFB>(m_cipher->new_object());
 }
 
-void OFB::cipher_bytes(const uint8_t in[], uint8_t out[], size_t length) {
+void OFB::cipher_bytes(std::span<const uint8_t> in, std::span<uint8_t> out) {
    assert_key_material_set();
 
-   while(length >= m_buffer.size() - m_buf_pos) {
-      xor_buf(out, in, &m_buffer[m_buf_pos], m_buffer.size() - m_buf_pos);
-      length -= (m_buffer.size() - m_buf_pos);
-      in += (m_buffer.size() - m_buf_pos);
-      out += (m_buffer.size() - m_buf_pos);
+   while(in.size() >= m_buffer.size() - m_buf_pos) {
+      const size_t available = m_buffer.size() - m_buf_pos;
+
+      xor_buf(out.first(available), in.first(available), std::span{m_buffer}.subspan(m_buf_pos));
+      in = in.subspan(available);
+      out = out.subspan(available);
       m_cipher->encrypt(m_buffer);
       m_buf_pos = 0;
    }
-   xor_buf(out, in, &m_buffer[m_buf_pos], length);
-   m_buf_pos += length;
+   xor_buf(out, in, std::span{m_buffer}.subspan(m_buf_pos, in.size()));
+   m_buf_pos += in.size();
 }
 
-void OFB::set_iv_bytes(const uint8_t iv[], size_t iv_len) {
-   if(!valid_iv_length(iv_len)) {
-      throw Invalid_IV_Length(name(), iv_len);
+void OFB::set_iv_bytes(std::span<const uint8_t> iv) {
+   if(!valid_iv_length(iv.size())) {
+      throw Invalid_IV_Length(name(), iv.size());
    }
 
    zeroise(m_buffer);
-   BOTAN_ASSERT_NOMSG(m_buffer.size() >= iv_len);
-   copy_mem(m_buffer.data(), iv, iv_len);
+   BOTAN_ASSERT_NOMSG(m_buffer.size() >= iv.size());
+   copy_mem(std::span{m_buffer}.first(iv.size()), iv);
 
    m_cipher->encrypt(m_buffer);
    m_buf_pos = 0;

@@ -58,7 +58,7 @@ DLIES_Encryptor::DLIES_Encryptor(const DH_PrivateKey& own_priv_key,
    check_dlies_mac(*m_mac);
 }
 
-std::vector<uint8_t> DLIES_Encryptor::enc(const uint8_t in[], size_t length, RandomNumberGenerator& /*unused*/) const {
+std::vector<uint8_t> DLIES_Encryptor::enc(std::span<const uint8_t> in, RandomNumberGenerator& /*unused*/) const {
    if(m_other_pub_key.empty()) {
       throw Invalid_State("DLIES: The other key was never set");
    }
@@ -67,15 +67,15 @@ std::vector<uint8_t> DLIES_Encryptor::enc(const uint8_t in[], size_t length, Ran
    const SymmetricKey secret_value = m_ka.derive_key(0, m_other_pub_key);
 
    // derive secret key from secret value
-   const size_t required_key_length = m_cipher ? m_cipher_key_len + m_mac_keylen : length + m_mac_keylen;
+   const size_t required_key_length = m_cipher ? m_cipher_key_len + m_mac_keylen : in.size() + m_mac_keylen;
    const secure_vector<uint8_t> secret_keys = m_kdf->derive_key(required_key_length, secret_value.bits_of());
 
    if(secret_keys.size() != required_key_length) {
       throw Encoding_Error("DLIES: KDF did not provide sufficient output");
    }
 
-   secure_vector<uint8_t> ciphertext(in, in + length);
-   const size_t cipher_key_len = m_cipher ? m_cipher_key_len : length;
+   secure_vector<uint8_t> ciphertext(in.begin(), in.end());
+   const size_t cipher_key_len = m_cipher ? m_cipher_key_len : in.size();
 
    if(m_cipher) {
       const SymmetricKey enc_key(secret_keys.data(), cipher_key_len);

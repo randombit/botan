@@ -134,10 +134,9 @@ int botan_srp6_generate_verifier(const char* username,
          return BOTAN_FFI_ERROR_NULL_POINTER;
       }
       try {
-         const std::vector<uint8_t> salt_vec(salt, salt + salt_len);
          const auto group = Botan::DL_Group::from_name(group_id);
          const size_t p_bytes = group.p_bytes();
-         const auto verifier_bn = Botan::srp6_generate_verifier(username, password, salt_vec, group, hash_id);
+         const auto verifier_bn = Botan::srp6_generate_verifier(username, password, {salt, salt_len}, group, hash_id);
          return write_vec_output(verifier, verifier_len, verifier_bn.serialize(p_bytes));
       } catch(Botan::Lookup_Error&) {
          return BOTAN_FFI_ERROR_BAD_PARAMETER;
@@ -169,12 +168,12 @@ int botan_srp6_client_agree(const char* identity,
          return BOTAN_FFI_ERROR_NULL_POINTER;
       }
       try {
-         const std::vector<uint8_t> saltv(salt, salt + salt_len);
          Botan::RandomNumberGenerator& rng = safe_get(rng_obj);
          const auto b_bn = Botan::BigInt::from_bytes({b, b_len});
          const auto group = Botan::DL_Group::from_name(group_id);
          const size_t a_bits = group.exponent_bits();
-         auto [A_bn, K_sk] = Botan::srp6_client_agree(identity, password, group, hash_id, saltv, b_bn, a_bits, rng);
+         auto [A_bn, K_sk] =
+            Botan::srp6_client_agree(identity, password, group, hash_id, {salt, salt_len}, b_bn, a_bits, rng);
          const auto ret_a = write_vec_output(A, A_len, A_bn.serialize(group.p_bytes()));
          const auto ret_k = write_vec_output(K, K_len, K_sk.bits_of());
          if(ret_a != BOTAN_FFI_SUCCESS) {

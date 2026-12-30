@@ -46,7 +46,7 @@ class L_computer final {
          m_offset_buf.resize(m_BS * m_max_blocks);
       }
 
-      void init(const secure_vector<uint8_t>& offset) { m_offset = offset; }
+      void init(std::span<const uint8_t> offset) { m_offset.assign(offset.begin(), offset.end()); }
 
       void reset() { m_offset.clear(); }
 
@@ -111,7 +111,7 @@ class L_computer final {
       }
 
    private:
-      static secure_vector<uint8_t> poly_double(const secure_vector<uint8_t>& in) {
+      static secure_vector<uint8_t> poly_double(std::span<const uint8_t> in) {
          secure_vector<uint8_t> out(in.size());
          poly_double_n(out.data(), in.data(), out.size());
          return out;
@@ -129,21 +129,21 @@ namespace {
 /*
 * OCB's HASH
 */
-secure_vector<uint8_t> ocb_hash(const L_computer& L, const BlockCipher& cipher, const uint8_t ad[], size_t ad_len) {
+secure_vector<uint8_t> ocb_hash(const L_computer& L, const BlockCipher& cipher, std::span<const uint8_t> ad) {
    const size_t BS = cipher.block_size();
    secure_vector<uint8_t> sum(BS);
    secure_vector<uint8_t> offset(BS);
 
    secure_vector<uint8_t> buf(BS);
 
-   const size_t ad_blocks = (ad_len / BS);
-   const size_t ad_remainder = (ad_len % BS);
+   const size_t ad_blocks = (ad.size() / BS);
+   const size_t ad_remainder = (ad.size() % BS);
 
    for(size_t i = 0; i != ad_blocks; ++i) {
       // this loop could run in parallel
       offset ^= L.get(var_ctz64(i + 1));
       buf = offset;
-      xor_buf(buf.data(), &ad[BS * i], BS);
+      xor_buf(buf, ad.subspan(BS * i, BS));
       cipher.encrypt(buf);
       sum ^= buf;
    }
@@ -151,7 +151,7 @@ secure_vector<uint8_t> ocb_hash(const L_computer& L, const BlockCipher& cipher, 
    if(ad_remainder > 0) {
       offset ^= L.star();
       buf = offset;
-      xor_buf(buf.data(), &ad[BS * ad_blocks], ad_remainder);
+      xor_buf(std::span{buf}.first(ad_remainder), ad.last(ad_remainder));
       buf[ad_remainder] ^= 0x80;
       cipher.encrypt(buf);
       sum ^= buf;
@@ -271,10 +271,10 @@ void OCB_Mode::set_associated_data_n(size_t idx, std::span<const uint8_t> ad) {
    BOTAN_ARG_CHECK(idx == 0, "OCB: cannot handle non-zero index in set_associated_data_n");
    assert_key_material_set();
    BOTAN_STATE_CHECK(!m_L->initialized());
-   m_ad_hash = ocb_hash(*m_L, *m_cipher, ad.data(), ad.size());
+   m_ad_hash = ocb_hash(*m_L, *m_cipher, ad);
 }
 
-const secure_vector<uint8_t>& OCB_Mode::update_nonce(const uint8_t nonce[], size_t nonce_len) {
+const secure_vector<uint8_t>& OCB_Mode::update_nonce(std::span<const uint8_t> nonce) {
    const size_t BS = block_size();
 
    BOTAN_ASSERT(BS == 16 || BS == 24 || BS == 32 || BS == 64, "OCB block size is supported");
@@ -287,10 +287,10 @@ const secure_vector<uint8_t>& OCB_Mode::update_nonce(const uint8_t nonce[], size
    m_nonce_buf.resize(BS);
    clear_mem(m_nonce_buf.data(), m_nonce_buf.size());
 
-   copy_mem(&m_nonce_buf[BS - nonce_len], nonce, nonce_len);
+   copy_mem(std::span{m_nonce_buf}.last(nonce.size()), nonce);
    m_nonce_buf[0] = static_cast<uint8_t>(((tag_size() * 8) % (BS * 8)) << (BS <= 16 ? 1 : 0));
 
-   m_nonce_buf[BS - nonce_len - 1] ^= 1;
+   m_nonce_buf[BS - nonce.size() - 1] ^= 1;
 
    const uint8_t bottom = m_nonce_buf[BS - 1] & BOTTOM_MASK;
    m_nonce_buf[BS - 1] &= ~BOTTOM_MASK;
@@ -364,15 +364,15 @@ const secure_vector<uint8_t>& OCB_Mode::update_nonce(const uint8_t nonce[], size
    return m_offset;
 }
 
-void OCB_Mode::start_msg(const uint8_t nonce[], size_t nonce_len) {
-   if(!valid_nonce_length(nonce_len)) {
-      throw Invalid_IV_Length(name(), nonce_len);
+void OCB_Mode::start_msg(std::span<const uint8_t> nonce) {
+   if(!valid_nonce_length(nonce.size())) {
+      throw Invalid_IV_Length(name(), nonce.size());
    }
 
    assert_key_material_set();
    BOTAN_STATE_CHECK(!m_L->initialized());
 
-   m_L->init(update_nonce(nonce, nonce_len));
+   m_L->init(update_nonce(nonce));
    zeroise(m_checksum);
    m_block_index = 0;
 }

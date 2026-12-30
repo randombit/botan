@@ -57,10 +57,9 @@ class BOTAN_PUBLIC_API(2, 2) Ed25519_PublicKey : public virtual Public_Key {
       * the identity, has small order, or lies outside the prime order
       * subgroup. No further checks are needed once the key is constructed.
       */
-      BOTAN_FUTURE_EXPLICIT Ed25519_PublicKey(std::span<const uint8_t> pub) :
-            Ed25519_PublicKey(pub.data(), pub.size()) {}
+      BOTAN_FUTURE_EXPLICIT Ed25519_PublicKey(std::span<const uint8_t> pub);
 
-      Ed25519_PublicKey(const uint8_t pub_key[], size_t len);
+      Ed25519_PublicKey(const uint8_t pub_key[], size_t len) : Ed25519_PublicKey(std::span{pub_key, len}) {}
 
       std::unique_ptr<PK_Ops::Verification> _create_verification_op(
          const PK_Signature_Options_Reader& options) const override;

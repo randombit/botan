@@ -106,15 +106,15 @@ void GCM_SIV_Mode::set_associated_data_n(size_t idx, std::span<const uint8_t> ad
    m_ad.assign(ad.begin(), ad.end());
 }
 
-void GCM_SIV_Mode::start_msg(const uint8_t nonce[], size_t nonce_len) {
+void GCM_SIV_Mode::start_msg(std::span<const uint8_t> nonce) {
    assert_key_material_set();
    BOTAN_STATE_CHECK(!m_in_msg);
 
-   if(!valid_nonce_length(nonce_len)) {
-      throw Invalid_IV_Length(name(), nonce_len);
+   if(!valid_nonce_length(nonce.size())) {
+      throw Invalid_IV_Length(name(), nonce.size());
    }
 
-   copy_mem(m_nonce, std::span{nonce, nonce_len});
+   copy_mem(m_nonce, nonce);
 
    /*
    Derive the per-nonce keys, RFC 8452 section 4:

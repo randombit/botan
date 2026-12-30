@@ -43,7 +43,7 @@ std::unique_ptr<PasswordHash> Bcrypt_PBKDF_Family::tune_params(size_t output_len
 
    const auto tune_fn = [&]() {
       uint8_t output[32] = {0};
-      pwhash->derive_key(output, sizeof(output), "test", 4, nullptr, 0);
+      pwhash->hash(output, "test", {});
    };
 
    // Cost of deriving a single 32-byte block at starting_iter
@@ -80,8 +80,8 @@ std::unique_ptr<PasswordHash> Bcrypt_PBKDF_Family::from_params(size_t iterations
 namespace {
 
 void bcrypt_round(Blowfish& blowfish,
-                  const secure_vector<uint8_t>& pass_hash,
-                  const secure_vector<uint8_t>& salt_hash,
+                  std::span<const uint8_t> pass_hash,
+                  std::span<const uint8_t> salt_hash,
                   secure_vector<uint8_t>& out,
                   secure_vector<uint8_t>& tmp) {
    const size_t BCRYPT_PBKDF_OUTPUT = 32;
@@ -94,8 +94,7 @@ void bcrypt_round(Blowfish& blowfish,
    const size_t BCRYPT_PBKDF_WORKFACTOR = 6;
    const size_t BCRYPT_PBKDF_ROUNDS = 64;
 
-   blowfish.salted_set_key(
-      pass_hash.data(), pass_hash.size(), salt_hash.data(), salt_hash.size(), BCRYPT_PBKDF_WORKFACTOR, true);
+   blowfish.salted_set_key(pass_hash, salt_hash, BCRYPT_PBKDF_WORKFACTOR, true);
 
    copy_mem(tmp.data(), BCRYPT_PBKDF_MAGIC, BCRYPT_PBKDF_OUTPUT);
    for(size_t i = 0; i != BCRYPT_PBKDF_ROUNDS; ++i) {
@@ -118,24 +117,23 @@ void bcrypt_round(Blowfish& blowfish,
 
 }  // namespace
 
-void Bcrypt_PBKDF::derive_key(uint8_t output[],
-                              size_t output_len,
-                              const char* password,
-                              size_t password_len,
-                              const uint8_t salt[],
-                              size_t salt_len) const {
+void Bcrypt_PBKDF::perform_hash(std::span<uint8_t> output,
+                                std::string_view password,
+                                std::span<const uint8_t> salt,
+                                std::span<const uint8_t> /*associated_data*/,
+                                std::span<const uint8_t> /*key*/) const {
    // No output desired, so we are all done already...
-   if(output_len == 0) {
+   if(output.empty()) {
       return;
    }
 
-   BOTAN_ARG_CHECK(output_len <= 10 * 1024 * 1024, "Too much output for Bcrypt PBKDF");
+   BOTAN_ARG_CHECK(output.size() <= 10 * 1024 * 1024, "Too much output for Bcrypt PBKDF");
 
    const size_t BCRYPT_BLOCK_SIZE = 32;
-   const size_t blocks = (output_len + BCRYPT_BLOCK_SIZE - 1) / BCRYPT_BLOCK_SIZE;
+   const size_t blocks = (output.size() + BCRYPT_BLOCK_SIZE - 1) / BCRYPT_BLOCK_SIZE;
 
    auto sha512 = HashFunction::create_or_throw("SHA-512");
-   const auto pass_hash = sha512->process(as_span_of_bytes(password, password_len));
+   const auto pass_hash = sha512->process(as_span_of_bytes(password));
 
    secure_vector<uint8_t> salt_hash(sha512->output_length());
 
@@ -146,7 +144,7 @@ void Bcrypt_PBKDF::derive_key(uint8_t output[],
    for(size_t block = 0; block != blocks; ++block) {
       clear_mem(out.data(), out.size());
 
-      sha512->update(salt, salt_len);
+      sha512->update(salt);
       sha512->update_be(static_cast<uint32_t>(block + 1));
       sha512->final(salt_hash.data());
 
@@ -162,7 +160,7 @@ void Bcrypt_PBKDF::derive_key(uint8_t output[],
 
       for(size_t i = 0; i != BCRYPT_BLOCK_SIZE; ++i) {
          const size_t dest = i * blocks + block;
-         if(dest < output_len) {
+         if(dest < output.size()) {
             output[dest] = out[i];
          }
       }

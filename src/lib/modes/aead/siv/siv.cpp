@@ -106,15 +106,15 @@ void SIV_Mode::set_associated_data_n(size_t n, std::span<const uint8_t> ad) {
    m_ad_macs[n] = m_mac->process(ad);
 }
 
-void SIV_Mode::start_msg(const uint8_t nonce[], size_t nonce_len) {
+void SIV_Mode::start_msg(std::span<const uint8_t> nonce) {
    assert_key_material_set();
    BOTAN_STATE_CHECK(!m_in_msg);
 
-   if(!valid_nonce_length(nonce_len)) {
-      throw Invalid_IV_Length(name(), nonce_len);
+   if(!valid_nonce_length(nonce.size())) {
+      throw Invalid_IV_Length(name(), nonce.size());
    }
 
-   if(nonce_len > 0) {
+   if(!nonce.empty()) {
       // S2V processes at most block_size()*8 - 1 (127 for a 128-bit block)
       // components; the associated data, the nonce, and the plaintext are all
       // components. Check this here, since in finish the decryption has already
@@ -122,7 +122,7 @@ void SIV_Mode::start_msg(const uint8_t nonce[], size_t nonce_len) {
       if(m_ad_macs.size() + 2 > block_size() * 8 - 1) {
          throw Invalid_Argument(name() + ": too many S2V components");
       }
-      m_nonce = m_mac->process(nonce, nonce_len);
+      m_nonce = m_mac->process(nonce);
    } else {
       m_nonce.clear();
    }
@@ -142,10 +142,10 @@ size_t SIV_Mode::process_msg(uint8_t buf[], size_t sz) {
    return 0;
 }
 
-secure_vector<uint8_t> SIV_Mode::S2V(const uint8_t* text, size_t text_len) {
+secure_vector<uint8_t> SIV_Mode::S2V(std::span<const uint8_t> text) {
    const std::vector<uint8_t> zeros(block_size());
 
-   secure_vector<uint8_t> V = m_mac->process(zeros.data(), zeros.size());
+   secure_vector<uint8_t> V = m_mac->process(zeros);
 
    for(const auto& ad_mac : m_ad_macs) {
       poly_double_n(V.data(), V.size());
@@ -157,15 +157,15 @@ secure_vector<uint8_t> SIV_Mode::S2V(const uint8_t* text, size_t text_len) {
       V ^= m_nonce;
    }
 
-   if(text_len < block_size()) {
+   if(text.size() < block_size()) {
       poly_double_n(V.data(), V.size());
-      xor_buf(V.data(), text, text_len);
-      V[text_len] ^= 0x80;
+      xor_buf(std::span{V}.first(text.size()), text);
+      V[text.size()] ^= 0x80;
       return m_mac->process(V);
    }
 
-   m_mac->update(text, text_len - block_size());
-   xor_buf(V.data(), &text[text_len - block_size()], block_size());
+   m_mac->update(text.first(text.size() - block_size()));
+   xor_buf(V, text.last(block_size()));
    m_mac->update(V);
 
    return m_mac->final();
@@ -175,7 +175,7 @@ void SIV_Mode::set_ctr_iv(secure_vector<uint8_t> V) {
    V[m_bs - 8] &= 0x7F;
    V[m_bs - 4] &= 0x7F;
 
-   ctr().set_iv(V.data(), V.size());
+   ctr().set_iv(V);
 }
 
 size_t SIV_Encryption::output_length(size_t input_length) const {
@@ -188,7 +188,7 @@ void SIV_Encryption::finish_msg(secure_vector<uint8_t>& buffer, size_t offset) {
 
    buffer.insert(buffer.begin() + offset, msg_buf().begin(), msg_buf().end());
 
-   const secure_vector<uint8_t> V = S2V(buffer.data() + offset, buffer.size() - offset);
+   const secure_vector<uint8_t> V = S2V(std::span{buffer}.subspan(offset));
 
    buffer.insert(buffer.begin() + offset, V.begin(), V.end());
 
@@ -228,7 +228,7 @@ void SIV_Decryption::finish_msg(secure_vector<uint8_t>& buffer, size_t offset) {
       ctr().cipher(buffer.data() + offset + V.size(), buffer.data() + offset, buffer.size() - offset - V.size());
    }
 
-   const secure_vector<uint8_t> T = S2V(buffer.data() + offset, buffer.size() - offset - V.size());
+   const secure_vector<uint8_t> T = S2V(std::span{buffer}.subspan(offset, buffer.size() - offset - V.size()));
 
    // See SIV_Encryption::finish_msg for why this is reset() and not just
    // clearing the in-message flag.

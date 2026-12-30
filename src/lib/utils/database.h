@@ -90,7 +90,7 @@ class BOTAN_PUBLIC_API(2, 0) SQL_Database /* NOLINT(*-special-member-functions) 
             * @param column the 1-based index of the parameter
             * @param blob the value to bind
             */
-            virtual void bind(int column, const std::vector<uint8_t>& blob) = 0;
+            virtual void bind(int column, std::span<const uint8_t> blob) = 0;
 
             /**
             * Bind a blob to a statement parameter
@@ -98,7 +98,7 @@ class BOTAN_PUBLIC_API(2, 0) SQL_Database /* NOLINT(*-special-member-functions) 
             * @param data the value to bind
             * @param len length of data in bytes
             */
-            virtual void bind(int column, const uint8_t* data, size_t len) = 0;
+            void bind(int column, const uint8_t* data, size_t len) { bind(column, std::span{data, len}); }
 
             /**
             * Bind SQL NULL to a statement parameter

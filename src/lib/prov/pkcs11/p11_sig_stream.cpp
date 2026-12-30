@@ -74,9 +74,9 @@ void Signature_Stream::init() {
 void Signature_Stream::update_token(std::span<const uint8_t> input) {
    try {
       if(m_direction == Direction::Sign) {
-         m_key.module()->C_SignUpdate(m_key.session().handle(), input.data(), checked_ulong_cast(input.size()));
+         m_key.module()->C_SignUpdate(m_key.session().handle(), input);
       } else {
-         m_key.module()->C_VerifyUpdate(m_key.session().handle(), input.data(), checked_ulong_cast(input.size()));
+         m_key.module()->C_VerifyUpdate(m_key.session().handle(), input);
       }
    } catch(...) {
       // A failed update terminates the operation on the token

@@ -14,6 +14,7 @@
 #include <botan/pubkey.h>
 #include <botan/x509_ext.h>
 #include <botan/x509cert.h>
+#include <botan/internal/asn1_utils.h>
 
 namespace Botan {
 
@@ -112,7 +113,7 @@ std::unique_ptr<PKCS10_Data> decode_pkcs10(const std::vector<uint8_t>& body) {
       throw BER_Bad_Tag("PKCS10_Request: Unexpected tag for public key", public_key.tagging());
    }
 
-   data->m_public_key_bits = ASN1::put_in_sequence(public_key.bits(), public_key.length());
+   data->m_public_key_bits = ASN1::put_in_sequence(public_key.data());
 
    const BER_Object attr_bits = cert_req_info.get_next_object();
 

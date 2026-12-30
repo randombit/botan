@@ -22,33 +22,26 @@ namespace Botan {
 namespace {
 
 void pgp_s2k(HashFunction& hash,
-             uint8_t output_buf[],
-             size_t output_len,
-             const char* password,
-             const size_t password_size,
-             const uint8_t salt[],
-             size_t salt_len,
+             std::span<uint8_t> output,
+             std::string_view password,
+             std::span<const uint8_t> salt,
              size_t iterations) {
-   if(iterations > 1 && salt_len == 0) {
+   if(iterations > 1 && salt.empty()) {
       throw Invalid_Argument("OpenPGP S2K requires a salt in iterated mode");
    }
 
-   const size_t input_len = add_or_throw(salt_len, password_size, "OpenPGP S2K salt and password are too large");
+   const size_t input_len = add_or_throw(salt.size(), password.size(), "OpenPGP S2K salt and password are too large");
    secure_vector<uint8_t> input_buf(input_len);
-   if(salt_len > 0) {
-      copy_mem(input_buf.data(), salt, salt_len);
-   }
-   if(password_size > 0) {
-      copy_mem(std::span(input_buf).subspan(salt_len), as_span_of_bytes(password, password_size));
-   }
+   copy_mem(std::span(input_buf).first(salt.size()), salt);
+   copy_mem(std::span(input_buf).subspan(salt.size()), as_span_of_bytes(password));
 
    secure_vector<uint8_t> hash_buf(hash.output_length());
 
    size_t pass = 0;
    size_t generated = 0;
 
-   while(generated != output_len) {
-      const size_t output_this_pass = std::min(hash_buf.size(), output_len - generated);
+   while(generated != output.size()) {
+      const size_t output_this_pass = std::min(hash_buf.size(), output.size() - generated);
 
       // Preload some number of zero bytes (empty first iteration)
       std::vector<uint8_t> zero_padding(pass);
@@ -65,7 +58,7 @@ void pgp_s2k(HashFunction& hash,
       }
 
       hash.final(hash_buf.data());
-      copy_mem(output_buf + generated, hash_buf.data(), output_this_pass);
+      copy_mem(output.subspan(generated, output_this_pass), std::span(hash_buf).first(output_this_pass));
       generated += output_this_pass;
       ++pass;
    }
@@ -85,7 +78,7 @@ size_t OpenPGP_S2K::pbkdf(uint8_t output_buf[],
       iterations = s2k_params.tune_params(output_len, desired_msec.count(), {}, 10)->iterations();
    }
 
-   pgp_s2k(*m_hash, output_buf, output_len, password.data(), password.size(), salt, salt_len, iterations);
+   pgp_s2k(*m_hash, {output_buf, output_len}, password, {salt, salt_len}, iterations);
 
    return iterations;
 }
@@ -107,16 +100,8 @@ std::unique_ptr<PasswordHash> RFC4880_S2K_Family::tune_params(size_t output_len,
    auto tuning_hash = m_hash->new_object();
    std::vector<uint8_t> tuning_out(tuning_hash->output_length());
 
-   const uint64_t measured_nsec = measure_cost(tuning_msec, [&]() {
-      pgp_s2k(*tuning_hash,
-              tuning_out.data(),
-              tuning_out.size(),
-              tuning_password.data(),
-              tuning_password.size(),
-              tuning_salt.data(),
-              tuning_salt.size(),
-              tuning_iterations);
-   });
+   const uint64_t measured_nsec = measure_cost(
+      tuning_msec, [&]() { pgp_s2k(*tuning_hash, tuning_out, tuning_password, tuning_salt, tuning_iterations); });
 
    const double hash_bytes_per_second = (tuning_iterations * 1000000000.0) / measured_nsec;
    const uint64_t desired_nsec = desired_msec * 1000000;
@@ -151,13 +136,12 @@ std::string RFC4880_S2K::to_string() const {
    return fmt("OpenPGP-S2K({},{})", m_hash->name(), m_iterations);
 }
 
-void RFC4880_S2K::derive_key(uint8_t out[],
-                             size_t out_len,
-                             const char* password,
-                             const size_t password_len,
-                             const uint8_t salt[],
-                             size_t salt_len) const {
-   pgp_s2k(*m_hash, out, out_len, password, password_len, salt, salt_len, m_iterations);
+void RFC4880_S2K::perform_hash(std::span<uint8_t> out,
+                               std::string_view password,
+                               std::span<const uint8_t> salt,
+                               std::span<const uint8_t> /*associated_data*/,
+                               std::span<const uint8_t> /*key*/) const {
+   pgp_s2k(*m_hash, out, password, salt, m_iterations);
 }
 
 }  // namespace Botan

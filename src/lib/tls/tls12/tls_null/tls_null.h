@@ -11,6 +11,7 @@
 
 #include <botan/aead.h>
 #include <botan/mac.h>
+#include <span>
 
 namespace Botan::TLS {
 
@@ -47,7 +48,7 @@ class BOTAN_TEST_API TLS_NULL_HMAC_AEAD_Mode : public AEAD_Mode {
       MessageAuthenticationCode& mac() const;
 
    private:
-      void start_msg(const uint8_t nonce[], size_t nonce_len) final;
+      void start_msg(std::span<const uint8_t> nonce) final;
       size_t process_msg(uint8_t buf[], size_t sz) final;
 
       void key_schedule(std::span<const uint8_t> key) final;

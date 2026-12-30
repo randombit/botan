@@ -177,7 +177,7 @@ std::vector<std::unique_ptr<Private_Key>> convert_kex_to_kem_sks(std::vector<std
 template <typename KEM_Operation>
 void concat_secret_combiner(KEM_Operation& op,
                             std::span<uint8_t> out_shared_secret,
-                            const std::vector<secure_vector<uint8_t>>& shared_secrets,
+                            std::span<const secure_vector<uint8_t>> shared_secrets,
                             size_t desired_shared_key_len) {
    BOTAN_ARG_CHECK(out_shared_secret.size() == op.shared_key_length(desired_shared_key_len),
                    "Invalid output buffer size");
@@ -198,12 +198,12 @@ size_t concat_shared_key_length(const std::vector<KEM_Operation>& operation) {
 /// Encryptor that simply concatenates the multiple shared secrets
 class Hybrid_TLS_KEM_Encryptor final : public KEM_Encryption_with_Combiner {
    public:
-      Hybrid_TLS_KEM_Encryptor(const std::vector<std::unique_ptr<Public_Key>>& public_keys, std::string_view provider) :
+      Hybrid_TLS_KEM_Encryptor(std::span<const std::unique_ptr<Public_Key>> public_keys, std::string_view provider) :
             KEM_Encryption_with_Combiner(public_keys, provider) {}
 
       void combine_shared_secrets(std::span<uint8_t> out_shared_secret,
-                                  const std::vector<secure_vector<uint8_t>>& shared_secrets,
-                                  const std::vector<std::vector<uint8_t>>& /*ciphertexts*/,
+                                  std::span<const secure_vector<uint8_t>> shared_secrets,
+                                  std::span<const std::vector<uint8_t>> /*ciphertexts*/,
                                   size_t desired_shared_key_len,
                                   std::span<const uint8_t> /*salt*/) override {
          concat_secret_combiner(*this, out_shared_secret, shared_secrets, desired_shared_key_len);
@@ -217,14 +217,14 @@ class Hybrid_TLS_KEM_Encryptor final : public KEM_Encryption_with_Combiner {
 /// Decryptor that simply concatenates the multiple shared secrets
 class Hybrid_TLS_KEM_Decryptor final : public KEM_Decryption_with_Combiner {
    public:
-      Hybrid_TLS_KEM_Decryptor(const std::vector<std::unique_ptr<Private_Key>>& private_keys,
+      Hybrid_TLS_KEM_Decryptor(std::span<const std::unique_ptr<Private_Key>> private_keys,
                                RandomNumberGenerator& rng,
                                const std::string_view provider) :
             KEM_Decryption_with_Combiner(private_keys, rng, provider) {}
 
       void combine_shared_secrets(std::span<uint8_t> out_shared_secret,
-                                  const std::vector<secure_vector<uint8_t>>& shared_secrets,
-                                  const std::vector<std::vector<uint8_t>>& /*ciphertexts*/,
+                                  std::span<const secure_vector<uint8_t>> shared_secrets,
+                                  std::span<const std::vector<uint8_t>> /*ciphertexts*/,
                                   size_t desired_shared_key_len,
                                   std::span<const uint8_t> /*salt*/) override {
          concat_secret_combiner(*this, out_shared_secret, shared_secrets, desired_shared_key_len);

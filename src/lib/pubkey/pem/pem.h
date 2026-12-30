@@ -27,22 +27,21 @@ namespace PEM_Code {
 /**
 * Encode some binary data in PEM format
 * @param data binary data to encode
-* @param data_len length of binary data in bytes
 * @param label PEM label put after BEGIN and END
 * @param line_width after this many characters, a new line is inserted
 */
-BOTAN_PUBLIC_API(2, 0)
-std::string encode(const uint8_t data[], size_t data_len, std::string_view label, size_t line_width = 64);
+BOTAN_PUBLIC_API(3, 15)
+std::string encode(std::span<const uint8_t> data, std::string_view label, size_t line_width = 64);
 
 /**
 * Encode some binary data in PEM format
 * @param data binary data to encode
-* @param label PEM label
+* @param data_len length of binary data in bytes
+* @param label PEM label put after BEGIN and END
 * @param line_width after this many characters, a new line is inserted
 */
-template <typename Alloc>
-std::string encode(const std::vector<uint8_t, Alloc>& data, std::string_view label, size_t line_width = 64) {
-   return encode(data.data(), data.size(), label, line_width);
+inline std::string encode(const uint8_t data[], size_t data_len, std::string_view label, size_t line_width = 64) {
+   return encode(std::span{data, data_len}, label, line_width);
 }
 
 /**

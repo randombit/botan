@@ -72,18 +72,18 @@ void ChaCha20Poly1305_Mode::update_len(uint64_t len) {
    m_poly1305->update(len8, 8);
 }
 
-void ChaCha20Poly1305_Mode::start_msg(const uint8_t nonce[], size_t nonce_len) {
+void ChaCha20Poly1305_Mode::start_msg(std::span<const uint8_t> nonce) {
    BOTAN_STATE_CHECK(m_nonce_len == 0);
 
-   if(!valid_nonce_length(nonce_len)) {
-      throw Invalid_IV_Length(name(), nonce_len);
+   if(!valid_nonce_length(nonce.size())) {
+      throw Invalid_IV_Length(name(), nonce.size());
    }
 
    assert_key_material_set();
    m_ctext_len = 0;
-   m_nonce_len = nonce_len;
+   m_nonce_len = nonce.size();
 
-   m_chacha->set_iv(nonce, nonce_len);
+   m_chacha->set_iv(nonce);
 
    uint8_t first_block[64];
    m_chacha->write_keystream(first_block, sizeof(first_block));

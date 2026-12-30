@@ -55,13 +55,8 @@ class TSS_Split final : public Command {
             rng().randomize(id.data(), id.size());
          }
 
-         std::vector<Botan::RTSS_Share> shares = Botan::RTSS_Share::split(static_cast<uint8_t>(M),
-                                                                          static_cast<uint8_t>(N),
-                                                                          secret.data(),
-                                                                          static_cast<uint16_t>(secret.size()),
-                                                                          id,
-                                                                          hash_algo,
-                                                                          rng());
+         std::vector<Botan::RTSS_Share> shares =
+            Botan::RTSS_Share::split(static_cast<uint8_t>(M), static_cast<uint8_t>(N), secret, id, hash_algo, rng());
 
          for(size_t i = 0; i != shares.size(); ++i) {
             const std::string share_name = Botan::fmt("{}{}.{}", share_prefix, i + 1, share_suffix);
@@ -110,7 +105,7 @@ class TSS_Recover final : public Command {
 
          for(const std::string& share_fsname : get_arg_list("shares")) {
             auto v = slurp_file(share_fsname);
-            shares.push_back(Botan::RTSS_Share(v.data(), v.size()));
+            shares.push_back(Botan::RTSS_Share(v));
          }
 
          Botan::secure_vector<uint8_t> rec = Botan::RTSS_Share::reconstruct(shares);
