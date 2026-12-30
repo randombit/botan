@@ -11,6 +11,7 @@
 #include <botan/bigint.h>
 #include <botan/pk_keys.h>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -43,6 +44,8 @@ class BOTAN_PUBLIC_API(2, 0) RSA_PublicKey : public virtual Public_Key {
       bool check_key(RandomNumberGenerator& rng, bool strong) const override;
 
       AlgorithmIdentifier algorithm_identifier() const override;
+
+      OID object_identifier() const override;
 
       std::vector<uint8_t> raw_public_key_bits() const override;
 
@@ -87,7 +90,14 @@ class BOTAN_PUBLIC_API(2, 0) RSA_PublicKey : public virtual Public_Key {
 
       void init(BigInt&& n, BigInt&& e);
 
+      void set_algorithm_identifier(const AlgorithmIdentifier& alg_id);
+
       std::shared_ptr<const RSA_Public_Data> m_public;  // NOLINT(*non-private-member-variable*)
+
+      // The AlgorithmIdentifier this key was loaded with, if any. This
+      // distinguishes rsaEncryption from RSASSA-PSS (and RSAES-OAEP) keys,
+      // which otherwise share the same key encoding (RFC 4055 Section 1.2).
+      std::optional<AlgorithmIdentifier> m_alg_id;  // NOLINT(*non-private-member-variable*)
 };
 
 /**

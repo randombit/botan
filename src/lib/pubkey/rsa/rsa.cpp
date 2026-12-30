@@ -399,6 +399,18 @@ RSA_PublicKey::RSA_PublicKey(const AlgorithmIdentifier& alg_id, std::span<const 
    BER_Decoder(key_bits, BER_Decoder::Limits::DER()).start_sequence().decode(n).decode(e).end_cons().verify_end();
 
    init(std::move(n), std::move(e));
+
+   set_algorithm_identifier(alg_id);
+}
+
+void RSA_PublicKey::set_algorithm_identifier(const AlgorithmIdentifier& alg_id) {
+   if(alg_id.oid().registered_name() == "RSA") {
+      // Normalize absent parameters to NULL, as algorithm_identifier()
+      // has historically reported for rsaEncryption keys
+      m_alg_id = AlgorithmIdentifier(alg_id.oid(), AlgorithmIdentifier::USE_NULL_PARAM);
+   } else {
+      m_alg_id = alg_id;
+   }
 }
 
 bool RSA_PublicKey::supports_operation(PublicKeyOperation op) const {
@@ -421,7 +433,17 @@ size_t RSA_PublicKey::estimated_strength() const {
 }
 
 AlgorithmIdentifier RSA_PublicKey::algorithm_identifier() const {
-   return AlgorithmIdentifier(object_identifier(), AlgorithmIdentifier::USE_NULL_PARAM);
+   if(m_alg_id) {
+      return *m_alg_id;
+   }
+   return AlgorithmIdentifier(Asymmetric_Key::object_identifier(), AlgorithmIdentifier::USE_NULL_PARAM);
+}
+
+OID RSA_PublicKey::object_identifier() const {
+   if(m_alg_id) {
+      return m_alg_id->oid();
+   }
+   return Asymmetric_Key::object_identifier();
 }
 
 std::vector<uint8_t> RSA_PublicKey::raw_public_key_bits() const {
@@ -572,6 +594,8 @@ RSA_PrivateKey::RSA_PrivateKey(const AlgorithmIdentifier& alg_id, std::span<cons
 
    RSA_PrivateKey::init(std::move(d), std::move(p), std::move(q), std::move(d1), std::move(d2), std::move(c));
 
+   set_algorithm_identifier(alg_id);
+
    check_rsa_secret_exponent(get_e(), get_d(), get_p(), get_q());
 }
 
@@ -721,6 +745,9 @@ const BigInt& RSA_PrivateKey::get_int_field(std::string_view field) const {
 }
 
 std::unique_ptr<Public_Key> RSA_PrivateKey::public_key() const {
+   if(m_alg_id) {
+      return std::make_unique<RSA_PublicKey>(*m_alg_id, public_key_bits());
+   }
    return std::make_unique<RSA_PublicKey>(get_n(), get_e());
 }
 

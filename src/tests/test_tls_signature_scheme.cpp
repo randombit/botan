@@ -22,6 +22,10 @@
    #include <botan/ml_dsa.h>
 #endif
 
+#if defined(BOTAN_HAS_TLS) && defined(BOTAN_HAS_RSA)
+   #include <botan/rsa.h>
+#endif
+
 #if defined(BOTAN_HAS_TLS)
 
 namespace Botan_Tests {
@@ -197,6 +201,30 @@ std::vector<Test::Result> test_signature_scheme() {
          result.test_is_false(key_scheme.to_string() + " key with an ECDSA scheme",
                               Sig(Sig::ECDSA_SECP256R1_TLS13_SHA256).is_suitable_for(key));
       }
+   }));
+   #endif
+
+   #if defined(BOTAN_HAS_RSA)
+   results.push_back(CHECK("RSA schemes are bound to the rsaEncryption OID", [&](auto& result) {
+      using Sig = Botan::TLS::Signature_Scheme;
+      auto rng = Test::new_rng("tls_signature_scheme_rsa_pss_oid");
+
+      const Botan::RSA_PrivateKey rsa_key(*rng, 2048);
+      result.test_is_true("rsaEncryption key with rsa_pss_rsae scheme",
+                          Sig(Sig::RSA_PSS_SHA256).is_suitable_for(rsa_key));
+
+      // The same key carried under the RSASSA-PSS OID (RFC 4055) belongs
+      // to the rsa_pss_pss_* schemes, not rsa_pss_rsae_* (RFC 8446 4.2.3)
+      const Botan::AlgorithmIdentifier pss_alg_id("RSA/PSS", Botan::AlgorithmIdentifier::USE_EMPTY_PARAM);
+      const Botan::RSA_PrivateKey pss_key(pss_alg_id, rsa_key.private_key_bits());
+      result.test_is_true("RSASSA-PSS OID is preserved on the key",
+                          pss_key.algorithm_identifier().oid() == pss_alg_id.oid());
+      result.test_is_true("RSASSA-PSS OID is preserved on the public key",
+                          pss_key.public_key()->algorithm_identifier().oid() == pss_alg_id.oid());
+      result.test_is_false("RSASSA-PSS key with rsa_pss_rsae scheme",
+                           Sig(Sig::RSA_PSS_SHA256).is_suitable_for(pss_key));
+      result.test_is_false("RSASSA-PSS key with rsa_pkcs1 scheme",
+                           Sig(Sig::RSA_PKCS1_SHA256).is_suitable_for(pss_key));
    }));
    #endif
 

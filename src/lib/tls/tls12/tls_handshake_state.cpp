@@ -14,6 +14,7 @@
 #include <botan/tls_messages_12.h>
 #include <botan/tls_policy.h>
 #include <botan/tls_signature_scheme.h>
+#include <botan/x509cert.h>
 #include <botan/internal/stl_util.h>
 #include <botan/internal/tls_record.h>
 
@@ -203,8 +204,20 @@ std::pair<std::string, Signature_Format> Handshake_State::choose_sig_format(cons
    std::vector<Signature_Scheme> requested =
       (for_client_auth) ? cert_req().signature_schemes() : client_hello().signature_schemes();
 
+   // RFC 8446 4.2.3: the scheme must match the key algorithm identifier
+   // of the certificate being presented, not just the key type. In
+   // particular an RSASSA-PSS certificate must not be used with an
+   // rsa_pss_rsae_* scheme.
+   const Certificate_12* own_certs = for_client_auth ? maybe_client_certs() : maybe_server_certs();
+   const bool check_cert_algo = own_certs != nullptr && !own_certs->empty();
+
    for(const Signature_Scheme scheme : allowed) {
       if(!scheme.is_available() || !scheme.is_compatible_with(version())) {
+         continue;
+      }
+
+      if(check_cert_algo &&
+         scheme.key_algorithm_identifier().oid() != own_certs->cert_chain()[0].subject_public_key_algo().oid()) {
          continue;
       }
 
@@ -266,6 +279,15 @@ std::pair<std::string, Signature_Format> Handshake_State::parse_sig_format(
 
    if(key_type != scheme.algorithm_name()) {
       throw Decoding_Error("Counterparty sent inconsistent key and sig types");
+   }
+
+   // RFC 8446 4.2.3: the scheme must match the key algorithm identifier
+   // of the peer's certificate, not just the key type. In particular an
+   // RSASSA-PSS certificate must not be used with an rsa_pss_rsae_*
+   // scheme. Only the OID is compared here, as TLS 1.2 ECDSA schemes are
+   // not bound to a specific curve.
+   if(scheme.key_algorithm_identifier().oid() != key.algorithm_identifier().oid()) {
+      throw TLS_Exception(Alert::IllegalParameter, "Signature algorithm does not match certificate's public key");
    }
 
    if(for_client_auth && !has_cert_req()) {

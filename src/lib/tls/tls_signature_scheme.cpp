@@ -510,6 +510,15 @@ bool Signature_Scheme::is_suitable_for(const Private_Key& private_key) const {
       return key_algorithm_identifier() == private_key.algorithm_identifier();
    }
 
+   // RFC 8446 4.2.3: the rsa_pss_rsae_* (and rsa_pkcs1_*) schemes require
+   // an rsaEncryption key; a key carried under the RSASSA-PSS OID belongs
+   // to the rsa_pss_pss_* schemes, which Botan does not implement
+   if(algorithm_name() == "RSA") {
+      if(key_algorithm_identifier().oid() != private_key.algorithm_identifier().oid()) {
+         return false;
+      }
+   }
+
    // Keys this small are not suitable for any scheme
    const auto keylen = private_key.key_length();
    if(keylen <= 250) {

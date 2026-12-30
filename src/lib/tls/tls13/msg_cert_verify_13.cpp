@@ -14,6 +14,7 @@
 #include <botan/tls_callbacks.h>
 #include <botan/tls_exceptn.h>
 #include <botan/tls_policy.h>
+#include <botan/x509cert.h>
 #include <botan/internal/stl_util.h>
 
 namespace Botan::TLS {
@@ -35,12 +36,17 @@ std::vector<uint8_t> message(Connection_Side side, const Transcript_Hash& hash) 
 }
 
 Signature_Scheme choose_signature_scheme(const Private_Key& key,
+                                         const OID& cert_key_algo_oid,
                                          const std::vector<Signature_Scheme>& allowed_schemes,
                                          const std::vector<Signature_Scheme>& peer_allowed_schemes) {
    for(Signature_Scheme scheme : allowed_schemes) {
       // RFC 8446 4.4.3 forbids the rsa_pkcs1_* schemes in CertificateVerify, those are TLS 1.2 only.
+      // RFC 8446 4.2.3 additionally requires the scheme to match the key
+      // algorithm identifier of the certificate being presented; in
+      // particular an RSASSA-PSS certificate must not be used with an
+      // rsa_pss_rsae_* scheme.
       if(scheme.is_available() && scheme.is_compatible_with(Protocol_Version::TLS_V13) && scheme.is_suitable_for(key) &&
-         value_exists(peer_allowed_schemes, scheme)) {
+         scheme.key_algorithm_identifier().oid() == cert_key_algo_oid && value_exists(peer_allowed_schemes, scheme)) {
          return scheme;
       }
    }
@@ -75,7 +81,12 @@ Certificate_Verify_13::Certificate_Verify_13(const Certificate_13& certificate_m
       throw TLS_Exception(Alert::InternalError, "Application did not provide a private key for its credential");
    }
 
-   m_scheme = choose_signature_scheme(*private_key, policy.allowed_signature_schemes(), peer_allowed_schemes);
+   const OID cert_key_algo_oid = (certificate_msg.has_certificate_chain())
+                                    ? certificate_msg.leaf().subject_public_key_algo().oid()
+                                    : certificate_msg.public_key()->algorithm_identifier().oid();
+
+   m_scheme = choose_signature_scheme(
+      *private_key, cert_key_algo_oid, policy.allowed_signature_schemes(), peer_allowed_schemes);
    BOTAN_ASSERT_NOMSG(m_scheme.is_available());
    BOTAN_ASSERT_NOMSG(m_scheme.is_compatible_with(Protocol_Version::TLS_V13));
 
