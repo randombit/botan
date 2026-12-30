@@ -1071,6 +1071,43 @@ Test::Result test_x509_serial_revocation_matching() {
 
    return result;
 }
+
+Test::Result test_x509_crl_unexpected_tag() {
+   Test::Result result("X509 CRL with unexpected tag");
+
+   const std::string base = "x509/crl_unexpected_tag/";
+
+   // All of these CRLs have a valid signature and list user.pem as revoked
+
+   const Botan::X509_Certificate ca_cert(Test::data_file(base + "ca.pem"));
+   const Botan::X509_Certificate user_cert(Test::data_file(base + "user.pem"));
+   const std::vector<std::optional<Botan::X509_CRL>> crls = {Botan::X509_CRL(Test::data_file(base + "crl_valid.pem"))};
+   const auto validation_time = Botan::calendar_point(2027, 1, 1, 0, 0, 0).to_std_timepoint();
+
+   const auto status = Botan::PKIX::check_crl({user_cert, ca_cert}, crls, validation_time);
+   result.test_is_true("CRL with expected tags revokes the certificate",
+                       !status.empty() && status[0].contains(Botan::Certificate_Status_Code::CERT_IS_REVOKED));
+
+   // revokedCertificates is a SET, and is the last field since crlExtensions is omitted
+   result.test_throws<Botan::Decoding_Error>(
+      "revokedCertificates encoded as a SET is rejected",
+      "X509 CRL decoding failed with BER: Unknown tag in X.509 CRL: 49",
+      [&]() { const Botan::X509_CRL crl(Test::data_file(base + "crl_revoked_certs_as_set.pem")); });
+
+   // crlExtensions is tagged as [1] instead of [0]
+   result.test_throws<Botan::Decoding_Error>(
+      "crlExtensions with the wrong tag is rejected",
+      "X509 CRL decoding failed with BER: Unknown tag in X.509 CRL: 161",
+      [&]() { const Botan::X509_CRL crl(Test::data_file(base + "crl_extensions_wrong_tag.pem")); });
+
+   // A NULL follows an otherwise valid crlExtensions
+   result.test_throws<Botan::Decoding_Error>(
+      "Trailing data after crlExtensions is rejected",
+      "X509 CRL decoding failed with Unknown tag following extensions in CRL",
+      [&]() { const Botan::X509_CRL crl(Test::data_file(base + "crl_trailing_null.pem")); });
+
+   return result;
+}
       #endif
 
 Test::Result test_x509_utf8() {
@@ -2914,6 +2951,7 @@ class X509_Cert_Unit_Tests final : public Test {
          results.push_back(test_x509_serial_decoding());
       #if defined(BOTAN_HAS_ECDSA) && defined(BOTAN_HAS_SHA2_32)
          results.push_back(test_x509_serial_revocation_matching());
+         results.push_back(test_x509_crl_unexpected_tag());
          results.push_back(test_x509_tn_auth_list_path_validation());
       #endif
          results.push_back(test_x509_any_key_extended_usage());
