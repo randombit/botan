@@ -9,6 +9,8 @@
 #include "tests.h"
 
 #if defined(BOTAN_HAS_ECC_GROUP)
+   #include <botan/asn1_obj.h>
+   #include <botan/ber_dec.h>
    #include <botan/bigint.h>
    #include <botan/data_src.h>
    #include <botan/der_enc.h>
@@ -513,6 +515,49 @@ Test::Result test_group_accessor() {
    return result;
 }
 
+Test::Result test_implicit_ca_der_encoding() {
+   Test::Result result("EC_Group ImplicitCA DER encoding");
+
+   const std::vector<uint8_t> expected_der_null = {0x05, 0x00};
+
+   for(const char* curve_name : {"secp384r1", "brainpool256r1", "brainpool384r1"}) {
+      if(!Botan::EC_Group::supports_named_group(curve_name)) {
+         continue;
+      }
+
+      const auto group = Botan::EC_Group::from_name(curve_name);
+      const auto der = group.DER_encode(Botan::EC_Group_Encoding::ImplicitCA);
+      result.test_bin_eq(std::string(curve_name) + " ImplicitCA encodes as DER NULL", der, expected_der_null);
+
+      result.test_throws<Botan::Decoding_Error>(
+         std::string(curve_name) + " decoding ImplicitCA hits ImplicitCA unsupported error",
+         "Decoding ImplicitCA ECC parameters is not supported",
+         [&] { static_cast<void>(Botan::EC_Group(der)); });
+
+   #if defined(BOTAN_HAS_ECDSA)
+      auto rng = Test::new_rng(std::string("EC_Group ImplicitCA ") + curve_name);
+      Botan::ECDSA_PrivateKey key(*rng, group);
+      key.set_parameter_encoding(Botan::EC_Group_Encoding::ImplicitCA);
+
+      const auto spki = key.subject_public_key();
+      result.test_no_throw(std::string(curve_name) + " SPKI with ImplicitCA decodes cleanly", [&] {
+         Botan::AlgorithmIdentifier alg_id;
+         std::vector<uint8_t> public_key_bits;
+         Botan::BER_Decoder(spki, Botan::BER_Decoder::Limits::DER())
+            .start_sequence()
+            .decode(alg_id)
+            .decode(public_key_bits, Botan::ASN1_Type::BitString)
+            .end_cons()
+            .verify_end();
+         result.test_is_true(std::string(curve_name) + " SPKI AlgorithmIdentifier has NULL parameters",
+                             alg_id.parameters_are_null());
+      });
+   #endif
+   }
+
+   return result;
+}
+
 class ECC_Unit_Tests final : public Test {
    public:
       std::vector<Test::Result> run() override {
@@ -522,6 +567,7 @@ class ECC_Unit_Tests final : public Test {
          results.push_back(test_mixed_points());
          results.push_back(test_mixed_scalars());
          results.push_back(test_group_accessor());
+         results.push_back(test_implicit_ca_der_encoding());
 
          return results;
       }
