@@ -224,8 +224,6 @@
         "KeyChangeWithBufferedMessages-DTLS": "No DTLS 1.3",
         "Renegotiate-DTLS-Server-Forbidden": "Botan tolerates DTLS renegotiation",
         "Renegotiate-DTLS-Client-Forbidden": "Botan tolerates DTLS renegotiation",
-        "RejectPSSKeyType-*": "Botan does not reject RSA-PSS key type",
-        "CertificateCipherMismatch-PSS": "Botan does not reject PSS cipher mismatch",
         "ServerNameExtensionServer-*-TLS12": "Botan does not echo server_name in TLS 1.2 ServerHello",
         "IgnoreLegacyVersion-TLS13": "Botan strictly validates legacy_version in TLS 1.3 ClientHello",
         "MTU-DTLS12-3DES-CBC": "No 3DES support",

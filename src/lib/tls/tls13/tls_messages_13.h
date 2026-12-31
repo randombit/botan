@@ -277,6 +277,11 @@ class BOTAN_UNSTABLE_API Certificate_13 final : public Handshake_Message {
              */
             const std::vector<uint8_t>& raw_public_key_info() const;
 
+            /**
+             * The OID which the certificate or raw public key uses for the key
+             */
+            OID public_key_oid() const;
+
             std::vector<uint8_t> serialize() const;
 
             Extensions& extensions() { return m_extensions; }
@@ -318,6 +323,11 @@ class BOTAN_UNSTABLE_API Certificate_13 final : public Handshake_Message {
        * if is_raw_public_key()
        */
       const std::vector<uint8_t>& raw_public_key_info() const;
+
+      /**
+       * The OID which the leaf certificate or raw public key uses for the key
+       */
+      OID public_key_oid() const;
 
       const std::vector<uint8_t>& request_context() const { return m_request_context; }
 
@@ -448,7 +458,9 @@ class BOTAN_UNSTABLE_API Certificate_Verify_13 final : public Certificate_Verify
                             Callbacks& callbacks,
                             RandomNumberGenerator& rng);
 
-      bool verify(const Public_Key& public_key, Callbacks& callbacks, const Transcript_Hash& transcript_hash) const;
+      bool verify(const Certificate_13& certificate_msg,
+                  Callbacks& callbacks,
+                  const Transcript_Hash& transcript_hash) const;
 
    private:
       Connection_Side m_side;

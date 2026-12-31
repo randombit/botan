@@ -35,12 +35,13 @@ std::vector<uint8_t> message(Connection_Side side, const Transcript_Hash& hash) 
 }
 
 Signature_Scheme choose_signature_scheme(const Private_Key& key,
+                                         const OID& key_oid,
                                          const std::vector<Signature_Scheme>& allowed_schemes,
                                          const std::vector<Signature_Scheme>& peer_allowed_schemes) {
    for(Signature_Scheme scheme : allowed_schemes) {
       // RFC 8446 4.4.3 forbids the rsa_pkcs1_* schemes in CertificateVerify, those are TLS 1.2 only.
       if(scheme.is_available() && scheme.is_compatible_with(Protocol_Version::TLS_V13) && scheme.is_suitable_for(key) &&
-         value_exists(peer_allowed_schemes, scheme)) {
+         scheme.key_algorithm_identifier().oid() == key_oid && value_exists(peer_allowed_schemes, scheme)) {
          return scheme;
       }
    }
@@ -75,7 +76,8 @@ Certificate_Verify_13::Certificate_Verify_13(const Certificate_13& certificate_m
       throw TLS_Exception(Alert::InternalError, "Application did not provide a private key for its credential");
    }
 
-   m_scheme = choose_signature_scheme(*private_key, policy.allowed_signature_schemes(), peer_allowed_schemes);
+   m_scheme = choose_signature_scheme(
+      *private_key, certificate_msg.public_key_oid(), policy.allowed_signature_schemes(), peer_allowed_schemes);
    BOTAN_ASSERT_NOMSG(m_scheme.is_available());
    BOTAN_ASSERT_NOMSG(m_scheme.is_compatible_with(Protocol_Version::TLS_V13));
 
@@ -97,20 +99,31 @@ Certificate_Verify_13::Certificate_Verify_13(std::span<const uint8_t> buf, const
 /*
 * Verify a Certificate Verify message
 */
-bool Certificate_Verify_13::verify(const Public_Key& public_key,
+bool Certificate_Verify_13::verify(const Certificate_13& certificate_msg,
                                    Callbacks& callbacks,
                                    const Transcript_Hash& transcript_hash) const {
    BOTAN_ASSERT_NOMSG(m_scheme.is_available());
 
+   const auto public_key = certificate_msg.public_key();
+
    // RFC 8446 4.2.3
    //    The keys found in certificates MUST [...] be of appropriate type for
    //    the signature algorithms they are used with.
-   if(m_scheme.key_algorithm_identifier() != public_key.algorithm_identifier()) {
+   if(m_scheme.key_algorithm_identifier() != public_key->algorithm_identifier()) {
       throw TLS_Exception(Alert::IllegalParameter, "Signature algorithm does not match certificate's public key");
    }
 
+   // RFC 8446 4.2.3
+   //    If the public key is carried in an X.509 certificate, it MUST use the
+   //    rsaEncryption OID
+   //
+   // An RSA public key object does not record which OID it was loaded from
+   if(m_scheme.key_algorithm_identifier().oid() != certificate_msg.public_key_oid()) {
+      throw TLS_Exception(Alert::IllegalParameter, "Signature scheme does not allow the certificate's public key OID");
+   }
+
    const bool signature_valid = callbacks.tls_verify_message(
-      public_key, m_scheme.padding_string(), m_scheme.format().value(), message(m_side, transcript_hash), m_signature);
+      *public_key, m_scheme.padding_string(), m_scheme.format().value(), message(m_side, transcript_hash), m_signature);
 
 #if defined(BOTAN_UNSAFE_FUZZER_MODE)
    BOTAN_UNUSED(signature_valid);
