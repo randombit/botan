@@ -969,6 +969,44 @@ std::vector<Test::Result> test_ml_kem_key_validation() {
    result.test_throws<Botan::Decoding_Error>("empty public key",
                                              [&] { Botan::ML_KEM_PublicKey(std::vector<uint8_t>(), mode); });
 
+   // AlgorithmIdentifier parameter validation must occur before decoding key bits.
+   const std::vector<uint8_t> truncated_bits = {0x00};
+   const std::vector<uint8_t> der_int_zero = {0x02, 0x01, 0x00};
+   for(const Botan::ML_KEM_Mode m :
+       {Botan::ML_KEM_Mode::ML_KEM_512, Botan::ML_KEM_Mode::ML_KEM_768, Botan::ML_KEM_Mode::ML_KEM_1024}) {
+      if(!m.is_available()) {
+         continue;
+      }
+
+      const Botan::AlgorithmIdentifier alg_null(m.object_identifier(), Botan::AlgorithmIdentifier::USE_NULL_PARAM);
+      const Botan::AlgorithmIdentifier alg_extra(m.object_identifier(), der_int_zero);
+
+      result.test_throws<Botan::Decoding_Error>(
+         m.to_string() + " public key with DER NULL params fails before key decode",
+         "Unexpected parameters for ML-KEM/Kyber public key",
+         [&] { static_cast<void>(Botan::ML_KEM_PublicKey(alg_null, truncated_bits)); });
+
+      result.test_throws<Botan::Decoding_Error>(
+         m.to_string() + " private key with DER NULL params fails before key decode",
+         "Unexpected parameters for ML-KEM/Kyber private key",
+         [&] { static_cast<void>(Botan::ML_KEM_PrivateKey(alg_null, truncated_bits)); });
+
+      result.test_throws<Botan::Decoding_Error>(
+         m.to_string() + " public key with non-empty params fails before key decode",
+         "Unexpected parameters for ML-KEM/Kyber public key",
+         [&] { static_cast<void>(Botan::ML_KEM_PublicKey(alg_extra, truncated_bits)); });
+
+      result.test_throws<Botan::Decoding_Error>(
+         m.to_string() + " private key with non-empty params fails before key decode",
+         "Unexpected parameters for ML-KEM/Kyber private key",
+         [&] { static_cast<void>(Botan::ML_KEM_PrivateKey(alg_extra, truncated_bits)); });
+   }
+
+   const Botan::ML_KEM_PublicKey pk_from_alg(sk.algorithm_identifier(), pk_bits);
+   const Botan::ML_KEM_PrivateKey sk_from_alg(sk.algorithm_identifier(), sk.private_key_bits());
+   result.test_bin_eq("empty params public key round-trips", pk_from_alg.public_key_bits(), pk_bits);
+   result.test_bin_eq("empty params private key round-trips", sk_from_alg.public_key_bits(), pk_bits);
+
    return {result};
 }
 
