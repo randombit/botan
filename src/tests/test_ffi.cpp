@@ -3197,6 +3197,19 @@ class FFI_PubKey_Load_Test final : public FFI_Test {
          TEST_FFI_RC(
             BOTAN_FFI_ERROR_INVALID_INPUT, botan_pubkey_load_der, (&key, der_and_more.data(), der_and_more.size()));
 
+         // The deprecated function guesses the format, and reads only the first PEM object
+         REQUIRE_FFI_OK(botan_pubkey_load, (&key, der.data(), der.size()));
+         check_key("load reads DER");
+
+         const std::vector<uint8_t> two_keys_bytes(two_keys.begin(), two_keys.end());
+         REQUIRE_FFI_OK(botan_pubkey_load, (&key, two_keys_bytes.data(), two_keys_bytes.size()));
+         check_key("load reads the first PEM object");
+
+         const std::vector<uint8_t> cert_first(pem_and_more.begin(), pem_and_more.end());
+         TEST_FFI_RC(BOTAN_FFI_ERROR_INVALID_INPUT, botan_pubkey_load, (&key, cert_first.data(), cert_first.size()));
+         TEST_FFI_RC(
+            BOTAN_FFI_ERROR_INVALID_INPUT, botan_pubkey_load, (&key, der_and_more.data(), der_and_more.size()));
+
          TEST_FFI_RC(BOTAN_FFI_ERROR_NULL_POINTER, botan_pubkey_load_der, (nullptr, der.data(), der.size()));
          TEST_FFI_RC(BOTAN_FFI_ERROR_NULL_POINTER, botan_pubkey_load_der, (&key, nullptr, 1));
          TEST_FFI_RC(BOTAN_FFI_ERROR_NULL_POINTER, botan_pubkey_load_pem, (&key, nullptr, 1));

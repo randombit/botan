@@ -14,14 +14,15 @@
    #include <botan/data_src.h>
    #include <botan/hash.h>
    #include <botan/hex.h>
+   #include <botan/pem.h>
    #include <botan/pk_algs.h>
    #include <botan/pk_keys.h>
    #include <botan/pk_options.h>
    #include <botan/pkcs8.h>
    #include <botan/pubkey.h>
-   #include <botan/x509_key.h>
    #include <botan/internal/workfactor.h>
    #include <fstream>
+   #include <span>
 
    #if defined(BOTAN_HAS_DL_GROUP)
       #include <botan/dl_group.h>
@@ -107,6 +108,14 @@ bool signature_scheme_requires_hash(std::string_view algo_name) {
           algo_name == "ECKCDSA" || algo_name.starts_with("GOST-34.10");
 }
 
+/*
+* Keys read from standard input, accepting what parse_file accepts in a file
+*/
+std::unique_ptr<Botan::Public_Key> parse_public_key(std::span<const uint8_t> input) {
+   return Botan::Public_Key::parse_der(
+      Botan::PEM_Code::decode_der_or_pem(input, {"PUBLIC KEY"}, "standard input").second);
+}
+
 }  // namespace
 
 /*
@@ -189,8 +198,8 @@ class PK_Fingerprint final : public Command {
          const bool no_fsname = flag_set("no-fsname");
 
          for(const std::string& key_file : get_arg_list("keys")) {
-            std::unique_ptr<Botan::Public_Key> key(key_file == "-" ? Botan::X509::load_key(this->slurp_file("-", 4096))
-                                                                   : Botan::X509::load_key(key_file));
+            const auto key = (key_file == "-") ? parse_public_key(this->slurp_file("-", 4096))
+                                               : Botan::Public_Key::parse_file(key_file);
 
             const std::string fprint = key->fingerprint_public(hash_algo);
 
@@ -282,7 +291,7 @@ class PK_Verify final : public PK_Signature_Command {
       }
 
       void go() override {
-         const auto key = Botan::X509::load_key(get_arg("pubkey"));
+         const auto key = Botan::Public_Key::parse_file(get_arg("pubkey"));
          if(!key) {
             throw CLI_Error("Unable to load public key");
          }
@@ -338,9 +347,9 @@ class PKCS8_Tool final : public Command {
          if(flag_set("pub-out")) {
             const auto pk = key->public_key();
             if(der_out) {
-               write_output(Botan::X509::BER_encode(*pk));
+               write_output(pk->subject_public_key());
             } else {
-               output() << Botan::X509::PEM_encode(*pk);
+               output() << pk->to_pem();
             }
          } else {
             const std::string pass_out = get_passphrase_arg("Passphrase to encrypt key", "pass-out");

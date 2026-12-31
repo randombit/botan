@@ -19,7 +19,6 @@
    #include <botan/pkix_types.h>
    #include <botan/x509_ca.h>
    #include <botan/x509_ext.h>
-   #include <botan/x509_key.h>
    #include <botan/x509cert.h>
    #include <botan/x509path.h>
    #include <botan/x509self.h>
@@ -413,7 +412,7 @@ class Create_Cert_for_Key final : public Command {
          const std::string passphrase = get_passphrase_arg("Passphrase for CA key " + ca_key_file, "ca-key-pass");
 
          const auto key = load_private_key(ca_key_file, passphrase);
-         std::unique_ptr<Botan::Public_Key> client_pub_key = Botan::X509::load_key(get_arg("client_public_key"));
+         const auto client_pub_key = Botan::Public_Key::parse_file(get_arg("client_public_key"));
 
          const Botan::X509_Certificate ca_cert(get_arg("ca_cert"));
 

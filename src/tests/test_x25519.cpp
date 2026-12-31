@@ -14,7 +14,6 @@
    #include <botan/pubkey.h>
    #include <botan/rng.h>
    #include <botan/x25519.h>
-   #include <botan/x509_key.h>
 #endif
 
 namespace Botan_Tests {
@@ -193,14 +192,11 @@ class X25519_Roundtrip_Test final : public Test {
    #endif
 
             // Export public keys as PEM
-            const std::string a_pub_pem = Botan::X509::PEM_encode(*a_priv);
-            const std::string b_pub_pem = Botan::X509::PEM_encode(*b_priv);
+            const std::string a_pub_pem = a_priv->to_pem();
+            const std::string b_pub_pem = b_priv->to_pem();
 
-            Botan::DataSource_Memory a_pub_ds(a_pub_pem);
-            Botan::DataSource_Memory b_pub_ds(b_pub_pem);
-
-            const auto a_pub = Botan::X509::load_key(a_pub_ds);
-            const auto b_pub = Botan::X509::load_key(b_pub_ds);
+            const auto a_pub = Botan::Public_Key::parse_pem(a_pub_pem);
+            const auto b_pub = Botan::Public_Key::parse_pem(b_pub_pem);
 
             const Botan::X25519_PublicKey* a_pub_key = dynamic_cast<Botan::X25519_PublicKey*>(a_pub.get());
             const Botan::X25519_PublicKey* b_pub_key = dynamic_cast<Botan::X25519_PublicKey*>(b_pub.get());

@@ -16,7 +16,6 @@
 #include <botan/pkcs8.h>
 #include <botan/tls_external_psk.h>
 #include <botan/tls_policy.h>
-#include <botan/x509_key.h>
 #include <botan/x509self.h>
 #include <algorithm>
 #include <fstream>
@@ -58,7 +57,7 @@ class Basic_Credentials_Manager : public Botan::Credentials_Manager {
 
          // first try to read @p cred as a public key
          try {
-            auto pubkey = Botan::X509::load_key(cred);
+            auto pubkey = Botan::Public_Key::parse_file(cred);
             m_raw_pubkey = {std::exchange(privkey, {}), std::move(pubkey)};
             return;
          } catch(const Botan::Decoding_Error&) {}

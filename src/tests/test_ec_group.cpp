@@ -10,14 +10,12 @@
 
 #if defined(BOTAN_HAS_ECC_GROUP)
    #include <botan/bigint.h>
-   #include <botan/data_src.h>
    #include <botan/der_enc.h>
    #include <botan/ec_group.h>
    #include <botan/hex.h>
    #include <botan/numthry.h>
    #include <botan/pk_keys.h>
    #include <botan/rng.h>
-   #include <botan/x509_key.h>
    #include <botan/internal/barrett.h>
    #include <botan/internal/ct_utils.h>
    #include <botan/internal/ec_inner_data.h>
@@ -1623,10 +1621,10 @@ class ECC_Invalid_Key_Tests final : public Text_Based_Test {
          Test::Result result("ECC invalid keys");
 
          const std::string encoded = vars.get_req_str("SubjectPublicKey");
-         Botan::DataSource_Memory key_data(Botan::hex_decode(encoded));
+         const auto key_data = Botan::hex_decode(encoded);
 
          try {
-            auto key = Botan::X509::load_key(key_data);
+            auto key = Botan::Public_Key::parse_der(key_data);
             result.test_is_false("public key fails check", key->check_key(this->rng(), false));
          } catch(Botan::Decoding_Error&) {
             result.test_success("Decoding invalid ECC key results in decoding error exception");

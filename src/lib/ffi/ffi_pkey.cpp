@@ -9,10 +9,11 @@
 #include <botan/assert.h>
 #include <botan/data_src.h>
 #include <botan/hash.h>
+#include <botan/mem_ops.h>
+#include <botan/pem.h>
 #include <botan/pk_algs.h>
 #include <botan/pk_keys.h>
 #include <botan/pkcs8.h>
-#include <botan/x509_key.h>
 #include <botan/internal/ffi_ec.h>
 #include <botan/internal/ffi_oid.h>
 #include <botan/internal/ffi_pkey.h>
@@ -133,16 +134,14 @@ int botan_pubkey_load(botan_pubkey_t* key, const uint8_t bits[], size_t bits_len
    }
 
    return ffi_guard_thunk(__func__, [=]() -> int {
-      // TODO(Botan4) uses a deprecated function, which guesses whether the input is DER or PEM
-      Botan::DataSource_Memory src(bits, bits_len);
-      std::unique_ptr<Botan::Public_Key> pubkey(Botan::X509::load_key(src));
-
-      if(pubkey == nullptr) {
-         return BOTAN_FFI_ERROR_UNKNOWN_ERROR;
+      // The input is DER if it starts with a SEQUENCE tag, and otherwise PEM
+      if(bits_len > 0 && bits[0] == 0x30) {
+         return ffi_new_object(key, Botan::Public_Key::parse_der({bits, bits_len}));
       }
 
-      ffi_new_object(key, std::move(pubkey));
-      return BOTAN_FFI_SUCCESS;
+      // Unlike botan_pubkey_load_pem, anything after the first PEM object is ignored
+      const std::string_view pem(Botan::cast_uint8_ptr_to_char(bits), bits_len);
+      return ffi_new_object(key, Botan::Public_Key::parse_der(Botan::PEM_Code::decode_check_label(pem, "PUBLIC KEY")));
    });
 }
 
@@ -233,8 +232,7 @@ int botan_pubkey_view_der(botan_pubkey_t key, botan_view_ctx ctx, botan_view_bin
 }
 
 int botan_pubkey_view_pem(botan_pubkey_t key, botan_view_ctx ctx, botan_view_str_fn view) {
-   return BOTAN_FFI_VISIT(
-      key, [=](const auto& k) -> int { return invoke_view_callback(view, ctx, Botan::X509::PEM_encode(k)); });
+   return BOTAN_FFI_VISIT(key, [=](const auto& k) -> int { return invoke_view_callback(view, ctx, k.to_pem()); });
 }
 
 int botan_pubkey_view_raw(botan_pubkey_t key, botan_view_ctx ctx, botan_view_bin_fn view) {

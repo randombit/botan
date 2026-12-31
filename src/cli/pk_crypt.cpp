@@ -16,7 +16,6 @@
    #include <botan/pkcs8.h>
    #include <botan/pubkey.h>
    #include <botan/rng.h>
-   #include <botan/x509_key.h>
 
 namespace Botan_CLI {
 
@@ -31,7 +30,7 @@ class PK_Encrypt final : public Command {
       std::string description() const override { return "Encrypt a file using a RSA public key"; }
 
       void go() override {
-         auto key = Botan::X509::load_key(get_arg("pubkey"));
+         auto key = Botan::Public_Key::parse_file(get_arg("pubkey"));
          if(!key) {
             throw CLI_Error("Unable to load public key");
          }
