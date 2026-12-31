@@ -667,6 +667,36 @@ class ML_DSA_Privkey_Format_Tests final : public Test {
          reject_ber("both with constructed expanded key rejected",
                     encode_both(encoded_seed, constructed_string(encoded_expanded)));
 
+         // Malformed RFC 9881 private key error paths exercising decode_keypair() exception unwinding
+         Botan::secure_vector<uint8_t> truncated_seed(33, 0xAA);
+         truncated_seed[0] = 0x80;  // [0] IMPLICIT OCTET STRING
+         truncated_seed[1] = 0x1F;  // 31 bytes (expected 32)
+         reject_ber("truncated RFC 9881 [0] seed rejected", truncated_seed);
+
+         Botan::secure_vector<uint8_t> truncated_expanded(12, 0xBB);
+         truncated_expanded[0] = 0x04;  // OCTET STRING
+         truncated_expanded[1] = 0x0A;  // 10 bytes
+         reject_ber("truncated RFC 9881 expanded key rejected", truncated_expanded);
+
+         Botan::secure_vector<uint8_t> short_seed_octet(33, 0xCC);
+         short_seed_octet[0] = 0x04;  // OCTET STRING
+         short_seed_octet[1] = 0x1F;  // 31 bytes
+         reject_ber("both with truncated seed rejected", encode_both(short_seed_octet, encoded_expanded));
+
+         auto mismatched_seed = encoded_seed;
+         mismatched_seed.back() ^= 0x01;
+         reject_ber("both with mismatched seed and expanded key rejected",
+                    encode_both(mismatched_seed, encoded_expanded));
+
+         // Confirm valid RFC 9881 encodings still round-trip cleanly after throwing decode paths
+         for(const auto format : {MlPrivateKeyFormat::Seed, MlPrivateKeyFormat::Expanded, MlPrivateKeyFormat::Both}) {
+            const auto encoded = priv_key.formatted_private_key_bits(format);
+            const Botan::ML_DSA_PrivateKey decoded(encoded, mode);
+            result.test_enum_eq("format retained after decode errors", decoded.private_key_format(), format);
+            result.test_bin_eq(
+               "public key matches after decode errors", decoded.raw_public_key_bits(), priv_key.raw_public_key_bits());
+         }
+
          const auto raw_expanded = priv_key.formatted_raw_private_key_bits(MlPrivateKeyFormat::Expanded);
          const Botan::ML_DSA_PrivateKey from_raw_expanded(raw_expanded, mode);
          result.test_enum_eq("raw expanded key is decoded as Expanded",

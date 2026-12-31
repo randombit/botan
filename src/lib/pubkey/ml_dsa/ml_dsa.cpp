@@ -495,8 +495,8 @@ ML_DSA_PrivateKey::ML_DSA_PrivateKey(const AlgorithmIdentifier& alg_id, std::spa
 
 ML_DSA_PrivateKey::ML_DSA_PrivateKey(std::span<const uint8_t> sk, ML_DSA_Mode m) {
    MlDsaConstants mode(m);
-   const auto& codec = mode.keypair_codec();
-   auto decoded = codec.decode_keypair(sk, std::move(mode));
+   const auto codec = ML_DSA_Keypair_Codec::create(m);
+   auto decoded = codec->decode_keypair(sk, std::move(mode));
    m_public = std::move(decoded.keypair.first);
    m_private = std::move(decoded.keypair.second);
    m_private_key_format = decoded.format;
