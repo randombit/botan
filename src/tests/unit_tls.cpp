@@ -413,11 +413,8 @@ class TLS_Handshake_Test final {
             bool empty() const override { return false; }
 
             explicit Test_Extension(Botan::TLS::Connection_Side side) {
-               const uint8_t client_extn[6] = {'c', 'l', 'i', 'e', 'n', 't'};
-               const uint8_t server_extn[6] = {'s', 'e', 'r', 'v', 'e', 'r'};
-
-               Botan::TLS::append_tls_length_value(
-                  m_buf, (side == Botan::TLS::Connection_Side::Client) ? client_extn : server_extn, 6, 1);
+               const std::string_view extn = (side == Botan::TLS::Connection_Side::Client) ? "client" : "server";
+               Botan::TLS::append_tls_length_value(m_buf, extn, 1);
             }
 
          private:

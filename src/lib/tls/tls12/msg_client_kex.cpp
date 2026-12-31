@@ -23,6 +23,7 @@
 #include <botan/internal/tls_handshake_state.h>
 #include <botan/internal/tls_messages_internal.h>
 #include <botan/internal/tls_reader.h>
+#include <array>
 
 namespace Botan::TLS {
 
@@ -288,9 +289,8 @@ Client_Key_Exchange::Client_Key_Exchange(std::span<const uint8_t> contents,
       * in the client hello.
       */
       const size_t expected_plaintext_size = 48;
-      const size_t expected_content_size = 2;
-      const uint8_t expected_content_bytes[expected_content_size] = {client_major, client_minor};
-      const uint8_t expected_content_pos[expected_content_size] = {0, 1};
+      const std::array<uint8_t, 2> expected_content_bytes = {client_major, client_minor};
+      const std::array<uint8_t, 2> expected_content_pos = {0, 1};
 
       // RFC 5246 7.4.7.1
       //    In any case, a TLS server MUST NOT generate an alert if processing an
@@ -301,13 +301,8 @@ Client_Key_Exchange::Client_Key_Exchange(std::span<const uint8_t> contents,
       // decrypt_or_random throws if the ciphertext is invalid based on public
       // information alone (such as its length), so this reveals nothing.
       try {
-         m_pre_master = decryptor.decrypt_or_random(encrypted_pre_master.data(),
-                                                    encrypted_pre_master.size(),
-                                                    expected_plaintext_size,
-                                                    rng,
-                                                    expected_content_bytes,
-                                                    expected_content_pos,
-                                                    expected_content_size);
+         m_pre_master = decryptor.decrypt_or_random(
+            encrypted_pre_master, expected_plaintext_size, rng, expected_content_bytes, expected_content_pos);
       } catch(Decoding_Error&) {
          m_pre_master = rng.random_vec(expected_plaintext_size);
       }

@@ -15,14 +15,14 @@ namespace Botan {
 /*
 * Create an Attribute
 */
-Attribute::Attribute(const OID& attr_oid, const std::vector<uint8_t>& attr_value) :
-      m_oid(attr_oid), m_parameters(attr_value) {}
+Attribute::Attribute(const OID& attr_oid, std::span<const uint8_t> attr_value) :
+      m_oid(attr_oid), m_parameters(attr_value.begin(), attr_value.end()) {}
 
 /*
 * Create an Attribute
 */
-Attribute::Attribute(std::string_view attr_oid, const std::vector<uint8_t>& attr_value) :
-      m_oid(OID::from_string(attr_oid)), m_parameters(attr_value) {}
+Attribute::Attribute(std::string_view attr_oid, std::span<const uint8_t> attr_value) :
+      Attribute(OID::from_string(attr_oid), attr_value) {}
 
 /*
 * DER encode a Attribute

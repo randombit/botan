@@ -61,13 +61,10 @@ class Handshake_IO {
 
       virtual bool have_more_data() const = 0;
 
-      virtual std::vector<uint8_t> format(const std::vector<uint8_t>& handshake_msg,
+      virtual std::vector<uint8_t> format(std::span<const uint8_t> handshake_msg,
                                           Handshake_Type handshake_type) const = 0;
 
-      virtual void add_record(const uint8_t record[],
-                              size_t record_len,
-                              Record_Type type,
-                              uint64_t sequence_number) = 0;
+      virtual void add_record(std::span<const uint8_t> record, Record_Type type, uint64_t sequence_number) = 0;
 
       /**
       * Returns (HANDSHAKE_NONE, std::vector<>()) if no message currently available
@@ -90,7 +87,7 @@ class Handshake_IO {
 */
 class Stream_Handshake_IO final : public Handshake_IO {
    public:
-      typedef std::function<void(Record_Type, const std::vector<uint8_t>&)> writer_fn;
+      typedef std::function<void(Record_Type, std::span<const uint8_t>)> writer_fn;
 
       explicit Stream_Handshake_IO(writer_fn writer) : m_send_hs(std::move(writer)) {}
 
@@ -110,10 +107,9 @@ class Stream_Handshake_IO final : public Handshake_IO {
       std::vector<uint8_t> start_with_client_hello_from_downgrade(const Handshake_Message& client_hello) override;
 #endif
 
-      std::vector<uint8_t> format(const std::vector<uint8_t>& handshake_msg,
-                                  Handshake_Type handshake_type) const override;
+      std::vector<uint8_t> format(std::span<const uint8_t> handshake_msg, Handshake_Type handshake_type) const override;
 
-      void add_record(const uint8_t record[], size_t record_len, Record_Type type, uint64_t sequence_number) override;
+      void add_record(std::span<const uint8_t> record, Record_Type type, uint64_t sequence_number) override;
 
       std::pair<Handshake_Type, std::vector<uint8_t>> get_next_record(bool expecting_ccs,
                                                                       size_t max_message_size) override;
@@ -129,7 +125,7 @@ class Stream_Handshake_IO final : public Handshake_IO {
 */
 class BOTAN_TEST_API Datagram_Handshake_IO final : public Handshake_IO {
    public:
-      using writer_fn = std::function<void(uint16_t, Record_Type, const std::vector<uint8_t>&)>;
+      using writer_fn = std::function<void(uint16_t, Record_Type, std::span<const uint8_t>)>;
 
       // Lambda pointing to clock function (normally TLS::Callbacks::tls_current_monotonic_clock_ms)
       using steady_clock_fn = std::function<uint64_t()>;
@@ -157,7 +153,7 @@ class BOTAN_TEST_API Datagram_Handshake_IO final : public Handshake_IO {
       * Format a whole handshake message, with its DTLS handshake header, as it
       * is sent when it needs no fragmentation
       */
-      static std::vector<uint8_t> format_w_seq(const std::vector<uint8_t>& handshake_msg,
+      static std::vector<uint8_t> format_w_seq(std::span<const uint8_t> handshake_msg,
                                                Handshake_Type handshake_type,
                                                uint16_t msg_sequence);
 
@@ -193,17 +189,13 @@ class BOTAN_TEST_API Datagram_Handshake_IO final : public Handshake_IO {
       std::vector<uint8_t> start_with_client_hello_from_downgrade(const Handshake_Message& client_hello) override;
 #endif
 
-      std::vector<uint8_t> format(const std::vector<uint8_t>& handshake_msg,
-                                  Handshake_Type handshake_type) const override;
+      std::vector<uint8_t> format(std::span<const uint8_t> handshake_msg, Handshake_Type handshake_type) const override;
 
-      void add_record(const uint8_t record[], size_t record_len, Record_Type type, uint64_t sequence_number) override;
+      void add_record(std::span<const uint8_t> record, Record_Type type, uint64_t sequence_number) override;
 
       // Process previous-flight records after this IO object was retained by
       // an active DTLS association for final-flight recovery.
-      void add_retransmitted_record(const uint8_t record[],
-                                    size_t record_len,
-                                    Record_Type type,
-                                    uint64_t sequence_number);
+      void add_retransmitted_record(std::span<const uint8_t> record, Record_Type type, uint64_t sequence_number);
 
       std::pair<Handshake_Type, std::vector<uint8_t>> get_next_record(bool expecting_ccs,
                                                                       size_t max_message_size) override;
@@ -216,22 +208,19 @@ class BOTAN_TEST_API Datagram_Handshake_IO final : public Handshake_IO {
       void finalize_handshake(bool retransmit_terminal_flight);
 
    private:
-      void add_record(const uint8_t record[],
-                      size_t record_len,
+      void add_record(std::span<const uint8_t> record,
                       Record_Type record_type,
                       uint64_t record_sequence,
                       bool retransmitted_flight);
 
-      bool reassemble_retransmitted_fragment(const uint8_t fragment[],
-                                             size_t fragment_length,
+      bool reassemble_retransmitted_fragment(std::span<const uint8_t> fragment,
                                              size_t fragment_offset,
                                              uint16_t epoch,
                                              Handshake_Type msg_type,
                                              size_t msg_length,
                                              uint16_t message_seq);
 
-      bool process_previous_handshake_fragment(const uint8_t fragment[],
-                                               size_t fragment_length,
+      bool process_previous_handshake_fragment(std::span<const uint8_t> fragment,
                                                size_t fragment_offset,
                                                uint16_t epoch,
                                                Handshake_Type msg_type,
@@ -266,8 +255,7 @@ class BOTAN_TEST_API Datagram_Handshake_IO final : public Handshake_IO {
          return m_is_server && m_flights.size() == 1 && m_flights.front().empty();
       }
 
-      static std::vector<uint8_t> format_fragment(const uint8_t fragment[],
-                                                  size_t fragment_len,
+      static std::vector<uint8_t> format_fragment(std::span<const uint8_t> fragment,
                                                   uint32_t frag_offset,
                                                   uint32_t msg_len,
                                                   Handshake_Type type,
@@ -276,12 +264,11 @@ class BOTAN_TEST_API Datagram_Handshake_IO final : public Handshake_IO {
       std::vector<uint8_t> send_message(uint16_t msg_seq,
                                         uint16_t epoch,
                                         Handshake_Type msg_type,
-                                        const std::vector<uint8_t>& msg);
+                                        std::span<const uint8_t> msg);
 
       class Handshake_Reassembly final {
          public:
-            void add_fragment(const uint8_t fragment[],
-                              size_t fragment_length,
+            void add_fragment(std::span<const uint8_t> fragment,
                               size_t fragment_offset,
                               uint16_t epoch,
                               Handshake_Type msg_type,
@@ -326,8 +313,7 @@ class BOTAN_TEST_API Datagram_Handshake_IO final : public Handshake_IO {
       // Returns false, adding nothing, if the budget ceiling would be exceeded.
       bool charged_add_fragment(Handshake_Reassembly& reassembly,
                                 size_t ceiling,
-                                const uint8_t fragment[],
-                                size_t fragment_length,
+                                std::span<const uint8_t> fragment,
                                 size_t fragment_offset,
                                 uint16_t epoch,
                                 Handshake_Type msg_type,
@@ -337,8 +323,8 @@ class BOTAN_TEST_API Datagram_Handshake_IO final : public Handshake_IO {
       void release_reassembly_bytes(const Handshake_Reassembly& reassembly);
 
       struct Message_Info final {
-            Message_Info(uint16_t e, Handshake_Type mt, const std::vector<uint8_t>& msg) :
-                  epoch(e), msg_type(mt), msg_bits(msg) {}
+            Message_Info(uint16_t e, Handshake_Type mt, std::span<const uint8_t> msg) :
+                  epoch(e), msg_type(mt), msg_bits(msg.begin(), msg.end()) {}
 
             uint16_t epoch;                 // NOLINT(*non-private-member-variable*)
             Handshake_Type msg_type;        // NOLINT(*non-private-member-variable*)

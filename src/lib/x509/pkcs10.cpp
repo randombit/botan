@@ -39,8 +39,8 @@ PKCS10_Request::PKCS10_Request(DataSource& src) {
    load_data(src);
 }
 
-PKCS10_Request::PKCS10_Request(const std::vector<uint8_t>& vec) {
-   DataSource_Memory src(vec.data(), vec.size());
+PKCS10_Request::PKCS10_Request(std::span<const uint8_t> vec) {
+   DataSource_Memory src(vec);
    load_data(src);
 }
 
@@ -95,7 +95,7 @@ PKCS10_Request PKCS10_Request::create(const Private_Key& key,
 */
 namespace {
 
-std::unique_ptr<PKCS10_Data> decode_pkcs10(const std::vector<uint8_t>& body) {
+std::unique_ptr<PKCS10_Data> decode_pkcs10(std::span<const uint8_t> body) {
    auto data = std::make_unique<PKCS10_Data>();
 
    BER_Decoder cert_req_info(body, BER_Decoder::Limits::DER());

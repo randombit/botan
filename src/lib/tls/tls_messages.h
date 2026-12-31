@@ -268,7 +268,7 @@ class BOTAN_UNSTABLE_API Certificate_Verify : public Handshake_Message {
 */
 class BOTAN_UNSTABLE_API Finished : public Handshake_Message {
    public:
-      explicit Finished(std::vector<uint8_t> buf) : m_verification_data(std::move(buf)) {}
+      explicit Finished(std::span<const uint8_t> buf) : m_verification_data(buf.begin(), buf.end()) {}
 
       Handshake_Type type() const override { return Handshake_Type::Finished; }
 

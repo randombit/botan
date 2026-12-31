@@ -26,6 +26,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -512,8 +513,8 @@ class BOTAN_PUBLIC_API(2, 0) Attribute final : public ASN1_Object {
       void decode_from(BER_Decoder& from) override;
 
       Attribute() = default;
-      Attribute(const OID& oid, const std::vector<uint8_t>& params);
-      Attribute(std::string_view oid_str, const std::vector<uint8_t>& params);
+      Attribute(const OID& oid, std::span<const uint8_t> params);
+      Attribute(std::string_view oid_str, std::span<const uint8_t> params);
 
       const OID& oid() const { return m_oid; }
 
@@ -861,7 +862,7 @@ class BOTAN_PUBLIC_API(2, 0) Certificate_Extension /* NOLINT(*-special-member-fu
       virtual bool should_encode() const { return true; }
 
       virtual std::vector<uint8_t> encode_inner() const = 0;
-      virtual void decode_inner(const std::vector<uint8_t>&) = 0;
+      virtual void decode_inner(std::span<const uint8_t> in) = 0;
 };
 
 /**
@@ -1037,7 +1038,7 @@ class BOTAN_PUBLIC_API(2, 0) Extensions final : public ASN1_Object {
    private:
       static std::unique_ptr<Certificate_Extension> create_extn_obj(const OID& oid,
                                                                     bool critical,
-                                                                    const std::vector<uint8_t>& body,
+                                                                    std::span<const uint8_t> body,
                                                                     std::optional<Extension_Context> context);
 
       class BOTAN_UNSTABLE_API Extensions_Info final {

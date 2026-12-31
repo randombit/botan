@@ -337,7 +337,7 @@ bool key_usage_matches_ciphersuite(Key_Constraints usage, const Ciphersuite& sui
 */
 void Client_Impl_12::process_handshake_msg(Handshake_State& state_base,
                                            Handshake_Type type,
-                                           const std::vector<uint8_t>& contents) {
+                                           std::span<const uint8_t> contents) {
    Client_Handshake_State_12& state = dynamic_cast<Client_Handshake_State_12&>(state_base);
 
    if(type == Handshake_Type::HelloRequest && active_state().has_value()) {

@@ -140,7 +140,7 @@ class PerfTest_ASN1_Parsing final : public PerfTest {
 
          while(crl_timer->under(runtime)) {
             crl_timer->start();
-            std::ignore = Botan::X509_CRL(crl_encoded);
+            std::ignore = Botan::X509_CRL(std::span{crl_encoded});
             crl_timer->stop();
          }
 

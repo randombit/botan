@@ -67,7 +67,7 @@ Certificate_Store_In_SQL::Certificate_Store_In_SQL(std::shared_ptr<SQL_Database>
 
 // Certificate handling
 std::optional<X509_Certificate> Certificate_Store_In_SQL::find_cert(const X509_DN& subject_dn,
-                                                                    const std::vector<uint8_t>& key_id) const {
+                                                                    std::span<const uint8_t> key_id) const {
    std::shared_ptr<SQL_Database::Statement> stmt;
 
    const std::vector<uint8_t> dn_encoding = subject_dn.BER_encode();
@@ -90,7 +90,7 @@ std::optional<X509_Certificate> Certificate_Store_In_SQL::find_cert(const X509_D
 }
 
 std::vector<X509_Certificate> Certificate_Store_In_SQL::find_all_certs(const X509_DN& subject_dn,
-                                                                       const std::vector<uint8_t>& key_id) const {
+                                                                       std::span<const uint8_t> key_id) const {
    std::vector<X509_Certificate> certs;
 
    std::shared_ptr<SQL_Database::Statement> stmt;
@@ -114,12 +114,12 @@ std::vector<X509_Certificate> Certificate_Store_In_SQL::find_all_certs(const X50
 }
 
 std::optional<X509_Certificate> Certificate_Store_In_SQL::find_cert_by_pubkey_sha1(
-   const std::vector<uint8_t>& /*key_hash*/) const {
+   std::span<const uint8_t> /*key_hash*/) const {
    throw Not_Implemented("Certificate_Store_In_SQL::find_cert_by_pubkey_sha1");
 }
 
 std::optional<X509_Certificate> Certificate_Store_In_SQL::find_cert_by_raw_subject_dn_sha256(
-   const std::vector<uint8_t>& /*subject_hash*/) const {
+   std::span<const uint8_t> /*subject_hash*/) const {
    throw Not_Implemented("Certificate_Store_In_SQL::find_cert_by_raw_subject_dn_sha256");
 }
 

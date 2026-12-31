@@ -36,7 +36,7 @@ bool Certificate_Store::contains(const X509_Certificate& searching) const {
 }
 
 std::optional<X509_Certificate> Certificate_Store::find_cert(const X509_DN& subject_dn,
-                                                             const std::vector<uint8_t>& key_id) const {
+                                                             std::span<const uint8_t> key_id) const {
    const auto certs = find_all_certs(subject_dn, key_id);
 
    if(certs.empty()) {
@@ -104,7 +104,7 @@ std::vector<X509_DN> Certificate_Store_In_Memory::all_subjects() const {
 }
 
 std::optional<X509_Certificate> Certificate_Store_In_Memory::find_cert(const X509_DN& subject_dn,
-                                                                       const std::vector<uint8_t>& key_id) const {
+                                                                       std::span<const uint8_t> key_id) const {
    const auto& store = impl();
    const auto it = store.m_dn_to_indices.find(subject_dn);
    if(it == store.m_dn_to_indices.end()) {
@@ -117,7 +117,7 @@ std::optional<X509_Certificate> Certificate_Store_In_Memory::find_cert(const X50
 
       if(!key_id.empty()) {
          const std::vector<uint8_t>& skid = cert.subject_key_id();
-         if(!skid.empty() && skid != key_id) {  // no match
+         if(!skid.empty() && !std::ranges::equal(skid, key_id)) {  // no match
             continue;
          }
       }
@@ -129,7 +129,7 @@ std::optional<X509_Certificate> Certificate_Store_In_Memory::find_cert(const X50
 }
 
 std::vector<X509_Certificate> Certificate_Store_In_Memory::find_all_certs(const X509_DN& subject_dn,
-                                                                          const std::vector<uint8_t>& key_id) const {
+                                                                          std::span<const uint8_t> key_id) const {
    const auto& store = impl();
    std::vector<X509_Certificate> matches;
 
@@ -144,7 +144,7 @@ std::vector<X509_Certificate> Certificate_Store_In_Memory::find_all_certs(const 
 
       if(!key_id.empty()) {
          const std::vector<uint8_t>& skid = cert.subject_key_id();
-         if(!skid.empty() && skid != key_id) {  // no match
+         if(!skid.empty() && !std::ranges::equal(skid, key_id)) {  // no match
             continue;
          }
       }
@@ -156,13 +156,13 @@ std::vector<X509_Certificate> Certificate_Store_In_Memory::find_all_certs(const 
 }
 
 std::optional<X509_Certificate> Certificate_Store_In_Memory::find_cert_by_pubkey_sha1(
-   const std::vector<uint8_t>& key_hash) const {
+   std::span<const uint8_t> key_hash) const {
    if(key_hash.size() != 20) {
       throw Invalid_Argument("Certificate_Store_In_Memory::find_cert_by_pubkey_sha1 invalid hash");
    }
 
    for(const auto& cert : impl().m_certs) {
-      if(key_hash == cert.subject_public_key_bitstring_sha1()) {
+      if(std::ranges::equal(key_hash, cert.subject_public_key_bitstring_sha1())) {
          return cert;
       }
    }
@@ -171,13 +171,13 @@ std::optional<X509_Certificate> Certificate_Store_In_Memory::find_cert_by_pubkey
 }
 
 std::optional<X509_Certificate> Certificate_Store_In_Memory::find_cert_by_raw_subject_dn_sha256(
-   const std::vector<uint8_t>& subject_hash) const {
+   std::span<const uint8_t> subject_hash) const {
    if(subject_hash.size() != 32) {
       throw Invalid_Argument("Certificate_Store_In_Memory::find_cert_by_raw_subject_dn_sha256 invalid hash");
    }
 
    for(const auto& cert : impl().m_certs) {
-      if(subject_hash == cert.raw_subject_dn_sha256()) {
+      if(std::ranges::equal(subject_hash, cert.raw_subject_dn_sha256())) {
          return cert;
       }
    }

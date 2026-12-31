@@ -180,7 +180,7 @@ class BOTAN_TEST_API Cipher_State {
       /**
        * Validate a MAC received in a TLS "Finished" handshake message (RFC 8446 4.4.4)
        */
-      bool verify_peer_finished_mac(const Transcript_Hash& transcript_hash, const std::vector<uint8_t>& peer_mac) const;
+      bool verify_peer_finished_mac(const Transcript_Hash& transcript_hash, std::span<const uint8_t> peer_mac) const;
 
       /**
        * Calculate the PSK for the given nonce (RFC 8446 4.6.1)
@@ -332,7 +332,7 @@ class BOTAN_TEST_API Cipher_State {
       /**
        * Derive-Secret from RFC 8446 7.1
        */
-      secure_vector<uint8_t> derive_secret(const secure_vector<uint8_t>& secret,
+      secure_vector<uint8_t> derive_secret(std::span<const uint8_t> secret,
                                            std::string_view label,
                                            const Transcript_Hash& messages_hash) const;
 
@@ -375,20 +375,20 @@ class BOTAN_TEST_API Cipher_State {
       /**
        * HKDF-Expand-Label from RFC 8446 7.1
        */
-      secure_vector<uint8_t> hkdf_expand_label(const secure_vector<uint8_t>& secret,
+      secure_vector<uint8_t> hkdf_expand_label(std::span<const uint8_t> secret,
                                                std::string_view label,
-                                               const std::vector<uint8_t>& context,
+                                               std::span<const uint8_t> context,
                                                size_t length) const;
 
       Cipher_State::Epoch create_epoch(EpochNumber epoch_number,
                                        Cipher_Dir direction,
-                                       const secure_vector<uint8_t>& traffic_secret) const;
+                                       std::span<const uint8_t> traffic_secret) const;
 
       const Ciphersuite& ciphersuite() const;
 
-      virtual EpochNumber advance_write_epoch(const secure_vector<uint8_t>& traffic_secret,
+      virtual EpochNumber advance_write_epoch(std::span<const uint8_t> traffic_secret,
                                               std::optional<EpochNumber> epoch_number = {}) = 0;
-      virtual EpochNumber advance_read_epoch(const secure_vector<uint8_t>& traffic_secret,
+      virtual EpochNumber advance_read_epoch(std::span<const uint8_t> traffic_secret,
                                              std::optional<EpochNumber> epoch_number = {}) = 0;
 
       virtual bool has_write_epoch() const = 0;
@@ -488,9 +488,9 @@ class BOTAN_TEST_API TLS_Cipher_State final : public Cipher_State {
       void clear_read_keys() override;
 
    private:
-      EpochNumber advance_write_epoch(const secure_vector<uint8_t>& traffic_secret,
+      EpochNumber advance_write_epoch(std::span<const uint8_t> traffic_secret,
                                       std::optional<EpochNumber> epoch_number = {}) override;
-      EpochNumber advance_read_epoch(const secure_vector<uint8_t>& traffic_secret,
+      EpochNumber advance_read_epoch(std::span<const uint8_t> traffic_secret,
                                      std::optional<EpochNumber> epoch_number = {}) override;
 
       bool has_write_epoch() const override { return m_write_epoch.has_value(); }

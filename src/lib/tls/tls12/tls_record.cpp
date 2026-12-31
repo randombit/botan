@@ -124,17 +124,17 @@ Record_Nonce Connection_Cipher_State::aead_nonce(uint64_t seq, RandomNumberGener
    throw Invalid_State("Unknown nonce format specified");
 }
 
-Record_Nonce Connection_Cipher_State::aead_nonce(const uint8_t record[], size_t record_len, uint64_t seq) const {
+Record_Nonce Connection_Cipher_State::aead_nonce(std::span<const uint8_t> record, uint64_t seq) const {
    switch(m_nonce_format) {
       case Nonce_Format::NULL_CIPHER: {
          return Record_Nonce();
       }
       case Nonce_Format::CBC_MODE: {
-         if(record_len < nonce_bytes_from_record()) {
+         if(record.size() < nonce_bytes_from_record()) {
             throw Decoding_Error("Invalid CBC packet too short to be valid");
          }
          Record_Nonce nonce(nonce_bytes_from_record());
-         copy_mem(nonce.get(), std::span(record, nonce_bytes_from_record()));
+         copy_mem(nonce.get(), record.first(nonce_bytes_from_record()));
          return nonce;
       }
       case Nonce_Format::AEAD_XOR_12: {
@@ -146,12 +146,12 @@ Record_Nonce Connection_Cipher_State::aead_nonce(const uint8_t record[], size_t 
       }
       case Nonce_Format::AEAD_IMPLICIT_4: {
          BOTAN_ASSERT_NOMSG(m_nonce.size() == 4);
-         if(record_len < nonce_bytes_from_record()) {
+         if(record.size() < nonce_bytes_from_record()) {
             throw Decoding_Error("Invalid AEAD packet too short to be valid");
          }
          Record_Nonce nonce(12);
          copy_mem(nonce.get().first<4>(), m_nonce);
-         copy_mem(nonce.get().subspan(nonce_bytes_from_handshake()), std::span(record, nonce_bytes_from_record()));
+         copy_mem(nonce.get().subspan(nonce_bytes_from_handshake()), record.first(nonce_bytes_from_record()));
          return nonce;
       }
    }
@@ -208,14 +208,13 @@ void write_unencrypted_record_to(std::vector<uint8_t, Alloc>& output,
                                  Record_Type record_type,
                                  Protocol_Version version,
                                  uint64_t record_sequence,
-                                 const uint8_t* message,
-                                 size_t message_len) {
+                                 std::span<const uint8_t> message) {
    if(record_type == Record_Type::ApplicationData) {
       throw Internal_Error("Writing an unencrypted TLS application data record");
    }
    write_record_header(output, record_type, version, record_sequence);
-   append_u16_len(output, message_len);
-   output.insert(output.end(), message, message + message_len);
+   append_u16_len(output, message.size());
+   output.insert(output.end(), message.begin(), message.end());
 }
 
 }  // namespace
@@ -224,34 +223,31 @@ void write_unencrypted_record(secure_vector<uint8_t>& output,
                               Record_Type record_type,
                               Protocol_Version version,
                               uint64_t record_sequence,
-                              const uint8_t* message,
-                              size_t message_len) {
-   write_unencrypted_record_to(output, record_type, version, record_sequence, message, message_len);
+                              std::span<const uint8_t> message) {
+   write_unencrypted_record_to(output, record_type, version, record_sequence, message);
 }
 
 void write_unencrypted_record(std::vector<uint8_t>& output,
                               Record_Type record_type,
                               Protocol_Version version,
                               uint64_t record_sequence,
-                              const uint8_t* message,
-                              size_t message_len) {
-   write_unencrypted_record_to(output, record_type, version, record_sequence, message, message_len);
+                              std::span<const uint8_t> message) {
+   write_unencrypted_record_to(output, record_type, version, record_sequence, message);
 }
 
 void write_record(secure_vector<uint8_t>& output,
                   Record_Type record_type,
                   Protocol_Version version,
                   uint64_t record_sequence,
-                  const uint8_t* message,
-                  size_t message_len,
+                  std::span<const uint8_t> message,
                   Connection_Cipher_State& cs,
                   RandomNumberGenerator& rng) {
    write_record_header(output, record_type, version, record_sequence);
 
    AEAD_Mode& aead = cs.aead();
-   const auto aad = cs.format_ad(record_sequence, record_type, version, static_cast<uint16_t>(message_len));
+   const auto aad = cs.format_ad(record_sequence, record_type, version, static_cast<uint16_t>(message.size()));
 
-   const size_t ctext_size = aead.output_length(message_len);
+   const size_t ctext_size = aead.output_length(message.size());
 
    const size_t rec_size = ctext_size + cs.nonce_bytes_from_record();
 
@@ -270,7 +266,7 @@ void write_record(secure_vector<uint8_t>& output,
    }
 
    const size_t header_size = output.size();
-   output += std::make_pair(message, message_len);
+   output += message;
 
    aead.start(nonce.get());
    aead.finish(output, header_size);
@@ -280,25 +276,25 @@ void write_record(secure_vector<uint8_t>& output,
 
 namespace {
 
-size_t fill_buffer_to(
-   secure_vector<uint8_t>& readbuf, const uint8_t*& input, size_t& input_size, size_t& input_consumed, size_t desired) {
+size_t fill_buffer_to(secure_vector<uint8_t>& readbuf,
+                      std::span<const uint8_t>& input,
+                      size_t& input_consumed,
+                      size_t desired) {
    if(readbuf.size() >= desired) {
       return 0;  // already have it
    }
 
-   const size_t taken = std::min(input_size, desired - readbuf.size());
+   const size_t taken = std::min(input.size(), desired - readbuf.size());
 
-   readbuf.insert(readbuf.end(), input, input + taken);
+   readbuf += input.first(taken);
    input_consumed += taken;
-   input_size -= taken;
-   input += taken;
+   input = input.subspan(taken);
 
    return (desired - readbuf.size());  // how many bytes do we still need?
 }
 
 void decrypt_record(secure_vector<uint8_t>& output,
-                    uint8_t record_contents[],
-                    size_t record_len,
+                    std::span<const uint8_t> record_contents,
                     uint64_t record_sequence,
                     Protocol_Version record_version,
                     Record_Type record_type,
@@ -306,12 +302,11 @@ void decrypt_record(secure_vector<uint8_t>& output,
    AEAD_Mode& aead = cs.aead();
 
    const size_t nonce_from_record = cs.nonce_bytes_from_record();
-   if(record_len <= nonce_from_record) {
+   if(record_contents.size() <= nonce_from_record) {
       throw TLS_Exception(Alert::BadRecordMac, "AEAD packet too short to be valid");
    }
-   const auto nonce = cs.aead_nonce(record_contents, record_len, record_sequence);
-   const uint8_t* msg = &record_contents[nonce_from_record];
-   const size_t msg_length = record_len - nonce_from_record;
+   const auto nonce = cs.aead_nonce(record_contents, record_sequence);
+   const auto msg = record_contents.subspan(nonce_from_record);
 
    /*
    * This early rejection is based just on public information (length of the
@@ -320,31 +315,30 @@ void decrypt_record(secure_vector<uint8_t>& output,
    * tools which are attempting automated detection of padding oracles,
    * including older versions of TLS-Attacker.
    */
-   if(msg_length < aead.minimum_final_size()) {
+   if(msg.size() < aead.minimum_final_size()) {
       throw TLS_Exception(Alert::BadRecordMac, "AEAD packet is shorter than the tag");
    }
 
-   const size_t ptext_size = aead.output_length(msg_length);
+   const size_t ptext_size = aead.output_length(msg.size());
 
    aead.set_associated_data(
       cs.format_ad(record_sequence, record_type, record_version, static_cast<uint16_t>(ptext_size)));
 
    aead.start(nonce.get());
 
-   output.assign(msg, msg + msg_length);
+   output.assign(msg.begin(), msg.end());
    aead.finish(output, 0);
 }
 
 Record_Header read_tls_record(secure_vector<uint8_t>& readbuf,
-                              const uint8_t input[],
-                              size_t input_len,
+                              std::span<const uint8_t> input,
                               size_t& consumed,
                               secure_vector<uint8_t>& recbuf,
                               Connection_Sequence_Numbers* sequence_numbers,
                               const get_cipherstate_fn& get_cipherstate) {
    if(readbuf.size() < TLS_HEADER_SIZE) {
       // header incomplete
-      if(const size_t needed = fill_buffer_to(readbuf, input, input_len, consumed, TLS_HEADER_SIZE)) {
+      if(const size_t needed = fill_buffer_to(readbuf, input, consumed, TLS_HEADER_SIZE)) {
          return Record_Header(needed);
       }
 
@@ -403,7 +397,7 @@ Record_Header read_tls_record(secure_vector<uint8_t>& readbuf,
       throw TLS_Exception(Alert::DecodeError, "Received a completely empty record");
    }
 
-   if(const size_t needed = fill_buffer_to(readbuf, input, input_len, consumed, TLS_HEADER_SIZE + record_size)) {
+   if(const size_t needed = fill_buffer_to(readbuf, input, consumed, TLS_HEADER_SIZE + record_size)) {
       return Record_Header(needed);
    }
 
@@ -434,7 +428,7 @@ Record_Header read_tls_record(secure_vector<uint8_t>& readbuf,
 
    BOTAN_ASSERT(cs, "Have cipherstate for this epoch");
 
-   decrypt_record(recbuf, &readbuf[TLS_HEADER_SIZE], record_size, sequence, version, type, *cs);
+   decrypt_record(recbuf, std::span{readbuf}.subspan(TLS_HEADER_SIZE, record_size), sequence, version, type, *cs);
 
    if(sequence_numbers != nullptr) {
       sequence_numbers->read_accept(sequence);
@@ -445,15 +439,14 @@ Record_Header read_tls_record(secure_vector<uint8_t>& readbuf,
 }
 
 Record_Header read_dtls_record(secure_vector<uint8_t>& readbuf,
-                               const uint8_t input[],
-                               size_t input_len,
+                               std::span<const uint8_t> input,
                                size_t& consumed,
                                secure_vector<uint8_t>& recbuf,
                                Connection_Sequence_Numbers* sequence_numbers,
                                const get_cipherstate_fn& get_cipherstate) {
    if(readbuf.size() < DTLS_HEADER_SIZE) {
       // header incomplete
-      if(fill_buffer_to(readbuf, input, input_len, consumed, DTLS_HEADER_SIZE) != 0) {
+      if(fill_buffer_to(readbuf, input, consumed, DTLS_HEADER_SIZE) != 0) {
          readbuf.clear();
          return Record_Header(0);
       }
@@ -476,7 +469,7 @@ Record_Header read_dtls_record(secure_vector<uint8_t>& readbuf,
       return Record_Header(0);
    }
 
-   if(fill_buffer_to(readbuf, input, input_len, consumed, DTLS_HEADER_SIZE + record_size) != 0) {
+   if(fill_buffer_to(readbuf, input, consumed, DTLS_HEADER_SIZE + record_size) != 0) {
       // Truncated packet?
       readbuf.clear();
       return Record_Header(0);
@@ -522,7 +515,7 @@ Record_Header read_dtls_record(secure_vector<uint8_t>& readbuf,
 
       BOTAN_ASSERT(cs, "Have cipherstate for this epoch");
 
-      decrypt_record(recbuf, readbuf.data() + DTLS_HEADER_SIZE, record_size, sequence, version, type, *cs);
+      decrypt_record(recbuf, std::span{readbuf}.subspan(DTLS_HEADER_SIZE, record_size), sequence, version, type, *cs);
    } catch(std::exception&) {
       readbuf.clear();
       return Record_Header(0);
@@ -540,16 +533,15 @@ Record_Header read_dtls_record(secure_vector<uint8_t>& readbuf,
 
 Record_Header read_record(TLS_Flavor flavor,
                           secure_vector<uint8_t>& readbuf,
-                          const uint8_t input[],
-                          size_t input_len,
+                          std::span<const uint8_t> input,
                           size_t& consumed,
                           secure_vector<uint8_t>& recbuf,
                           Connection_Sequence_Numbers* sequence_numbers,
                           const get_cipherstate_fn& get_cipherstate) {
    if(flavor.is_datagram()) {
-      return read_dtls_record(readbuf, input, input_len, consumed, recbuf, sequence_numbers, get_cipherstate);
+      return read_dtls_record(readbuf, input, consumed, recbuf, sequence_numbers, get_cipherstate);
    } else {
-      return read_tls_record(readbuf, input, input_len, consumed, recbuf, sequence_numbers, get_cipherstate);
+      return read_tls_record(readbuf, input, consumed, recbuf, sequence_numbers, get_cipherstate);
    }
 }
 

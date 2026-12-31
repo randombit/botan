@@ -85,7 +85,7 @@ class Connection_Cipher_State final {
 
       Record_Nonce aead_nonce(uint64_t seq, RandomNumberGenerator& rng) const;
 
-      Record_Nonce aead_nonce(const uint8_t record[], size_t record_len, uint64_t seq) const;
+      Record_Nonce aead_nonce(std::span<const uint8_t> record, uint64_t seq) const;
 
       std::array<uint8_t, 13> format_ad(uint64_t seq,
                                         Record_Type type,
@@ -147,14 +147,12 @@ class Record_Header final {
 * @param record_version the record layer version
 * @param record_sequence the record layer sequence number
 * @param message the record contents
-* @param message_len is size of message
 */
 void write_unencrypted_record(secure_vector<uint8_t>& write_buffer,
                               Record_Type record_type,
                               Protocol_Version record_version,
                               uint64_t record_sequence,
-                              const uint8_t* message,
-                              size_t message_len);
+                              std::span<const uint8_t> message);
 
 /**
 * As above, but writing to a plain std::vector
@@ -163,8 +161,7 @@ void write_unencrypted_record(std::vector<uint8_t>& write_buffer,
                               Record_Type record_type,
                               Protocol_Version record_version,
                               uint64_t record_sequence,
-                              const uint8_t* message,
-                              size_t message_len);
+                              std::span<const uint8_t> message);
 
 /**
 * Create a TLS record
@@ -173,7 +170,6 @@ void write_unencrypted_record(std::vector<uint8_t>& write_buffer,
 * @param record_version the record layer version
 * @param record_sequence the record layer sequence number
 * @param message the record contents
-* @param message_len is size of message
 * @param cipherstate is the writing cipher state
 * @param rng is a random number generator
 */
@@ -181,8 +177,7 @@ void write_record(secure_vector<uint8_t>& write_buffer,
                   Record_Type record_type,
                   Protocol_Version record_version,
                   uint64_t record_sequence,
-                  const uint8_t* message,
-                  size_t message_len,
+                  std::span<const uint8_t> message,
                   Connection_Cipher_State& cipherstate,
                   RandomNumberGenerator& rng);
 
@@ -195,8 +190,7 @@ typedef std::function<std::shared_ptr<Connection_Cipher_State>(uint16_t)> get_ci
 */
 Record_Header read_record(TLS_Flavor flavor,
                           secure_vector<uint8_t>& read_buffer,
-                          const uint8_t input[],
-                          size_t input_len,
+                          std::span<const uint8_t> input,
                           size_t& consumed,
                           secure_vector<uint8_t>& record_buf,
                           Connection_Sequence_Numbers* sequence_numbers,

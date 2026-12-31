@@ -12,8 +12,10 @@
 #include <botan/certstor.h>
 #include <botan/pkix_types.h>
 
+#include <algorithm>
 #include <map>
 #include <set>
+#include <span>
 #include <vector>
 
 namespace Botan {
@@ -51,17 +53,17 @@ class BOTAN_PUBLIC_API(2, 11) Flatfile_Certificate_Store final : public Certific
       * Subject DN and even the key identifier might not be unique.
       */
       std::vector<X509_Certificate> find_all_certs(const X509_DN& subject_dn,
-                                                   const std::vector<uint8_t>& key_id) const override;
+                                                   std::span<const uint8_t> key_id) const override;
 
       /**
       * Find a certificate by searching for one with a matching SHA-1 hash of
       * public key.
       * @return a matching certificate or nullptr otherwise
       */
-      std::optional<X509_Certificate> find_cert_by_pubkey_sha1(const std::vector<uint8_t>& key_hash) const override;
+      std::optional<X509_Certificate> find_cert_by_pubkey_sha1(std::span<const uint8_t> key_hash) const override;
 
       std::optional<X509_Certificate> find_cert_by_raw_subject_dn_sha256(
-         const std::vector<uint8_t>& subject_hash) const override;
+         std::span<const uint8_t> subject_hash) const override;
 
       std::optional<X509_Certificate> find_cert_by_issuer_dn_and_serial_number(
          const X509_DN& issuer_dn, std::span<const uint8_t> serial_number) const override;
@@ -75,11 +77,22 @@ class BOTAN_PUBLIC_API(2, 11) Flatfile_Certificate_Store final : public Certific
       bool contains(const X509_Certificate& cert) const override;
 
    private:
+      // Allows looking up a span without having to copy it to a vector
+      struct Bytes_Less {
+            using is_transparent = void;
+
+            bool operator()(std::span<const uint8_t> x, std::span<const uint8_t> y) const {
+               return std::ranges::lexicographical_compare(x, y);
+            }
+      };
+
+      using Hash_To_Cert_Map = std::map<std::vector<uint8_t>, std::optional<X509_Certificate>, Bytes_Less>;
+
       std::vector<X509_DN> m_all_subjects;
       std::set<X509_Certificate::Tag> m_cert_tags;
       std::map<X509_DN, std::vector<X509_Certificate>> m_dn_to_cert;
-      std::map<std::vector<uint8_t>, std::optional<X509_Certificate>> m_pubkey_sha1_to_cert;
-      std::map<std::vector<uint8_t>, std::optional<X509_Certificate>> m_subject_dn_sha256_to_cert;
+      Hash_To_Cert_Map m_pubkey_sha1_to_cert;
+      Hash_To_Cert_Map m_subject_dn_sha256_to_cert;
       std::map<X509_DN, std::vector<X509_Certificate>> m_issuer_dn_to_cert;
 };
 }  // namespace Botan

@@ -19,9 +19,7 @@ namespace Botan::TLS {
 /**
 * Session_Keys Constructor
 */
-Session_Keys::Session_Keys(const Handshake_State* state,
-                           const secure_vector<uint8_t>& pre_master_secret,
-                           bool resuming) {
+Session_Keys::Session_Keys(const Handshake_State* state, std::span<const uint8_t> pre_master_secret, bool resuming) {
    using namespace std::literals;
 
    BOTAN_ASSERT_NONNULL(state);
@@ -41,7 +39,7 @@ Session_Keys::Session_Keys(const Handshake_State* state,
 
    if(resuming) {
       // This is actually the master secret saved as part of the session
-      m_master_sec = pre_master_secret;
+      m_master_sec.assign(pre_master_secret.begin(), pre_master_secret.end());
    } else {
       const auto label = extended_master_secret  //
                             ? "extended master secret"sv

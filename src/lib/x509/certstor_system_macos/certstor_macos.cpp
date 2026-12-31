@@ -367,43 +367,43 @@ std::vector<X509_DN> Certificate_Store_MacOS::all_subjects() const {
 }
 
 std::optional<X509_Certificate> Certificate_Store_MacOS::find_cert(const X509_DN& subject_dn,
-                                                                   const std::vector<uint8_t>& key_id) const {
+                                                                   std::span<const uint8_t> key_id) const {
    Certificate_Store_MacOS_Impl::Query query;
    query.addParameter(kSecAttrSubject, normalizeAndSerialize(subject_dn));
 
    if(!key_id.empty()) {
-      query.addParameter(kSecAttrSubjectKeyID, key_id);
+      query.addParameter(kSecAttrSubjectKeyID, std::vector<uint8_t>(key_id.begin(), key_id.end()));
    }
 
    return m_impl->findOne(std::move(query));
 }
 
 std::vector<X509_Certificate> Certificate_Store_MacOS::find_all_certs(const X509_DN& subject_dn,
-                                                                      const std::vector<uint8_t>& key_id) const {
+                                                                      std::span<const uint8_t> key_id) const {
    Certificate_Store_MacOS_Impl::Query query;
    query.addParameter(kSecAttrSubject, normalizeAndSerialize(subject_dn));
 
    if(!key_id.empty()) {
-      query.addParameter(kSecAttrSubjectKeyID, key_id);
+      query.addParameter(kSecAttrSubjectKeyID, std::vector<uint8_t>(key_id.begin(), key_id.end()));
    }
 
    return m_impl->findAll(std::move(query));
 }
 
 std::optional<X509_Certificate> Certificate_Store_MacOS::find_cert_by_pubkey_sha1(
-   const std::vector<uint8_t>& key_hash) const {
+   std::span<const uint8_t> key_hash) const {
    if(key_hash.size() != 20) {
       throw Invalid_Argument("Certificate_Store_MacOS::find_cert_by_pubkey_sha1 invalid hash");
    }
 
    Certificate_Store_MacOS_Impl::Query query;
-   query.addParameter(kSecAttrPublicKeyHash, key_hash);
+   query.addParameter(kSecAttrPublicKeyHash, std::vector<uint8_t>(key_hash.begin(), key_hash.end()));
 
    return m_impl->findOne(std::move(query));
 }
 
 std::optional<X509_Certificate> Certificate_Store_MacOS::find_cert_by_raw_subject_dn_sha256(
-   const std::vector<uint8_t>& subject_hash) const {
+   std::span<const uint8_t> subject_hash) const {
    BOTAN_UNUSED(subject_hash);
    throw Not_Implemented("Certificate_Store_MacOS::find_cert_by_raw_subject_dn_sha256");
 }

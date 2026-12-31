@@ -281,7 +281,7 @@ class BOTAN_PUBLIC_API(3, 0) Session final : public Session_Base {
       /**
       * New TLS 1.2 session (sets session start time)
       */
-      Session(const secure_vector<uint8_t>& master_secret,
+      Session(std::span<const uint8_t> master_secret,
               Protocol_Version version,
               uint16_t ciphersuite,
               Connection_Side side,
@@ -334,7 +334,7 @@ class BOTAN_PUBLIC_API(3, 0) Session final : public Session_Base {
       * @param peer_raw_public_key_info DER encoded SubjectPublicKeyInfo of
       *        the peer's raw public key, or empty if none was used
       */
-      Session(const secure_vector<uint8_t>& session_psk,
+      Session(std::span<const uint8_t> session_psk,
               const std::optional<uint32_t>& max_early_data_bytes,
               uint32_t ticket_age_add,
               std::chrono::seconds lifetime_hint,

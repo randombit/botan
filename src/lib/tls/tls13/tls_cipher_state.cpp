@@ -387,7 +387,7 @@ std::vector<uint8_t> Cipher_State::finished_mac(const Transcript_Hash& transcrip
 }
 
 bool Cipher_State::verify_peer_finished_mac(const Transcript_Hash& transcript_hash,
-                                            const std::vector<uint8_t>& peer_mac) const {
+                                            std::span<const uint8_t> peer_mac) const {
    BOTAN_ASSERT_NOMSG(m_connection_side != Connection_Side::Server || m_state == State::ServerApplicationTraffic);
    BOTAN_ASSERT_NOMSG(m_connection_side != Connection_Side::Client || m_state == State::HandshakeTraffic);
    BOTAN_ASSERT_NONNULL(m_hash);
@@ -675,7 +675,7 @@ void Cipher_State::advance_with_server_hello(const Ciphersuite& cipher,
 
 Cipher_State::Epoch Cipher_State::create_epoch(EpochNumber epoch_number,
                                                Cipher_Dir direction,
-                                               const secure_vector<uint8_t>& traffic_secret) const {
+                                               std::span<const uint8_t> traffic_secret) const {
    BOTAN_ASSERT_NONNULL(m_hash);
    BOTAN_ASSERT_NOMSG(m_ciphersuite.has_value());
 
@@ -688,7 +688,7 @@ Cipher_State::Epoch Cipher_State::create_epoch(EpochNumber epoch_number,
       }(),
       .iv = hkdf_expand_label(traffic_secret, "iv", {}, NONCE_LENGTH),
       .sequence_number = 0,
-      .traffic_secret = traffic_secret,
+      .traffic_secret = secure_vector<uint8_t>(traffic_secret.begin(), traffic_secret.end()),
       .finished_key = [&]() -> std::optional<secure_vector<uint8_t>> {
          if(epoch_number.is_handshake_traffic()) {
             // Key derivation for the MAC in the "Finished" handshake message
@@ -711,9 +711,9 @@ secure_vector<uint8_t> Cipher_State::hkdf_extract(std::span<const uint8_t> ikm) 
    return m_extract->derive_key(m_hash->output_length(), ikm, m_salt, std::vector<uint8_t>());
 }
 
-secure_vector<uint8_t> Cipher_State::hkdf_expand_label(const secure_vector<uint8_t>& secret,
+secure_vector<uint8_t> Cipher_State::hkdf_expand_label(std::span<const uint8_t> secret,
                                                        std::string_view label,
-                                                       const std::vector<uint8_t>& context,
+                                                       std::span<const uint8_t> context,
                                                        const size_t length) const {
    BOTAN_ASSERT_NONNULL(m_expand);
    BOTAN_ARG_CHECK(length <= std::numeric_limits<uint16_t>::max(), "invalid length");
@@ -733,7 +733,7 @@ secure_vector<uint8_t> Cipher_State::hkdf_expand_label(const secure_vector<uint8
       length, secret, hkdf_label, std::vector<uint8_t>() /* just pleasing botan's interface */);
 }
 
-secure_vector<uint8_t> Cipher_State::derive_secret(const secure_vector<uint8_t>& secret,
+secure_vector<uint8_t> Cipher_State::derive_secret(std::span<const uint8_t> secret,
                                                    std::string_view label,
                                                    const Transcript_Hash& messages_hash) const {
    BOTAN_ASSERT_NONNULL(m_hash);
@@ -921,14 +921,14 @@ Record TLS_Cipher_State::deprotect_record(Record_TLS record, size_t incoming_rec
    return annotate_record_type(std::move(result));
 }
 
-EpochNumber TLS_Cipher_State::advance_write_epoch(const secure_vector<uint8_t>& traffic_secret,
+EpochNumber TLS_Cipher_State::advance_write_epoch(std::span<const uint8_t> traffic_secret,
                                                   std::optional<EpochNumber> epoch_number) {
    const auto next_epoch_number = epoch_number.value_or(current_write_epoch_number().next());
    m_write_epoch = create_epoch(next_epoch_number, Cipher_Dir::Encryption, traffic_secret);
    return m_write_epoch->number;
 }
 
-EpochNumber TLS_Cipher_State::advance_read_epoch(const secure_vector<uint8_t>& traffic_secret,
+EpochNumber TLS_Cipher_State::advance_read_epoch(std::span<const uint8_t> traffic_secret,
                                                  std::optional<EpochNumber> epoch_number) {
    const auto next_epoch_number = epoch_number.value_or(current_read_epoch_number().next());
    m_read_epoch = create_epoch(next_epoch_number, Cipher_Dir::Decryption, traffic_secret);

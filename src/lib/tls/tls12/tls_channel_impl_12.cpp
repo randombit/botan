@@ -168,12 +168,8 @@ void Channel_Impl_12::send_unprotected_dtls_handshake_record(uint64_t record_seq
    BOTAN_ASSERT_NOMSG(m_flavor.is_datagram());
    BOTAN_ARG_CHECK((record_sequence >> 48) == 0, "Unprotected records belong to epoch zero");
 
-   TLS::write_unencrypted_record(m_writebuf,
-                                 Record_Type::Handshake,
-                                 Protocol_Version::DTLS_V12,
-                                 record_sequence,
-                                 contents.data(),
-                                 contents.size());
+   TLS::write_unencrypted_record(
+      m_writebuf, Record_Type::Handshake, Protocol_Version::DTLS_V12, record_sequence, contents);
 
    callbacks().tls_emit_data(m_writebuf);
 }
@@ -186,8 +182,7 @@ void Channel_Impl_12::hand_over_dtls_peer_restart(std::span<const uint8_t> recor
    // The record as it arrived, for the application to hand to whatever it
    // replaces this channel with. Copied first since the input is our own buffer.
    std::vector<uint8_t> client_hello_record;
-   TLS::write_unencrypted_record(
-      client_hello_record, Record_Type::Handshake, record_version, record_sequence, record.data(), record.size());
+   TLS::write_unencrypted_record(client_hello_record, Record_Type::Handshake, record_version, record_sequence, record);
 
    // Nothing is sent. The peer no longer has the keys to read a close_notify,
    // and if this is not the peer after all, telling the real one would only
@@ -350,7 +345,7 @@ Handshake_State& Channel_Impl_12::create_handshake_state(Protocol_Version versio
       }
       const std::optional<size_t> max_retransmissions = policy().dtls_maximum_retransmissions();
 
-      const auto send_record_f = [this](uint16_t epoch, Record_Type record_type, const std::vector<uint8_t>& record) {
+      const auto send_record_f = [this](uint16_t epoch, Record_Type record_type, std::span<const uint8_t> record) {
          send_record_under_epoch(epoch, record_type, record);
       };
       const auto clock_f = [this]() { return callbacks().tls_current_monotonic_clock_ms(); };
@@ -365,7 +360,7 @@ Handshake_State& Channel_Impl_12::create_handshake_state(Protocol_Version versio
                                                    m_is_server,
                                                    initial_epoch);
    } else {
-      const auto send_record_f = [this](Record_Type rec_type, const std::vector<uint8_t>& record) {
+      const auto send_record_f = [this](Record_Type rec_type, std::span<const uint8_t> record) {
          send_record(rec_type, record);
       };
       io = std::make_unique<Stream_Handshake_IO>(send_record_f);
@@ -654,11 +649,10 @@ void Channel_Impl_12::activate_session() {
 }
 
 size_t Channel_Impl_12::from_peer(std::span<const uint8_t> data) {
-   const auto* input = data.data();
-   auto input_size = data.size();
+   auto input = data;
 
    try {
-      while(input_size > 0) {
+      while(!input.empty()) {
          // A fatal alert destroys the cipher states, so nothing further can even
          // be decrypted, and after a peer restart whatever arrives is meant for
          // the association replacing this one. Closure by close_notify is
@@ -673,21 +667,20 @@ size_t Channel_Impl_12::from_peer(std::span<const uint8_t> data) {
 
          const auto get_epoch = [this](uint16_t epoch) { return read_cipher_state_epoch(epoch); };
 
-         const Record_Header record = read_record(
-            m_flavor, m_readbuf, input, input_size, consumed, m_record_buf, m_sequence_numbers.get(), get_epoch);
+         const Record_Header record =
+            read_record(m_flavor, m_readbuf, input, consumed, m_record_buf, m_sequence_numbers.get(), get_epoch);
 
          const size_t needed = record.needed();
 
          BOTAN_ASSERT(consumed > 0, "Got to eat something");
 
-         BOTAN_ASSERT(consumed <= input_size, "Record reader consumed sane amount");
+         BOTAN_ASSERT(consumed <= input.size(), "Record reader consumed sane amount");
 
-         input += consumed;
-         input_size -= consumed;
+         input = input.subspan(consumed);
 
-         BOTAN_ASSERT(input_size == 0 || needed == 0, "Got a full record or consumed all input");
+         BOTAN_ASSERT(input.empty() || needed == 0, "Got a full record or consumed all input");
 
-         if(input_size == 0 && needed != 0) {
+         if(input.empty() && needed != 0) {
             return needed;  // need more data to complete record
          }
 
@@ -827,7 +820,7 @@ size_t Channel_Impl_12::from_peer(std::span<const uint8_t> data) {
    }
 }
 
-void Channel_Impl_12::process_handshake_ccs(const secure_vector<uint8_t>& record,
+void Channel_Impl_12::process_handshake_ccs(std::span<const uint8_t> record,
                                             uint64_t record_sequence,
                                             Record_Type record_type,
                                             Protocol_Version record_version) {
@@ -839,8 +832,7 @@ void Channel_Impl_12::process_handshake_ccs(const secure_vector<uint8_t>& record
       const bool unauthenticated = (record_sequence >> 48) == 0;
 
       absorb_malformed_input_errors(unauthenticated, [&] {
-         m_active_state->dtls_handshake_io()->add_retransmitted_record(
-            record.data(), record.size(), record_type, record_sequence);
+         m_active_state->dtls_handshake_io()->add_retransmitted_record(record, record_type, record_sequence);
       });
    };
 
@@ -892,7 +884,7 @@ void Channel_Impl_12::process_handshake_ccs(const secure_vector<uint8_t>& record
          m_flavor.is_datagram() && (record_sequence >> 48) == 0 && m_active_state.has_value();
 
       absorb_malformed_input_errors(unauthenticated_against_active_association, [&] {
-         m_pending_state->handshake_io().add_record(record.data(), record.size(), record_type, record_sequence);
+         m_pending_state->handshake_io().add_record(record, record_type, record_sequence);
 
          while(auto* pending = m_pending_state.get()) {
             const auto msg = pending->get_next_handshake_msg(policy().maximum_handshake_message_size());
@@ -911,7 +903,7 @@ void Channel_Impl_12::process_handshake_ccs(const secure_vector<uint8_t>& record
    }
 }
 
-void Channel_Impl_12::process_application_data(uint64_t seq_no, const secure_vector<uint8_t>& record) {
+void Channel_Impl_12::process_application_data(uint64_t seq_no, std::span<const uint8_t> record) {
    if(!m_active_state.has_value()) {
       throw Unexpected_Message("Application data before handshake done");
    }
@@ -932,7 +924,7 @@ void Channel_Impl_12::process_application_data(uint64_t seq_no, const secure_vec
    callbacks().tls_record_received(seq_no, record);
 }
 
-void Channel_Impl_12::process_alert(const secure_vector<uint8_t>& record, bool counts_for_useless_records) {
+void Channel_Impl_12::process_alert(std::span<const uint8_t> record, bool counts_for_useless_records) {
    const Alert alert_msg(record);
 
    if(counts_for_useless_records && !alert_msg.is_fatal() && alert_msg.type() != Alert::CloseNotify) {
@@ -992,8 +984,7 @@ void Channel_Impl_12::process_alert(const secure_vector<uint8_t>& record, bool c
 void Channel_Impl_12::write_record(Connection_Cipher_State* cipher_state,
                                    uint16_t epoch,
                                    Record_Type record_type,
-                                   const uint8_t input[],
-                                   size_t length) {
+                                   std::span<const uint8_t> input) {
    BOTAN_ASSERT(m_pending_state || m_active_state.has_value(), "Some connection state exists");
 
    const Protocol_Version record_version = (m_pending_state) ? (m_pending_state->version()) : m_active_state->version();
@@ -1001,38 +992,37 @@ void Channel_Impl_12::write_record(Connection_Cipher_State* cipher_state,
    const uint64_t next_seq = sequence_numbers().next_write_sequence(epoch);
 
    if(cipher_state == nullptr) {
-      TLS::write_unencrypted_record(m_writebuf, record_type, record_version, next_seq, input, length);
+      TLS::write_unencrypted_record(m_writebuf, record_type, record_version, next_seq, input);
    } else {
-      TLS::write_record(m_writebuf, record_type, record_version, next_seq, input, length, *cipher_state, rng());
+      TLS::write_record(m_writebuf, record_type, record_version, next_seq, input, *cipher_state, rng());
    }
 
    callbacks().tls_emit_data(m_writebuf);
 }
 
-void Channel_Impl_12::send_record_array(uint16_t epoch, Record_Type type, const uint8_t input[], size_t length) {
-   if(length == 0) {
+void Channel_Impl_12::send_record_array(uint16_t epoch, Record_Type type, std::span<const uint8_t> input) {
+   if(input.empty()) {
       return;
    }
 
    const auto cipher_state = write_cipher_state_epoch(epoch);
 
-   while(length > 0) {
-      const size_t sending = std::min<size_t>(length, MAX_PLAINTEXT_SIZE);
-      write_record(cipher_state.get(), epoch, type, input, sending);
+   while(!input.empty()) {
+      const size_t sending = std::min<size_t>(input.size(), MAX_PLAINTEXT_SIZE);
+      write_record(cipher_state.get(), epoch, type, input.first(sending));
 
-      input += sending;
-      length -= sending;
+      input = input.subspan(sending);
    }
 }
 
-void Channel_Impl_12::send_record(Record_Type record_type, const std::vector<uint8_t>& record) {
-   send_record_array(sequence_numbers().current_write_epoch(), record_type, record.data(), record.size());
+void Channel_Impl_12::send_record(Record_Type record_type, std::span<const uint8_t> record) {
+   send_record_array(sequence_numbers().current_write_epoch(), record_type, record);
 }
 
 void Channel_Impl_12::send_record_under_epoch(uint16_t epoch,
                                               Record_Type record_type,
-                                              const std::vector<uint8_t>& record) {
-   send_record_array(epoch, record_type, record.data(), record.size());
+                                              std::span<const uint8_t> record) {
+   send_record_array(epoch, record_type, record);
 }
 
 void Channel_Impl_12::to_peer(std::span<const uint8_t> data) {
@@ -1040,7 +1030,7 @@ void Channel_Impl_12::to_peer(std::span<const uint8_t> data) {
       throw Invalid_State("Data cannot be sent on inactive TLS connection");
    }
 
-   send_record_array(sequence_numbers().current_write_epoch(), Record_Type::ApplicationData, data.data(), data.size());
+   send_record_array(sequence_numbers().current_write_epoch(), Record_Type::ApplicationData, data);
 }
 
 void Channel_Impl_12::send_alert(const Alert& alert) {

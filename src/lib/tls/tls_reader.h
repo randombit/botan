@@ -179,12 +179,9 @@ class BOTAN_TEST_API TLS_Data_Reader final {
 * Helper function for encoding length-tagged vectors
 */
 template <typename T, typename Alloc>
-inline void append_tls_length_value(std::vector<uint8_t, Alloc>& buf,
-                                    const T* vals,
-                                    size_t vals_size,
-                                    size_t tag_size) {
+inline void append_tls_length_value(std::vector<uint8_t, Alloc>& buf, std::span<const T> vals, size_t tag_size) {
    const size_t T_size = sizeof(T);
-   const size_t val_bytes = T_size * vals_size;
+   const size_t val_bytes = T_size * vals.size();
 
    BOTAN_ARG_CHECK(tag_size == 1 || tag_size == 2 || tag_size == 3, "Invalid TLS tag size");
 
@@ -196,23 +193,18 @@ inline void append_tls_length_value(std::vector<uint8_t, Alloc>& buf,
       buf.push_back(get_byte_var(sizeof(val_bytes) - tag_size + i, val_bytes));
    }
 
-   for(size_t i = 0; i != vals_size; ++i) {
+   for(const T val : vals) {
       for(size_t j = 0; j != T_size; ++j) {
-         buf.push_back(get_byte_var(j, vals[i]));
+         buf.push_back(get_byte_var(j, val));
       }
    }
-}
-
-template <typename T, typename Alloc>
-inline void append_tls_length_value(std::vector<uint8_t, Alloc>& buf, std::span<const T> vals, size_t tag_size) {
-   append_tls_length_value(buf, vals.data(), vals.size(), tag_size);
 }
 
 template <typename T, typename Alloc, typename Alloc2>
 inline void append_tls_length_value(std::vector<uint8_t, Alloc>& buf,
                                     const std::vector<T, Alloc2>& vals,
                                     size_t tag_size) {
-   append_tls_length_value(buf, std::span{vals}, tag_size);
+   append_tls_length_value(buf, std::span<const T>{vals}, tag_size);
 }
 
 template <typename Alloc>

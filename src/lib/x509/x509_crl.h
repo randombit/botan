@@ -13,6 +13,7 @@
 #include <botan/uri.h>
 #include <botan/x509_obj.h>
 #include <memory>
+#include <span>
 #include <vector>
 
 namespace Botan {
@@ -245,10 +246,17 @@ class BOTAN_PUBLIC_API(2, 0) X509_CRL final : public X509_Object {
 #endif
 
       /**
+      * Construct a CRL from its binary encoding
+      * @param crl the binary (DER) representation of the CRL
+      */
+      explicit X509_CRL(std::span<const uint8_t> crl);
+
+      /**
       * Construct a CRL from a binary vector
       * @param vec the binary (DER) representation of the CRL
       */
-      BOTAN_FUTURE_EXPLICIT X509_CRL(const std::vector<uint8_t>& vec);
+      BOTAN_DEPRECATED("Use the constructor taking a std::span")
+      BOTAN_FUTURE_EXPLICIT X509_CRL(const std::vector<uint8_t>& vec) : X509_CRL(std::span{vec}) {}
 
       /**
       * Construct a CRL

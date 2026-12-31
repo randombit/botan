@@ -184,7 +184,7 @@ void AlternativeName::encode_into(DER_Encoder& der) const {
 
    for(const auto& ip : m_ipv6_addrs) {
       // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange)
-      der.add_object(ASN1_Type(7), ASN1_Class::ContextSpecific, ip.address().data(), ip.address().size());
+      der.add_object(ASN1_Type(7), ASN1_Class::ContextSpecific, ip.address());
    }
 
    for(const auto& reg_id : m_registered_ids) {

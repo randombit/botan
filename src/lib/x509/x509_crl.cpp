@@ -71,8 +71,8 @@ X509_CRL::X509_CRL(DataSource& src) {
    load_data(src);
 }
 
-X509_CRL::X509_CRL(const std::vector<uint8_t>& vec) {
-   DataSource_Memory src(vec.data(), vec.size());
+X509_CRL::X509_CRL(std::span<const uint8_t> crl) {
+   DataSource_Memory src(crl);
    load_data(src);
 }
 
@@ -127,7 +127,7 @@ namespace {
 /*
 * Decode the TBSCertList data
 */
-std::unique_ptr<CRL_Data> decode_crl_body(const std::vector<uint8_t>& body, const AlgorithmIdentifier& sig_algo) {
+std::unique_ptr<CRL_Data> decode_crl_body(std::span<const uint8_t> body, const AlgorithmIdentifier& sig_algo) {
    auto data = std::make_unique<CRL_Data>();
 
    BER_Decoder tbs_crl(body, BER_Decoder::Limits::DER());

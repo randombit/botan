@@ -16,6 +16,7 @@
 
 #include <chrono>
 #include <optional>
+#include <span>
 
 namespace Botan {
 
@@ -183,15 +184,22 @@ class BOTAN_PUBLIC_API(2, 0) Response final {
       * Parses an OCSP response.
       * @param response_bits response bits received
       */
-      BOTAN_FUTURE_EXPLICIT Response(const std::vector<uint8_t>& response_bits) :
-            Response(response_bits.data(), response_bits.size()) {}
+      explicit Response(std::span<const uint8_t> response_bits);
+
+      /**
+      * Parses an OCSP response.
+      * @param response_bits response bits received
+      */
+      BOTAN_DEPRECATED("Use the constructor taking a std::span")
+      BOTAN_FUTURE_EXPLICIT Response(const std::vector<uint8_t>& response_bits) : Response(std::span{response_bits}) {}
 
       /**
       * Parses an OCSP response.
       * @param response_bits response bits received
       * @param response_bits_len length of response in bytes
       */
-      Response(const uint8_t response_bits[], size_t response_bits_len);
+      Response(const uint8_t response_bits[], size_t response_bits_len) :
+            Response(std::span{response_bits, response_bits_len}) {}
 
       /**
       * Find the certificate that signed this OCSP response from all possible

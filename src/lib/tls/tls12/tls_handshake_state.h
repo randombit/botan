@@ -245,7 +245,7 @@ class Handshake_State {
 
       void compute_session_keys();
 
-      void compute_session_keys(const secure_vector<uint8_t>& resume_master_secret);
+      void compute_session_keys(std::span<const uint8_t> resume_master_secret);
 
       Handshake_Hash& hash() { return m_handshake_hash; }
 

@@ -91,11 +91,11 @@ class Datagram_IO_Fixture {
                                    size_t max_handshake_msg_size = k_max_handshake_msg_size,
                                    bool is_server = false) :
             m_io(
-               [this](uint16_t, Record_Type type, const std::vector<uint8_t>& record) {
+               [this](uint16_t, Record_Type type, std::span<const uint8_t> record) {
                   if(type == Record_Type::Handshake) {
                      ++m_handshake_records_sent;
                      m_sent_record_sizes.push_back(record.size());
-                     m_last_handshake_record = record;
+                     m_last_handshake_record.assign(record.begin(), record.end());
                   }
                },
                [this]() -> uint64_t { return m_clock_ms; },
@@ -109,12 +109,12 @@ class Datagram_IO_Fixture {
 
       void feed(std::span<const uint8_t> record, uint16_t epoch = 0) {
          const uint64_t record_seq = static_cast<uint64_t>(epoch) << 48;
-         m_io.add_record(record.data(), record.size(), Record_Type::Handshake, record_seq);
+         m_io.add_record(record, Record_Type::Handshake, record_seq);
       }
 
       // As feed, for a record of epoch zero with this sequence number
       void feed_at_record_sequence(uint64_t record_seq, std::span<const uint8_t> record) {
-         m_io.add_record(record.data(), record.size(), Record_Type::Handshake, record_seq);
+         m_io.add_record(record, Record_Type::Handshake, record_seq);
       }
 
       // The sequence number the next record written under epoch zero gets,
@@ -125,13 +125,13 @@ class Datagram_IO_Fixture {
       // finished association uses to answer a peer's retransmitted last flight.
       void feed_retransmitted(std::span<const uint8_t> record, uint16_t epoch = 0) {
          const uint64_t record_seq = static_cast<uint64_t>(epoch) << 48;
-         m_io.add_retransmitted_record(record.data(), record.size(), Record_Type::Handshake, record_seq);
+         m_io.add_retransmitted_record(record, Record_Type::Handshake, record_seq);
       }
 
       void feed_ccs_retransmitted(uint16_t epoch) {
          const uint64_t record_seq = static_cast<uint64_t>(epoch) << 48;
-         const uint8_t ccs = 1;
-         m_io.add_retransmitted_record(&ccs, 1, Record_Type::ChangeCipherSpec, record_seq);
+         const std::array<uint8_t, 1> ccs = {1};
+         m_io.add_retransmitted_record(ccs, Record_Type::ChangeCipherSpec, record_seq);
       }
 
       std::pair<Handshake_Type, std::vector<uint8_t>> next_message() {

@@ -159,7 +159,7 @@ class Channel_Impl_12 : public Channel_Impl {
 
       virtual void process_handshake_msg(Handshake_State& pending_state,
                                          Handshake_Type type,
-                                         const std::vector<uint8_t>& contents) = 0;
+                                         std::span<const uint8_t> contents) = 0;
 
       Handshake_State& create_handshake_state(Protocol_Version version,
                                               std::optional<uint64_t> read_sequence_number = std::nullopt,
@@ -264,14 +264,16 @@ class Channel_Impl_12 : public Channel_Impl {
       virtual std::string negotiated_application_protocol() const = 0;
 
    private:
-      void send_record(Record_Type record_type, const std::vector<uint8_t>& record);
+      void send_record(Record_Type record_type, std::span<const uint8_t> record);
 
-      void send_record_under_epoch(uint16_t epoch, Record_Type record_type, const std::vector<uint8_t>& record);
+      void send_record_under_epoch(uint16_t epoch, Record_Type record_type, std::span<const uint8_t> record);
 
-      void send_record_array(uint16_t epoch, Record_Type record_type, const uint8_t input[], size_t length);
+      void send_record_array(uint16_t epoch, Record_Type record_type, std::span<const uint8_t> input);
 
-      void write_record(
-         Connection_Cipher_State* cipher_state, uint16_t epoch, Record_Type type, const uint8_t input[], size_t length);
+      void write_record(Connection_Cipher_State* cipher_state,
+                        uint16_t epoch,
+                        Record_Type type,
+                        std::span<const uint8_t> input);
 
       void reset_state();
 
@@ -291,14 +293,14 @@ class Channel_Impl_12 : public Channel_Impl {
       const Handshake_State* pending_state() const { return m_pending_state.get(); }
 
       /* methods to handle incoming traffic through Channel_Impl_12::receive_data. */
-      void process_handshake_ccs(const secure_vector<uint8_t>& record,
+      void process_handshake_ccs(std::span<const uint8_t> record,
                                  uint64_t record_sequence,
                                  Record_Type record_type,
                                  Protocol_Version record_version);
 
-      void process_application_data(uint64_t req_no, const secure_vector<uint8_t>& record);
+      void process_application_data(uint64_t req_no, std::span<const uint8_t> record);
 
-      void process_alert(const secure_vector<uint8_t>& record, bool counts_for_useless_records);
+      void process_alert(std::span<const uint8_t> record, bool counts_for_useless_records);
 
       const bool m_is_server;
       const TLS_Flavor m_flavor;
