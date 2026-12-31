@@ -25,6 +25,12 @@ std::string Keccak_Permutation::provider() const {
    }
 #endif
 
+#if defined(BOTAN_HAS_KECCAK_PERM_ARMV8)
+   if(auto feat = CPUID::check(CPUID::Feature::SHA3)) {
+      return *feat;
+   }
+#endif
+
 #if defined(BOTAN_HAS_KECCAK_PERM_BMI2)
    if(auto feat = CPUID::check(CPUID::Feature::BMI)) {
       return *feat;
@@ -85,6 +91,12 @@ void Keccak_Permutation::permute() {
 #if defined(BOTAN_HAS_KECCAK_PERM_AVX512)
    if(CPUID::has(CPUID::Feature::AVX512)) {
       return permute_avx512();
+   }
+#endif
+
+#if defined(BOTAN_HAS_KECCAK_PERM_ARMV8)
+   if(CPUID::has(CPUID::Feature::SHA3)) {
+      return permute_armv8();
    }
 #endif
 

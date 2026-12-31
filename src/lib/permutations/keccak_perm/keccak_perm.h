@@ -112,6 +112,10 @@ class Keccak_Permutation final : public Sponge<25, uint64_t> {
       void permute_avx512();
 #endif
 
+#if defined(BOTAN_HAS_KECCAK_PERM_ARMV8)
+      void permute_armv8();
+#endif
+
    private:
       KeccakPadding m_padding;
 };
