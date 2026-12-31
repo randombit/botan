@@ -70,7 +70,7 @@ std::unique_ptr<TPM2::PrivateKey> EC_PrivateKey::create_unrestricted_transient(c
    // TODO: Code duplication from RSA_PrivateKey::create_unrestricted_transient
    BOTAN_ARG_CHECK(parent.is_parent(), "The passed key cannot be used as a parent key");
 
-   const auto curve_id = get_tpm2_curve_id(group.get_curve_oid());
+   const auto curve_id = get_tpm2_curve_id(group.oid());
    if(!curve_id) {
       throw Invalid_Argument("Unsupported ECC curve");
    }

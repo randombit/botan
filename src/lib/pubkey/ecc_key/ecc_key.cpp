@@ -35,8 +35,9 @@ size_t EC_PublicKey::estimated_strength() const {
 
 namespace {
 
+// TODO(Botan4) remove this fn and all callers, we always used namedCurve
 EC_Group_Encoding default_encoding_for(const EC_Group& group) {
-   if(group.get_curve_oid().empty()) {
+   if(group.oid().empty()) {
       return EC_Group_Encoding::Explicit;
    } else {
       return EC_Group_Encoding::NamedCurve;
@@ -120,7 +121,7 @@ void EC_PublicKey::set_point_encoding(EC_Point_Format enc) {
 }
 
 void EC_PublicKey::set_parameter_encoding(EC_Group_Encoding form) {
-   if(form == EC_Group_Encoding::NamedCurve && domain().get_curve_oid().empty()) {
+   if(form == EC_Group_Encoding::NamedCurve && domain().oid().empty()) {
       throw Invalid_Argument("Cannot used NamedCurve encoding for a curve without an OID");
    }
 

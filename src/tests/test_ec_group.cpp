@@ -228,7 +228,7 @@ class EC_Group_Tests : public Test {
 
             const auto group = Botan::EC_Group::from_name(group_name);
 
-            result.test_is_true("EC_Group is known", group.get_curve_oid().has_value());
+            result.test_is_true("EC_Group is known", group.oid().has_value());
             result.test_is_true("EC_Group is considered valid", group.verify_group(this->rng(), true));
             result.test_is_true("EC_Group is not considered explicit encoding", !group.used_explicit_encoding());
 
@@ -239,13 +239,12 @@ class EC_Group_Tests : public Test {
 
             const Botan::OID from_order = Botan::EC_Group::EC_group_identity_from_order(group.get_order());
 
-            result.test_str_eq(
-               "EC_group_identity_from_order works", from_order.to_string(), group.get_curve_oid().to_string());
+            result.test_str_eq("EC_group_identity_from_order works", from_order.to_string(), group.oid().to_string());
 
             result.test_is_true("Same group is same", group == Botan::EC_Group::from_name(group_name));
 
             try {
-               const auto copy = Botan::EC_Group::register_custom_group(group.get_curve_oid(),
+               const auto copy = Botan::EC_Group::register_custom_group(group.oid(),
                                                                         group.get_p(),
                                                                         group.get_a(),
                                                                         group.get_b(),
@@ -555,7 +554,7 @@ class EC_Keygen_Default_Group_Tests final : public Test {
             if(key == nullptr) {
                result.note_missing(algo);
             } else if(const auto* ec_key = dynamic_cast<const Botan::EC_PublicKey*>(key.get())) {
-               result.test_str_eq("group", ec_key->domain().get_curve_oid().to_formatted_string(), expected_group);
+               result.test_str_eq("group", ec_key->domain().oid().to_formatted_string(), expected_group);
             } else {
                result.test_failure("Created key is not an EC key");
             }
@@ -644,7 +643,7 @@ class EC_Group_Registration_Tests final : public Test {
          // This uses the deprecated constructor to verify we dedup even without an OID
          // This whole test can be removed once explicit curve support is removed
          const Botan::EC_Group reg_group(p, a, b, g_x, g_y, order, 1);
-         result.test_is_true("Group has correct OID", reg_group.get_curve_oid() == oid);
+         result.test_is_true("Group has correct OID", reg_group.oid() == oid);
 
          return result;
       }
@@ -804,16 +803,16 @@ class EC_Group_Registration_Tests final : public Test {
 
          const auto reg_group = Botan::EC_Group::register_custom_group(oid, p, a, b, g_x, g_y, order);
          result.test_success("Registration success");
-         result.test_is_true("Group has correct OID", reg_group.get_curve_oid() == oid);
+         result.test_is_true("Group has correct OID", reg_group.oid() == oid);
 
          // We can now get it by OID:
          const auto hc_group = Botan::EC_Group::from_OID(oid);
-         result.test_is_true("Group has correct OID", hc_group.get_curve_oid() == oid);
+         result.test_is_true("Group has correct OID", hc_group.oid() == oid);
 
          // Existing secp256r1 unmodified:
          const Botan::OID secp160r1("1.2.840.10045.3.1.7");
          const auto other_group = Botan::EC_Group::from_OID(secp160r1);
-         result.test_is_true("Group has correct OID", other_group.get_curve_oid() == secp160r1);
+         result.test_is_true("Group has correct OID", other_group.oid() == secp160r1);
 
          return result;
       }
@@ -825,7 +824,7 @@ class EC_Group_Registration_Tests final : public Test {
 
          const Botan::OID secp256r1_oid("1.2.840.10045.3.1.7");
          const auto secp256r1 = Botan::EC_Group::from_OID(secp256r1_oid);
-         result.test_is_true("Group has correct OID", secp256r1.get_curve_oid() == secp256r1_oid);
+         result.test_is_true("Group has correct OID", secp256r1.oid() == secp256r1_oid);
 
          const Botan::OID custom_oid("1.3.6.1.4.1.25258.100.99");  // some other random OID
 
@@ -840,11 +839,10 @@ class EC_Group_Registration_Tests final : public Test {
                                                                        secp256r1.get_order());
 
          result.test_success("Registration success");
-         result.test_is_true("Group has correct OID", reg_group.get_curve_oid() == custom_oid);
+         result.test_is_true("Group has correct OID", reg_group.oid() == custom_oid);
 
          // We can now get it by OID:
-         result.test_is_true("Group has correct OID",
-                             Botan::EC_Group::from_OID(custom_oid).get_curve_oid() == custom_oid);
+         result.test_is_true("Group has correct OID", Botan::EC_Group::from_OID(custom_oid).oid() == custom_oid);
 
          // In the current data model of EC_Group there is a 1:1 OID:group, so these
          // have distinct underlying data
@@ -899,7 +897,7 @@ class EC_Group_Registration_Tests final : public Test {
          const auto reg_group = Botan::EC_Group::register_custom_group(custom_oid, p, a, b, g_x, g_y, order);
 
          result.test_success("Registration success");
-         result.test_is_true("Group has correct OID", reg_group.get_curve_oid() == custom_oid);
+         result.test_is_true("Group has correct OID", reg_group.oid() == custom_oid);
          result.test_bn_eq("Group has correct prime", reg_group.get_p(), p);
 
          result.test_is_true("Group can be unregistered", Botan::EC_Group::unregister(custom_oid));
@@ -1061,7 +1059,7 @@ class EC_Group_Registration_Tests final : public Test {
                              Botan::EC_Group::supports_named_group(custom_name));
 
          const auto resolved = Botan::EC_Group::from_name(custom_name);
-         result.test_is_true("from_name resolves to the registered OID", resolved.get_curve_oid() == custom_oid);
+         result.test_is_true("from_name resolves to the registered OID", resolved.oid() == custom_oid);
 
          result.test_is_false("known_named_groups still does not include custom name",
                               Botan::EC_Group::known_named_groups().contains(custom_name));
@@ -1105,9 +1103,9 @@ class EC_Group_Registration_Tests final : public Test {
             const auto second = Botan::EC_Group::from_OID(order[1]);
             const auto third = Botan::EC_Group::from_OID(order[2]);
 
-            result.test_is_true("First lookup yields canonical OID", first.get_curve_oid() == gost_canonical);
-            result.test_is_true("Second lookup yields canonical OID", second.get_curve_oid() == gost_canonical);
-            result.test_is_true("Third lookup yields canonical OID", third.get_curve_oid() == gost_canonical);
+            result.test_is_true("First lookup yields canonical OID", first.oid() == gost_canonical);
+            result.test_is_true("Second lookup yields canonical OID", second.oid() == gost_canonical);
+            result.test_is_true("Third lookup yields canonical OID", third.oid() == gost_canonical);
 
             result.test_is_true("Second lookup shares cached data with first", second._data() == first._data());
             result.test_is_true("Third lookup shares cached data with first", third._data() == first._data());
@@ -1155,7 +1153,7 @@ class EC_Group_Registration_Tests final : public Test {
             result.test_success("Got expected exception");
          }
 
-         result.test_is_true("Group can still be accessed", reg_group.get_curve_oid() == custom_oid);
+         result.test_is_true("Group can still be accessed", reg_group.oid() == custom_oid);
          result.test_is_true("Group has correct p parameter", reg_group.get_p() == secp256r1.get_p());
          result.test_is_true("Group has correct a parameter", reg_group.get_a() == secp256r1.get_a());
          result.test_is_true("Group has correct b parameter", reg_group.get_b() == secp256r1.get_b());

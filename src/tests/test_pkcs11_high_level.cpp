@@ -1340,7 +1340,7 @@ Test::Result test_ecdsa_generate_unregistered_curve() {
       return result;
    }
 
-   result.test_is_true("group has no registered OID", keypair->second.domain().get_curve_oid().empty());
+   result.test_is_true("group has no registered OID", keypair->second.domain().oid().empty());
    check_ec_private_key_public_point(result, keypair->second, *rng);
 
    keypair->first.destroy();
@@ -1709,7 +1709,7 @@ Test::Result test_ecdh_generate_unregistered_curve() {
       return result;
    }
 
-   result.test_is_true("group has no registered OID", keypair->second.domain().get_curve_oid().empty());
+   result.test_is_true("group has no registered OID", keypair->second.domain().oid().empty());
    check_ec_private_key_public_point(result, keypair->second, *rng);
 
    keypair->first.destroy();

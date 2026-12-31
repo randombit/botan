@@ -431,7 +431,7 @@ class DHKEM final : public KEM_Ops {
       void check_ec_group(const EC_Group& group) const {
          if(group != ec_group()) {
             throw Invalid_Argument(fmt("EC key on curve {} cannot be used with HPKE KEM {}",
-                                       group.get_curve_oid().to_formatted_string(),
+                                       group.oid().to_formatted_string(),
                                        kem_name(kem_id())));
          }
       }
