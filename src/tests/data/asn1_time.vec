@@ -2,10 +2,23 @@
 [UTC]
 
 Tspec = 500131053030Z
+Tspec = 991231235959Z
+Tspec = 000101000000Z
+Tspec = 010203040506Z
+Tspec = 491231235959Z
 
 [UTC.invalid]
 
 Tspec = 201801310590Z
+
+# Non-digits
+Tspec = +80131053030Z
+Tspec = 1801310530-1Z
+Tspec = 18013105303aZ
+Tspec = 180131Z53030Z
+
+# Missing Z
+Tspec = 1801310530300
 
 [Generalized]
 
@@ -24,6 +37,14 @@ Tspec = 31010131053030Z
 Tspec = 99991231235959Z
 
 [Generalized.invalid]
+
+# Non-digits
+Tspec = 2018-131053030Z
+Tspec = 201801310530+1Z
+Tspec = 2018013105303aZ
+
+# Missing Z
+Tspec = 201801310530300
 
 Tspec = 20000001000000Z
 Tspec = 20000100000000Z

@@ -385,6 +385,7 @@ class BOTAN_PUBLIC_API(2, 0) OID final : public ASN1_Object {
       /**
       * Construct an OID from a string.
       * @param str a string in the form "a.b.c" etc., where a,b,c are integers
+      * without leading zeros
       *
       * Note: it is currently required that each integer fit into 32 bits
       */

@@ -525,8 +525,11 @@ std::unique_ptr<Private_Key> create_private_key(std::string_view alg_name,
 
 #if defined(BOTAN_HAS_RSA)
    if(alg_name == "RSA") {
-      const size_t modulus_bits = params.empty() ? 3072 : to_u32bit(params);
-      return std::make_unique<RSA_PrivateKey>(rng, modulus_bits);
+      const auto modulus_bits = params.empty() ? 3072 : parse_u32(params);
+      if(!modulus_bits) {
+         throw Invalid_Argument(fmt("create_private_key: invalid RSA parameters '{}'", params));
+      }
+      return std::make_unique<RSA_PrivateKey>(rng, *modulus_bits);
    }
 #endif
 

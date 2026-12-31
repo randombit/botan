@@ -18,47 +18,53 @@
 namespace Botan {
 
 /**
-* Convert a decimal string to a number, throwing if invalid
-* @param input the string to convert
-* @return number value of the string
+* Specifies how leading zeros are handled when parsing a decimal integer
 */
-BOTAN_TEST_API uint32_t to_u32bit(std::string_view input);
+enum class LeadingZeros : uint8_t {
+   /** Accept only the canonical encoding; "7" and "0" are valid but "007" and "00" are not */
+   Reject,
+   /** Also accept non-canonical encodings such as "007", eg for fixed width fields */
+   Allow,
+};
 
 /**
 * Attempt to parse a string as a 16-bit decimal integer
 *
 * @param input the string to convert
-* @param require_canonical if set, reject leading zeros ("007"); "0" is still accepted
+* @param leading_zeros if non-canonical encodings with leading zeros are accepted
 * @return integer value, or nullopt if invalid
 */
-std::optional<uint16_t> parse_u16(std::string_view input, bool require_canonical = false);
+std::optional<uint16_t> parse_u16(std::string_view input, LeadingZeros leading_zeros = LeadingZeros::Reject);
 
 /**
 * Attempt to parse a string as a 32-bit decimal integer
 *
 * @param input the string to convert
-* @param require_canonical if set, reject leading zeros ("007"); "0" is still accepted
+* @param leading_zeros if non-canonical encodings with leading zeros are accepted
 * @return integer value, or nullopt if invalid
 */
-BOTAN_TEST_API std::optional<uint32_t> parse_u32(std::string_view input, bool require_canonical = false);
+BOTAN_TEST_API std::optional<uint32_t> parse_u32(std::string_view input,
+                                                 LeadingZeros leading_zeros = LeadingZeros::Reject);
 
 /**
 * Attempt to parse a string as a 64-bit decimal integer
 *
 * @param input the string to convert
-* @param require_canonical if set, reject leading zeros ("007"); "0" is still accepted
+* @param leading_zeros if non-canonical encodings with leading zeros are accepted
 * @return integer value, or nullopt if invalid
 */
-BOTAN_TEST_API std::optional<uint64_t> parse_u64(std::string_view input, bool require_canonical = false);
+BOTAN_TEST_API std::optional<uint64_t> parse_u64(std::string_view input,
+                                                 LeadingZeros leading_zeros = LeadingZeros::Reject);
 
 /**
 * Attempt to parse a string as a size_t-sized decimal integer
 *
 * @param input the string to convert
-* @param require_canonical if set, reject leading zeros ("007"); "0" is still accepted
+* @param leading_zeros if non-canonical encodings with leading zeros are accepted
 * @return integer value, or nullopt if invalid
 */
-BOTAN_TEST_API std::optional<size_t> parse_sz(std::string_view input, bool require_canonical = false);
+BOTAN_TEST_API std::optional<size_t> parse_sz(std::string_view input,
+                                              LeadingZeros leading_zeros = LeadingZeros::Reject);
 
 std::map<std::string, std::string> read_cfg(std::istream& is);
 

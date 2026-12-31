@@ -19,7 +19,6 @@
    #include <botan/internal/asn1_utils.h>
    #include <botan/internal/fmt.h>
    #include <botan/internal/mem_utils.h>
-   #include <botan/internal/parsing.h>
    #include <array>
 #endif
 
@@ -1053,20 +1052,6 @@ class ASN1_Time_Parsing_Tests final : public Text_Based_Test {
             throw Test_Error("Invalid tag value in ASN1 date parsing test");
          }
 
-         const bool out_of_range = [&]() -> bool {
-            if(tspec.size() == 15) {
-               const size_t year = Botan::to_u32bit(std::string_view(tspec).substr(0, 4));
-               if(year >= 2262) {
-                  return true;
-               }
-               if(year >= 2038 && sizeof(time_t) == 4) {
-                  return true;
-               }
-            }
-
-            return false;
-         }();
-
          const Botan::ASN1_Type tag = (tag_str == "UTC" || tag_str == "UTC.invalid")
                                          ? Botan::ASN1_Type::UtcTime
                                          : Botan::ASN1_Type::GeneralizedTime;
@@ -1076,6 +1061,12 @@ class ASN1_Time_Parsing_Tests final : public Text_Based_Test {
          if(valid) {
             const Botan::ASN1_Time time(tspec, tag);
             result.test_success("Accepted valid time");
+            result.test_str_eq("ASN1_Time::to_string matches input", time.to_string(), tspec);
+
+            // Limits of a 32-bit time_t, and of a 64-bit count of nanoseconds
+            const auto max_time =
+               Botan::ASN1_Time::from_string(sizeof(time_t) == 4 ? "20380119031407Z" : "22620411234716Z");
+            const bool out_of_range = time > max_time;
 
             try {
                const auto std_timepoint = time.to_std_timepoint();

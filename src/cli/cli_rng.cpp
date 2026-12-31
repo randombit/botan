@@ -149,8 +149,11 @@ class RNG final : public Command {
          const auto rng = cli_make_rng(type, drbg_seed);
 
          for(const std::string& req : get_arg_list("bytes")) {
-            const size_t req_len = Botan::to_u32bit(req);
-            const auto blob = rng->random_vec(req_len);
+            const auto req_len = Botan::parse_u32(req);
+            if(!req_len) {
+               throw CLI_Usage_Error("Invalid integer value '" + req + "' for argument bytes");
+            }
+            const auto blob = rng->random_vec(*req_len);
 
             if(format == "binary" || format == "raw") {
                write_output(blob);

@@ -172,7 +172,7 @@ bool check_bcrypt(std::string_view pass, std::string_view hash) {
    }
 
    // bcrypt workfactor spec is always two characters
-   const auto workfactor = parse_u16(hash.substr(4, 2));
+   const auto workfactor = parse_u16(hash.substr(4, 2), LeadingZeros::Allow);
 
    // bcrypt does support larger range of workfactors, this is what make_bcrypt allows
    if(!workfactor.has_value() || *workfactor < 4 || *workfactor > 18) {

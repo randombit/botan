@@ -179,7 +179,7 @@ std::optional<IPv4Subnet> IPv4Subnet::from_string(std::string_view str) {
    // Parse the prefix length as a canonical decimal integer in [0, 32]
    const auto plen_str = str.substr(slash + 1);
 
-   const auto plen = parse_sz(plen_str, /*require_canonical=*/true);
+   const auto plen = parse_sz(plen_str);
 
    if(!plen.has_value() || plen.value() > 32) {
       return std::nullopt;

@@ -111,7 +111,8 @@ uint64_t decrypt_cc_number(uint64_t enc_cc,
 
 uint64_t parse_cc(std::string_view input) {
    if(input.size() >= 13 && input.size() <= 19) {
-      if(auto cc = Botan::parse_u64(input)) {
+      // Encrypted card numbers are zero padded to the length of the original
+      if(auto cc = Botan::parse_u64(input, Botan::LeadingZeros::Allow)) {
          // The check digit is dropped before FPE, so a wrong one would be silently replaced
          if(!luhn_check(*cc)) {
             throw CLI_Usage_Error("Credit card number fails the Luhn check");

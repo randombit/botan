@@ -1483,15 +1483,19 @@ class DSA_ParamGen_Test final : public Text_Based_Test {
             throw Test_Error("Unexpected header '" + header + "' in DSA param gen test");
          }
 
-         const size_t p_bits = Botan::to_u32bit(header_parts[1]);
-         const size_t q_bits = Botan::to_u32bit(header_parts[0]);
+         const auto p_bits = Botan::parse_sz(header_parts[1]);
+         const auto q_bits = Botan::parse_sz(header_parts[0]);
+
+         if(!p_bits || !q_bits) {
+            throw Test_Error("Unexpected header '" + header + "' in DSA param gen test");
+         }
 
          Test::Result result("DSA Parameter Generation");
 
          try {
             Botan::BigInt gen_P;
             Botan::BigInt gen_Q;
-            if(Botan::generate_dsa_primes(this->rng(), gen_P, gen_Q, p_bits, q_bits, seed, offset)) {
+            if(Botan::generate_dsa_primes(this->rng(), gen_P, gen_Q, *p_bits, *q_bits, seed, offset)) {
                result.test_bn_eq("P", gen_P, exp_P);
                result.test_bn_eq("Q", gen_Q, exp_Q);
             } else {

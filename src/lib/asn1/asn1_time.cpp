@@ -110,43 +110,41 @@ ASN1_Time ASN1_Time::from_time_point(const std::chrono::system_clock::time_point
 ASN1_Time ASN1_Time::from_string(std::string_view t_spec, ASN1_Type tag) {
    BOTAN_ARG_CHECK(tag == ASN1_Type::UtcTime || tag == ASN1_Type::GeneralizedTime, "Invalid tag for ASN1_Time");
 
-   if(tag == ASN1_Type::GeneralizedTime) {
-      BOTAN_ARG_CHECK(t_spec.size() == 15, "Invalid GeneralizedTime input string");
-   } else {
-      BOTAN_ARG_CHECK(t_spec.size() == 13, "Invalid UTCTime input string");
+   const std::string time_type = (tag == ASN1_Type::GeneralizedTime) ? "GeneralizedTime" : "UTCTime";
+   const size_t time_len = (tag == ASN1_Type::GeneralizedTime) ? 15 : 13;
+
+   if(t_spec.size() != time_len || t_spec.back() != 'Z') {
+      throw Invalid_Argument(fmt("Invalid {} encoding", time_type));
    }
 
-   BOTAN_ARG_CHECK(t_spec.back() == 'Z', "Botan does not support ASN1 times with timezones other than Z");
+   // [YY]YYMMDDHHMMSS, all digits once the trailing Z is removed
+   const auto digits = parse_u64(t_spec.substr(0, t_spec.size() - 1), LeadingZeros::Allow);
+   if(!digits) {
+      throw Invalid_Argument(fmt("Invalid {} encoding", time_type));
+   }
 
-   const size_t field_len = 2;
-   const size_t year_len = (tag == ASN1_Type::UtcTime) ? 2 : 4;
+   uint64_t remaining = *digits;
 
-   const size_t year_start = 0;
-   const size_t month_start = year_start + year_len;
-   const size_t day_start = month_start + field_len;
-   const size_t hour_start = day_start + field_len;
-   const size_t min_start = hour_start + field_len;
-   const size_t sec_start = min_start + field_len;
+   // Everything except the year is 2 decimal digits, consume lowest first
+   const auto next_field = [&]() -> uint8_t {
+      const uint8_t field = static_cast<uint8_t>(remaining % 100);
+      remaining /= 100;
+      return field;
+   };
 
-   uint32_t year = to_u32bit(t_spec.substr(year_start, year_len));
-   const uint32_t month = to_u32bit(t_spec.substr(month_start, field_len));
-   const uint32_t day = to_u32bit(t_spec.substr(day_start, field_len));
-   const uint32_t hour = to_u32bit(t_spec.substr(hour_start, field_len));
-   const uint32_t minute = to_u32bit(t_spec.substr(min_start, field_len));
-   const uint32_t second = to_u32bit(t_spec.substr(sec_start, field_len));
+   const uint8_t second = next_field();
+   const uint8_t minute = next_field();
+   const uint8_t hour = next_field();
+   const uint8_t day = next_field();
+   const uint8_t month = next_field();
+   uint16_t year = static_cast<uint16_t>(remaining);
 
    if(tag == ASN1_Type::UtcTime) {
       // Interpret the two digit year by the 1950/2050 split (RFC 5280 Section 4.1.2.5.1)
       year += (year >= 50) ? 1900 : 2000;
    }
 
-   return ASN1_Time(static_cast<uint16_t>(year),
-                    static_cast<uint8_t>(month),
-                    static_cast<uint8_t>(day),
-                    static_cast<uint8_t>(hour),
-                    static_cast<uint8_t>(minute),
-                    static_cast<uint8_t>(second),
-                    tag);
+   return ASN1_Time(year, month, day, hour, minute, second, tag);
 }
 
 //static

@@ -103,7 +103,7 @@ bool argon2_check_pwhash(const char* password, size_t password_len, std::string_
             return std::nullopt;
          }
          if(const auto f = field(delim)) {
-            return parse_u32(*f, true);
+            return parse_u32(*f);
          }
          return std::nullopt;
       };

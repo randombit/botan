@@ -34,6 +34,13 @@ std::vector<std::string_view> split_list(std::string_view list) {
    return names;
 }
 
+uint32_t parse_policy_u32(std::string_view key, std::string_view value) {
+   if(const auto v = parse_u32(value)) {
+      return *v;
+   }
+   throw Invalid_Argument(fmt("Invalid integer '{}' for TLS policy value '{}'", value, key));
+}
+
 }  // namespace
 
 bool Text_Policy::allow_ssl_key_log_file() const {
@@ -239,7 +246,7 @@ std::optional<std::chrono::seconds> Text_Policy::cookie_lifetime() const {
       return std::nullopt;
    }
 
-   return std::chrono::seconds(to_u32bit(v));
+   return std::chrono::seconds(parse_policy_u32("cookie_lifetime", v));
 }
 
 std::optional<std::chrono::seconds> Text_Policy::dtls_cookie_lifetime() const {
@@ -257,7 +264,7 @@ std::optional<size_t> Text_Policy::dtls_maximum_hello_verify_requests() const {
       return std::nullopt;
    }
 
-   return to_u32bit(v);
+   return parse_policy_u32("dtls_maximum_hello_verify_requests", v);
 }
 
 std::optional<size_t> Text_Policy::downgrade_transcript_buffer_limit() const {
@@ -271,7 +278,7 @@ std::optional<size_t> Text_Policy::downgrade_transcript_buffer_limit() const {
       return std::nullopt;
    }
 
-   return to_u32bit(v);
+   return parse_policy_u32("downgrade_transcript_buffer_limit", v);
 }
 
 std::optional<size_t> Text_Policy::max_useless_records() const {
@@ -285,7 +292,7 @@ std::optional<size_t> Text_Policy::max_useless_records() const {
       return std::nullopt;
    }
 
-   return to_u32bit(v);
+   return parse_policy_u32("max_useless_records", v);
 }
 
 bool Text_Policy::require_cert_revocation_info() const {
@@ -421,7 +428,7 @@ size_t Text_Policy::get_len(const std::string& key, size_t def) const {
       return def;
    }
 
-   return to_u32bit(v);
+   return parse_policy_u32(key, v);
 }
 
 std::chrono::seconds Text_Policy::get_duration(const std::string& key, std::chrono::seconds def) const {

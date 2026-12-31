@@ -179,7 +179,7 @@ bool AlgorithmSpec::match_args(std::span<const AlgorithmPattern::Element> elems,
             b.text = e.default_value;
             if(e.type == Type::Int) {
                // The pattern parser already checked this is a canonical decimal
-               const auto v = parse_sz(e.default_value, true);
+               const auto v = parse_sz(e.default_value);
                BOTAN_ASSERT_NOMSG(v.has_value());
                b.integer = *v;
             }
@@ -205,7 +205,7 @@ bool AlgorithmSpec::match_args(std::span<const AlgorithmPattern::Element> elems,
             if(!arg.m_args.empty()) {
                return false;
             }
-            const auto v = parse_sz(arg.m_text, true);
+            const auto v = parse_sz(arg.m_text);
             if(!v) {
                return false;
             }

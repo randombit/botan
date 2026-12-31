@@ -9,8 +9,6 @@
 
 #include <botan/internal/parsing.h>
 
-#include <botan/exceptn.h>
-#include <botan/internal/fmt.h>
 #include <concepts>
 #include <limits>
 
@@ -27,13 +25,13 @@ std::optional<size_t> digit_from_ascii(char c) {
 }
 
 template <std::unsigned_integral T>
-std::optional<T> parse_decimal_integer(std::string_view input, bool require_canonical) {
+std::optional<T> parse_decimal_integer(std::string_view input, LeadingZeros leading_zeros) {
    if(input.empty() || input.size() > (std::numeric_limits<T>::digits10 + 1)) {
       return {};
    }
 
    // The canonical encoding of zero is "0"; no other value starts with a zero
-   if(require_canonical && input.size() > 1 && input.front() == '0') {
+   if(leading_zeros == LeadingZeros::Reject && input.size() > 1 && input.front() == '0') {
       return {};
    }
 
@@ -55,28 +53,20 @@ std::optional<T> parse_decimal_integer(std::string_view input, bool require_cano
 
 }  // namespace
 
-std::optional<uint16_t> parse_u16(std::string_view input, bool require_canonical) {
-   return parse_decimal_integer<uint16_t>(input, require_canonical);
+std::optional<uint16_t> parse_u16(std::string_view input, LeadingZeros leading_zeros) {
+   return parse_decimal_integer<uint16_t>(input, leading_zeros);
 }
 
-std::optional<uint32_t> parse_u32(std::string_view input, bool require_canonical) {
-   return parse_decimal_integer<uint32_t>(input, require_canonical);
+std::optional<uint32_t> parse_u32(std::string_view input, LeadingZeros leading_zeros) {
+   return parse_decimal_integer<uint32_t>(input, leading_zeros);
 }
 
-std::optional<uint64_t> parse_u64(std::string_view input, bool require_canonical) {
-   return parse_decimal_integer<uint64_t>(input, require_canonical);
+std::optional<uint64_t> parse_u64(std::string_view input, LeadingZeros leading_zeros) {
+   return parse_decimal_integer<uint64_t>(input, leading_zeros);
 }
 
-std::optional<size_t> parse_sz(std::string_view input, bool require_canonical) {
-   return parse_decimal_integer<size_t>(input, require_canonical);
-}
-
-uint32_t to_u32bit(std::string_view input) {
-   if(const auto parsed = parse_u32(input)) {
-      return *parsed;
-   } else {
-      throw Invalid_Argument(fmt("Failed to parse input '{}' as a 32-bit integer", input));
-   }
+std::optional<size_t> parse_sz(std::string_view input, LeadingZeros leading_zeros) {
+   return parse_decimal_integer<size_t>(input, leading_zeros);
 }
 
 std::string tolower_string(std::string_view str) {
