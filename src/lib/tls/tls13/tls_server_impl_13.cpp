@@ -701,17 +701,25 @@ void Server_Impl_13::handle(const Client_Hello_13& client_hello) {
    }
 
    callbacks().tls_examine_extensions(exts, Connection_Side::Client, client_hello.type());
+
+   const auto crypto_params = Server_Hello_13::negotiate_cipher_parameters(
+      client_hello,
+      m_handshake->state.has_hello_retry_request() ? &m_handshake->state.hello_retry_request() : nullptr,
+      policy(),
+      m_flavor);
+
+   m_transcript_hash->set_algorithm(crypto_params.ciphersuite.prf_algo());
+
    std::visit([this](auto msg) { handle_reply_to_client_hello(std::move(msg)); },
-              Server_Hello_13::create(
-                 client_hello,
-                 m_handshake->state.has_hello_retry_request() ? &m_handshake->state.hello_retry_request() : nullptr,
-                 *m_transcript_hash,
-                 session_manager(),
-                 credentials_manager(),
-                 rng(),
-                 policy(),
-                 callbacks(),
-                 m_flavor));
+              Server_Hello_13::create(client_hello,
+                                      crypto_params,
+                                      *m_transcript_hash,
+                                      session_manager(),
+                                      credentials_manager(),
+                                      rng(),
+                                      policy(),
+                                      callbacks(),
+                                      m_flavor));
 }
 
 void Server_Impl_13::handle(const Certificate_13& certificate_msg) {
