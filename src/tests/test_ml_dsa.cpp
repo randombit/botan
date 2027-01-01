@@ -31,6 +31,10 @@
    #include <botan/pubkey.h>
    #include <botan/internal/fmt.h>
 
+   #if defined(BOTAN_HAS_XOF)
+      #include <botan/xof.h>
+   #endif
+
    #if defined(BOTAN_HAS_X509) && defined(BOTAN_TARGET_OS_HAS_FILESYSTEM)
       #include <botan/pkix_enums.h>
       #include <botan/x509cert.h>
@@ -106,6 +110,72 @@ class ML_DSA_Sign_Edge_Case_Tests final : public Text_Based_Test {
 };
 
 BOTAN_REGISTER_TEST("pubkey", "ml_dsa_sign", ML_DSA_Sign_Edge_Case_Tests);
+
+class ML_DSA_Keygen_Edge_Case_Tests final : public Text_Based_Test {
+   public:
+      ML_DSA_Keygen_Edge_Case_Tests() : Text_Based_Test("pubkey/ml_dsa_keygen.vec", "Seed,HashPk") {}
+
+      bool skip_this_test(const std::string& mode, const VarMap& /*vars*/) override {
+         return !Botan::ML_DSA_Mode(mode).is_available();
+      }
+
+      Test::Result run_one_test(const std::string& mode, const VarMap& vars) override {
+         Test::Result result(mode + " keygen edge cases");
+
+         const Botan::ML_DSA_PrivateKey key(vars.get_req_bin("Seed"), Botan::ML_DSA_Mode(mode));
+         auto sha3_256 = Botan::HashFunction::create_or_throw("SHA-3(256)");
+         result.test_bin_eq("public key hash", sha3_256->process(key.public_key_bits()), vars.get_req_bin("HashPk"));
+
+         return result;
+      }
+};
+
+BOTAN_REGISTER_TEST("pubkey", "ml_dsa_keygen_edge_cases", ML_DSA_Keygen_Edge_Case_Tests);
+
+#endif
+
+#if defined(BOTAN_HAS_ML_DSA) && defined(BOTAN_HAS_SHAKE) && defined(BOTAN_HAS_SHAKE_XOF)
+
+class ML_DSA_Accumulated_Tests final : public Text_Based_Test {
+   public:
+      ML_DSA_Accumulated_Tests() : Text_Based_Test("pubkey/ml_dsa_accumulated.vec", "Iterations,Hash") {}
+
+      bool skip_this_test(const std::string& mode, const VarMap& vars) override {
+         return !Botan::ML_DSA_Mode(mode).is_available() ||
+                (vars.get_req_sz("Iterations") > 100 && !Test::run_long_tests());
+      }
+
+      Test::Result run_one_test(const std::string& mode_name, const VarMap& vars) override {
+         Test::Result result(mode_name + " accumulated");
+
+         const Botan::ML_DSA_Mode mode(mode_name);
+         const auto options = Botan::PK_Signature_Options().with_deterministic_signature();
+         const std::vector<uint8_t> msg;
+
+         auto seeds = Botan::XOF::create_or_throw("SHAKE-128");
+         auto accumulator = Botan::HashFunction::create_or_throw("SHAKE-128(256)");
+
+         const size_t iterations = vars.get_req_sz("Iterations");
+         for(size_t i = 0; i != iterations; ++i) {
+            const Botan::ML_DSA_PrivateKey key(seeds->output_stdvec(32), mode);
+            const auto pk = key.public_key_bits();
+            const auto sig = Botan::PK_Signer(key, this->rng(), options).sign_message(msg, this->rng());
+
+            const Botan::ML_DSA_PublicKey pub_key(pk, mode);
+            Botan::PK_Verifier verifier(pub_key, Botan::PK_Signature_Options());
+            result.test_is_true("signature verifies", verifier.verify_message(msg, sig));
+
+            accumulator->update(pk);
+            accumulator->update(sig);
+         }
+
+         result.test_bin_eq("accumulated hash", accumulator->final(), vars.get_req_bin("Hash"));
+
+         return result;
+      }
+};
+
+BOTAN_REGISTER_TEST("pubkey", "ml_dsa_accumulated", ML_DSA_Accumulated_Tests);
 
 #endif
 

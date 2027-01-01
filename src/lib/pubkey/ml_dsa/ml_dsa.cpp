@@ -221,6 +221,11 @@ class ML_DSA_Signature_Operation final : public PK_Ops::Signature {
 
          ML_DSA_Algos::Mask_Expander y_xof(rhoprime, mode);
 
+         // The largest values which pass the respective infinity norm checks
+         const auto z_max = static_cast<int32_t>(to_underlying(mode.gamma1()) - mode.beta() - 1);
+         const auto r0_max = static_cast<int32_t>(to_underlying(mode.gamma2()) - mode.beta() - 1);
+         const auto ct0_max = static_cast<int32_t>(to_underlying(mode.gamma2()) - 1);
+
          for(uint16_t nonce = 0, n = 0; n <= MlDsaConstants::SIGNING_LOOP_BOUND; ++n, nonce += mode.l()) {
             const auto y = y_xof.expand_mask(nonce, mode);
 
@@ -242,6 +247,7 @@ class ML_DSA_Signature_Operation final : public PK_Ops::Signature {
                continue;
             }
             CT::unpoison(z);  // part of the signature
+            z.declare_range(-z_max, z_max);
 
             const auto cs2 = inverse_ntt(c * m_s2);
 
@@ -255,12 +261,16 @@ class ML_DSA_Signature_Operation final : public PK_Ops::Signature {
                continue;
             }
 
+            w0.declare_range(-r0_max, r0_max);
+
             auto ct0 = inverse_ntt(c * m_t0);
             ct0.reduce();
             // We validate the infinity norm of ct0 before proceeding to calculate the hint.
             if(!ML_DSA_Algos::infinity_norm_within_bound(ct0, mode.gamma2())) {
                continue;
             }
+
+            ct0.declare_range(-ct0_max, ct0_max);
 
             w0 += ct0;
             w0.conditional_add_q();

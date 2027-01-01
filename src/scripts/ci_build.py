@@ -528,6 +528,10 @@ def determine_flags(target, target_os, target_cpu, target_cc, cc_bin, ccache,
         if target in ['coverage', 'pkcs11'] and pkcs11_lib and os.access(pkcs11_lib, os.R_OK):
             test_cmd += ['--pkcs11-lib=%s' % (pkcs11_lib)]
 
+    if target in ['shared', 'static', 'amalgamation'] and platform.machine() == 'aarch64':
+        # The coverage and sanitizer builds don't cover the AArch64 specific code
+        test_cmd += ['--run-long-tests']
+
     if target in ['coverage', 'sanitizer']:
         test_cmd += ['--run-long-tests']
 

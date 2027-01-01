@@ -59,6 +59,8 @@ constexpr MlDsaConstants::T unmap_range(std::make_unsigned_t<MlDsaConstants::T> 
 
 template <MlDsaConstants::T a, MlDsaConstants::T b, CRYSTALS::crystals_trait PolyTrait, CRYSTALS::Domain D>
 constexpr void poly_pack(const CRYSTALS::Polynomial<PolyTrait, D>& p, BufferStuffer& stuffer) {
+   p.require_range(-a, b, "ML-DSA encoding input");
+
    if constexpr(a == 0) {
       // If `a` is 0, we assume SimpleBitPack (Algorithm 16) where the
       // coefficients are in the range [0, b].
@@ -94,6 +96,8 @@ constexpr void poly_unpack(CRYSTALS::Polynomial<PolyTrait, D>& p, ByteSourceT& g
    if(check_range && !p.ct_validate_value_range(-a, b)) {
       throw Decoding_Error("Decoded polynomial coefficients out of range");
    }
+
+   p.declare_range(-a, b);
 }
 
 /**
@@ -288,7 +292,7 @@ std::optional<MlDsaPolyVec> hint_unpack(BufferSlicer& slicer, const MlDsaConstan
       return std::nullopt;
    }
 
-   BOTAN_DEBUG_ASSERT(hint.ct_validate_value_range(0, 1));
+   hint.declare_range(0, 1);
    return hint;
 }
 
@@ -310,6 +314,7 @@ std::pair<MlDsaPolyVec, MlDsaPolyVec> compute_t1_and_t0(const MlDsaPolyMatNTT& A
    t_hat.reduce();
    auto t = inverse_ntt(std::move(t_hat));
    t += s2;
+   t.reduce();
    t.conditional_add_q();
 
    return ML_DSA_Algos::power2round(t);
@@ -543,7 +548,7 @@ MlDsaPoly sample_in_ball(StrongSpan<const MlDsaCommitmentHash> seed, const MlDsa
       signs >>= 1;
    }
 
-   BOTAN_DEBUG_ASSERT(c.ct_validate_value_range(-1, 1));
+   c.declare_range(-1, 1);
    BOTAN_DEBUG_ASSERT(c.hamming_weight() == mode.tau());
 
    return c;
@@ -571,7 +576,7 @@ void sample_ntt_uniform(StrongSpan<const MlDsaSeedRho> rho,
                              [](const uint32_t z) { return z < MlDsaConstants::Q; });
    }
 
-   BOTAN_DEBUG_ASSERT(p.ct_validate_value_range(0, MlDsaConstants::Q - 1));
+   p.declare_range(0, MlDsaConstants::Q - 1);
 }
 
 /**
@@ -595,7 +600,7 @@ bool sample_ntt_uniform_from_buffer(MlDsaPolyNTT& p, std::span<const uint8_t> bu
       }
    }
 
-   BOTAN_DEBUG_ASSERT(p.ct_validate_value_range(0, MlDsaConstants::Q - 1));
+   p.declare_range(0, MlDsaConstants::Q - 1);
    return true;
 }
 
@@ -690,7 +695,7 @@ void sample_uniform_eta(StrongSpan<const MlDsaSeedRhoPrime> rhoprime,
    // Rejection sampling is done. Secret polynomial can be repoisoned.
    CT::poison(p);
 
-   BOTAN_DEBUG_ASSERT(p.ct_validate_value_range(-static_cast<int32_t>(mode.eta()), mode.eta()));
+   p.declare_range(-static_cast<int32_t>(mode.eta()), mode.eta());
 }
 
 }  // namespace
@@ -815,7 +820,7 @@ std::pair<MlDsaPolyVec, MlDsaPolyVec> expand_s(StrongSpan<const MlDsaSeedRhoPrim
       if(sampled) {
          // Rejection sampling is done. Secret polynomial can be repoisoned.
          CT::poison(p);
-         BOTAN_DEBUG_ASSERT(p.ct_validate_value_range(-static_cast<int32_t>(mode.eta()), mode.eta()));
+         p.declare_range(-static_cast<int32_t>(mode.eta()), mode.eta());
       } else {
          sample_uniform_eta(rhoprime, p, nonce, mode);
       }
@@ -885,6 +890,8 @@ MlDsaPolyVec Mask_Expander::expand_mask(uint16_t nonce, const MlDsaConstants& mo
  * The actual Algorithm 35 as specified is actually just the inner lambda.
  */
 std::pair<MlDsaPolyVec, MlDsaPolyVec> power2round(const MlDsaPolyVec& vec) {
+   vec.require_range(0, MlDsaConstants::Q - 1, "Power2Round input");
+
    // This procedure is taken verbatim from Dilithium's reference implementation.
    const auto power2round = [d = MlDsaConstants::D](int32_t r) -> std::pair<int32_t, int32_t> {
       const int32_t r1 = (r + (1 << (d - 1)) - 1) >> d;
@@ -899,6 +906,10 @@ std::pair<MlDsaPolyVec, MlDsaPolyVec> power2round(const MlDsaPolyVec& vec) {
          std::tie(result.first[i][j], result.second[i][j]) = power2round(vec[i][j]);
       }
    }
+
+   constexpr int32_t half = 1 << (MlDsaConstants::D - 1);
+   result.first.declare_range(0, (MlDsaConstants::Q - 1) >> MlDsaConstants::D);
+   result.second.declare_range(-half + 1, half);
 
    return result;
 }
@@ -938,6 +949,8 @@ std::pair<int32_t, int32_t> decompose(int32_t r) {
  */
 template <MlDsaConstants::MlDsaGamma2 gamma2>
 std::pair<MlDsaPolyVec, MlDsaPolyVec> decompose_all_coefficients(const MlDsaPolyVec& vec) {
+   vec.require_range(0, MlDsaConstants::Q - 1, "Decompose input");
+
    auto result = std::make_pair(MlDsaPolyVec(vec.size()), MlDsaPolyVec(vec.size()));
 
    for(size_t i = 0; i < vec.size(); ++i) {
@@ -945,6 +958,10 @@ std::pair<MlDsaPolyVec, MlDsaPolyVec> decompose_all_coefficients(const MlDsaPoly
          std::tie(result.first[i][j], result.second[i][j]) = decompose<gamma2>(vec[i][j]);
       }
    }
+
+   constexpr auto g2 = static_cast<int32_t>(gamma2);
+   result.first.declare_range(0, (MlDsaConstants::Q - 1) / (2 * g2) - 1);
+   result.second.declare_range(-g2, g2);
 
    return result;
 }
@@ -983,6 +1000,7 @@ std::pair<MlDsaPolyVec, MlDsaPolyVec> decompose(const MlDsaPolyVec& vec, const M
  */
 MlDsaPolyVec make_hint(const MlDsaPolyVec& z, const MlDsaPolyVec& r, const MlDsaConstants& mode) {
    BOTAN_DEBUG_ASSERT(z.size() == r.size());
+   z.require_range(0, MlDsaConstants::Q - 1, "MakeHint input");
 
    const auto make_hint = [gamma2 = uint32_t(mode.gamma2()),
                            q_gamma2 = static_cast<uint32_t>(MlDsaConstants::Q) - uint32_t(mode.gamma2())](
@@ -1006,7 +1024,7 @@ MlDsaPolyVec make_hint(const MlDsaPolyVec& z, const MlDsaPolyVec& r, const MlDsa
       }
    }
 
-   BOTAN_DEBUG_ASSERT(hint.ct_validate_value_range(0, 1));
+   hint.declare_range(0, 1);
 
    return hint;
 }
@@ -1059,7 +1077,7 @@ void use_hint_on_coefficients(const MlDsaPolyVec& hints, MlDsaPolyVec& vec) {
 void use_hint(MlDsaPolyVec& vec, const MlDsaPolyVec& hints, const MlDsaConstants& mode) {
    BOTAN_DEBUG_ASSERT(hints.size() == vec.size());
    BOTAN_DEBUG_ASSERT(hints.ct_validate_value_range(0, 1));
-   BOTAN_DEBUG_ASSERT(vec.ct_validate_value_range(0, MlDsaConstants::Q - 1));
+   vec.require_range(0, MlDsaConstants::Q - 1, "UseHint input");
 
    using Gamma2 = MlDsaConstants::MlDsaGamma2;
    switch(mode.gamma2()) {
@@ -1071,11 +1089,16 @@ void use_hint(MlDsaPolyVec& vec, const MlDsaPolyVec& hints, const MlDsaConstants
          break;
    }
 
-   BOTAN_DEBUG_ASSERT(vec.ct_validate_value_range(0, (MlDsaConstants::Q - 1) / (2 * mode.gamma2())));
+   vec.declare_range(0, (MlDsaConstants::Q - 1) / static_cast<int32_t>(2 * mode.gamma2()) - 1);
 }
 
 bool infinity_norm_within_bound(const MlDsaPolyVec& vec, size_t bound) {
    BOTAN_DEBUG_ASSERT(bound <= (MlDsaConstants::Q - 1) / 8);
+
+   // Beyond this, a coefficient's centralized representative could be within the
+   // bound even though its absolute value is not.
+   const auto max_abs = MlDsaConstants::Q - static_cast<int32_t>(bound);
+   vec.require_range(-max_abs, max_abs, "ML-DSA infinity norm input");
 
    // It is ok to leak which coefficient violates the bound as the probability
    // for each coefficient is independent of secret data but we must not leak

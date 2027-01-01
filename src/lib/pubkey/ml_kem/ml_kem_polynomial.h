@@ -56,6 +56,36 @@ class MlKemPolyTraits final : public CRYSTALS::Trait_Base<MlKemConstants, MlKemP
 
       static constexpr T inverse_ntt_scale() { return F_WITH_MONTY_SQUARED; }
 
+      /** \name Range contracts, see CRYSTALS::Trait_Base */
+      /** @{ */
+
+      static constexpr CRYSTALS::CoeffRange ntt_range(const CRYSTALS::CoeffRange& a) {
+         // Each of the 7 layers adds a product which is in (-q, q), and 8*q is less than 2^15
+         a.require_within(CRYSTALS::CoeffRange::symmetric(Q - 1), "ML-KEM NTT input");
+         return {0, Q};
+      }
+
+      static constexpr CRYSTALS::CoeffRange inverse_ntt_range(const CRYSTALS::CoeffRange& a) {
+         a.require_within(CRYSTALS::CoeffRange::symmetric(Q), "ML-KEM inverse NTT input");
+         // Either canonical, or the product of a sum of up to 4*q and a constant
+         return fqmul_range({0, 4 * Q}, {0, Q}).merge({0, Q - 1});
+      }
+
+      static constexpr CRYSTALS::CoeffRange poly_pointwise_montgomery_range(const CRYSTALS::CoeffRange& a,
+                                                                            const CRYSTALS::CoeffRange& b) {
+         a.require_within(CRYSTALS::CoeffRange::symmetric(Q), "ML-KEM multiplication input");
+         b.require_within(CRYSTALS::CoeffRange::symmetric(Q), "ML-KEM multiplication input");
+         // The sum of two products which are each in (-q, q)
+         return CRYSTALS::CoeffRange::symmetric(2 * (Q - 1));
+      }
+
+      static constexpr CRYSTALS::CoeffRange barrett_reduce_range(const CRYSTALS::CoeffRange& a) {
+         // Negative multiples of q are reduced to q instead of 0
+         return {0, (a.min() > -Q) ? Q - 1 : Q};
+      }
+
+      /** @} */
+
       /**
        * NIST FIPS 203, Algorithm 9 (NTT)
        *

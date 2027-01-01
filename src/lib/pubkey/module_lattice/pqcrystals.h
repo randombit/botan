@@ -13,7 +13,9 @@
 #ifndef BOTAN_PQ_CRYSTALS_H_
 #define BOTAN_PQ_CRYSTALS_H_
 
+#include <algorithm>
 #include <concepts>
+#include <functional>
 #include <limits>
 #include <span>
 #include <vector>
@@ -21,11 +23,73 @@
 #include <botan/assert.h>
 #include <botan/mem_ops.h>
 #include <botan/internal/ct_utils.h>
+#include <botan/internal/fmt.h>
 #include <botan/internal/pqcrystals_helpers.h>
 
 namespace Botan::CRYSTALS {
 
 enum class Domain : uint8_t { Normal, NTT };
+
+/**
+ * An inclusive range which contains every value a coefficient could have
+ *
+ * This is a worst case which does not depend on the actual coefficients. So
+ * checking it finds a missing reduction for any input, not just for the
+ * (possibly very rare) inputs where it leads to an incorrect result.
+ */
+class CoeffRange final {
+   public:
+      constexpr CoeffRange(int64_t min, int64_t max) : m_min(min), m_max(max) { BOTAN_ASSERT_NOMSG(min <= max); }
+
+      /** The range [-bound, bound] */
+      static constexpr CoeffRange symmetric(int64_t bound) { return {-bound, bound}; }
+
+      /** The range of all values representable in T */
+      template <std::signed_integral T>
+      static constexpr CoeffRange any() {
+         return {std::numeric_limits<T>::min(), std::numeric_limits<T>::max()};
+      }
+
+      constexpr int64_t min() const { return m_min; }
+
+      constexpr int64_t max() const { return m_max; }
+
+      /** The largest absolute value in the range */
+      constexpr int64_t magnitude() const { return std::max(-m_min, m_max); }
+
+      constexpr bool contains(int64_t v) const { return m_min <= v && v <= m_max; }
+
+      constexpr bool operator==(const CoeffRange& other) const = default;
+
+      constexpr CoeffRange operator+(const CoeffRange& o) const { return {m_min + o.m_min, m_max + o.m_max}; }
+
+      constexpr CoeffRange operator-(const CoeffRange& o) const { return {m_min - o.m_max, m_max - o.m_min}; }
+
+      constexpr CoeffRange operator*(size_t n) const {
+         return {m_min * static_cast<int64_t>(n), m_max * static_cast<int64_t>(n)};
+      }
+
+      /** The smallest range containing both this and @p o */
+      constexpr CoeffRange merge(const CoeffRange& o) const {
+         return {std::min(m_min, o.m_min), std::max(m_max, o.m_max)};
+      }
+
+      /** Fails an assertion unless this range is contained in @p allowed */
+      constexpr void require_within(const CoeffRange& allowed, const char* what) const {
+         if(m_min < allowed.m_min || m_max > allowed.m_max) {
+            range_failure(*this, allowed, what);
+         }
+      }
+
+   private:
+      [[noreturn]] static void range_failure(const CoeffRange& range, const CoeffRange& allowed, const char* what) {
+         const auto msg = fmt("[{}, {}] is within [{}, {}]", range.m_min, range.m_max, allowed.m_min, allowed.m_max);
+         assertion_failure(msg.c_str(), what, __func__, __FILE__, __LINE__);
+      }
+
+      int64_t m_min;
+      int64_t m_max;
+};
 
 template <typename T>
 concept crystals_constants =
@@ -127,6 +191,45 @@ class Trait_Base {
          }
       }
 
+      /**
+       * \name Range contracts
+       *
+       * These take the ranges of the inputs of an operation, fail an assertion
+       * if the operation does not support them, and return the range of the
+       * output. Each has to hold for all implementations of the operation.
+       *
+       * The derived class provides the contracts of the operations it implements.
+       */
+      /** @{ */
+
+      static constexpr CoeffRange fqmul_range(const CoeffRange& a, const CoeffRange& b) {
+         constexpr int64_t half_R = int64_t(1) << (sizeof(T) * 8 - 1);
+         const auto product = CoeffRange::symmetric(a.magnitude() * b.magnitude());
+         product.require_within(CoeffRange::symmetric(half_R * Q - 1), "Montgomery reduction input");
+         return CoeffRange::symmetric((product.max() + half_R * Q) / (2 * half_R));
+      }
+
+      static constexpr CoeffRange to_montgomery_range(const CoeffRange& a) {
+         return fqmul_range(a, {MONTY_SQUARED, MONTY_SQUARED});
+      }
+
+      static constexpr CoeffRange poly_cadd_q_range(const CoeffRange& a) {
+         if(a.min() >= 0) {
+            return a;
+         }
+         return {std::min<int64_t>(0, a.min() + Q), std::max<int64_t>(a.max(), Q - 1)};
+      }
+
+      static constexpr CoeffRange polyvec_pointwise_acc_montgomery_range(size_t polys,
+                                                                         const CoeffRange& u,
+                                                                         const CoeffRange& v) {
+         const auto sum = DerivedT::poly_pointwise_montgomery_range(u, v) * polys;
+         sum.require_within(CoeffRange::any<T>(), "accumulated products");
+         return DerivedT::barrett_reduce_range(sum);
+      }
+
+      /** @} */
+
       /// Multiplication and accumulation of 2 polynomial vectors @p u and @p v.
       static constexpr void polyvec_pointwise_acc_montgomery(std::span<T, N> w,
                                                              std::span<const T> u,
@@ -222,6 +325,10 @@ class Polynomial {
       std::vector<T> m_coeffs_storage;
       std::span<T, Trait::N> m_coeffs;
 
+#if defined(BOTAN_ENABLE_DEBUG_ASSERTS)
+      CoeffRange m_range{0, 0};
+#endif
+
    private:
       template <crystals_trait OtherTrait, Domain OtherD>
       friend class Polynomial;
@@ -238,7 +345,14 @@ class Polynomial {
          requires(D != OtherD)
       explicit Polynomial(Polynomial<Trait, OtherD>&& other) noexcept :  // NOLINT(*-rvalue-reference-param-not-moved)
             m_coeffs_storage(std::move(other.m_coeffs_storage)),
-            m_coeffs(owns_storage() ? std::span<T, Trait::N>(m_coeffs_storage) : other.m_coeffs) {}
+            m_coeffs(owns_storage() ? std::span<T, Trait::N>(m_coeffs_storage) : other.m_coeffs) {
+         derive_range(std::identity{}, other);
+      }
+
+      /** Mutable access might write anything, so the range has to be declared afterwards */
+      void forget_range() {
+         derive_range([] { return CoeffRange::any<T>(); });
+      }
 
    public:
       // Workaround, because Xcode and NDK don't understand the
@@ -255,12 +369,17 @@ class Polynomial {
    public:
       Polynomial() : m_coeffs_storage(Trait::N), m_coeffs(m_coeffs_storage) { BOTAN_DEBUG_ASSERT(owns_storage()); }
 
-      explicit Polynomial(std::span<T, Trait::N> coeffs) : m_coeffs(coeffs) { BOTAN_DEBUG_ASSERT(!owns_storage()); }
+      explicit Polynomial(std::span<T, Trait::N> coeffs) : m_coeffs(coeffs) {
+         BOTAN_DEBUG_ASSERT(!owns_storage());
+         forget_range();
+      }
 
       Polynomial(const ThisPolynomial& other) = delete;
 
       Polynomial(ThisPolynomial&& other) noexcept :
-            m_coeffs_storage(std::move(other.m_coeffs_storage)), m_coeffs(other.m_coeffs) {}
+            m_coeffs_storage(std::move(other.m_coeffs_storage)), m_coeffs(other.m_coeffs) {
+         derive_range(std::identity{}, other);
+      }
 
       ThisPolynomial& operator=(const ThisPolynomial& other) = delete;
 
@@ -269,6 +388,7 @@ class Polynomial {
             BOTAN_ASSERT_NOMSG(owns_storage());
             m_coeffs_storage = std::move(other.m_coeffs_storage);
             m_coeffs = std::span<T, Trait::N>(m_coeffs_storage);
+            derive_range(std::identity{}, other);
          }
          return *this;
       }
@@ -283,6 +403,7 @@ class Polynomial {
          ThisPolynomial res;
          copy_mem(res.m_coeffs_storage, m_coeffs);
          res.m_coeffs = std::span<T, Trait::N>(res.m_coeffs_storage);
+         res.derive_range(std::identity{}, *this);
          BOTAN_DEBUG_ASSERT(res.owns_storage());
          return res;
       }
@@ -301,15 +422,68 @@ class Polynomial {
          return weight;
       }
 
-      std::span<T, Trait::N> coefficients() { return m_coeffs; }
+      /**
+       * \name Range tracking
+       *
+       * If debug assertions are enabled, each polynomial carries the range its
+       * coefficients are guaranteed to be in. Otherwise these are no-ops.
+       */
+      /** @{ */
+
+#if defined(BOTAN_ENABLE_DEBUG_ASSERTS)
+      const CoeffRange& range() const { return m_range; }
+#endif
+
+      /** Sets the range by applying @p contract to the ranges of the @p inputs */
+      template <typename ContractT, typename... InputTs>
+      void derive_range([[maybe_unused]] const ContractT& contract, [[maybe_unused]] const InputTs&... inputs) {
+#if defined(BOTAN_ENABLE_DEBUG_ASSERTS)
+         m_range = contract(inputs.range()...);
+         m_range.require_within(CoeffRange::any<T>(), "coefficient type");
+#endif
+      }
+
+      /** Declares that newly written coefficients are in the range [min, max] */
+      void declare_range([[maybe_unused]] T min, [[maybe_unused]] T max) {
+         BOTAN_DEBUG_ASSERT(ct_validate_value_range(min, max));
+         derive_range([&] { return CoeffRange(min, max); });
+      }
+
+      /** Asserts that the coefficients are guaranteed to be in the range [min, max] */
+      void require_range([[maybe_unused]] T min, [[maybe_unused]] T max, [[maybe_unused]] const char* what) const {
+#if defined(BOTAN_ENABLE_DEBUG_ASSERTS)
+         m_range.require_within({min, max}, what);
+#endif
+      }
+
+      /** @} */
+
+      /** Applies the in-place operation @p op, whose range contract is @p contract */
+      template <typename OpT, typename ContractT>
+      ThisPolynomial& transform(const OpT& op, const ContractT& contract) {
+         derive_range(contract, *this);
+         op(m_coeffs);
+         return *this;
+      }
+
+      std::span<T, Trait::N> coefficients() {
+         forget_range();
+         return m_coeffs;
+      }
 
       std::span<const T, Trait::N> coefficients() const { return m_coeffs; }
 
-      T& operator[](size_t i) { return m_coeffs[i]; }
+      T& operator[](size_t i) {
+         forget_range();
+         return m_coeffs[i];
+      }
 
       T operator[](size_t i) const { return m_coeffs[i]; }
 
-      decltype(auto) begin() { return m_coeffs.begin(); }
+      decltype(auto) begin() {
+         forget_range();
+         return m_coeffs.begin();
+      }
 
       decltype(auto) begin() const { return m_coeffs.begin(); }
 
@@ -319,15 +493,9 @@ class Polynomial {
 
       constexpr bool owns_storage() const { return !m_coeffs_storage.empty(); }
 
-      ThisPolynomial& reduce() {
-         Trait::barrett_reduce(m_coeffs);
-         return *this;
-      }
+      ThisPolynomial& reduce() { return transform(Trait::barrett_reduce, Trait::barrett_reduce_range); }
 
-      ThisPolynomial& conditional_add_q() {
-         Trait::poly_cadd_q(m_coeffs);
-         return *this;
-      }
+      ThisPolynomial& conditional_add_q() { return transform(Trait::poly_cadd_q, Trait::poly_cadd_q_range); }
 
       void _const_time_poison() const { CT::poison(m_coeffs); }
 
@@ -338,6 +506,7 @@ class Polynomial {
        * Therefore this operation might cause an integer overflow.
        */
       decltype(auto) operator+=(const ThisPolynomial& other) {
+         derive_range(std::plus{}, *this, other);
          Trait::poly_add(m_coeffs, m_coeffs, other.m_coeffs);
          return *this;
       }
@@ -347,6 +516,7 @@ class Polynomial {
        * Therefore this operation might cause an integer underflow.
        */
       decltype(auto) operator-=(const ThisPolynomial& other) {
+         derive_range(std::minus{}, *this, other);
          Trait::poly_sub(m_coeffs, m_coeffs, other.m_coeffs);
          return *this;
       }
@@ -384,6 +554,7 @@ class PolynomialVector {
          for(size_t i = 0; i < vecsize; ++i) {
             m_vec.emplace_back(
                Polynomial<Trait, D>(std::span{m_polys_storage}.subspan(i * Trait::N).template first<Trait::N>()));
+            m_vec.back().derive_range(std::identity{}, other.m_vec[i]);
          }
       }
 
@@ -404,6 +575,7 @@ class PolynomialVector {
          for(size_t i = 0; i < vecsize; ++i) {
             m_vec.emplace_back(
                Polynomial<Trait, D>(std::span{m_polys_storage}.subspan(i * Trait::N).template first<Trait::N>()));
+            m_vec.back().derive_range([] { return CoeffRange(0, 0); });
          }
       }
 
@@ -424,6 +596,9 @@ class PolynomialVector {
          // point to res.m_polys_storage. Therefore we can just copy the data
          // into res.m_polys_storage to fill the non-owning polynomials.
          copy_mem(res.m_polys_storage, m_polys_storage);
+         for(size_t i = 0; i < size(); ++i) {
+            res.m_vec[i].derive_range(std::identity{}, m_vec[i]);
+         }
 
          return res;
       }
@@ -442,14 +617,45 @@ class PolynomialVector {
          return detail::ct_all_within_range(coefficients(), min, max);
       }
 
-      std::span<T> coefficients() { return m_polys_storage; }
+#if defined(BOTAN_ENABLE_DEBUG_ASSERTS)
+      /** @returns the range containing the ranges of all polynomials */
+      CoeffRange range() const {
+         BOTAN_ASSERT_NOMSG(!m_vec.empty());
+         CoeffRange range = m_vec.front().range();
+         for(const auto& p : m_vec) {
+            range = range.merge(p.range());
+         }
+         return range;
+      }
+#endif
+
+      /** @copydoc Polynomial::declare_range */
+      void declare_range(T min, T max) {
+         for(auto& p : m_vec) {
+            p.declare_range(min, max);
+         }
+      }
+
+      /** @copydoc Polynomial::require_range */
+      void require_range(T min, T max, const char* what) const {
+         for(const auto& p : m_vec) {
+            p.require_range(min, max, what);
+         }
+      }
+
+      std::span<T> coefficients() {
+         for(auto& p : m_vec) {
+            p.derive_range([] { return CoeffRange::any<T>(); });
+         }
+         return m_polys_storage;
+      }
 
       std::span<const T> coefficients() const { return m_polys_storage; }
 
       ThisPolynomialVector& operator+=(const ThisPolynomialVector& other) {
          BOTAN_ASSERT(m_vec.size() == other.m_vec.size(), "cannot add polynomial vectors of differing lengths");
          for(size_t i = 0; i < m_vec.size(); ++i) {
-            Trait::poly_add(m_vec[i].coefficients(), m_vec[i].coefficients(), other.m_vec[i].coefficients());
+            m_vec[i] += other.m_vec[i];
          }
          return *this;
       }
@@ -457,21 +663,21 @@ class PolynomialVector {
       ThisPolynomialVector& operator-=(const ThisPolynomialVector& other) {
          BOTAN_ASSERT(m_vec.size() == other.m_vec.size(), "cannot subtract polynomial vectors of differing lengths");
          for(size_t i = 0; i < m_vec.size(); ++i) {
-            Trait::poly_sub(m_vec[i].coefficients(), m_vec[i].coefficients(), other.m_vec[i].coefficients());
+            m_vec[i] -= other.m_vec[i];
          }
          return *this;
       }
 
       ThisPolynomialVector& reduce() {
          for(auto& p : m_vec) {
-            Trait::barrett_reduce(p.coefficients());
+            p.reduce();
          }
          return *this;
       }
 
       ThisPolynomialVector& conditional_add_q() {
          for(auto& v : m_vec) {
-            Trait::poly_cadd_q(v.coefficients());
+            v.conditional_add_q();
          }
          return *this;
       }
@@ -550,9 +756,12 @@ namespace detail {
 
 template <crystals_trait Trait, Domain D>
 void montgomery(Polynomial<Trait, D>& p) {
-   for(auto& c : p) {
-      c = Trait::to_montgomery(c);
-   }
+   const auto to_montgomery = [](std::span<typename Trait::T, Trait::N> coeffs) {
+      for(auto& c : coeffs) {
+         c = Trait::to_montgomery(c);
+      }
+   };
+   p.transform(to_montgomery, Trait::to_montgomery_range);
 }
 
 template <crystals_trait Trait>
@@ -571,14 +780,14 @@ void dot_product(Polynomial<Trait, Domain::NTT>& out,
 template <crystals_trait Trait>
 Polynomial<Trait, Domain::NTT> ntt(Polynomial<Trait, Domain::Normal> p) {
    auto p_ntt = detail::domain_cast<Domain::NTT>(std::move(p));
-   Trait::ntt(p_ntt.coefficients());
+   p_ntt.transform(Trait::ntt, Trait::ntt_range);
    return p_ntt;
 }
 
 template <crystals_trait Trait>
 Polynomial<Trait, Domain::Normal> inverse_ntt(Polynomial<Trait, Domain::NTT> p_ntt) {
    auto p = detail::domain_cast<Domain::Normal>(std::move(p_ntt));
-   Trait::inverse_ntt(p.coefficients());
+   p.transform(Trait::inverse_ntt, Trait::inverse_ntt_range);
    return p;
 }
 
@@ -586,7 +795,7 @@ template <crystals_trait Trait>
 PolynomialVector<Trait, Domain::NTT> ntt(PolynomialVector<Trait, Domain::Normal> polyvec) {
    auto polyvec_ntt = detail::domain_cast<Domain::NTT>(std::move(polyvec));
    for(auto& poly : polyvec_ntt) {
-      Trait::ntt(poly.coefficients());
+      poly.transform(Trait::ntt, Trait::ntt_range);
    }
    return polyvec_ntt;
 }
@@ -595,7 +804,7 @@ template <crystals_trait Trait>
 PolynomialVector<Trait, Domain::Normal> inverse_ntt(PolynomialVector<Trait, Domain::NTT> polyvec_ntt) {
    auto polyvec = detail::domain_cast<Domain::Normal>(std::move(polyvec_ntt));
    for(auto& poly : polyvec) {
-      Trait::inverse_ntt(poly.coefficients());
+      poly.transform(Trait::inverse_ntt, Trait::inverse_ntt_range);
    }
    return polyvec;
 }
@@ -621,6 +830,7 @@ PolynomialVector<Trait, Domain::Normal> operator+(const PolynomialVector<Trait, 
    PolynomialVector<Trait, Domain::Normal> result(a.size());
    for(size_t i = 0; i < a.size(); ++i) {
       Trait::poly_add(result[i].coefficients(), a[i].coefficients(), b[i].coefficients());
+      result[i].derive_range(std::plus{}, a[i], b[i]);
    }
    return result;
 }
@@ -629,8 +839,12 @@ template <crystals_trait Trait>
 PolynomialVector<Trait, Domain::NTT> operator*(const PolynomialMatrix<Trait>& mat,
                                                const PolynomialVector<Trait, Domain::NTT>& vec) {
    PolynomialVector<Trait, Domain::NTT> result(mat.size());
+   const auto contract = [&](const CoeffRange& u, const CoeffRange& v) {
+      return Trait::polyvec_pointwise_acc_montgomery_range(vec.size(), u, v);
+   };
    for(size_t i = 0; i < mat.size(); ++i) {
       Trait::polyvec_pointwise_acc_montgomery(result[i].coefficients(), mat[i].coefficients(), vec.coefficients());
+      result[i].derive_range(contract, mat[i], vec);
    }
    return result;
 }
@@ -649,6 +863,7 @@ PolynomialVector<Trait, Domain::NTT> operator*(const Polynomial<Trait, Domain::N
    PolynomialVector<Trait, Domain::NTT> result(pv.size());
    for(size_t i = 0; i < pv.size(); ++i) {
       Trait::poly_pointwise_montgomery(result[i].coefficients(), p.coefficients(), pv[i].coefficients());
+      result[i].derive_range(Trait::poly_pointwise_montgomery_range, p, pv[i]);
    }
    return result;
 }
@@ -658,6 +873,7 @@ Polynomial<Trait, Domain::NTT> operator*(const Polynomial<Trait, Domain::NTT>& a
                                          const Polynomial<Trait, Domain::NTT>& b) {
    Polynomial<Trait, Domain::NTT> result;
    Trait::poly_pointwise_montgomery(result.coefficients(), a.coefficients(), b.coefficients());
+   result.derive_range(Trait::poly_pointwise_montgomery_range, a, b);
    return result;
 }
 
@@ -669,6 +885,7 @@ PolynomialVector<Trait, Domain::Normal> operator<<(const PolynomialVector<Trait,
       for(size_t j = 0; j < Trait::N; ++j) {
          result[i][j] = pv[i][j] << shift;
       }
+      result[i].derive_range([&](const CoeffRange& r) { return r * (size_t(1) << shift); }, pv[i]);
    }
    return result;
 }

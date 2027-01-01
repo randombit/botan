@@ -23,6 +23,7 @@
 #include <botan/internal/pqcrystals_encoding.h>
 #include <botan/internal/pqcrystals_helpers.h>
 
+#include <functional>
 #include <utility>
 
 namespace Botan::ML_KEM_Algos {
@@ -36,6 +37,7 @@ namespace {
 template <size_t d>
    requires(d < 12)
 void poly_compress_and_encode(BufferStuffer& bs, const MlKemPoly& p) {
+   p.require_range(0, MlKemConstants::Q - 1, "ML-KEM Compress input");
    CRYSTALS::pack<(1 << d) - 1>(p, bs, compress<d>);
 }
 
@@ -43,6 +45,7 @@ void poly_compress_and_encode(BufferStuffer& bs, const MlKemPoly& p) {
  * NIST FIPS 203, Algorithm 5 (ByteEncode) for d == 12
  */
 void byte_encode(BufferStuffer& bs, const MlKemPolyNTT& p) {
+   p.require_range(0, MlKemConstants::Q - 1, "ML-KEM ByteEncode input");
    CRYSTALS::pack<MlKemConstants::Q - 1>(p, bs);
 }
 
@@ -54,6 +57,7 @@ template <size_t d>
    requires(d < 12)
 void poly_decode_and_decompress(MlKemPoly& p, BufferSlicer& bs) {
    CRYSTALS::unpack<(1 << d) - 1>(p, bs, decompress<d>);
+   p.declare_range(0, MlKemConstants::Q - 1);
 }
 
 /**
@@ -65,6 +69,8 @@ void byte_decode(MlKemPolyNTT& p, BufferSlicer& bs) {
    if(!p.ct_validate_value_range(0, MlKemConstants::Q - 1)) {
       throw Decoding_Error("Decoded polynomial coefficients out of range");
    }
+
+   p.declare_range(0, MlKemConstants::Q - 1);
 }
 
 /**
@@ -100,6 +106,8 @@ void sample_ntt_uniform(MlKemPolyNTT& p, XOF& xof) {
 
    size_t count = 0;
    while(!append_uniform_candidates(p, count, bounded_xof.next<3>())) {}
+
+   p.declare_range(0, MlKemConstants::Q - 1);
 }
 
 /**
@@ -110,6 +118,7 @@ bool sample_ntt_uniform_from_buffer(MlKemPolyNTT& p, std::span<const uint8_t> bu
    size_t count = 0;
    for(; buf.size() >= 3; buf = buf.subspan(3)) {
       if(append_uniform_candidates(p, count, buf.first<3>())) {
+         p.declare_range(0, MlKemConstants::Q - 1);
          return true;
       }
    }
@@ -153,6 +162,7 @@ void sample_poly_cbd<MlKemConstants::MlKemEta::_2>(MlKemPoly& poly,
    }
 
    BOTAN_ASSERT_NOMSG(bs.empty());
+   poly.declare_range(-2, 2);
 }
 
 /**
@@ -183,6 +193,7 @@ void sample_poly_cbd<MlKemConstants::MlKemEta::_3>(MlKemPoly& poly,
    }
 
    BOTAN_ASSERT_NOMSG(bs.empty());
+   poly.declare_range(-3, 3);
 }
 
 }  // namespace
@@ -361,6 +372,7 @@ MlKemInternalKeypair expand_keypair(MlKemPrivateKeySeed seed, MlKemConstants mod
    for(size_t i = 0; i != mode.k(); ++i) {
       for(size_t j = 0; j != mode.k(); ++j) {
          copy_mem((*At)[i][j].coefficients(), A[j][i].coefficients());
+         (*At)[i][j].derive_range(std::identity{}, A[j][i]);
       }
    }
 

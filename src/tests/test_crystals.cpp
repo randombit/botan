@@ -15,6 +15,16 @@
    #include <botan/internal/pqcrystals.h>
    #include <botan/internal/pqcrystals_encoding.h>
    #include <botan/internal/pqcrystals_helpers.h>
+   #include <botan/internal/target_info.h>
+   #include <algorithm>
+
+   #if defined(BOTAN_HAS_ML_DSA)
+      #include <botan/internal/ml_dsa_polynomial.h>
+   #endif
+
+   #if defined(BOTAN_HAS_ML_KEM)
+      #include <botan/internal/ml_kem_polynomial.h>
+   #endif
 
 namespace Botan_Tests {
 
@@ -327,6 +337,7 @@ void random_encoding_roundtrips(Test::Result& res, Botan::RandomNumberGenerator&
          rng.randomize(buf);
          coeff = static_cast<T>((Botan::load_be(buf) % (range + 1)));
       }
+      p.declare_range(0, range);
       return p;
    };
 
@@ -340,6 +351,7 @@ void random_encoding_roundtrips(Test::Result& res, Botan::RandomNumberGenerator&
    Poly p_unpacked;
    Botan::CRYSTALS::unpack<range>(p_unpacked, slicer);
    res.test_is_true("decoded polynomial reads all bytes", slicer.empty());
+   p_unpacked.declare_range(0, range);
 
    p_unpacked -= p;
    res.test_sz_eq("p = unpack(pack(p))", p_unpacked.hamming_weight(), 0);
@@ -588,10 +600,259 @@ std::vector<Test::Result> test_bounded_xof() {
    };
 }
 
+using Botan::CRYSTALS::CoeffRange;
+
+Test::Result test_coeff_range() {
+   Test::Result res("CRYSTALS coefficient range");
+
+   const CoeffRange a(-3, 5);
+   const CoeffRange b(1, 7);
+   res.test_is_true("add", a + b == CoeffRange(-2, 12));
+   res.test_is_true("sub", a - b == CoeffRange(-10, 4));
+   res.test_is_true("scale", a * 4 == CoeffRange(-12, 20));
+   res.test_is_true("merge", a.merge(b) == CoeffRange(-3, 7));
+   res.test_is_true("symmetric", CoeffRange::symmetric(2) == CoeffRange(-2, 2));
+   res.test_is_true("magnitude", a.magnitude() == 5 && CoeffRange(-9, 5).magnitude() == 9);
+   res.test_is_true("contains limits", a.contains(-3) && a.contains(5) && !a.contains(-4) && !a.contains(6));
+
+   a.require_within({-3, 5}, "same range");
+   #if !defined(BOTAN_TERMINATE_ON_ASSERTS)
+   res.test_throws<Botan::Internal_Error>("below", [&] { a.require_within({-2, 5}, "test"); });
+   res.test_throws<Botan::Internal_Error>("above", [&] { a.require_within({-3, 4}, "test"); });
+   #endif
+
+   return res;
+}
+
+/**
+ * Checks that the operations of a trait satisfy their range contracts,
+ * especially for inputs at the limits of what the contract allows.
+ *
+ * This runs the same implementation the library would use on this machine.
+ */
+template <typename Traits>
+class Range_Contract_Checks final {
+   public:
+      using T = typename Traits::T;
+      using Poly = std::array<T, Traits::N>;
+
+      static constexpr int64_t Q = Traits::Q;
+      static constexpr int64_t R = (int64_t(1) << (8 * sizeof(T))) % Q;
+
+      Range_Contract_Checks(Test::Result& result, Botan::RandomNumberGenerator& rng) : m_result(result), m_rng(rng) {}
+
+      void check_transforms(T ntt_limit, T inverse_ntt_limit) {
+         const auto ntt_range = Traits::ntt_range(CoeffRange::symmetric(ntt_limit));
+         for(const auto& p : extreme_polys(ntt_limit)) {
+            Poly c = p;
+            Traits::ntt(c);
+            check_range("ntt", c, ntt_range);
+            Traits::barrett_reduce(c);
+            Traits::inverse_ntt(c);
+            check_congruent_to_scaled("inverse_ntt(ntt(p)) == p * R", c, p);
+         }
+
+         const auto inverse_ntt_range = Traits::inverse_ntt_range(CoeffRange::symmetric(inverse_ntt_limit));
+         for(const auto& p : extreme_polys(inverse_ntt_limit)) {
+            Poly c = p;
+            Traits::inverse_ntt(c);
+            check_range("inverse_ntt", c, inverse_ntt_range);
+            Traits::ntt(c);
+            check_congruent_to_scaled("ntt(inverse_ntt(p)) == p * R", c, p);
+         }
+      }
+
+      void check_multiplication(T lhs_limit, T rhs_limit) {
+         const auto range =
+            Traits::poly_pointwise_montgomery_range(CoeffRange::symmetric(lhs_limit), CoeffRange::symmetric(rhs_limit));
+         const auto rhs = extreme_polys(rhs_limit);
+         for(const auto& a : extreme_polys(lhs_limit)) {
+            for(const auto& b : rhs) {
+               Poly c{};
+               Traits::poly_pointwise_montgomery(c, a, b);
+               check_range("poly_pointwise_montgomery", c, range);
+            }
+         }
+      }
+
+      void check_barrett(const std::vector<T>& inputs) {
+         bool in_range = true;
+         bool congruent = true;
+         for(size_t i = 0; i < inputs.size(); i += Traits::N) {
+            Poly c{};
+            const size_t count = std::min<size_t>(Traits::N, inputs.size() - i);
+            std::copy_n(inputs.begin() + i, count, c.begin());
+            Traits::barrett_reduce(c);
+            for(size_t j = 0; j != count; ++j) {
+               const int64_t x = inputs[i + j];
+               in_range &= Traits::barrett_reduce_range({x, x}).contains(c[j]);
+               congruent &= (modq(c[j]) == modq(x));
+            }
+         }
+         m_result.test_is_true("barrett_reduce output is in range", in_range);
+         m_result.test_is_true("barrett_reduce output is congruent", congruent);
+      }
+
+   private:
+      static int64_t modq(int64_t x) { return ((x % Q) + Q) % Q; }
+
+      void check_range(const char* what, const Poly& p, const CoeffRange& range) {
+         const bool ok = std::all_of(p.begin(), p.end(), [&](T c) { return range.contains(c); });
+         m_result.test_is_true(std::string(what) + " output is in range", ok);
+      }
+
+      void check_congruent_to_scaled(const char* what, const Poly& actual, const Poly& p) {
+         bool ok = true;
+         for(size_t i = 0; i != p.size(); ++i) {
+            ok &= (modq(actual[i]) == modq(p[i] * R));
+         }
+         m_result.test_is_true(what, ok);
+      }
+
+      /** Polynomials which maximize the growth of sums or differences in some layer */
+      std::vector<Poly> extreme_polys(T limit) {
+         std::vector<Poly> polys;
+
+         for(size_t run = 1; run <= Traits::N; run *= 2) {
+            Poly p{};
+            Poly negated{};
+            for(size_t i = 0; i != p.size(); ++i) {
+               p[i] = ((i / run) % 2 == 0) ? limit : static_cast<T>(-limit);
+               negated[i] = static_cast<T>(-p[i]);
+            }
+            polys.push_back(p);
+            polys.push_back(negated);
+         }
+
+         for(size_t i = 0; i != 32; ++i) {
+            Poly signs{};
+            Poly uniform{};
+            for(size_t j = 0; j != signs.size(); ++j) {
+               const uint32_t r = Botan::load_le(m_rng.random_array<4>());
+               signs[j] = (r % 2 == 0) ? limit : static_cast<T>(-limit);
+               uniform[j] = static_cast<T>(static_cast<int64_t>(r % (2 * int64_t(limit) + 1)) - limit);
+            }
+            polys.push_back(signs);
+            polys.push_back(uniform);
+         }
+
+         return polys;
+      }
+
+      Test::Result& m_result;
+      Botan::RandomNumberGenerator& m_rng;
+};
+
+std::vector<Test::Result> test_range_contracts() {
+   return {
+   #if defined(BOTAN_HAS_ML_KEM)
+      CHECK("ML-KEM range contracts",
+            [](Test::Result& res) {
+               using Traits = Botan::MlKemPolyTraits;
+               constexpr int16_t q = Traits::Q;
+
+               auto rng = Test::new_rng("ML-KEM range contracts");
+               Range_Contract_Checks<Traits> checks(res, *rng);
+               checks.check_transforms(q - 1, q);
+               checks.check_multiplication(q, q);
+
+               std::vector<int16_t> all_values;
+               for(int32_t x = std::numeric_limits<int16_t>::min(); x <= std::numeric_limits<int16_t>::max(); ++x) {
+                  all_values.push_back(static_cast<int16_t>(x));
+               }
+               checks.check_barrett(all_values);
+
+               // Compress requires fully reduced coefficients after adding noise to an inverse NTT output
+               const auto u = Traits::inverse_ntt_range({0, q}) + CoeffRange::symmetric(3);
+               res.test_is_true("reduced ciphertext is canonical",
+                                Traits::barrett_reduce_range(u) == CoeffRange(0, q - 1));
+            }),
+   #endif
+
+   #if defined(BOTAN_HAS_ML_DSA)
+         CHECK(
+            "ML-DSA range contracts",
+            [](Test::Result& res) {
+               using Traits = Botan::MlDsaPolyTraits;
+               constexpr int32_t q = Traits::Q;
+
+               auto rng = Test::new_rng("ML-DSA range contracts");
+               Range_Contract_Checks<Traits> checks(res, *rng);
+               checks.check_transforms(q - 1, q - 1);
+               checks.check_multiplication(9 * (q - 1), 9 * (q - 1));
+
+               // The output is extremal around the points where the quotient changes
+               std::vector<int32_t> values;
+               for(int64_t t = -256; t <= 256; ++t) {
+                  for(int64_t offset = -2; offset <= 2; ++offset) {
+                     const int64_t x = t * (int64_t(1) << 23) + (int64_t(1) << 22) + offset;
+                     if(CoeffRange(std::numeric_limits<int32_t>::min(), std::numeric_limits<int32_t>::max() - (1 << 22))
+                           .contains(x)) {
+                        values.push_back(static_cast<int32_t>(x));
+                     }
+                  }
+               }
+               values.push_back(std::numeric_limits<int32_t>::min());
+               values.push_back(std::numeric_limits<int32_t>::max() - (1 << 22));
+               checks.check_barrett(values);
+
+               // Power2Round requires fully reduced coefficients after adding s2 to an inverse NTT output
+               const auto t = Traits::inverse_ntt_range({0, q - 1}) + CoeffRange::symmetric(4);
+               res.test_is_true("conditional addition is not sufficient",
+                                Traits::poly_cadd_q_range(t) != CoeffRange(0, q - 1));
+               res.test_is_true("reduction and conditional addition is sufficient",
+                                Traits::poly_cadd_q_range(Traits::barrett_reduce_range(t)) == CoeffRange(0, q - 1));
+
+      #if !defined(BOTAN_TERMINATE_ON_ASSERTS)
+               res.test_throws<Botan::Internal_Error>("unreduced inverse NTT input", [&] {
+                  Traits::inverse_ntt_range({0, q});
+               });
+      #endif
+            }),
+
+      #if defined(BOTAN_ENABLE_DEBUG_ASSERTS)
+         CHECK("polynomials track the range of their coefficients", [](Test::Result& res) {
+            using Traits = Botan::MlDsaPolyTraits;
+            constexpr int32_t q = Traits::Q;
+
+            Botan::CRYSTALS::PolynomialVector<Traits> v(2);
+            res.test_is_true("initially zero", v.range() == CoeffRange(0, 0));
+            v[0][0] = 1;
+            res.test_is_true("unknown after write access", v.range() == CoeffRange::any<int32_t>());
+            v.declare_range(-1, 1);
+            res.test_is_true("declared", v.range() == CoeffRange(-1, 1));
+
+            v += v.clone();
+            res.test_is_true("clone and add", v.range() == CoeffRange(-2, 2));
+
+            const auto v_ntt = ntt(std::move(v));
+            res.test_is_true("ntt", v_ntt.range() == Traits::ntt_range({-2, 2}));
+
+            auto p = v_ntt * v_ntt;
+            res.test_is_true("dot product is reduced", p.range().magnitude() < q);
+            const auto r = p.range();
+            const auto p_normal = inverse_ntt(std::move(p));
+            res.test_is_true("inverse ntt", p_normal.range() == Traits::inverse_ntt_range(r));
+
+         #if !defined(BOTAN_TERMINATE_ON_ASSERTS)
+            res.test_throws<Botan::Internal_Error>("not canonical", [&] { p_normal.require_range(0, q - 1, "test"); });
+         #endif
+         }),
+      #endif
+   #endif
+   };
+}
+
 }  // namespace
 
-BOTAN_REGISTER_TEST_FN(
-   "pubkey", "crystals", test_extended_euclidean_algorithm, test_polynomial_basics, test_encoding, test_bounded_xof);
+BOTAN_REGISTER_TEST_FN("pubkey",
+                       "crystals",
+                       test_extended_euclidean_algorithm,
+                       test_polynomial_basics,
+                       test_encoding,
+                       test_bounded_xof,
+                       test_coeff_range,
+                       test_range_contracts);
 
 }  // namespace Botan_Tests
 
