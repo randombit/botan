@@ -188,6 +188,10 @@ snail-mail address (S), and Bitcoin address (B).
   D: CI, PKCS#11, RdSeed, BSI module policy
   S: Bochum, Germany
 
+  N: NginxL
+  E: 8777777+NginxL@users.noreply.github.com
+  D: Documentation improvements
+
   N: Simon Warta
   E: simon@kullo.net
   D: Build system
