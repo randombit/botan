@@ -129,6 +129,10 @@ Security and Hardening
 Behavior Changes
 ----------------------------------------
 
+* ``calendar_point`` now rejects non-existent dates such as February 29
+  in a non-leap year or April 31. Previously such dates were accepted and
+  silently rolled over into the following month when converted.
+
 * CBC-CTS and XTS now require a new ``start`` after a successful ``finish``.
   Previously both modes accepted more input with chaining state that
   depended on whether the previous message ended on a block boundary.

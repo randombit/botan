@@ -89,7 +89,11 @@ calendar_point::calendar_point(uint32_t y, uint32_t mon, uint32_t d, uint32_t h,
       m_seconds(static_cast<uint8_t>(sec)) {
    BOTAN_ARG_CHECK(y <= 9999, "Year is outside representable range");
    BOTAN_ARG_CHECK(mon >= 1 && mon <= 12, "Month is outside range");
-   BOTAN_ARG_CHECK(d >= 1 && d <= 31, "Day is outside range");
+
+   constexpr uint8_t days_in_month[12] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+   const bool is_leap_year = (y % 4 == 0) && (y % 100 != 0 || y % 400 == 0);
+   const uint32_t max_day = (mon == 2 && is_leap_year) ? 29 : days_in_month[mon - 1];
+   BOTAN_ARG_CHECK(d >= 1 && d <= max_day, "Day is outside range for month");
    BOTAN_ARG_CHECK(h < 24, "Hour is outside range");
    BOTAN_ARG_CHECK(min < 60, "Minute is outside range");
    BOTAN_ARG_CHECK(sec < 60, "Seconds is outside range");
