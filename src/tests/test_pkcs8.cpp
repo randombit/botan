@@ -6,7 +6,7 @@
 
 #include "tests.h"
 
-#if defined(BOTAN_HAS_ED25519)
+#if defined(BOTAN_HAS_PUBLIC_KEY_CRYPTO)
    #include <botan/pk_keys.h>
    #include <botan/pkcs8.h>
 #endif
@@ -20,6 +20,51 @@
 namespace Botan_Tests {
 
 namespace {
+
+#if defined(BOTAN_HAS_PUBLIC_KEY_CRYPTO)
+
+class PKCS8_SEC1_PEM_Tests final : public Test {
+   public:
+      std::vector<Test::Result> run() override {
+         Test::Result result("PKCS #8 loading of SEC1 PEM");
+
+         // Generated with "openssl ecparam -name prime256v1 -genkey"
+         const std::string params =
+            "-----BEGIN EC PARAMETERS-----\n"
+            "BggqhkjOPQMBBw==\n"
+            "-----END EC PARAMETERS-----\n";
+         const std::string key =
+            "-----BEGIN EC PRIVATE KEY-----\n"
+            "MHcCAQEEICFsMjpnd/5tquAjkpWlCo82N4whUViRfMW5qurWMlLUoAoGCCqGSM49\n"
+            "AwEHoUQDQgAEtSvdKGBdR8N1nwcIE49vI1Bpnz7k/W/FzJNVF6g0mN9pu3Hm14L8\n"
+            "R5Ok+i0bFy/KrtTdsL7iX9+udWj/9vOsOw==\n"
+            "-----END EC PRIVATE KEY-----\n";
+
+         // The same key encrypted with "openssl ec -aes256"
+         const std::string encrypted_key =
+            "-----BEGIN EC PRIVATE KEY-----\n"
+            "Proc-Type: 4,ENCRYPTED\n"
+            "DEK-Info: AES-256-CBC,2DEDE6076DEFE9E72C6022FD6C42EC1C\n"
+            "\n"
+            "sReCLrx+OisUU0MAORjFrCq2Tm2VLpOjXxzvaMpuretdCwkCHaGfA8a5v+WmOTzW\n"
+            "aTQKaBcuYrTGUYrNDWK21IkddFm5MLWxpK3cSXkxd9J2KCoKkcOLLee+R39A37By\n"
+            "Mq5MeXMfD5XTvrC7Kb0ceKNRetQp3gy6/wxscaECEos=\n"
+            "-----END EC PRIVATE KEY-----\n";
+
+         for(const auto& pem : {key, params + key, encrypted_key}) {
+            Botan::DataSource_Memory source(pem);
+            result.test_throws<Botan::Decoding_Error>("SEC1 key",
+                                                      "SEC1 private key files, which must be converted to PKCS #8",
+                                                      [&] { Botan::PKCS8::load_key(source); });
+         }
+
+         return {result};
+      }
+};
+
+BOTAN_REGISTER_TEST("pubkey", "pkcs8_sec1_pem", PKCS8_SEC1_PEM_Tests);
+
+#endif
 
 #if defined(BOTAN_HAS_ED25519)
 
