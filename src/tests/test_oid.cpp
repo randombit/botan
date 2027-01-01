@@ -54,6 +54,18 @@ Test::Result test_OID_to_string() {
    return result;
 }
 
+Test::Result test_oid_from_dotted_decimal() {
+   Test::Result result("OID from dotted decimal");
+
+   result.test_is_true("zero arcs", Botan::OID("2.0.0.1") == Botan::OID{2, 0, 0, 1});
+
+   for(const auto* invalid : {"1.2.03", "1.02.3", "01.2.3", "1.2.00", "1.2.", "1..2", ".1.2", "1.2.4294967296"}) {
+      result.test_throws<Botan::Invalid_Argument>("invalid OID string", [&] { const Botan::OID oid(invalid); });
+   }
+
+   return result;
+}
+
 Test::Result test_oid_registration() {
    Test::Result result("OID add");
 
@@ -134,6 +146,7 @@ class OID_Tests final : public Test {
       std::vector<Test::Result> run() override {
          const std::vector<std::function<Test::Result()>> fns = {
             test_OID_to_string,
+            test_oid_from_dotted_decimal,
             test_oid_registration,
             test_add_and_lookup,
             test_oid_matches,

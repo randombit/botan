@@ -1239,8 +1239,20 @@ bool VarMap::get_req_bool(std::string_view key) const {
    }
 }
 
+namespace {
+
+uint32_t parse_u32_var(std::string_view key, std::string_view var) {
+   if(const auto val = Botan::parse_u32(var)) {
+      return *val;
+   } else {
+      throw Test_Error(Botan::fmt("Invalid u32 value '{}' for key '{}'", var, key));
+   }
+}
+
+}  // namespace
+
 size_t VarMap::get_req_sz(std::string_view key) const {
-   return Botan::to_u32bit(get_req_var(key));
+   return parse_u32_var(key, get_req_var(key));
 }
 
 uint8_t VarMap::get_req_u8(std::string_view key) const {
@@ -1266,7 +1278,7 @@ uint64_t VarMap::get_req_u64(std::string_view key) const {
 
 size_t VarMap::get_opt_sz(std::string_view key, const size_t def_value) const {
    if(auto v = get_opt_var(key)) {
-      return Botan::to_u32bit(*v);
+      return parse_u32_var(key, *v);
    } else {
       return def_value;
    }

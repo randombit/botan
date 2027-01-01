@@ -11,6 +11,7 @@
    #include <botan/hash.h>
    #include <botan/otp.h>
    #include <botan/internal/calendar.h>
+   #include <botan/internal/fmt.h>
    #include <botan/internal/parsing.h>
 #endif
 
@@ -19,6 +20,14 @@ namespace Botan_Tests {
 namespace {
 
 #if defined(BOTAN_HAS_HOTP) && defined(BOTAN_HAS_TOTP)
+
+uint32_t parse_otp(std::string_view otp) {
+   // OTP is zero padded to the specified number of digits
+   if(const auto v = Botan::parse_u32(otp, Botan::LeadingZeros::Allow)) {
+      return *v;
+   }
+   throw Test_Error(Botan::fmt("Invalid OTP value '{}'", otp));
+}
 
 class HOTP_KAT_Tests final : public Text_Based_Test {
    public:
@@ -35,7 +44,7 @@ class HOTP_KAT_Tests final : public Text_Based_Test {
          }
 
          const auto key = Botan::SymmetricKey(vars.get_req_bin("Key"));
-         const uint32_t otp = static_cast<uint32_t>(vars.get_req_sz("OTP"));
+         const uint32_t otp = parse_otp(vars.get_req_str("OTP"));
          const uint64_t counter = vars.get_req_sz("Counter");
          const size_t digits = vars.get_req_sz("Digits");
 
@@ -84,7 +93,7 @@ class TOTP_KAT_Tests final : public Text_Based_Test {
          }
 
          const auto key = Botan::SymmetricKey(vars.get_req_bin("Key"));
-         const uint32_t otp = static_cast<uint32_t>(vars.get_req_sz("OTP"));
+         const uint32_t otp = parse_otp(vars.get_req_str("OTP"));
          const size_t digits = vars.get_req_sz("Digits");
          const size_t timestep = vars.get_req_sz("Timestep");
          const std::string timestamp = vars.get_req_str("Timestamp");
@@ -116,14 +125,16 @@ class TOTP_KAT_Tests final : public Text_Based_Test {
          if(time_str.size() != 19) {
             throw Test_Error("Invalid TOTP timestamp string " + time_str);
          }
+         const auto parse_field = [](std::string_view s) { return Botan::parse_u32(s, Botan::LeadingZeros::Allow); };
+
          // YYYY-MM-DDTHH:MM:SS
          // 0123456789012345678
-         const auto year = Botan::parse_u32(time_str.substr(0, 4));
-         const auto month = Botan::parse_u32(time_str.substr(5, 2));
-         const auto day = Botan::parse_u32(time_str.substr(8, 2));
-         const auto hour = Botan::parse_u32(time_str.substr(11, 2));
-         const auto minute = Botan::parse_u32(time_str.substr(14, 2));
-         const auto second = Botan::parse_u32(time_str.substr(17, 2));
+         const auto year = parse_field(time_str.substr(0, 4));
+         const auto month = parse_field(time_str.substr(5, 2));
+         const auto day = parse_field(time_str.substr(8, 2));
+         const auto hour = parse_field(time_str.substr(11, 2));
+         const auto minute = parse_field(time_str.substr(14, 2));
+         const auto second = parse_field(time_str.substr(17, 2));
 
          if(year && month && day && hour && minute && second) {
             return Botan::calendar_point(*year, *month, *day, *hour, *minute, *second).to_std_timepoint();

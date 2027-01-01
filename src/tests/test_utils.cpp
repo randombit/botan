@@ -1525,6 +1525,42 @@ class Version_Tests final : public Test {
 
 BOTAN_REGISTER_TEST("utils", "versioning", Version_Tests);
 
+class Integer_Parsing_Tests final : public Test {
+   public:
+      std::vector<Test::Result> run() override {
+         Test::Result result("Decimal integer parsing");
+
+         using Botan::LeadingZeros;
+         using Botan::parse_u32;
+         using Botan::parse_u64;
+
+         for(const auto mode : {LeadingZeros::Reject, LeadingZeros::Allow}) {
+            result.test_is_true("zero", parse_u32("0", mode) == 0U);
+            result.test_is_true("trailing zeros", parse_u32("100", mode) == 100U);
+            result.test_is_true("largest u32", parse_u32("4294967295", mode) == 4294967295U);
+            result.test_is_true("largest u64", parse_u64("18446744073709551615", mode) == 18446744073709551615U);
+
+            result.test_is_false("u32 overflow", parse_u32("4294967296", mode).has_value());
+            result.test_is_false("u64 overflow", parse_u64("18446744073709551616", mode).has_value());
+
+            for(const auto* invalid : {"", " ", "-1", "+1", " 1", "1 ", "1.0", "0x10", "1a"}) {
+               result.test_is_false("invalid integer", parse_u32(invalid, mode).has_value());
+            }
+         }
+
+         for(const auto* padded : {"00", "07", "007", "0000000007"}) {
+            result.test_is_false("leading zeros are rejected by default", parse_u32(padded).has_value());
+            result.test_is_true("leading zeros can be allowed", parse_u32(padded, LeadingZeros::Allow).has_value());
+         }
+
+         result.test_is_true("leading zeros do not imply octal", parse_u32("010", LeadingZeros::Allow) == 10U);
+
+         return {result};
+      }
+};
+
+BOTAN_REGISTER_TEST("utils", "integer_parsing", Integer_Parsing_Tests);
+
 class Date_Format_Tests final : public Text_Based_Test {
    public:
       Date_Format_Tests() : Text_Based_Test("dates.vec", "Date") {}
@@ -1538,7 +1574,11 @@ class Date_Format_Tests final : public Text_Based_Test {
          std::vector<uint32_t> u32s;
          u32s.reserve(parts.size());
          for(const auto& sub : parts) {
-            u32s.push_back(Botan::to_u32bit(sub));
+            if(const auto v = Botan::parse_u32(sub, Botan::LeadingZeros::Allow)) {
+               u32s.push_back(*v);
+            } else {
+               throw Test_Error("Bad date format '" + s + "'");
+            }
          }
          return u32s;
       }

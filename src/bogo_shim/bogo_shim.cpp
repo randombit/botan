@@ -581,6 +581,13 @@ class Shim_Socket final {
 
 #endif
 
+uint32_t parse_int_opt(std::string_view key, std::string_view val) {
+   if(const auto v = Botan::parse_u32(val)) {
+      return *v;
+   }
+   throw Shim_Exception(Botan::fmt("Invalid integer '{}' for option {}", val, key));
+}
+
 std::set<std::string> combine_options(const std::set<std::string>& a,
                                       const std::set<std::string>& b,
                                       const std::set<std::string>& c,
@@ -657,7 +664,7 @@ class Shim_Arguments final {
          if(!m_int_opts.contains(key)) {
             throw Shim_Exception("Unknown int key " + key);
          }
-         return Botan::to_u32bit(get_opt(key));
+         return parse_int_opt(key, get_opt(key));
       }
 
       size_t get_int_opt_or_else(const std::string& key, size_t def) const {
@@ -668,7 +675,7 @@ class Shim_Arguments final {
             return def;
          }
 
-         return Botan::to_u32bit(get_opt(key));
+         return parse_int_opt(key, get_opt(key));
       }
 
       // For int options which may be negative (eg -1 for "no credential")
@@ -901,7 +908,7 @@ void Shim_Arguments::parse_args(char* argv[]) {
             shim_log(Botan::fmt("param {}={}", flag_name, val));
 
             if(m_int_vec_opts.contains(flag_name)) {
-               const size_t v = Botan::to_u32bit(val);
+               const size_t v = parse_int_opt(flag_name, val);
                m_parsed_int_vec_opts[flag_name].push_back(v);
             } else {
                m_parsed_opts[flag_name] = val;

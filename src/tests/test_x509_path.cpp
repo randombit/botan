@@ -400,9 +400,12 @@ std::vector<Test::Result> PSS_Path_Validation_Tests::run() {
       Botan::Certificate_Store_In_Memory store;
       std::optional<Botan::PKCS10_Request> csr;
 
-      const auto validation_year = Botan::to_u32bit((validation_times_iter++)->second);
+      const auto validation_year = Botan::parse_u32((validation_times_iter++)->second);
+      if(!validation_year) {
+         throw Test_Error("Invalid validation year for PSS path validation test " + test_name);
+      }
 
-      const auto validation_time = Botan::calendar_point(validation_year, 1, 1, 0, 0, 0).to_std_timepoint();
+      const auto validation_time = Botan::calendar_point(*validation_year, 1, 1, 0, 0, 0).to_std_timepoint();
 
       for(const auto& file : all_files) {
          if(file.find("end.crt") != std::string::npos) {
@@ -2003,7 +2006,7 @@ class CVE_2020_0601_Tests final : public Test {
          }
 
          const auto& secp384r1 = Botan::EC_Group::from_name("secp384r1");
-         const Botan::OID curveball_oid("1.3.6.1.4.1.25258.4.2020.0601");
+         const Botan::OID curveball_oid("1.3.6.1.4.1.25258.4.2020.601");
          const auto curveball = Botan::EC_Group::register_custom_group(
             curveball_oid,
             secp384r1.get_p(),

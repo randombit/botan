@@ -134,7 +134,7 @@ std::optional<size_t> validate_response_headers(const Headers& headers, size_t m
    std::optional<size_t> content_length;
    if(const auto it = headers.find("Content-Length"); it != headers.end()) {
       // RFC 9110 8.6: Content-Length = 1*DIGIT
-      if(const auto cl = parse_sz(it->second)) {
+      if(const auto cl = parse_sz(it->second, LeadingZeros::Allow)) {
          content_length = cl;
       } else {
          throw HTTP_Error(fmt("Invalid Content-Length value '{}'", it->second));

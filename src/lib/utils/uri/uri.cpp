@@ -16,7 +16,7 @@ namespace {
 
 std::optional<uint16_t> parse_port(std::string_view s) {
    // RFC 3986 port is "*DIGIT" but we reject leading zeros ("host:0080")
-   if(const auto port = parse_u16(s, /*require_canonical=*/true)) {
+   if(const auto port = parse_u16(s)) {
       if(*port > 0) {
          return port;
       }
