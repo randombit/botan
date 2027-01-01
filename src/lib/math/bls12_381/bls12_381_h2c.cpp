@@ -146,10 +146,7 @@ constexpr std::array<FieldElement, 16> G1_ISO_YDEN = {
       "15f65ec3fa80e4935c071a97a256ec6d77ce5853705257455f48985753c758baebf4000bc40c0002760900000002fffd")),
 };
 
-// Constants for sqrt_ratio_3mod4 (RFC 9380 F.2.1.2) with Z = 11:
-// the exponent c1 = (p-3)/4 and c2 = sqrt(-Z) in Montgomery form
-constexpr auto G1_SQRT_RATIO_EXP = hex_to_words<word>(
-   "0680447a8e5ff9a692c6e9ed90d2eb35d91dd2e13ce144afd9cc34a83dac3d8907aaffffac54ffffee7fbfffffffeaaa");
+// Constant c2 = sqrt(-Z) in Montgomery form for sqrt_ratio_3mod4 (RFC 9380 F.2.1.2) with Z = 11
 constexpr auto G1_SQRT_RATIO_C2 = FieldElement::_unchecked_from_words(hex_to_words<word>(
    "0252ad055472a90e095e3801e90b5fc1524ca41ecb2bce0d732ed835f7eb14eaf02dc8a4535a8779f37b0ced8fb71e24"));
 
@@ -313,7 +310,7 @@ std::pair<CT::Choice, FieldElement> sswu_sqrt_ratio(const FieldElement& u, const
    auto tv1 = v.square();
    const auto tv2 = u * v;
    tv1 = tv1 * tv2;
-   auto y1 = pow_msb(tv1, G1_SQRT_RATIO_EXP);
+   auto y1 = pow_p_minus_3_over_4(tv1);
    y1 = y1 * tv2;
    const auto y2 = y1 * G1_SQRT_RATIO_C2;
    const auto tv3 = y1.square() * v;

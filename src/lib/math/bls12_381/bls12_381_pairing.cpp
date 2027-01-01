@@ -165,14 +165,11 @@ Fp12 cyclotomic_exp(const Fp12& f) {
 
 Fp12 final_exponentiation(const Fp12& ml) {
    auto f = ml;
-   // Possible optimization: f^(p^6) equals f.conjugate() for any Fp12
-   // element, and the chained p^2/p^3 Frobenius uses below could be
-   // dedicated maps with precomputed coefficients
-   auto t0 = f.frobenius_map().frobenius_map().frobenius_map().frobenius_map().frobenius_map().frobenius_map();
+   auto t0 = f.conjugate();
    auto t1 = f.invert();
    auto t2 = t0 * t1;
    t1 = t2;
-   t2 = t2.frobenius_map().frobenius_map();
+   t2 = t2.frobenius_map_2();
    t2 = t2 * t1;
    t1 = t2.cyclotomic_square().conjugate();
    auto t3 = cyclotomic_exp(t2);
@@ -187,11 +184,11 @@ Fp12 final_exponentiation(const Fp12& ml) {
    t4 = t4 * t5 * t2;
    t5 = t2.conjugate();
    t1 = t1 * t2;
-   t1 = t1.frobenius_map().frobenius_map().frobenius_map();
+   t1 = t1.frobenius_map_3();
    t6 = t6 * t5;
    t6 = t6.frobenius_map();
    t3 = t3 * t0;
-   t3 = t3.frobenius_map().frobenius_map();
+   t3 = t3.frobenius_map_2();
    t3 = t3 * t1;
    t3 = t3 * t6;
    f = t3 * t4;
