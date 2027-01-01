@@ -109,7 +109,7 @@ BOTAN_REGISTER_TEST("pubkey", "ml_dsa_sign", ML_DSA_Sign_Edge_Case_Tests);
 
 #endif
 
-#if defined(BOTAN_HAS_ML_DSA) && defined(BOTAN_HAS_AES) && defined(BOTAN_HAS_SHA3)
+#if defined(BOTAN_HAS_ML_DSA) && defined(BOTAN_HAS_CTR_DRBG) && defined(BOTAN_HAS_AES) && defined(BOTAN_HAS_SHA3)
 
 template <typename DerivedT>
 class ML_DSA_KAT_Tests : public Text_Based_Test {
@@ -130,7 +130,7 @@ class ML_DSA_KAT_Tests : public Text_Based_Test {
 
          auto sha3_256 = Botan::HashFunction::create_or_throw("SHA-3(256)");
 
-         auto ml_dsa_test_rng = std::make_unique<CTR_DRBG_AES256>(ref_seed);
+         auto ml_dsa_test_rng = make_pqc_kat_drbg(ref_seed);
 
          const Botan::ML_DSA_PrivateKey priv_key(*ml_dsa_test_rng, DerivedT::mode);
 
@@ -181,6 +181,10 @@ REGISTER_ML_DSA_KAT_TEST(8x7, Deterministic);
 REGISTER_ML_DSA_KAT_TEST(4x4, Randomized);
 REGISTER_ML_DSA_KAT_TEST(6x5, Randomized);
 REGISTER_ML_DSA_KAT_TEST(8x7, Randomized);
+
+#endif
+
+#if defined(BOTAN_HAS_ML_DSA) && defined(BOTAN_HAS_AES) && defined(BOTAN_HAS_SHA3)
 
 class ML_DSA_Roundtrip_Tests final : public Test {
    public:
@@ -715,7 +719,7 @@ BOTAN_REGISTER_TEST("pubkey", "ml_dsa_private_key_formats", ML_DSA_Privkey_Forma
 
 #endif
 
-#if defined(BOTAN_HAS_ML_DSA) && defined(BOTAN_HAS_AES) && defined(BOTAN_TARGET_OS_HAS_FILESYSTEM)
+#if defined(BOTAN_HAS_ML_DSA) && defined(BOTAN_TARGET_OS_HAS_FILESYSTEM)
 
 class ML_DSA_Privkey_Tests final : public Test {
    public:
@@ -845,10 +849,8 @@ class ML_DSA_Privkey_Tests final : public Test {
             }
 
             std::vector<uint8_t> ref_msg = {0, 1, 2, 4};
-            std::vector<uint8_t> rng_seed(48);
-            Botan_Tests::CTR_DRBG_AES256 rng(rng_seed);
-            auto signer = Botan::PK_Signer(*priv_key, rng, Botan::PK_Signature_Options());
-            auto signature = signer.sign_message(ref_msg.data(), ref_msg.size(), rng);
+            auto signer = Botan::PK_Signer(*priv_key, this->rng(), Botan::PK_Signature_Options());
+            auto signature = signer.sign_message(ref_msg.data(), ref_msg.size(), this->rng());
 
             auto pub_key = priv_key->public_key();
             auto verifier = Botan::PK_Verifier(*pub_key, Botan::PK_Signature_Options());
