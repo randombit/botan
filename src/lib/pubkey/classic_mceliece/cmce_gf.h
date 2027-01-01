@@ -128,7 +128,7 @@ class BOTAN_TEST_API Classic_McEliece_GF final {
       /**
        * @brief Square the element. Constant time.
        */
-      Classic_McEliece_GF square() const { return (*this) * (*this); }
+      Classic_McEliece_GF square() const;
 
       /**
        * @brief Invert the element. Constant time.
