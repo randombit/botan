@@ -36,6 +36,10 @@
    #include <botan/internal/ml_kem_polynomial.h>
    #include <algorithm>
    #include <span>
+
+   #if defined(BOTAN_HAS_XOF)
+      #include <botan/xof.h>
+   #endif
 #endif
 
 namespace Botan_Tests {
@@ -892,6 +896,54 @@ std::vector<Test::Result> test_ml_kem_ntt() {
 
    return {result};
 }
+
+   #if defined(BOTAN_HAS_SHAKE) && defined(BOTAN_HAS_SHAKE_XOF)
+
+class ML_KEM_Accumulated_Tests final : public Text_Based_Test {
+   public:
+      ML_KEM_Accumulated_Tests() : Text_Based_Test("pubkey/ml_kem_accumulated.vec", "Iterations,Hash") {}
+
+      bool skip_this_test(const std::string& mode, const VarMap& vars) override {
+         return !Botan::ML_KEM_Mode(mode).is_available() ||
+                (vars.get_req_sz("Iterations") > 1000 && !Test::run_long_tests());
+      }
+
+      Test::Result run_one_test(const std::string& mode_name, const VarMap& vars) override {
+         Test::Result result(mode_name + " accumulated");
+
+         const Botan::ML_KEM_Mode mode(mode_name);
+
+         auto inputs = Botan::XOF::create_or_throw("SHAKE-128");
+         auto accumulator = Botan::HashFunction::create_or_throw("SHAKE-128(256)");
+
+         const size_t iterations = vars.get_req_sz("Iterations");
+         for(size_t i = 0; i != iterations; ++i) {
+            Fixed_Output_RNG keygen_rng(inputs->output_stdvec(64));
+            const Botan::ML_KEM_PrivateKey key(keygen_rng, mode);
+
+            Fixed_Output_RNG encaps_rng(inputs->output_stdvec(32));
+            const auto kem = Botan::PK_KEM_Encryptor(key, "Raw").encrypt(encaps_rng);
+            const auto random_ciphertext = inputs->output_stdvec(kem.encapsulated_shared_key().size());
+
+            Botan::PK_KEM_Decryptor dec(key, this->rng(), "Raw");
+            result.test_bin_eq("shared keys match", dec.decrypt(kem.encapsulated_shared_key(), 0), kem.shared_key());
+
+            accumulator->update(key.public_key_bits());
+            accumulator->update(key.private_key_bits_with_format(Botan::MlPrivateKeyFormat::Expanded));
+            accumulator->update(kem.encapsulated_shared_key());
+            accumulator->update(kem.shared_key());
+            accumulator->update(dec.decrypt(random_ciphertext, 0));
+         }
+
+         result.test_bin_eq("accumulated hash", accumulator->final(), vars.get_req_bin("Hash"));
+
+         return result;
+      }
+};
+
+BOTAN_REGISTER_TEST("pubkey", "ml_kem_accumulated", ML_KEM_Accumulated_Tests);
+
+   #endif
 
 /**
  * Checks validation of ML-KEM keys in the expanded private key format

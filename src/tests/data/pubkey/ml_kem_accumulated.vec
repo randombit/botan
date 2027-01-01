@@ -1,0 +1,33 @@
+# Generated using OpenSSL 4.1.1, following the procedure described in
+# https://github.com/C2SP/CCTV/tree/main/ML-KEM
+#
+# The hashes listed there are for the initial public draft of FIPS 203
+#
+# The inputs d, z, m, and a random ciphertext are read from SHAKE-128 of the
+# empty string. Hash is the SHAKE-128(256) hash of the encapsulation key, the
+# decapsulation key, the ciphertext, the shared key, and the implicit rejection
+# key of the random ciphertext, for each iteration.
+
+[ML-KEM-512]
+
+Iterations = 1000
+Hash = 9144b1054d29546b0f7fdd2e48dbb6d68c573dd468845c5e97eb2dba77a8f1e9
+
+Iterations = 10000
+Hash = 705dcffc87f4e67e35a09dcaa31772e86f3341bd3ccf1e78a5fef99ae6a35a13
+
+[ML-KEM-768]
+
+Iterations = 1000
+Hash = 5706194c22e3e0977b570e636de7364abce0609b341433cc4eb48062080b7c76
+
+Iterations = 10000
+Hash = f959d18d3d1180121433bf0e05f11e7908cf9d03edc150b2b07cb90bef5bc1c1
+
+[ML-KEM-1024]
+
+Iterations = 1000
+Hash = df23d235ef494a38b2de2deda2704bb1312dd88ef6987ec4fc6f08fe5963ed7f
+
+Iterations = 10000
+Hash = e3bf82b013307b2e9d47dde791ff6dfc82e694e6382404abdb948b908b75bad5

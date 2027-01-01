@@ -34,6 +34,37 @@ class MlDsaPolyTraits final : public CRYSTALS::Trait_Base<MlDsaConstants, MlDsaP
       }
 
    public:
+      /** \name Range contracts, see CRYSTALS::Trait_Base */
+      /** @{ */
+
+      static constexpr CRYSTALS::CoeffRange ntt_range(const CRYSTALS::CoeffRange& a) {
+         a.require_within(CRYSTALS::CoeffRange::symmetric(Q - 1), "ML-DSA NTT input");
+         // Each of the 8 layers adds a product which is in (-q, q)
+         return CRYSTALS::CoeffRange::symmetric(9 * int64_t(Q - 1));
+      }
+
+      static constexpr CRYSTALS::CoeffRange inverse_ntt_range(const CRYSTALS::CoeffRange& a) {
+         // Each of the 8 layers can double the coefficients, and 256*q is just below 2^31
+         a.require_within(CRYSTALS::CoeffRange::symmetric(Q - 1), "ML-DSA inverse NTT input");
+         return CRYSTALS::CoeffRange::symmetric(Q - 1);
+      }
+
+      static constexpr CRYSTALS::CoeffRange poly_pointwise_montgomery_range(const CRYSTALS::CoeffRange& a,
+                                                                            const CRYSTALS::CoeffRange& b) {
+         return fqmul_range(a, b);
+      }
+
+      static constexpr CRYSTALS::CoeffRange barrett_reduce_range(const CRYSTALS::CoeffRange& a) {
+         constexpr int64_t half = 1 << 22;
+         a.require_within({std::numeric_limits<T>::min(), std::numeric_limits<T>::max() - half},
+                          "ML-DSA Barrett reduction input");
+         // For a = t*2^23 + r with r in [-2^22, 2^22) the result is a - t*q = r + t*(2^23 - q)
+         constexpr int64_t c = 2 * half - Q;
+         return {-half + ((a.min() + half) >> 23) * c, half - 1 + ((a.max() + half) >> 23) * c};
+      }
+
+      /** @} */
+
       /**
        * NIST FIPS 204, Algorithm 41 (NTT)
        *

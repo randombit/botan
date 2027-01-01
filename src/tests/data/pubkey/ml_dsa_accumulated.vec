@@ -1,0 +1,29 @@
+# From https://github.com/C2SP/CCTV/tree/main/ML-DSA/accumulated
+#
+# Seeds are read from SHAKE-128 of the empty string. Hash is the SHAKE-128(256)
+# hash of the public key and deterministic signature of the empty message, for
+# each of the seeds.
+
+[ML-DSA-4x4]
+
+Iterations = 100
+Hash = d51148e1f9f4fa1a723a6cf42e25f2a99eb5c1b378b3d2dbbd561b1203beeae4
+
+Iterations = 10000
+Hash = e7fd21f6a59bcba60d65adc44404bb29a7c00e5d8d3ec06a732c00a306a7d143
+
+[ML-DSA-6x5]
+
+Iterations = 100
+Hash = 8358a1843220194417cadbc2651295cd8fc65125b5a5c1a239a16dc8b57ca199
+
+Iterations = 10000
+Hash = 5ff5e196f0b830c3b10a9eb5358e7c98a3a20136cb677f3ae3b90175c3ace329
+
+[ML-DSA-8x7]
+
+Iterations = 100
+Hash = 8c3ad714777622b8f21ce31bb35f71394f23bc0fcf3c78ace5d608990f3b061b
+
+Iterations = 10000
+Hash = 80a8cf39317f7d0be0e24972c51ac152bd2a3e09bc0c32ce29dd82c4e7385e60
