@@ -9,6 +9,7 @@
 
 #if defined(BOTAN_HAS_RSA) && defined(BOTAN_HAS_X509_CERTIFICATES) && \
    ((defined(BOTAN_HAS_TLS_12) && defined(BOTAN_HAS_ECDH)) || defined(BOTAN_HAS_TLS_13))
+   #include <botan/certstor.h>
    #include <botan/credentials_manager.h>
    #include <botan/rsa.h>
    #include <botan/tls_alert.h>
@@ -675,6 +676,244 @@ class TLS13_Client_Auth_Resumption_Tests final : public Test {
 BOTAN_REGISTER_TEST("tls", "tls13_client_auth_resumption", TLS13_Client_Auth_Resumption_Tests);
 
    #endif
+
+class VHost_Server_Credentials final : public Botan::Credentials_Manager {
+   public:
+      VHost_Server_Credentials(const std::shared_ptr<Botan::Private_Key>& key,
+                               Botan::X509_Certificate cert,
+                               std::string client_auth_host,
+                               const Botan::X509_Certificate& client_ca) :
+            m_key(key), m_cert(std::move(cert)), m_client_auth_host(std::move(client_auth_host)) {
+         m_client_cas.add_certificate(client_ca);
+      }
+
+      std::vector<Botan::X509_Certificate> find_cert_chain(const std::vector<std::string>& cert_key_types,
+                                                           const std::vector<Botan::AlgorithmIdentifier>& /*schemes*/,
+                                                           const std::vector<Botan::X509_DN>& /*acceptable_CAs*/,
+                                                           const std::string& type,
+                                                           const std::string& /*context*/) override {
+         if(type == "tls-server" &&
+            std::find(cert_key_types.begin(), cert_key_types.end(), m_key->algo_name()) != cert_key_types.end()) {
+            return {m_cert};
+         }
+         return {};
+      }
+
+      std::shared_ptr<Botan::Private_Key> private_key_for(const Botan::X509_Certificate& cert,
+                                                          const std::string& /*type*/,
+                                                          const std::string& /*context*/) override {
+         return cert == m_cert ? m_key : nullptr;
+      }
+
+      // Only the virtual host m_client_auth_host authenticates clients
+      std::vector<Botan::Certificate_Store*> trusted_certificate_authorities(const std::string& type,
+                                                                             const std::string& context) override {
+         if(type == "tls-server" && context == m_client_auth_host) {
+            return {&m_client_cas};
+         }
+         return {};
+      }
+
+   private:
+      std::shared_ptr<Botan::Private_Key> m_key;
+      Botan::X509_Certificate m_cert;
+      std::string m_client_auth_host;
+      Botan::Certificate_Store_In_Memory m_client_cas;
+};
+
+// Client side session manager which offers the sessions it stored for
+// one host when connecting to any host, as a client is free to do.
+class Offer_Sessions_Of_Host final : public Botan::TLS::Session_Manager {
+   public:
+      Offer_Sessions_Of_Host(const std::shared_ptr<Botan::RandomNumberGenerator>& rng,
+                             std::shared_ptr<Botan::TLS::Session_Manager> inner,
+                             std::string host) :
+            Botan::TLS::Session_Manager(rng), m_inner(std::move(inner)), m_host(std::move(host)) {}
+
+      void store(const Botan::TLS::Session& session, const Botan::TLS::Session_Handle& handle) override {
+         m_inner->store(session, handle);
+      }
+
+      std::vector<Botan::TLS::Session_with_Handle> find(const Botan::TLS::Server_Information& /*info*/,
+                                                        Botan::TLS::Callbacks& callbacks,
+                                                        const Botan::TLS::Policy& policy) override {
+         auto sessions = m_inner->find(Botan::TLS::Server_Information(m_host), callbacks, policy);
+         // Drop the host name from TLS 1.2 sessions so that the resumption
+         // ClientHello carries no SNI extension
+         for(auto& s : sessions) {
+            if(!s.session.version().is_pre_tls_13()) {
+               continue;
+            }
+            s.session = Botan::TLS::Session(s.session.master_secret(),
+                                            s.session.version(),
+                                            s.session.ciphersuite_code(),
+                                            s.session.side(),
+                                            s.session.supports_extended_master_secret(),
+                                            s.session.supports_encrypt_then_mac(),
+                                            s.session.peer_certs(),
+                                            Botan::TLS::Server_Information(),
+                                            s.session.dtls_srtp_profile(),
+                                            s.session.start_time(),
+                                            s.session.lifetime_hint());
+         }
+         return sessions;
+      }
+
+      std::optional<Botan::TLS::Session> retrieve(const Botan::TLS::Session_Handle& handle,
+                                                  Botan::TLS::Callbacks& callbacks,
+                                                  const Botan::TLS::Policy& policy) override {
+         return m_inner->retrieve(handle, callbacks, policy);
+      }
+
+      size_t remove(const Botan::TLS::Session_Handle& handle) override { return m_inner->remove(handle); }
+
+      size_t remove_all() override { return m_inner->remove_all(); }
+
+   protected:
+      std::optional<Botan::TLS::Session> retrieve_one(const Botan::TLS::Session_Handle& /*handle*/) override {
+         return std::nullopt;
+      }
+
+      std::vector<Botan::TLS::Session_with_Handle> find_some(const Botan::TLS::Server_Information& /*info*/,
+                                                             size_t /*max_sessions_hint*/) override {
+         return {};
+      }
+
+   private:
+      std::shared_ptr<Botan::TLS::Session_Manager> m_inner;
+      std::string m_host;
+};
+
+Connection_Result connect_to(Botan::TLS::Protocol_Version version,
+                             const std::string& hostname,
+                             const std::shared_ptr<Botan::TLS::Session_Manager>& client_sessions,
+                             const std::shared_ptr<Botan::TLS::Session_Manager>& server_sessions,
+                             const std::shared_ptr<Botan::Credentials_Manager>& client_credentials,
+                             const std::shared_ptr<Botan::Credentials_Manager>& server_credentials,
+                             const std::shared_ptr<const Botan::TLS::Policy>& policy,
+                             const std::shared_ptr<Botan::RandomNumberGenerator>& rng) {
+   auto client_callbacks = std::make_shared<Pipe_Callbacks>();
+   auto server_callbacks = std::make_shared<Pipe_Callbacks>();
+
+   Botan::TLS::Server server(server_callbacks, server_sessions, server_credentials, policy, rng);
+   Botan::TLS::Client client(client_callbacks,
+                             client_sessions,
+                             client_credentials,
+                             policy,
+                             rng,
+                             Botan::TLS::Server_Information(hostname),
+                             version);
+
+   std::optional<Botan::TLS::AlertType> alert;
+   try {
+      pump(client, *client_callbacks, server, *server_callbacks);
+   } catch(const Botan::TLS::TLS_Exception& e) {
+      alert = e.type();
+   }
+
+   Connection_Result r;
+   r.server_active = server.is_active();
+   r.server_saw_resumption = server_callbacks->was_resumption();
+   r.server_peer_certificates = server_callbacks->peer_certificates();
+   r.alert = alert;
+   return r;
+}
+
+class TLS_SNI_Resumption_Tests final : public Test {
+   public:
+      std::vector<Test::Result> run() override {
+         std::vector<Test::Result> results;
+
+         auto rng = this->new_shared_rng("sni_resumption");
+         auto server_key = std::make_shared<Botan::RSA_PrivateKey>(*rng, 2048);
+         auto server_cert = Botan::X509::create_self_signed_cert(
+            Botan::X509_Cert_Options("vhost-a.example"), *server_key, "SHA-256", *rng);
+
+         auto client_key = std::make_shared<Botan::RSA_PrivateKey>(*rng, 2048);
+         auto client_cert = Botan::X509::create_self_signed_cert(
+            Botan::X509_Cert_Options("client.example"), *client_key, "SHA-256", *rng);
+
+         auto server_credentials =
+            std::make_shared<VHost_Server_Credentials>(server_key, server_cert, "vhost-a.example", client_cert);
+         auto client_credentials = std::make_shared<Client_Cert_Credentials>(client_key, client_cert);
+
+         auto make_sessions = [&]() { return std::make_shared<Botan::TLS::Session_Manager_In_Memory>(rng, 16); };
+
+         auto check = [&](const std::string& name,
+                          Botan::TLS::Protocol_Version version,
+                          const std::shared_ptr<const Botan::TLS::Policy>& policy) {
+            Test::Result result(name);
+
+            // Control: resumption against the same virtual host works
+            {
+               auto client_sessions = make_sessions();
+               auto server_sessions = make_sessions();
+               const auto initial = connect_to(version,
+                                               "vhost-a.example",
+                                               client_sessions,
+                                               server_sessions,
+                                               client_credentials,
+                                               server_credentials,
+                                               policy,
+                                               rng);
+               result.test_is_true("mTLS connection to vhost-a succeeds", initial.server_active);
+               result.test_sz_eq("vhost-a authenticated the client", initial.server_peer_certificates, 1);
+
+               const auto resumed = connect_to(version,
+                                               "vhost-a.example",
+                                               client_sessions,
+                                               server_sessions,
+                                               client_credentials,
+                                               server_credentials,
+                                               policy,
+                                               rng);
+               result.test_is_true("second connection to vhost-a succeeds", resumed.server_active);
+               result.test_is_true("second connection to vhost-a is a resumption", resumed.server_saw_resumption);
+            }
+
+            // A session established with vhost-a must not be resumed by a
+            // connection that omits SNI and thus reaches the default host,
+            // which does not authenticate clients.
+            {
+               auto stored = make_sessions();
+               auto server_sessions = make_sessions();
+               const auto initial = connect_to(version,
+                                               "vhost-a.example",
+                                               stored,
+                                               server_sessions,
+                                               client_credentials,
+                                               server_credentials,
+                                               policy,
+                                               rng);
+               result.test_is_true("mTLS connection to vhost-a succeeds", initial.server_active);
+
+               auto offering = std::make_shared<Offer_Sessions_Of_Host>(rng, stored, "vhost-a.example");
+               const auto no_sni = connect_to(
+                  version, "127.0.0.1", offering, server_sessions, client_credentials, server_credentials, policy, rng);
+               result.test_is_true("connection without SNI succeeds", no_sni.server_active);
+               result.test_is_false("vhost-a session was not resumed without SNI", no_sni.server_saw_resumption);
+               result.test_sz_eq("default host holds no client certificate", no_sni.server_peer_certificates, 0);
+            }
+
+            results.push_back(result);
+         };
+
+   #if defined(BOTAN_HAS_TLS_12) && defined(BOTAN_HAS_ECDH)
+         check("TLS 1.2 resumption does not cross virtual hosts",
+               Botan::TLS::Protocol_Version::TLS_V12,
+               std::make_shared<TLS12_Policy>());
+   #endif
+   #if defined(BOTAN_HAS_TLS_13)
+         check("TLS 1.3 resumption does not cross virtual hosts",
+               Botan::TLS::Protocol_Version::TLS_V13,
+               std::make_shared<TLS13_Policy>());
+   #endif
+
+         return results;
+      }
+};
+
+BOTAN_REGISTER_TEST("tls", "tls_sni_resumption", TLS_SNI_Resumption_Tests);
 
 #endif
 

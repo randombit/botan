@@ -138,8 +138,11 @@ std::optional<Session> check_for_resume(const Session_Handle& handle_to_resume,
       return std::nullopt;
    }
 
-   // client sent a different SNI hostname
-   if(!client_hello->sni_hostname().empty() && client_hello->sni_hostname() != session->server_info().hostname()) {
+   // client sent a different SNI hostname, or omitted SNI when resuming a
+   // session established for a named host: a session established for one
+   // virtual host must not be resumed on another one (including the default
+   // host selected when no SNI is sent)
+   if(client_hello->sni_hostname() != session->server_info().hostname()) {
       return std::nullopt;
    }
 
