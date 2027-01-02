@@ -317,6 +317,32 @@ BOTAN_REGISTER_PERF_TEST("XMSS", PerfTest_XMSS);
 
 #endif
 
+#if defined(BOTAN_HAS_XMSSMT_RFC8391)
+
+class PerfTest_XMSSMT final : public PerfTest_PKSig {
+   public:
+      std::string algo() const override { return "XMSSMT"; }
+
+      std::string hash() const override { return ""; }
+
+      std::vector<std::string> keygen_params(const PerfConfig& /*config*/) const override {
+         // Compare the hashes using one tree shape, then vary the shape. Shapes with many
+         // tall trees are omitted as building them would dominate the signing time.
+         return {
+            "XMSSMT-SHA2_20/4_256",
+            "XMSSMT-SHAKE_20/4_256",
+            "XMSSMT-SHA2_20/4_512",
+            "XMSSMT-SHAKE_20/4_512",
+            "XMSSMT-SHA2_20/2_256",
+            "XMSSMT-SHA2_60/12_256",
+         };
+      }
+};
+
+BOTAN_REGISTER_PERF_TEST("XMSSMT", PerfTest_XMSSMT);
+
+#endif
+
 #if defined(BOTAN_HAS_HSS_LMS)
 
 class PerfTest_HSS_LMS final : public PerfTest_PKSig {

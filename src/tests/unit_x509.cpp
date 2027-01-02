@@ -2790,6 +2790,9 @@ Test::Result test_hash_based_sig_default_trusted_hashes(Botan::RandomNumberGener
       #if defined(BOTAN_HAS_XMSS_RFC8391)
       {"XMSS", "XMSS-SHAKE_10_256", "SHAKE-128(256)"},
       #endif
+      #if defined(BOTAN_HAS_XMSSMT_RFC8391)
+      {"XMSSMT", "XMSSMT-SHAKE_20/4_256", "SHAKE-128(256)"},
+      #endif
    };
 
    const Botan::Path_Validation_Options restrictions;

@@ -65,6 +65,7 @@ ml_dsa
 slh_dsa_shake
 slh_dsa_sha2
 xmss
+xmssmt
 hss_lms
 
 # Table 5.4: Recommended padding schemes for the RSA signature algorithm.

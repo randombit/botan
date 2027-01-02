@@ -143,6 +143,9 @@
 #  original format, containing only the secret, used the OID XMSS-draft-vangeest.
 1.3.6.1.4.1.25258.1.20 = XMSS-Private-Key
 
+# XMSS^MT private key, likewise in a format of our own including cached tree data
+1.3.6.1.4.1.25258.1.21 = XMSSMT-Private-Key
+
 # X9.62 ecPublicKey, valid for ECDSA and ECDH (RFC 3279 sec 2.3.5)
 1.2.840.10045.2.1 = ECDSA
 1.3.132.1.12 = ECDH

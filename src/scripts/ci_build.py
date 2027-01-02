@@ -959,6 +959,8 @@ def main(args=None):
                     'srp6_rt', 'unit_tls', 'x509_path_bsi', 'x509_path_rsa_pss',
                     'xmss_encoding', 'xmss_keygen', 'xmss_keygen_reference', 'xmss_sign', 'xmss_subtrees',
                     'xmss_unit_tests', 'xmss_verify', 'xmss_verify_invalid',
+                    'xmssmt_encoding', 'xmssmt_keygen', 'xmssmt_keygen_reference',
+                    'xmssmt_modified_signatures', 'xmssmt_sign', 'xmssmt_unit_tests', 'xmssmt_verify',
                 ]
                 # TODO(Botan4) remove this when Dilithium R3 is dropped
                 slow_tests += [f"dilithium_r3_kat_{mode}_{rand}" for mode in ('6x5', '8x7', '6x5_AES', '8x7_AES') for rand in ('Deterministic', 'Randomized')]

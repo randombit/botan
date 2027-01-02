@@ -203,7 +203,7 @@ std::string x509_signature_padding_for(const std::string& algo_name,
    } else if(algo_name.starts_with("Dilithium-") || algo_name == "ML-DSA") {
       // TODO(Botan4) remove "Dilithium-" when Dilithium R3 is dropped
       return user_specified_padding.empty() ? "Randomized" : std::string(user_specified_padding);
-   } else if(algo_name == "XMSS" || algo_name == "HSS-LMS" || algo_name == "SLH-DSA") {
+   } else if(algo_name == "XMSS" || algo_name == "XMSSMT" || algo_name == "HSS-LMS" || algo_name == "SLH-DSA") {
       // These algorithms do not take any padding, but if the user insists, we pass it along
       return std::string(user_specified_padding);
    } else {
