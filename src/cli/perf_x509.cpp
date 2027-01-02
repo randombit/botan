@@ -134,13 +134,13 @@ class PerfTest_ASN1_Parsing final : public PerfTest {
 
          while(cert_timer->under(runtime)) {
             cert_timer->start();
-            std::ignore = Botan::X509_Certificate(cert_encoded);
+            std::ignore = Botan::X509_Certificate::parse_der(cert_encoded);
             cert_timer->stop();
          }
 
          while(crl_timer->under(runtime)) {
             crl_timer->start();
-            std::ignore = Botan::X509_CRL(crl_encoded);
+            std::ignore = Botan::X509_CRL::parse_der(crl_encoded);
             crl_timer->stop();
          }
 

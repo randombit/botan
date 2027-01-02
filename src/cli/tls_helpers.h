@@ -19,7 +19,9 @@
 #include <botan/x509self.h>
 #include <algorithm>
 #include <fstream>
+#include <iterator>
 #include <memory>
+#include <string>
 #include <utility>
 
 #include "cli_exceptions.h"
@@ -67,14 +69,16 @@ class Basic_Credentials_Manager : public Botan::Credentials_Manager {
          Certificate_Info cert;
          cert.key = std::move(privkey);
 
-         Botan::DataSource_Stream in(cred);
-         while(!in.end_of_data()) {
-            try {
-               cert.certs.push_back(Botan::X509_Certificate(in));
-            } catch(std::exception&) {}
-         }
+         std::ifstream in(cred, std::ios::binary);
+         BOTAN_ARG_CHECK(in.good(), "Provided certificate chain file cannot be loaded");
+         const std::string chain(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>{});
 
-         BOTAN_ARG_CHECK(!cert.certs.empty(), "Provided certificate chain file cannot be loaded");
+         if(chain.starts_with('\x30')) {
+            // A single certificate in DER
+            cert.certs = {Botan::X509_Certificate::parse_file(cred)};
+         } else {
+            cert.certs = Botan::X509_Certificate::parse_pem_bundle(chain);
+         }
 
          // TODO: attempt to validate chain ourselves
 

@@ -11,6 +11,11 @@
 
 void fuzz(std::span<const uint8_t> in) {
    try {
+      const auto crl = Botan::X509_CRL::parse_der(in);
+   } catch(const Botan::Exception& e) {}
+
+   // Fuzzes the deprecated constructor, which guesses DER or PEM; remove this along with it
+   try {
       Botan::DataSource_Memory input(in);
       const Botan::X509_CRL crl(input);
    } catch(const Botan::Exception& e) {}

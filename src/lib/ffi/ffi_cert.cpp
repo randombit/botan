@@ -192,6 +192,7 @@ int botan_x509_cert_load_file(botan_x509_cert_t* cert_obj, const char* cert_path
 #if defined(BOTAN_HAS_X509_CERTIFICATES) && defined(BOTAN_TARGET_OS_HAS_FILESYSTEM)
 
    return ffi_guard_thunk(__func__, [=]() -> int {
+      // TODO(Botan4) uses a deprecated constructor, which guesses whether the input is DER or PEM
       auto c = std::make_unique<Botan::X509_Certificate>(cert_path);
       return ffi_new_object(cert_obj, std::move(c));
    });
@@ -226,12 +227,45 @@ int botan_x509_cert_load(botan_x509_cert_t* cert_obj, const uint8_t cert_bits[],
 
 #if defined(BOTAN_HAS_X509_CERTIFICATES)
    return ffi_guard_thunk(__func__, [=]() -> int {
+      // TODO(Botan4) uses a deprecated constructor, which guesses whether the input is DER or PEM
       Botan::DataSource_Memory bits(cert_bits, cert_bits_len);
       auto c = std::make_unique<Botan::X509_Certificate>(bits);
       return ffi_new_object(cert_obj, std::move(c));
    });
 #else
    BOTAN_UNUSED(cert_bits_len);
+   return BOTAN_FFI_ERROR_NOT_IMPLEMENTED;
+#endif
+}
+
+int botan_x509_cert_load_der(botan_x509_cert_t* cert_obj, const uint8_t der[], size_t der_len) {
+   if(Botan::any_null_pointers(cert_obj, der)) {
+      return BOTAN_FFI_ERROR_NULL_POINTER;
+   }
+
+#if defined(BOTAN_HAS_X509_CERTIFICATES)
+   return ffi_guard_thunk(__func__, [=]() -> int {
+      auto c = std::make_unique<Botan::X509_Certificate>(Botan::X509_Certificate::parse_der({der, der_len}));
+      return ffi_new_object(cert_obj, std::move(c));
+   });
+#else
+   BOTAN_UNUSED(der_len);
+   return BOTAN_FFI_ERROR_NOT_IMPLEMENTED;
+#endif
+}
+
+int botan_x509_cert_load_pem(botan_x509_cert_t* cert_obj, const char* pem, size_t pem_len) {
+   if(Botan::any_null_pointers(cert_obj, pem)) {
+      return BOTAN_FFI_ERROR_NULL_POINTER;
+   }
+
+#if defined(BOTAN_HAS_X509_CERTIFICATES)
+   return ffi_guard_thunk(__func__, [=]() -> int {
+      auto c = std::make_unique<Botan::X509_Certificate>(Botan::X509_Certificate::parse_pem({pem, pem_len}));
+      return ffi_new_object(cert_obj, std::move(c));
+   });
+#else
+   BOTAN_UNUSED(pem_len);
    return BOTAN_FFI_ERROR_NOT_IMPLEMENTED;
 #endif
 }
@@ -1051,6 +1085,7 @@ int botan_x509_crl_load_file(botan_x509_crl_t* crl_obj, const char* crl_path) {
 #if defined(BOTAN_HAS_X509_CERTIFICATES) && defined(BOTAN_TARGET_OS_HAS_FILESYSTEM)
 
    return ffi_guard_thunk(__func__, [=]() -> int {
+      // TODO(Botan4) uses a deprecated constructor, which guesses whether the input is DER or PEM
       auto c = std::make_unique<Botan::X509_CRL>(crl_path);
       return ffi_new_object(crl_obj, std::move(c));
    });
@@ -1067,12 +1102,45 @@ int botan_x509_crl_load(botan_x509_crl_t* crl_obj, const uint8_t crl_bits[], siz
 
 #if defined(BOTAN_HAS_X509_CERTIFICATES)
    return ffi_guard_thunk(__func__, [=]() -> int {
+      // TODO(Botan4) uses a deprecated constructor, which guesses whether the input is DER or PEM
       Botan::DataSource_Memory bits(crl_bits, crl_bits_len);
       auto c = std::make_unique<Botan::X509_CRL>(bits);
       return ffi_new_object(crl_obj, std::move(c));
    });
 #else
    BOTAN_UNUSED(crl_bits_len);
+   return BOTAN_FFI_ERROR_NOT_IMPLEMENTED;
+#endif
+}
+
+int botan_x509_crl_load_der(botan_x509_crl_t* crl_obj, const uint8_t der[], size_t der_len) {
+   if(Botan::any_null_pointers(crl_obj, der)) {
+      return BOTAN_FFI_ERROR_NULL_POINTER;
+   }
+
+#if defined(BOTAN_HAS_X509_CERTIFICATES)
+   return ffi_guard_thunk(__func__, [=]() -> int {
+      auto c = std::make_unique<Botan::X509_CRL>(Botan::X509_CRL::parse_der({der, der_len}));
+      return ffi_new_object(crl_obj, std::move(c));
+   });
+#else
+   BOTAN_UNUSED(der_len);
+   return BOTAN_FFI_ERROR_NOT_IMPLEMENTED;
+#endif
+}
+
+int botan_x509_crl_load_pem(botan_x509_crl_t* crl_obj, const char* pem, size_t pem_len) {
+   if(Botan::any_null_pointers(crl_obj, pem)) {
+      return BOTAN_FFI_ERROR_NULL_POINTER;
+   }
+
+#if defined(BOTAN_HAS_X509_CERTIFICATES)
+   return ffi_guard_thunk(__func__, [=]() -> int {
+      auto c = std::make_unique<Botan::X509_CRL>(Botan::X509_CRL::parse_pem({pem, pem_len}));
+      return ffi_new_object(crl_obj, std::move(c));
+   });
+#else
+   BOTAN_UNUSED(pem_len);
    return BOTAN_FFI_ERROR_NOT_IMPLEMENTED;
 #endif
 }

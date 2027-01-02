@@ -15,6 +15,11 @@ void fuzz(std::span<const uint8_t> in) {
    }
 
    try {
+      const auto cert = Botan::X509_Certificate::parse_der(in);
+   } catch(const Botan::Exception& e) {}
+
+   // Fuzzes the deprecated constructor, which guesses DER or PEM; remove this along with it
+   try {
       Botan::DataSource_Memory input(in);
       const Botan::X509_Certificate cert(input);
    } catch(const Botan::Exception& e) {}

@@ -14,6 +14,7 @@
 #include <botan/data_src.h>
 #include <botan/hash.h>
 #include <botan/hex.h>
+#include <botan/pem.h>
 #include <botan/pk_keys.h>
 #include <botan/uri.h>
 #include <botan/x509_ext.h>
@@ -97,9 +98,43 @@ X509_Certificate::X509_Certificate(DataSource& src) {
    load_data(src);
 }
 
+X509_Certificate X509_Certificate::parse_der(std::span<const uint8_t> der) {
+   X509_Certificate cert;
+   cert.load_der(der);
+   return cert;
+}
+
+X509_Certificate X509_Certificate::parse_pem(std::string_view pem) {
+   X509_Certificate cert;
+   cert.load_pem(pem);
+   return cert;
+}
+
+X509_Certificate X509_Certificate::parse_file(std::string_view path, Encoding_Format format) {
+   X509_Certificate cert;
+   cert.load_file(path, format);
+   return cert;
+}
+
+std::vector<X509_Certificate> X509_Certificate::parse_pem_bundle(std::string_view pem) {
+   std::vector<X509_Certificate> certs;
+   PEM_Code::decode_bundle(
+      pem, {"CERTIFICATE", "X509 CERTIFICATE"}, false, [&](std::string_view /*label*/, std::span<const uint8_t> der) {
+         certs.push_back(X509_Certificate::parse_der(der));
+      });
+
+   if(certs.empty()) {
+      throw Decoding_Error("PEM bundle contains no certificates");
+   }
+   return certs;
+}
+
 X509_Certificate::X509_Certificate(std::span<const uint8_t> in) {
-   DataSource_Memory src(in);
-   load_data(src);
+   load_der_prefix(in);
+}
+
+X509_Certificate::X509_Certificate(const uint8_t data[], size_t length) {
+   load_der_prefix({data, length});
 }
 
 #if defined(BOTAN_TARGET_OS_HAS_FILESYSTEM)

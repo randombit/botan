@@ -19,17 +19,81 @@ The major certificate format in use today is X.509v3, used for instance in the
 
 .. cpp:class:: X509_Certificate
 
-  .. cpp:function:: X509_Certificate(const std::string& filename)
+  .. cpp:function:: static X509_Certificate parse_der(std::span<const uint8_t> der)
 
-     Load a certificate from a file. PEM or DER is accepted.
+     .. versionadded:: 3.15.0
 
-  .. cpp:function:: X509_Certificate(const std::vector<uint8_t>& in)
+     Parse a DER encoded certificate. The input must be exactly one
+     certificate, with no trailing data.
 
-     Load a certificate from a byte string.
+  .. cpp:function:: static X509_Certificate parse_pem(std::string_view pem)
+
+     .. versionadded:: 3.15.0
+
+     Parse a PEM encoded certificate. The input must contain exactly one
+     object with the label ``CERTIFICATE``, or the legacy label ``X509
+     CERTIFICATE``. Whitespace within the object, text around it, and other
+     kinds of PEM object, such as a private key, are ignored.
+
+     An input with more than one certificate, such as a certificate chain, is
+     rejected with a ``Decoding_Error``, rather than returning the first
+     certificate and ignoring the rest. To read a chain, or any input which may
+     hold several certificates, use :cpp:func:`parse_pem_bundle`.
+
+  .. cpp:function:: static std::vector<X509_Certificate> parse_pem_bundle(std::string_view pem)
+
+     .. versionadded:: 3.15.0
+
+     Parse a sequence of PEM encoded certificates, such as a certificate chain
+     or a CA bundle. The certificates are returned in the order they appear, so
+     for a chain in the usual order the first is the end entity certificate.
+
+     Text and other kinds of PEM object are ignored, as for
+     :cpp:func:`parse_pem`, but a certificate which is malformed or truncated
+     is an error, as is an input which contains no certificates.
+
+  .. cpp:function:: static X509_Certificate parse_file(std::string_view path, \
+                     Encoding_Format format = Encoding_Format::DerOrPem)
+
+     .. versionadded:: 3.15.0
+
+     Read a certificate from a file holding either DER or PEM, as
+     :cpp:func:`parse_der` or :cpp:func:`parse_pem` would. By default the
+     encoding is guessed from the first byte of the file; see
+     :cpp:enum:`Encoding_Format`.
+
+     In either format the file must contain exactly one certificate. To read a
+     file holding a PEM certificate chain, pass its contents to
+     :cpp:func:`parse_pem_bundle`.
+
+  The constructors below are deprecated, as are the corresponding
+  constructors of ``X509_CRL`` and ``PKCS10_Request``.
+
+  .. cpp:function:: X509_Certificate(std::string_view filename)
+
+     Load the first certificate in a file holding either DER or PEM, ignoring
+     anything after it.
+
+     .. deprecated:: 3.15.0
+
+        Use :cpp:func:`parse_file`, or :cpp:func:`parse_pem_bundle` for a
+        file holding several certificates, which :cpp:func:`parse_file` rejects.
+
+  .. cpp:function:: X509_Certificate(std::span<const uint8_t> in)
+
+     Load a DER encoded certificate from a byte string.
+
+     .. deprecated:: 3.15.0
+
+        Use :cpp:func:`parse_der`.
 
   .. cpp:function:: X509_Certificate(DataSource& source)
 
-     Load a certificate from an abstract ``DataSource``.
+     Load a certificate from an abstract ``DataSource`` holding either DER or PEM.
+
+     .. deprecated:: 3.15.0
+
+        Use :cpp:func:`parse_der` or :cpp:func:`parse_pem`.
 
   .. cpp:function:: X509_DN subject_dn() const
 
@@ -311,16 +375,29 @@ a particular certificate was revoked, and for what reason. In most
 systems, it is wise to support some form of certificate revocation,
 and CRLs handle this easily.
 
-For most users, processing a CRL is quite easy. All you have to do is
-call the constructor, which will take a filename (or a
-``DataSource&``). The CRLs can either be in raw BER/DER, or in PEM
-format; the constructor will figure out which format without any extra
-information. For example::
+For most users, processing a CRL is quite easy. To read a CRL from a file
+holding either DER or PEM, use:
 
-   X509_CRL crl1("crl1.der");
+.. cpp:function:: static X509_CRL X509_CRL::parse_file(std::string_view path, \
+                  Encoding_Format format = Encoding_Format::DerOrPem)
 
-   DataSource_Stream in("crl2.pem");
-   X509_CRL crl2(in);
+  .. versionadded:: 3.15.0
+
+  This works like :cpp:func:`X509_Certificate::parse_file`, with the PEM label
+  ``X509 CRL`` or the legacy ``CRL``. It replaces the constructor taking a
+  file name, which is deprecated.
+
+To parse a CRL in a known format, use:
+
+.. cpp:function:: static X509_CRL X509_CRL::parse_der(std::span<const uint8_t> der)
+
+.. cpp:function:: static X509_CRL X509_CRL::parse_pem(std::string_view pem)
+
+  .. versionadded:: 3.15.0
+
+  These work like :cpp:func:`X509_Certificate::parse_der` and
+  :cpp:func:`X509_Certificate::parse_pem`, with the PEM label ``X509 CRL`` or
+  the legacy ``CRL``.
 
 After that, pass the ``X509_CRL`` object to a ``Certificate_Store_In_Memory`` object
 with :cpp:func:`Certificate_Store_In_Memory::add_crl`
@@ -383,8 +460,13 @@ later.
 
  .. cpp:function:: Certificate_Store_In_Memory(const std::string& dir)
 
-     Attempt to parse all files in ``dir`` (including subdirectories)
-     as certificates. Ignores errors.
+     Load the certificates in every file in ``dir`` (including
+     subdirectories). Ignores errors.
+
+     A file starting with 0x30 is read as DER certificates back to back, up
+     to the first that fails to decode. Any other file is read as PEM:
+     malformed objects and objects not labelled ``CERTIFICATE`` or
+     ``X509 CERTIFICATE`` are skipped.
 
  .. cpp:function:: Certificate_Store_In_Memory(const X509_Certificate& cert)
 
@@ -432,6 +514,11 @@ Every self-signed CA certificate in the file is trusted for any purpose.
 Certificates with the PEM label ``TRUSTED CERTIFICATE`` are accepted, because
 some Linux distributions ship their trust roots in this format, but any OpenSSL
 specific trust or reject settings which follow the certificate are ignored.
+The legacy label ``X509 CERTIFICATE`` is also accepted.
+
+A certificate which cannot be decoded is skipped, as are text and PEM objects
+which are not certificates, so that one bad entry does not make the whole store
+unusable.
 
 SQL-backed Certificate Stores
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -957,6 +1044,26 @@ certificate.
   specifying all the parameters directly. In fact ``create_cert_req`` just
   creates the DN and extensions from the options, then uses this call to
   actually create the ``PKCS10_Request`` object.
+
+.. cpp:function:: static PKCS10_Request PKCS10_Request::parse_der(std::span<const uint8_t> der)
+
+.. cpp:function:: static PKCS10_Request PKCS10_Request::parse_pem(std::string_view pem)
+
+  .. versionadded:: 3.15.0
+
+  Parse a certificate request. These work like :cpp:func:`X509_Certificate::parse_der` and
+  :cpp:func:`X509_Certificate::parse_pem`, with the PEM label ``CERTIFICATE REQUEST`` or
+  the legacy ``NEW CERTIFICATE REQUEST``.
+
+.. cpp:function:: static PKCS10_Request PKCS10_Request::parse_file(std::string_view path, \
+                  Encoding_Format format = Encoding_Format::DerOrPem)
+
+  .. versionadded:: 3.15.0
+
+  Read a certificate request from a file holding either DER or PEM. This
+  works like :cpp:func:`X509_Certificate::parse_file`, with the same PEM
+  labels as :cpp:func:`PKCS10_Request::parse_pem`. It replaces the constructor
+  taking a file name, which is deprecated.
 
 
 Certificate Options

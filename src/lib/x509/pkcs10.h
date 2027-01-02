@@ -101,25 +101,59 @@ class BOTAN_PUBLIC_API(2, 0) PKCS10_Request final : public X509_Object {
       const Extensions& extensions() const;
 
       /**
-      * Create a PKCS#10 Request from a data source.
-      * @param source the data source providing the DER encoded request
+      * Parse a DER encoded certificate request
+      *
+      * @param der exactly one certificate request, with no trailing data
+      * @throws Decoding_Error if the input is malformed
       */
-      explicit PKCS10_Request(DataSource& source);
+      static PKCS10_Request parse_der(std::span<const uint8_t> der);
+
+      /**
+      * Parse a PEM encoded certificate request
+      *
+      * The input must contain exactly one "CERTIFICATE REQUEST" (or "NEW
+      * CERTIFICATE REQUEST") object. Text, and other kinds of PEM object, are
+      * ignored.
+      *
+      * @param pem the PEM encoded certificate request
+      * @throws Decoding_Error if the input is malformed
+      */
+      static PKCS10_Request parse_pem(std::string_view pem);
+
+      /**
+      * Read a certificate request from a file in either DER or PEM
+      *
+      * DER is read as by parse_der and PEM as by parse_pem. By default the
+      * file is DER if it starts with a SEQUENCE tag (0x30), and PEM otherwise.
+      *
+      * @param path the file to read
+      * @param format the encoding of the file
+      * @throws Stream_IO_Error if the file cannot be read
+      * @throws Not_Implemented if the system has no filesystem
+      * @throws Decoding_Error if the contents are malformed
+      */
+      static PKCS10_Request parse_file(std::string_view path, Encoding_Format format = Encoding_Format::DerOrPem);
+
+      /**
+      * Create a PKCS#10 Request from a data source. The format is guessed.
+      * @param source the data source providing the DER or PEM encoded request
+      */
+      BOTAN_DEPRECATED("Use PKCS10_Request::parse_der or parse_pem") explicit PKCS10_Request(DataSource& source);
 
 #if defined(BOTAN_TARGET_OS_HAS_FILESYSTEM)
       /**
       * Create a PKCS#10 Request from a file.
       * @param filename the name of the file containing the DER or PEM
-      * encoded request file
+      * encoded request file. Only the first request in the file is read.
       */
-      explicit PKCS10_Request(std::string_view filename);
+      BOTAN_DEPRECATED("Use PKCS10_Request::parse_file") explicit PKCS10_Request(std::string_view filename);
 #endif
 
       /**
       * Create a PKCS#10 Request from binary data.
       * @param vec a std::vector containing the DER value
       */
-      explicit PKCS10_Request(const std::vector<uint8_t>& vec);
+      BOTAN_DEPRECATED("Use PKCS10_Request::parse_der") explicit PKCS10_Request(const std::vector<uint8_t>& vec);
 
       /**
       * Create a new PKCS10 certificate request
@@ -142,6 +176,8 @@ class BOTAN_PUBLIC_API(2, 0) PKCS10_Request final : public X509_Object {
                                    std::string_view challenge = "");
 
    private:
+      PKCS10_Request() = default;
+
       std::string PEM_label() const override;
 
       std::vector<std::string> alternate_PEM_labels() const override;

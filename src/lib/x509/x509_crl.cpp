@@ -71,9 +71,26 @@ X509_CRL::X509_CRL(DataSource& src) {
    load_data(src);
 }
 
+X509_CRL X509_CRL::parse_der(std::span<const uint8_t> der) {
+   X509_CRL crl;
+   crl.load_der(der);
+   return crl;
+}
+
+X509_CRL X509_CRL::parse_pem(std::string_view pem) {
+   X509_CRL crl;
+   crl.load_pem(pem);
+   return crl;
+}
+
+X509_CRL X509_CRL::parse_file(std::string_view path, Encoding_Format format) {
+   X509_CRL crl;
+   crl.load_file(path, format);
+   return crl;
+}
+
 X509_CRL::X509_CRL(const std::vector<uint8_t>& vec) {
-   DataSource_Memory src(vec.data(), vec.size());
-   load_data(src);
+   load_der_prefix(vec);
 }
 
 #if defined(BOTAN_TARGET_OS_HAS_FILESYSTEM)

@@ -1984,7 +1984,7 @@ Test::Result test_x509_import() {
       #if defined(BOTAN_TARGET_OS_HAS_FILESYSTEM)
    const TestSession test_session(true);
 
-   const X509_Certificate root(Test::data_file("x509/nist/test01/end.crt"));
+   const auto root = X509_Certificate::parse_file(Test::data_file("x509/nist/test01/end.crt"));
    X509_CertificateProperties props(root);
    props.set_label("Botan PKCS#11 test certificate");
    props.set_private(false);

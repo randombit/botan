@@ -1254,7 +1254,8 @@ class HSS_LMS_X509_Test final : public Test {
       std::vector<Test::Result> run() final {
          Test::Result result("HSS-LMS X.509");
 
-         const Botan::X509_Certificate cert(Test::data_file("x509/hss-lms/hss-lms-rfc-9802-cert.pem"));
+         const auto cert =
+            Botan::X509_Certificate::parse_file(Test::data_file("x509/hss-lms/hss-lms-rfc-9802-cert.pem"));
          const auto ver_res = cert.verify_signature(*cert.subject_public_key());
          result.test_is_true("signature of certificate verifies", ver_res.first == Botan::Certificate_Status_Code::OK);
 

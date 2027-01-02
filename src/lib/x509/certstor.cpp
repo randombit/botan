@@ -10,7 +10,9 @@
 
 #include <botan/asn1_time.h>
 #include <botan/assert.h>
-#include <botan/data_src.h>
+#include <botan/ber_dec.h>
+#include <botan/mem_ops.h>
+#include <botan/pem.h>
 #include <botan/pkix_types.h>
 #include <botan/internal/filesystem.h>
 #include <algorithm>
@@ -280,14 +282,29 @@ Certificate_Store_In_Memory::Certificate_Store_In_Memory(std::string_view dir) :
 
    for(auto&& cert_file : maybe_certs) {
       try {
-         DataSource_Stream src(cert_file, true);
-         while(!src.end_of_data()) {
-            try {
-               add_certificate(X509_Certificate(src));
-            } catch(std::exception&) {
-               // stop searching for other certificate at first exception
-               break;
+         const auto contents = read_file_contents(cert_file);
+
+         // The DER encoding of a certificate is a SEQUENCE, so starts with 0x30
+         if(!contents.empty() && contents[0] == 0x30) {
+            // Certificates back to back; there is no resuming after a malformed one
+            BER_Decoder dec(contents, BER_Decoder::Limits::DER());
+            while(dec.more_items()) {
+               X509_Certificate cert;
+               dec.decode(cert);
+               add_certificate(cert);
             }
+         } else {
+            const std::string_view pem(cast_uint8_ptr_to_char(contents.data()), contents.size());
+            // A malformed entry is skipped, so that it does not hide the ones after it
+            PEM_Code::decode_bundle(pem,
+                                    {"CERTIFICATE", "X509 CERTIFICATE"},
+                                    true,
+                                    [&](std::string_view /*label*/, std::span<const uint8_t> der) {
+                                       try {
+                                          add_certificate(X509_Certificate::parse_der(der));
+                                       } catch(const Decoding_Error&) {
+                                       } catch(const Invalid_Argument&) {}
+                                    });
          }
       } catch(std::exception&) {}
    }

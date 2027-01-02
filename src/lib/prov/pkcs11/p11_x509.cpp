@@ -18,8 +18,7 @@ namespace {
 
 // Parse before creating the token object, so invalid input leaves nothing behind
 const X509_CertificateProperties& check_certificate(const X509_CertificateProperties& props) {
-   const X509_Certificate cert(props.value());
-   BOTAN_UNUSED(cert);
+   BOTAN_UNUSED(X509_Certificate::parse_der(props.value()));
    return props;  // NOLINT(*-return-const-ref-from-parameter)
 }
 
@@ -39,11 +38,14 @@ X509_CertificateProperties::X509_CertificateProperties(std::span<const uint8_t> 
    add_binary(AttributeType::Value, m_value);
 }
 
-PKCS11_X509_Certificate::PKCS11_X509_Certificate(Session& session, ObjectHandle handle) :
-      Object(session, handle), X509_Certificate(unlock(get_attribute_value(AttributeType::Value))) {}
+PKCS11_X509_Certificate::PKCS11_X509_Certificate(Session& session, ObjectHandle handle) : Object(session, handle) {
+   load_der(get_attribute_value(AttributeType::Value));
+}
 
 PKCS11_X509_Certificate::PKCS11_X509_Certificate(Session& session, const X509_CertificateProperties& props) :
-      Object(session, check_certificate(props)), X509_Certificate(props.value()) {}
+      Object(session, check_certificate(props)) {
+   load_der(props.value());
+}
 
 }  // namespace Botan::PKCS11
 

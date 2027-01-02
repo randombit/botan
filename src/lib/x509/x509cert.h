@@ -522,18 +522,72 @@ class BOTAN_PUBLIC_API(2, 0) X509_Certificate : public X509_Object {
       bool operator<(const X509_Certificate& other) const;
 
       /**
+      * Parse a DER encoded certificate
+      *
+      * @param der exactly one certificate, with no trailing data
+      * @throws Decoding_Error if the input is malformed
+      */
+      static X509_Certificate parse_der(std::span<const uint8_t> der);
+
+      /**
+      * Parse a PEM encoded certificate
+      *
+      * The input must contain exactly one "CERTIFICATE" (or "X509 CERTIFICATE")
+      * object. Text, and other kinds of PEM object, are ignored.
+      *
+      * A certificate chain is rejected, rather than reading just the first
+      * certificate. Use parse_pem_bundle to read a chain.
+      *
+      * @param pem the PEM encoded certificate
+      * @throws Decoding_Error if the input is malformed, or does not contain
+      *         exactly one certificate
+      */
+      static X509_Certificate parse_pem(std::string_view pem);
+
+      /**
+      * Parse a sequence of PEM encoded certificates, such as a certificate
+      * chain or a CA bundle
+      *
+      * Reads every "CERTIFICATE" (or "X509 CERTIFICATE") object. Text, and
+      * other kinds of PEM object, are ignored.
+      *
+      * @param pem the PEM encoded certificates
+      * @return the certificates, in the order they appear; never empty
+      * @throws Decoding_Error if any certificate is malformed, or there are none
+      */
+      static std::vector<X509_Certificate> parse_pem_bundle(std::string_view pem);
+
+      /**
+      * Read a certificate from a file in either DER or PEM
+      *
+      * DER is read as by parse_der and PEM as by parse_pem. By default the
+      * file is DER if it starts with a SEQUENCE tag (0x30), and PEM otherwise.
+      * The file must contain exactly one certificate; to read a chain, use
+      * parse_pem_bundle on its contents.
+      *
+      * @param path the file to read
+      * @param format the encoding of the file
+      * @throws Stream_IO_Error if the file cannot be read
+      * @throws Not_Implemented if the system has no filesystem
+      * @throws Decoding_Error if the contents are malformed, or are not exactly
+      *         one certificate
+      */
+      static X509_Certificate parse_file(std::string_view path, Encoding_Format format = Encoding_Format::DerOrPem);
+
+      /**
       * Create a certificate from a data source providing the DER or
-      * PEM encoded certificate.
+      * PEM encoded certificate. The format is guessed.
       * @param source the data source
       */
-      explicit X509_Certificate(DataSource& source);
+      BOTAN_DEPRECATED("Use X509_Certificate::parse_der or parse_pem") explicit X509_Certificate(DataSource& source);
 
 #if defined(BOTAN_TARGET_OS_HAS_FILESYSTEM)
       /**
       * Create a certificate from a file containing the DER or PEM
-      * encoded certificate.
+      * encoded certificate. Only the first certificate in the file is read.
       * @param filename the name of the certificate file
       */
+      BOTAN_DEPRECATED("Use X509_Certificate::parse_file or parse_pem_bundle")
       explicit X509_Certificate(std::string_view filename);
 #endif
 
@@ -541,14 +595,14 @@ class BOTAN_PUBLIC_API(2, 0) X509_Certificate : public X509_Object {
       * Create a certificate from a buffer
       * @param in the buffer containing the DER-encoded certificate
       */
-      explicit X509_Certificate(std::span<const uint8_t> in);
+      BOTAN_DEPRECATED("Use X509_Certificate::parse_der") explicit X509_Certificate(std::span<const uint8_t> in);
 
       /**
       * Create a certificate from a buffer
       * @param data the buffer containing the DER-encoded certificate
       * @param length length of data in bytes
       */
-      X509_Certificate(const uint8_t data[], size_t length) : X509_Certificate(std::span{data, length}) {}
+      BOTAN_DEPRECATED("Use X509_Certificate::parse_der") X509_Certificate(const uint8_t data[], size_t length);
 
       /**
       * Create an uninitialized certificate object. Any attempts to

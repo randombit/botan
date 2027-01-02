@@ -8,39 +8,83 @@
 
 #include <botan/certstor_flatfile.h>
 
+#include <botan/asn1_obj.h>
 #include <botan/assert.h>
-#include <botan/data_src.h>
+#include <botan/ber_dec.h>
+#include <botan/mem_ops.h>
 #include <botan/pem.h>
 #include <botan/pkix_types.h>
+#include <botan/internal/filesystem.h>
 #include <algorithm>
+#include <span>
 
 namespace Botan {
 
 namespace {
 
-std::vector<std::vector<uint8_t>> decode_all_certificates(DataSource& source) {
-   std::vector<std::vector<uint8_t>> pems;
+/*
+* OpenSSL's TRUSTED CERTIFICATE is a certificate followed by its trust
+* settings, which OpenSSL (crypto/x509/x_x509a.c) defines as
+*
+*    SEQUENCE {
+*       trust   SEQUENCE OF OBJECT IDENTIFIER OPTIONAL,
+*       reject  [0] IMPLICIT SEQUENCE OF OBJECT IDENTIFIER OPTIONAL,
+*       alias   UTF8String OPTIONAL,
+*       keyid   OCTET STRING OPTIONAL,
+*       other   [1] IMPLICIT SEQUENCE OF AlgorithmIdentifier OPTIONAL }
+*
+* The settings are decoded to check their structure, then ignored.
+*/
+X509_Certificate decode_trusted_certificate(std::span<const uint8_t> der) {
+   BER_Decoder dec(der, BER_Decoder::Limits::DER());
 
-   while(!source.end_of_data()) {
-      std::string label;
-      std::vector<uint8_t> cert;
-      try {
-         cert = unlock(PEM_Code::decode(source, label));
+   X509_Certificate cert;
+   dec.decode(cert);
 
-         /*
-         The OpenSSL settings following a TRUSTED CERTIFICATE are ignored.
+   if(dec.more_items()) {
+      std::vector<OID> trust;
+      std::vector<OID> reject;
+      ASN1_String alias;
+      std::vector<uint8_t> keyid;
+      std::vector<AlgorithmIdentifier> other;
 
-         We accept this only because some Linux distros ship their trust roots
-         in this format. We assume the trust root file contains only trusted roots.
-         */
-
-         if(label == "CERTIFICATE" || label == "X509 CERTIFICATE" || label == "TRUSTED CERTIFICATE") {
-            pems.push_back(cert);
-         }
-      } catch(const Decoding_Error&) {}
+      BER_Decoder aux = dec.start_sequence();
+      aux.decode_optional_list(trust, ASN1_Type::Sequence, ASN1_Class::Constructed);
+      aux.decode_optional_list(reject, ASN1_Type(0), ASN1_Class::ExplicitContextSpecific);
+      if(aux.peek_next_object().is_a(ASN1_Type::Utf8String, ASN1_Class::Universal)) {
+         aux.decode(alias);
+      }
+      aux.decode_optional_string(keyid, ASN1_Type::OctetString, ASN1_Type::OctetString, ASN1_Class::Universal);
+      aux.decode_optional_list(other, ASN1_Type(1), ASN1_Class::ExplicitContextSpecific);
+      aux.end_cons();
    }
 
-   return pems;
+   dec.verify_end();
+   return cert;
+}
+
+std::vector<X509_Certificate> decode_all_certificates(std::string_view pem) {
+   std::vector<X509_Certificate> certs;
+
+   /*
+   We accept TRUSTED CERTIFICATE only because some Linux distros ship their trust
+   roots in this format. We assume the trust root file contains only trusted roots.
+   */
+   const std::vector<std::string> labels = {"CERTIFICATE", "X509 CERTIFICATE", "TRUSTED CERTIFICATE"};
+
+   // A malformed entry is skipped, so that it does not make the whole store unusable
+   PEM_Code::decode_bundle(pem, labels, true, [&](std::string_view label, std::span<const uint8_t> der) {
+      try {
+         if(label == "TRUSTED CERTIFICATE") {
+            certs.push_back(decode_trusted_certificate(der));
+         } else {
+            certs.push_back(X509_Certificate::parse_der(der));
+         }
+      } catch(const Decoding_Error&) {
+      } catch(const Invalid_Argument&) {}
+   });
+
+   return certs;
 }
 
 }  // namespace
@@ -50,11 +94,10 @@ Flatfile_Certificate_Store::Flatfile_Certificate_Store(std::string_view file, bo
       throw Invalid_Argument("Flatfile_Certificate_Store::Flatfile_Certificate_Store invalid file path");
    }
 
-   DataSource_Stream file_stream(file);
+   const auto contents = read_file_contents(file);
+   const std::string_view pem(cast_uint8_ptr_to_char(contents.data()), contents.size());
 
-   for(const std::vector<uint8_t>& der : decode_all_certificates(file_stream)) {
-      X509_Certificate cert(der);
-
+   for(const X509_Certificate& cert : decode_all_certificates(pem)) {
       /*
       * Various weird or misconfigured system roots include intermediate certificates,
       * or even stranger certificates which are not valid for cert issuance at all.

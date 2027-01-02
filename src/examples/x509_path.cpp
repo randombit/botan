@@ -5,7 +5,7 @@
 int main() {
    // Create a certificate store and add a locally trusted CA certificate
    Botan::Certificate_Store_In_Memory customStore;
-   customStore.add_certificate(Botan::X509_Certificate("root.crt"));
+   customStore.add_certificate(Botan::X509_Certificate::parse_file("root.crt"));
 
    // Additionally trust all system-specific CA certificates
    Botan::System_Certificate_Store systemStore;
@@ -13,9 +13,10 @@ int main() {
 
    // Load the end entity certificate and two untrusted intermediate CAs from file
    std::vector<Botan::X509_Certificate> end_certs;
-   end_certs.emplace_back(Botan::X509_Certificate("ee.crt"));    // The end-entity certificate, must come first
-   end_certs.emplace_back(Botan::X509_Certificate("int2.crt"));  // intermediate 2
-   end_certs.emplace_back(Botan::X509_Certificate("int1.crt"));  // intermediate 1
+   end_certs.emplace_back(
+      Botan::X509_Certificate::parse_file("ee.crt"));  // The end-entity certificate, must come first
+   end_certs.emplace_back(Botan::X509_Certificate::parse_file("int2.crt"));  // intermediate 2
+   end_certs.emplace_back(Botan::X509_Certificate::parse_file("int1.crt"));  // intermediate 1
 
    // Optional: Customize the validation policy; any option not set keeps its default.
    // Here CA keys must provide 128 bit security, except that 2048 bit RSA is still accepted.

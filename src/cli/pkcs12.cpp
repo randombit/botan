@@ -47,14 +47,14 @@ class PKCS12_Export final : public Command {
          }
 
          // Load end-entity certificate
-         const Botan::X509_Certificate cert(get_arg("cert"));
+         const auto cert = Botan::X509_Certificate::parse_file(get_arg("cert"));
 
          // Populate the bundle
          Botan::PKCS12 bundle;
          bundle.add_key(std::shared_ptr<Botan::Private_Key>(std::move(private_key)));
          bundle.add_certificate(cert);
          for(const auto& ca_file : get_arg_list("ca_certs")) {
-            bundle.add_certificate(Botan::X509_Certificate(ca_file));
+            bundle.add_certificate(Botan::X509_Certificate::parse_file(ca_file));
          }
 
          const std::string friendly_name = get_arg("friendly-name");

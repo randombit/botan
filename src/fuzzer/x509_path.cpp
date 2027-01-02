@@ -6,16 +6,15 @@
 
 #include "fuzzers.h"
 
-#include <botan/data_src.h>
+#include <botan/ber_dec.h>
 #include <botan/x509cert.h>
 #include <botan/x509path.h>
 
 void fuzz(std::span<const uint8_t> in) {
-   Botan::DataSource_Memory input(in);
-
    try {
-      const Botan::X509_Certificate subject(input);
-      const Botan::X509_Certificate issuer(input);
+      Botan::X509_Certificate subject;
+      Botan::X509_Certificate issuer;
+      Botan::BER_Decoder(in, Botan::BER_Decoder::Limits::DER()).decode(subject).decode(issuer);
 
       std::vector<Botan::Certificate_Store*> roots;
       const std::unique_ptr<Botan::Certificate_Store> root_store(new Botan::Certificate_Store_In_Memory(issuer));

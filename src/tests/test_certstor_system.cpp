@@ -312,7 +312,9 @@ Test::Result contains_trusted_root_loaded_from_file(const Botan::Certificate_Sto
       // ISRG Root X1 is the first certificate in this bundle. Loading it from
       // a file (rather than from the keychain) exercises the encoding that the
       // lookup hands to the keychain.
-      const Botan::X509_Certificate root(Test::data_file("x509/misc/certstor/ca_bundle_containing_non_ca.pem"));
+      const auto root = Botan::X509_Certificate::parse_pem_bundle(
+                           Test::read_data_file("x509/misc/certstor/ca_bundle_containing_non_ca.pem"))
+                           .front();
 
       if(result.test_str_eq(
             "fixture is the expected root", root.subject_dn().get_first_attribute("CN"), get_subject_cn())) {
@@ -335,7 +337,7 @@ Test::Result contains_rejects_untrusted_certificate(Botan::Certificate_Store& ce
    try {
       // self-signed test root of the x509test suite, certainly not in any
       // system keychain
-      const Botan::X509_Certificate unknown(Test::data_file("x509/x509test/root.pem"));
+      const auto unknown = Botan::X509_Certificate::parse_file(Test::data_file("x509/x509test/root.pem"));
 
       bool contained = true;
       result.test_no_throw("contains() does not throw for an unknown certificate",

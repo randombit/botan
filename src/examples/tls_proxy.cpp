@@ -61,7 +61,7 @@ class Server_Credentials : public Botan::Credentials_Manager {
          [[maybe_unused]] const std::string& context) override {
          // return the certificate chain being sent to the tls client
          // e.g., the certificate file "botan.randombit.net.crt"
-         return {Botan::X509_Certificate("botan.randombit.net.crt")};
+         return {Botan::X509_Certificate::parse_file("botan.randombit.net.crt")};
       }
 
       std::shared_ptr<Botan::Private_Key> private_key_for([[maybe_unused]] const Botan::X509_Certificate& cert,

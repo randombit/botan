@@ -368,8 +368,7 @@ class ML_DSA_Certificate_Tests final : public Test {
             "mldsa44_rfc9881.pem.crt", "mldsa65_rfc9881.pem.crt", "mldsa87_rfc9881.pem.crt"};
 
          for(const auto& cert_file : cert_file_names) {
-            Botan::DataSource_Stream in(Test::data_file("x509/mldsa/" + cert_file));
-            const Botan::X509_Certificate cert(in);
+            const auto cert = Botan::X509_Certificate::parse_file(Test::data_file("x509/mldsa/" + cert_file));
             Test::Result this_result(cert_file);
             const auto ver_res = cert.verify_signature(*cert.subject_public_key());
             this_result.test_is_true("signature of certificate verifies",

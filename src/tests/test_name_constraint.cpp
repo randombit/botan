@@ -9,7 +9,6 @@
 
 #if defined(BOTAN_HAS_X509_CERTIFICATES)
    #include <botan/ber_dec.h>
-   #include <botan/data_src.h>
    #include <botan/der_enc.h>
    #include <botan/hex.h>
    #include <botan/pkix_types.h>
@@ -30,13 +29,26 @@ namespace {
 #if defined(BOTAN_HAS_X509_CERTIFICATES) && defined(BOTAN_HAS_ECDSA) && defined(BOTAN_HAS_SHA2_32) && \
    defined(BOTAN_TARGET_OS_HAS_FILESYSTEM)
 
-// Read all certificates from a PEM bundle in file order (leaf first).
+// Read the certificates from a PEM bundle in file order (leaf first), up to the
+// first which cannot be decoded
 std::vector<Botan::X509_Certificate> load_chain(const std::string& filename) {
-   Botan::DataSource_Stream in(filename);
+   std::ifstream in(filename);
+   const std::string pem(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>{});
+
+   const std::string_view begin_line = "-----BEGIN CERTIFICATE-----";
+   const std::string_view end_line = "-----END CERTIFICATE-----";
+
    std::vector<Botan::X509_Certificate> certs;
-   while(!in.end_of_data()) {
+   size_t pos = 0;
+   while(true) {
+      const size_t begin = pem.find(begin_line, pos);
+      const size_t end = (begin == std::string::npos) ? begin : pem.find(end_line, begin);
+      if(end == std::string::npos) {
+         break;
+      }
+      pos = end + end_line.size();
       try {
-         certs.emplace_back(in);
+         certs.push_back(Botan::X509_Certificate::parse_pem(std::string_view(pem).substr(begin, pos - begin)));
       } catch(const Botan::Decoding_Error&) {
          break;
       }
@@ -86,7 +98,7 @@ class Name_Constraint_Validation_Tests final : public Test {
          const std::string base = "x509/name_constraints/";
          const auto expected = read_manifest(Test::data_file(base + "expected.txt"));
 
-         const Botan::X509_Certificate trust_anchor(Test::data_file(base + "root.pem"));
+         const auto trust_anchor = Botan::X509_Certificate::parse_file(Test::data_file(base + "root.pem"));
 
          const auto when = Botan::calendar_point(2027, 1, 1, 0, 0, 0).to_std_timepoint();
 

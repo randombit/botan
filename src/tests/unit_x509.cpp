@@ -28,6 +28,8 @@
    #include <botan/internal/calendar.h>
    #include <botan/internal/x509_cert_cache.h>
    #include <algorithm>
+   #include <cstdio>
+   #include <fstream>
 
    #if defined(BOTAN_HAS_ECC_GROUP)
       #include <botan/ec_group.h>
@@ -289,7 +291,7 @@ Test::Result test_x509_extension() {
    }
 
    const Botan::BigInt large_crl_number("0xE3F59B2C66C2789E9AC53C545C80CF1F8B9E4BEA");
-   const Botan::X509_CRL large_number_crl(Test::read_binary_data_file("x509/misc/crl_number_160bit.pem"));
+   const auto large_number_crl = Botan::X509_CRL::parse_pem(Test::read_data_file("x509/misc/crl_number_160bit.pem"));
    if(result.test_opt_not_null("X509_CRL large CRL number is present", large_number_crl.crl_number_bigint())) {
       result.test_bn_eq("X509_CRL large CRL number", large_number_crl.crl_number_bigint().value(), large_crl_number);
    }
@@ -785,7 +787,7 @@ Test::Result test_crl_dn_name() {
 
    const Botan::OID dc_oid("0.9.2342.19200300.100.1.25");
 
-   const Botan::X509_Certificate cert(Test::data_file("x509/misc/opcuactt_ca.der"));
+   const auto cert = Botan::X509_Certificate::parse_file(Test::data_file("x509/misc/opcuactt_ca.der"));
 
    Botan::DataSource_Stream key_input(Test::data_file("x509/misc/opcuactt_ca.pem"));
    const auto key = Botan::PKCS8::load_key(key_input);
@@ -806,7 +808,7 @@ Test::Result test_rdn_multielement_set_name() {
 
    // GH #2611
 
-   const Botan::X509_Certificate cert(Test::data_file("x509/misc/rdn_set.crt"));
+   const auto cert = Botan::X509_Certificate::parse_file(Test::data_file("x509/misc/rdn_set.crt"));
 
    result.test_is_true("issuer DN contains expected name components", cert.issuer_dn().get_attributes().size() == 4);
    result.test_is_true("subject DN contains expected name components", cert.subject_dn().get_attributes().size() == 4);
@@ -818,7 +820,7 @@ Test::Result test_rsa_oaep() {
    Test::Result result("RSA OAEP decoding");
 
       #if defined(BOTAN_HAS_RSA)
-   const Botan::X509_Certificate cert(Test::data_file("x509/misc/rsa_oaep.pem"));
+   const auto cert = Botan::X509_Certificate::parse_file(Test::data_file("x509/misc/rsa_oaep.pem"));
 
    const auto public_key = cert.subject_public_key();
    result.test_not_null("Decoding RSA-OAEP worked", public_key.get());
@@ -856,10 +858,6 @@ Test::Result test_x509_objects_containing_pem() {
    const auto make_cert = [&](std::string_view cn, const std::vector<uint8_t>& spki) {
       Botan::X509_DN dn;
       dn.add_attribute("X520.CommonName", cn);
-      // This puts the key beyond the first 4096 bytes, where parsing the certificate itself looks for PEM
-      for(size_t i = 0; i != 40; ++i) {
-         dn.add_attribute("X520.OrganizationalUnit", std::string(60, 'A' + static_cast<char>(i % 26)));
-      }
       return Botan::X509_CA::make_cert(signer,
                                        *rng,
                                        signer.algorithm_identifier(),
@@ -900,6 +898,15 @@ Test::Result test_x509_objects_containing_pem() {
    const auto cert_key = make_cert("Outer", spki).subject_public_key();
    result.test_str_eq("certificate key is the RSA key", cert_key->algo_name(), "RSA");
    result.test_bin_eq("certificate key encoding", cert_key->subject_public_key(), spki);
+
+   const auto inner = make_cert("Inner", key->subject_public_key());
+   const auto outer = make_cert("Outer", rsa_key_containing(inner.PEM_encode()));
+   result.test_str_eq(
+      "certificate is the outer one", outer.subject_dn().get_first_attribute("X520.CommonName"), "Outer");
+   result.test_str_eq(
+      "parse_der gives the outer certificate",
+      Botan::X509_Certificate::parse_der(outer.BER_encode()).subject_dn().get_first_attribute("X520.CommonName"),
+      "Outer");
       #endif
 
    return result;
@@ -912,8 +919,169 @@ Test::Result test_x509_deprecated_loaders_der_containing_pem() {
       #if defined(BOTAN_HAS_RSA) && defined(BOTAN_HAS_ED25519)
    const std::string dir = "x509/misc/embedded_pem/";
 
+   const auto cert = Test::read_binary_data_file(dir + "cert.der");
+   result.test_bin_eq("X509_Certificate", Botan::X509_Certificate(cert).BER_encode(), cert);
+   result.test_bin_eq(
+      "X509_Certificate from a file", Botan::X509_Certificate(Test::data_file(dir + "cert.der")).BER_encode(), cert);
+
    const auto pub = Test::read_binary_data_file(dir + "pub.der");
    result.test_bin_eq("X509::load_key", Botan::X509::load_key(pub)->subject_public_key(), pub);
+      #endif
+
+   return result;
+}
+
+Test::Result test_x509_parse_pem_bundle() {
+   Test::Result result("X509_Certificate::parse_pem_bundle");
+
+      #if defined(BOTAN_HAS_ED25519)
+   auto rng = Test::new_rng(__func__);
+
+   const auto key = make_a_private_key("Ed25519", *rng);
+   const auto first = Botan::X509::create_self_signed_cert(ca_opts(), *key, "SHA-512", *rng);
+   auto opts = ca_opts();
+   opts.common_name = "Second";
+   const auto second = Botan::X509::create_self_signed_cert(opts, *key, "SHA-512", *rng);
+
+   const std::string bundle = "# first\n" + first.PEM_encode() + "\n# second\n" + second.PEM_encode();
+   const auto certs = Botan::X509_Certificate::parse_pem_bundle(bundle);
+   if(result.test_sz_eq("two certificates", certs.size(), 2)) {
+      result.test_bin_eq("first", certs[0].BER_encode(), first.BER_encode());
+      result.test_bin_eq("second", certs[1].BER_encode(), second.BER_encode());
+   }
+
+   const auto key_pem = Botan::PEM_Code::encode(key->private_key_info(), "PRIVATE KEY");
+   const auto legacy = Botan::PEM_Code::encode(first.BER_encode(), "X509 CERTIFICATE");
+   const auto mixed = Botan::X509_Certificate::parse_pem_bundle(key_pem + legacy + key_pem + second.PEM_encode());
+   if(result.test_sz_eq("other objects are ignored", mixed.size(), 2)) {
+      result.test_bin_eq("legacy label", mixed[0].BER_encode(), first.BER_encode());
+      result.test_bin_eq("after another object", mixed[1].BER_encode(), second.BER_encode());
+   }
+
+   const auto rejects = [&](std::string_view what, const std::string& input) {
+      result.test_throws<Botan::Decoding_Error>(what, [&]() { Botan::X509_Certificate::parse_pem_bundle(input); });
+   };
+
+   const auto der = first.BER_encode();
+   const auto first_pem = first.PEM_encode();
+   rejects("empty input", "");
+   rejects("only text", "no certificates here\n");
+   rejects("only other objects", key_pem);
+   rejects("only a TRUSTED CERTIFICATE", Botan::PEM_Code::encode(der, "TRUSTED CERTIFICATE"));
+   rejects("DER", std::string(der.begin(), der.end()));
+   rejects("truncated at the end", bundle + first_pem.substr(0, first_pem.size() / 2));
+   rejects("truncated before another", first_pem.substr(0, first_pem.size() / 2) + "\n" + bundle);
+   rejects("malformed base64", bundle + "-----BEGIN CERTIFICATE-----\n!!!!\n-----END CERTIFICATE-----\n");
+   rejects("malformed certificate", bundle + Botan::PEM_Code::encode(std::vector<uint8_t>{0x30, 0x00}, "CERTIFICATE"));
+      #endif
+
+   return result;
+}
+
+template <typename T>
+void check_parse_der_pem(Test::Result& result, const T& obj, std::string_view alternate_label) {
+   const auto der = obj.BER_encode();
+   const auto pem = obj.PEM_encode();
+
+   result.test_bin_eq("parse_der round trips", T::parse_der(der).BER_encode(), der);
+   result.test_bin_eq("parse_pem round trips", T::parse_pem(pem).BER_encode(), der);
+
+   auto trailing = der;
+   trailing.push_back(0x00);
+   result.test_throws<Botan::Decoding_Error>("parse_der rejects trailing data", [&]() { T::parse_der(trailing); });
+
+   const std::vector<uint8_t> pem_bytes(pem.begin(), pem.end());
+   result.test_throws<Botan::Decoding_Error>("parse_der rejects PEM", [&]() { T::parse_der(pem_bytes); });
+
+   const std::string der_chars(der.begin(), der.end());
+   result.test_throws<Botan::Decoding_Error>("parse_pem rejects DER", [&]() { T::parse_pem(der_chars); });
+
+   const auto alternate = Botan::PEM_Code::encode(der, alternate_label);
+   const auto other = Botan::PEM_Code::encode(der, "OTHER");
+   result.test_bin_eq("parse_pem accepts alternate label", T::parse_pem(alternate).BER_encode(), der);
+   result.test_bin_eq("parse_pem ignores other objects", T::parse_pem(other + pem + other).BER_encode(), der);
+   result.test_throws<Botan::Decoding_Error>("parse_pem rejects only other objects", [&]() { T::parse_pem(other); });
+   result.test_throws<Botan::Decoding_Error>("parse_pem rejects two objects", [&]() { T::parse_pem(pem + alternate); });
+   result.test_throws<Botan::Decoding_Error>("parse_pem rejects empty input", [&]() { T::parse_pem(""); });
+
+   const auto from_file = [](std::string_view contents,
+                             Botan::Encoding_Format format = Botan::Encoding_Format::DerOrPem) {
+      const std::string path = Test::temp_file_name("botan_parse_file");
+      if(path.empty()) {
+         throw Test_Error("Failed to create a temporary file");
+      }
+      std::ofstream(path, std::ios::binary).write(contents.data(), static_cast<std::streamsize>(contents.size()));
+      try {
+         auto parsed = T::parse_file(path, format);
+         static_cast<void>(std::remove(path.c_str()));
+         return parsed;
+      } catch(...) {
+         static_cast<void>(std::remove(path.c_str()));
+         throw;
+      }
+   };
+
+   result.test_bin_eq("parse_file reads DER", from_file(der_chars).BER_encode(), der);
+   result.test_bin_eq("parse_file reads PEM", from_file(pem).BER_encode(), der);
+   result.test_bin_eq("parse_file accepts alternate label", from_file(alternate).BER_encode(), der);
+   result.test_throws<Botan::Decoding_Error>("parse_file rejects two objects", [&]() { from_file(pem + pem); });
+
+   using Botan::Encoding_Format;
+   result.test_bin_eq("parse_file Der reads DER", from_file(der_chars, Encoding_Format::Der).BER_encode(), der);
+   result.test_bin_eq("parse_file Pem reads PEM", from_file(pem, Encoding_Format::Pem).BER_encode(), der);
+   result.test_throws<Botan::Decoding_Error>("parse_file Der rejects PEM",
+                                             [&]() { from_file(pem, Encoding_Format::Der); });
+   result.test_throws<Botan::Decoding_Error>("parse_file Pem rejects DER",
+                                             [&]() { from_file(der_chars, Encoding_Format::Pem); });
+
+   // Text starting with '0' looks like a DER SEQUENCE
+   const std::string zero_prefix = "0: a comment\n" + pem;
+   result.test_throws<Botan::Decoding_Error>("parse_file DerOrPem reads text starting with 0 as DER",
+                                             [&]() { from_file(zero_prefix, Encoding_Format::DerOrPem); });
+   result.test_bin_eq(
+      "parse_file Pem reads text starting with 0", from_file(zero_prefix, Encoding_Format::Pem).BER_encode(), der);
+}
+
+// Tests only deprecated constructors, so can be removed along with them
+template <typename T>
+void check_deprecated_buffer_constructor(Test::Result& result, const T& obj) {
+   const auto der = obj.BER_encode();
+   const auto pem = obj.PEM_encode();
+   const std::vector<uint8_t> pem_bytes(pem.begin(), pem.end());
+
+   result.test_bin_eq("deprecated constructor reads DER", T(der).BER_encode(), der);
+   result.test_throws<Botan::Decoding_Error>("deprecated constructor rejects PEM",
+                                             [&]() { static_cast<void>(T(pem_bytes)); });
+}
+
+Test::Result test_x509_parse_der_pem() {
+   Test::Result result("X509 parse_der and parse_pem");
+
+      #if defined(BOTAN_HAS_ED25519)
+   auto rng = Test::new_rng(__func__);
+
+   const auto key = make_a_private_key("Ed25519", *rng);
+   const auto cert = Botan::X509::create_self_signed_cert(ca_opts(), *key, "SHA-512", *rng);
+   const Botan::X509_CA ca(cert, *key, "SHA-512", *rng);
+   const auto crl = ca.new_crl(*rng);
+   const auto req = Botan::X509::create_cert_req(ca_opts(), *key, "SHA-512", *rng);
+
+   check_parse_der_pem(result, cert, "X509 CERTIFICATE");
+   check_parse_der_pem(result, crl, "CRL");
+   check_parse_der_pem(result, req, "NEW CERTIFICATE REQUEST");
+
+   check_deprecated_buffer_constructor(result, cert);
+   check_deprecated_buffer_constructor(result, crl);
+   check_deprecated_buffer_constructor(result, req);
+
+   const auto der = cert.BER_encode();
+   const auto pem = cert.PEM_encode();
+   const std::vector<uint8_t> pem_bytes(pem.begin(), pem.end());
+   result.test_bin_eq("deprecated pointer and length constructor reads DER",
+                      Botan::X509_Certificate(der.data(), der.size()).BER_encode(),
+                      der);
+   result.test_throws<Botan::Decoding_Error>("deprecated pointer and length constructor rejects PEM",
+                                             [&]() { Botan::X509_Certificate(pem_bytes.data(), pem_bytes.size()); });
       #endif
 
    return result;
@@ -926,8 +1094,32 @@ Test::Result test_x509_parse_file() {
    const std::string dir = "x509/misc/parse_file/";
    const auto file = [&](const std::string& name) { return Test::data_file(dir + name); };
 
+   const auto der = Test::read_binary_data_file(dir + "cert.der");
    const auto pub = Test::read_binary_data_file(dir + "pub.der");
 
+   for(const std::string name : {"cert.der",
+                                 "cert.pem",
+                                 "cert_text.pem",
+                                 "cert_76.pem",
+                                 "cert_x509_label.pem",
+                                 "binary_prefix.pem",
+                                 "key_and_cert.pem"}) {
+      result.test_bin_eq("reads " + name, Botan::X509_Certificate::parse_file(file(name)).BER_encode(), der);
+   }
+   // The deprecated constructor; remove these along with it
+   result.test_bin_eq("deprecated constructor", Botan::X509_Certificate(file("cert_text.pem")).BER_encode(), der);
+   result.test_bin_eq("deprecated constructor reads the first of a chain",
+                      Botan::X509_Certificate(file("chain.pem")).BER_encode(),
+                      der);
+
+   for(const std::string name : {"chain.pem", "pub.pem"}) {
+      result.test_throws<Botan::Decoding_Error>("rejects " + name,
+                                                [&]() { Botan::X509_Certificate::parse_file(file(name)); });
+   }
+   result.test_throws<Botan::Stream_IO_Error>("missing file",
+                                              [&]() { Botan::X509_Certificate::parse_file(file("missing.pem")); });
+
+   result.test_bin_eq("certificate key", Botan::X509_Certificate::parse_der(der).subject_public_key_info(), pub);
    for(const std::string name : {"pub.der", "pub.pem"}) {
       result.test_bin_eq(
          "Public_Key reads " + name, Botan::Public_Key::parse_file(file(name))->subject_public_key(), pub);
@@ -951,7 +1143,6 @@ Test::Result test_x509_parse_file() {
    result.test_bin_eq("Pem reads text starting with 0", read_as("pub_zero_prefix.pem", Encoding_Format::Pem), pub);
 
    // Variations seen in real inputs, which other libraries also accept
-   const std::string pem = Test::read_data_file(dir + "pub.pem");
    const auto replace_all = [](std::string s, std::string_view from, std::string_view to) {
       for(size_t pos = s.find(from); pos != std::string::npos; pos = s.find(from, pos + to.size())) {
          s.replace(pos, from.size(), to);
@@ -959,27 +1150,40 @@ Test::Result test_x509_parse_file() {
       return s;
    };
 
-   const std::vector<std::pair<std::string, std::string>> variants = {
-      {"text before", "A comment\n" + pem},
-      {"text like a boundary before", "-----BEGINNING OF REPORT-----\n" + pem},
-      {"blank lines around", "\n" + pem + "\n\n"},
-      {"text after", pem + "Some text\n"},
-      {"CRLF", replace_all(pem, "\n", "\r\n")},
-      {"trailing spaces", replace_all(pem, "\n", " \n")},
-      {"indented", "  " + replace_all(pem, "\n", "\n  ")},
+   const auto variants = [&](const std::string& pem) {
+      return std::vector<std::pair<std::string, std::string>>{
+         {"text before", "A comment\n" + pem},
+         {"text like a boundary before", "-----BEGINNING OF REPORT-----\n" + pem},
+         {"blank lines around", "\n" + pem + "\n\n"},
+         {"text after", pem + "Some text\n"},
+         {"CRLF", replace_all(pem, "\n", "\r\n")},
+         {"trailing spaces", replace_all(pem, "\n", " \n")},
+         {"indented", "  " + replace_all(pem, "\n", "\n  ")},
+      };
    };
 
-   for(const auto& [what, input] : variants) {
-      result.test_bin_eq("parse_pem accepts " + what, Botan::Public_Key::parse_pem(input)->subject_public_key(), pub);
+   const std::string pub_pem = Test::read_data_file(dir + "pub.pem");
+   const std::string cert_pem = Test::read_data_file(dir + "cert.pem");
+
+   for(const auto& [what, input] : variants(pub_pem)) {
+      result.test_bin_eq(
+         "Public_Key::parse_pem accepts " + what, Botan::Public_Key::parse_pem(input)->subject_public_key(), pub);
+   }
+   for(const auto& [what, input] : variants(cert_pem)) {
+      result.test_bin_eq(
+         "X509_Certificate::parse_pem accepts " + what, Botan::X509_Certificate::parse_pem(input).BER_encode(), der);
+      const auto certs = Botan::X509_Certificate::parse_pem_bundle(input);
+      if(result.test_sz_eq("parse_pem_bundle accepts " + what, certs.size(), 1)) {
+         result.test_bin_eq("parse_pem_bundle certificate", certs[0].BER_encode(), der);
+      }
    }
 
-   const std::string cert_pem = Test::read_data_file(dir + "cert.pem");
-   result.test_bin_eq("parse_pem ignores other objects",
-                      Botan::Public_Key::parse_pem(cert_pem + pem + cert_pem)->subject_public_key(),
+   result.test_bin_eq("Public_Key::parse_pem ignores other objects",
+                      Botan::Public_Key::parse_pem(cert_pem + pub_pem + cert_pem)->subject_public_key(),
                       pub);
-   result.test_throws<Botan::Decoding_Error>("parse_pem rejects two keys",
-                                             [&]() { Botan::Public_Key::parse_pem(pem + pem); });
-   result.test_throws<Botan::Decoding_Error>("parse_pem rejects a certificate",
+   result.test_throws<Botan::Decoding_Error>("Public_Key::parse_pem rejects two keys",
+                                             [&]() { Botan::Public_Key::parse_pem(pub_pem + pub_pem); });
+   result.test_throws<Botan::Decoding_Error>("Public_Key::parse_pem rejects a certificate",
                                              [&]() { Botan::Public_Key::parse_pem(cert_pem); });
       #endif
 
@@ -989,7 +1193,7 @@ Test::Result test_x509_parse_file() {
 Test::Result test_x509_decode_list() {
    Test::Result result("X509_Certificate list decode");
 
-   Botan::DataSource_Stream input(Test::data_file("x509/misc/cert_seq.der"), true);
+   const auto input = Test::read_binary_data_file("x509/misc/cert_seq.der");
 
    Botan::BER_Decoder dec(input);
    std::vector<Botan::X509_Certificate> certs;
@@ -1008,13 +1212,13 @@ Test::Result test_x509_serial_decoding() {
 
    const std::string base = "x509/serial_numbers/";
 
-   const Botan::X509_Certificate pos(Test::data_file(base + "pos255.pem"));
+   const auto pos = Botan::X509_Certificate::parse_file(Test::data_file(base + "pos255.pem"));
    result.test_is_false("pos255 not negative", pos.serial().is_negative());
    result.test_is_true("pos255 conforms", pos.serial().conforms_to_rfc5280());
    result.test_str_eq("pos255 to_string", pos.serial().to_string(), "FF");
    result.test_bin_eq("pos255 magnitude matches legacy accessor", pos.serial_number(), pos.serial().magnitude());
 
-   const Botan::X509_Certificate neg(Test::data_file(base + "neg255.pem"));
+   const auto neg = Botan::X509_Certificate::parse_file(Test::data_file(base + "neg255.pem"));
    result.test_is_true("neg255 negative", neg.serial().is_negative());
    result.test_is_true("neg255 value", neg.serial().to_bigint() == -Botan::BigInt::from_u64(255));
    result.test_bin_eq("neg255 DER contents", neg.serial().der_contents(), "FF01");
@@ -1023,16 +1227,16 @@ Test::Result test_x509_serial_decoding() {
    result.test_str_eq("neg255 to_string", neg.serial().to_string(), "-FF");
    result.test_is_false("neg255 does not conform", neg.serial().conforms_to_rfc5280());
 
-   const Botan::X509_Certificate zero(Test::data_file(base + "zero.pem"));
+   const auto zero = Botan::X509_Certificate::parse_file(Test::data_file(base + "zero.pem"));
    result.test_is_true("zero serial is zero", zero.serial().is_zero());
    result.test_is_true("zero legacy accessor is empty", zero.serial_number().empty());
    result.test_is_false("zero does not conform", zero.serial().conforms_to_rfc5280());
 
-   const Botan::X509_Certificate twenty(Test::data_file(base + "twenty_octets.pem"));
+   const auto twenty = Botan::X509_Certificate::parse_file(Test::data_file(base + "twenty_octets.pem"));
    result.test_sz_eq("twenty octet serial length", twenty.serial().octet_length(), 20);
    result.test_is_true("twenty octet serial conforms", twenty.serial().conforms_to_rfc5280());
 
-   const Botan::X509_Certificate twentyone(Test::data_file(base + "twentyone_octets.pem"));
+   const auto twentyone = Botan::X509_Certificate::parse_file(Test::data_file(base + "twentyone_octets.pem"));
    result.test_sz_eq("twentyone octet serial length", twentyone.serial().octet_length(), 21);
    result.test_is_false("twentyone octet serial does not conform", twentyone.serial().conforms_to_rfc5280());
 
@@ -1046,12 +1250,12 @@ Test::Result test_x509_serial_revocation_matching() {
    auto rng = Test::new_rng(__func__);
    const std::string base = "x509/serial_numbers/";
 
-   const Botan::X509_Certificate ca_cert(Test::data_file(base + "ca.pem"));
+   const auto ca_cert = Botan::X509_Certificate::parse_file(Test::data_file(base + "ca.pem"));
    Botan::DataSource_Stream key_in(Test::data_file(base + "ca_key.pem"));
    const auto ca_key = Botan::PKCS8::load_key(key_in);
 
-   const Botan::X509_Certificate pos(Test::data_file(base + "pos255.pem"));
-   const Botan::X509_Certificate neg(Test::data_file(base + "neg255.pem"));
+   const auto pos = Botan::X509_Certificate::parse_file(Test::data_file(base + "pos255.pem"));
+   const auto neg = Botan::X509_Certificate::parse_file(Test::data_file(base + "neg255.pem"));
 
    const Botan::X509_CA ca(ca_cert, *ca_key, "SHA-256", "", *rng);
 
@@ -1062,7 +1266,7 @@ Test::Result test_x509_serial_revocation_matching() {
 
    // Revoke the -255 cert: the entry's sign survives encoding of the CRL
    const auto crl_neg = ca.update_crl(ca.new_crl(*rng), {Botan::CRL_Entry(neg, Botan::CRL_Code::KeyCompromise)}, *rng);
-   const Botan::X509_CRL crl_neg_rt(crl_neg.BER_encode());
+   const auto crl_neg_rt = Botan::X509_CRL::parse_der(crl_neg.BER_encode());
    result.test_sz_eq("one revoked entry", crl_neg_rt.get_revoked().size(), 1);
    result.test_is_true("entry serial still negative after round trip",
                        crl_neg_rt.get_revoked().at(0).serial().is_negative());
@@ -1114,7 +1318,7 @@ Test::Result test_x509_utf8() {
    Test::Result result("X509 with UTF-8 encoded fields");
 
    try {
-      const Botan::X509_Certificate utf8_cert(Test::data_file("x509/misc/contains_utf8string.pem"));
+      const auto utf8_cert = Botan::X509_Certificate::parse_file(Test::data_file("x509/misc/contains_utf8string.pem"));
 
       // UTF-8 encoded fields of test certificate (contains cyrillic letters)
       const std::string organization =
@@ -1149,7 +1353,7 @@ Test::Result test_x509_subject_key_id_derivation() {
    * derived using RFC 5280 4.2.1.2 method (1), covering RSA and ECDSA keys
    */
    for(const auto* file : {"name_constraints/root.pem", "misc/aruba.pem", "misc/contains_any_extended_key_usage.pem"}) {
-      const Botan::X509_Certificate cert(Test::data_file(std::string("x509/") + file));
+      const auto cert = Botan::X509_Certificate::parse_file(Test::data_file(std::string("x509/") + file));
       const Botan::Cert_Extension::Subject_Key_ID skid(*cert.subject_public_key());
       result.test_bin_eq(std::string(file) + " subject key id", skid.get_key_id(), cert.subject_key_id());
    }
@@ -1163,7 +1367,8 @@ Test::Result test_x509_any_key_extended_usage() {
 
    Test::Result result("X509 with X509v3.AnyExtendedKeyUsage");
    try {
-      const Botan::X509_Certificate any_eku_cert(Test::data_file("x509/misc/contains_any_extended_key_usage.pem"));
+      const auto any_eku_cert =
+         Botan::X509_Certificate::parse_file(Test::data_file("x509/misc/contains_any_extended_key_usage.pem"));
 
       result.test_is_true("is CA cert", any_eku_cert.is_CA_cert());
       result.test_is_true("DigitalSignature is allowed", any_eku_cert.allowed_usage(Key_Constraints::DigitalSignature));
@@ -1179,7 +1384,7 @@ Test::Result test_x509_bmpstring() {
    Test::Result result("X509 with UCS-2 (BMPString) encoded fields");
 
    try {
-      const Botan::X509_Certificate ucs2_cert(Test::data_file("x509/misc/contains_bmpstring.pem"));
+      const auto ucs2_cert = Botan::X509_Certificate::parse_file(Test::data_file("x509/misc/contains_bmpstring.pem"));
 
       // UTF-8 encoded fields of test certificate (contains cyrillic and greek letters)
       const std::string organization = "\x6E\x65\xCF\x87\xCF\xB5\x6E\x69\xCF\x89";
@@ -1205,7 +1410,7 @@ Test::Result test_x509_teletex() {
    Test::Result result("X509 with TeletexString encoded fields");
 
    try {
-      const Botan::X509_Certificate teletex_cert(Test::data_file("x509/misc/teletex_dn.der"));
+      const auto teletex_cert = Botan::X509_Certificate::parse_file(Test::data_file("x509/misc/teletex_dn.der"));
 
       const Botan::X509_DN& issuer_dn = teletex_cert.issuer_dn();
 
@@ -1224,13 +1429,14 @@ Test::Result test_x509_authority_info_access_extension() {
    Test::Result result("X509 with PKIX.AuthorityInformationAccess extension");
 
    // contains no AIA extension
-   const Botan::X509_Certificate no_aia_cert(Test::data_file("x509/misc/contains_utf8string.pem"));
+   const auto no_aia_cert = Botan::X509_Certificate::parse_file(Test::data_file("x509/misc/contains_utf8string.pem"));
 
    result.test_sz_eq("number of ca_issuers URLs", no_aia_cert.ca_issuer_uris().size(), 0);
    result.test_is_true("no OCSP responder", no_aia_cert.ocsp_responder_uris().empty());
 
    // contains AIA extension with 1 CA issuer URL and 1 OCSP responder
-   const Botan::X509_Certificate aia_cert(Test::data_file("x509/misc/contains_authority_info_access.pem"));
+   const auto aia_cert =
+      Botan::X509_Certificate::parse_file(Test::data_file("x509/misc/contains_authority_info_access.pem"));
 
    const auto& ca_issuers = aia_cert.ca_issuer_uris();
 
@@ -1245,7 +1451,7 @@ Test::Result test_x509_authority_info_access_extension() {
       "OCSP responder URL matches", aia_cert.ocsp_responder_uris().at(0).original_input(), "http://gp.symcd.com");
 
    // contains AIA extension with 2 CA issuer URL and 1 OCSP responder
-   const Botan::X509_Certificate aia_cert_2ca(
+   const auto aia_cert_2ca = Botan::X509_Certificate::parse_file(
       Test::data_file("x509/misc/contains_authority_info_access_with_two_ca_issuers.pem"));
 
    const auto& ca_issuers2 = aia_cert_2ca.ca_issuer_uris();
@@ -1268,8 +1474,8 @@ Test::Result test_x509_authority_info_access_extension() {
                       "http://staging.ocsp.d-trust.net");
 
    // contains AIA extension with multiple OCSP responders
-   const Botan::X509_Certificate aia_cert_multi_ocsp(
-      Test::data_file("x509/misc/contains_multiple_ocsp_responders.pem"));
+   const auto aia_cert_multi_ocsp =
+      Botan::X509_Certificate::parse_file(Test::data_file("x509/misc/contains_multiple_ocsp_responders.pem"));
 
    const auto& ocsp_responders_multi = aia_cert_multi_ocsp.ocsp_responder_uris();
    result.test_sz_eq("number of OCSP responders", ocsp_responders_multi.size(), 3);
@@ -1310,7 +1516,7 @@ Test::Result test_x509_ldap_empty_authority_uris() {
          result.test_failure(std::string(label) + " URI not found");
       };
 
-   const Botan::X509_Certificate aruba_cert(Test::data_file("x509/misc/aruba.pem"));
+   const auto aruba_cert = Botan::X509_Certificate::parse_file(Test::data_file("x509/misc/aruba.pem"));
    const std::string aruba_aia =
       "ldap:///CN=Security1-WIN-05PRGNGEKAO-CA,CN=AIA,CN=Public%20Key%20Services,CN=Services,CN=Configuration,"
       "DC=Security1,DC=aruba,DC=com?cACertificate?base?objectClass=certificationAuthority";
@@ -1321,7 +1527,7 @@ Test::Result test_x509_ldap_empty_authority_uris() {
    check_contains_uri("Aruba AIA", aruba_cert.ca_issuer_uris(), aruba_aia);
    check_contains_uri("Aruba CDP", aruba_cert.crl_distribution_point_uris(), aruba_cdp);
 
-   const Botan::X509_Certificate bde_cert(Test::data_file("x509/misc/bde_v2.pem"));
+   const auto bde_cert = Botan::X509_Certificate::parse_file(Test::data_file("x509/misc/bde_v2.pem"));
    const std::string bde_cdp =
       "ldap:///CN=BANCO%20DE%20ESPA%D1A-AC%20RAIZ%20V2,CN=PKIBDE,CN=CDP,CN=Public%20Key%20Services,CN=Services,"
       "CN=Configuration,DC=BDE,DC=ES?authorityRevocationList?base?objectclass=cRLDistributionPoint";
@@ -1335,7 +1541,7 @@ Test::Result test_crl_issuing_distribution_point_extension() {
    Test::Result result("X509 CRL IssuingDistributionPoint extension");
 
    // BSI CRL_12 has an IDP with a URI general name
-   const Botan::X509_CRL crl(Test::data_file("x509/bsi/CRL_12/crls/CRL_12_crl.pem.crl"));
+   const auto crl = Botan::X509_CRL::parse_file(Test::data_file("x509/bsi/CRL_12/crls/CRL_12_crl.pem.crl"));
 
    result.test_str_eq(
       "CRL IDP URI decoded correctly", crl.crl_issuing_distribution_point(), "http://localhost/subca/crldp/crl.crl");
@@ -1349,7 +1555,7 @@ Test::Result test_parse_rsa_pss_cert() {
    // See https://github.com/randombit/botan/issues/3019 for background
 
    try {
-      const Botan::X509_Certificate rsa_pss(Test::data_file("x509/misc/rsa_pss.pem"));
+      const auto rsa_pss = Botan::X509_Certificate::parse_file(Test::data_file("x509/misc/rsa_pss.pem"));
       result.test_success("Was able to parse RSA-PSS certificate signed with ECDSA");
    } catch(Botan::Exception& e) {
       result.test_failure("Parsing failed", e.what());
@@ -1364,8 +1570,8 @@ Test::Result test_verify_gost2012_cert() {
       #if defined(BOTAN_HAS_GOST_34_10_2012) && defined(BOTAN_HAS_STREEBOG)
    try {
       if(Botan::EC_Group::supports_named_group("gost_256A")) {
-         const Botan::X509_Certificate root_cert(Test::data_file("x509/gost/gost_root.pem"));
-         const Botan::X509_Certificate root_int(Test::data_file("x509/gost/gost_int.pem"));
+         const auto root_cert = Botan::X509_Certificate::parse_file(Test::data_file("x509/gost/gost_root.pem"));
+         const auto root_int = Botan::X509_Certificate::parse_file(Test::data_file("x509/gost/gost_int.pem"));
 
          Botan::Certificate_Store_In_Memory trusted;
          trusted.add_certificate(root_cert);
@@ -2050,7 +2256,7 @@ Test::Result test_x509_wrong_context_certificate_extensions() {
 
    const auto test_rejected = [&](const std::string& filename, std::string_view what) {
       result.test_throws<Botan::Decoding_Error>(
-         what, [&]() { const Botan::X509_Certificate cert(Test::data_file(base + filename)); });
+         what, [&]() { const auto cert = Botan::X509_Certificate::parse_file(Test::data_file(base + filename)); });
    };
 
    test_rejected("cert_with_crl_number.pem", "CRL number rejected in certificate");
@@ -2068,7 +2274,7 @@ Test::Result test_x509_wrong_context_crl_extensions() {
    const std::string base_dir = "x509/wrong_context_ext";
 
    auto load_crl_from_pem = [&](std::string_view filename) -> Botan::X509_CRL {
-      return Botan::X509_CRL(Test::data_file(base_dir, filename));
+      return Botan::X509_CRL::parse_file(Test::data_file(base_dir, filename));
    };
 
    result.test_throws<Botan::Decoding_Error>("SubjectAltName rejected in CRL",
@@ -2076,8 +2282,8 @@ Test::Result test_x509_wrong_context_crl_extensions() {
    result.test_throws<Botan::Decoding_Error>("SubjectAltName rejected in CRL entry",
                                              [&]() { load_crl_from_pem("crl_entry_with_san.pem"); });
 
-   const Botan::X509_Certificate ca_cert(Test::data_file(base_dir + "/ca.pem"));
-   const Botan::X509_Certificate user_cert(Test::data_file(base_dir + "/user.pem"));
+   const auto ca_cert = Botan::X509_Certificate::parse_file(Test::data_file(base_dir + "/ca.pem"));
+   const auto user_cert = Botan::X509_Certificate::parse_file(Test::data_file(base_dir + "/user.pem"));
    const std::vector<Botan::X509_Certificate> cert_path = {user_cert, ca_cert};
    const auto validation_time = Botan::calendar_point(2027, 1, 1, 0, 0, 0).to_std_timepoint();
 
@@ -2380,7 +2586,7 @@ Test::Result test_x509_tn_auth_list_extension_decode() {
    const std::string base = "x509/tnauthlist/";
 
    {
-      const Botan::X509_Certificate cert(Test::data_file(base + "mixed.pem"));
+      const auto cert = Botan::X509_Certificate::parse_file(Test::data_file(base + "mixed.pem"));
       const auto* tn_auth_list = cert.v3_extensions().get_extension_object_as<TNAuthList>();
       if(result.test_is_true("mixed.pem TNAuthList decoded", tn_auth_list != nullptr)) {
          const auto& entries = tn_auth_list->entries();
@@ -2470,7 +2676,7 @@ Test::Result test_x509_tn_auth_list_extension_decode() {
 
    for(const auto& single : singles) {
       const std::string file(single.file);
-      const Botan::X509_Certificate cert(Test::data_file(base + file));
+      const auto cert = Botan::X509_Certificate::parse_file(Test::data_file(base + file));
       const auto* tn_auth_list = cert.v3_extensions().get_extension_object_as<TNAuthList>();
       if(!result.test_is_true(file + " TNAuthList decoded", tn_auth_list != nullptr)) {
          continue;
@@ -2511,7 +2717,7 @@ Test::Result test_x509_tn_auth_list_extension_decode() {
 
    for(const auto& name : invalid) {
       // The extension is non-critical so the certificate itself still loads
-      const Botan::X509_Certificate cert(Test::data_file(base + name + ".pem"));
+      const auto cert = Botan::X509_Certificate::parse_file(Test::data_file(base + name + ".pem"));
       result.test_is_true(name + " not decoded as TNAuthList",
                           cert.v3_extensions().get_extension_object_as<TNAuthList>() == nullptr);
       const auto* raw = cert.v3_extensions().get_extension_object(TNAuthList::static_oid());
@@ -2521,7 +2727,7 @@ Test::Result test_x509_tn_auth_list_extension_decode() {
    }
 
    {
-      const Botan::PKCS10_Request req(Test::data_file(base + "csr.pem"));
+      const auto req = Botan::PKCS10_Request::parse_file(Test::data_file(base + "csr.pem"));
       const auto* tn_auth_list = req.extensions().get_extension_object_as<TNAuthList>();
       if(result.test_is_true("csr.pem TNAuthList decoded", tn_auth_list != nullptr) &&
          result.test_sz_eq("csr.pem entry count", tn_auth_list->entries().size(), 2)) {
@@ -2542,7 +2748,7 @@ Test::Result test_x509_tn_auth_list_path_validation() {
    using Botan::Cert_Extension::TNAuthList;
    const std::string base = "x509/tnauthlist/chain/";
    const auto load = [&](const std::string& name) {
-      return Botan::X509_Certificate(Test::data_file(base + name + ".pem"));
+      return Botan::X509_Certificate::parse_file(Test::data_file(base + name + ".pem"));
    };
 
    Botan::Certificate_Store_In_Memory store;
@@ -2962,6 +3168,8 @@ class X509_Cert_Unit_Tests final : public Test {
          results.push_back(test_x509_decode_list());
          results.push_back(test_x509_objects_containing_pem());
          results.push_back(test_x509_deprecated_loaders_der_containing_pem());
+         results.push_back(test_x509_parse_der_pem());
+         results.push_back(test_x509_parse_pem_bundle());
          results.push_back(test_x509_parse_file());
          results.push_back(test_rsa_oaep());
          results.push_back(test_x509_spki_with_signature_oid());

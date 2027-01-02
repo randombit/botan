@@ -1,6 +1,8 @@
 #include <condition_variable>
 #include <fstream>
 #include <iostream>
+#include <iterator>
+#include <string>
 #include <thread>
 
 #include <botan/auto_rng.h>
@@ -52,16 +54,9 @@ class Server_Credential : public Botan::Credentials_Manager {
             Botan::DataSource_Stream in("botan.randombit.net.key");
             m_key.reset(Botan::PKCS8::load_key(in).release());
          }
-         {
-            Botan::DataSource_Stream in("botan.randombit.net.crt");
-            while(true) {
-               try {
-                  certificates.push_back(Botan::X509_Certificate(in));
-               } catch(const Botan::Exception&) {
-                  break;
-               }
-            }
-         }
+         std::ifstream in("botan.randombit.net.crt");
+         const std::string chain(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>{});
+         certificates = Botan::X509_Certificate::parse_pem_bundle(chain);
       }
 
       std::vector<Botan::Certificate_Store*> trusted_certificate_authorities(const std::string& /*type*/,

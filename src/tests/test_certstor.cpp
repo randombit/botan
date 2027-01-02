@@ -236,9 +236,9 @@ Test::Result test_certstor_sqlite3_find_all_certs_test(const std::vector<Certifi
       }
 
       const Botan::X509_Certificate same_dn_1 =
-         Botan::X509_Certificate(Test::data_file("x509/bsi/common_14/common_14_sub_ca.ca.pem.crt"));
+         Botan::X509_Certificate::parse_file(Test::data_file("x509/bsi/common_14/common_14_sub_ca.ca.pem.crt"));
       const Botan::X509_Certificate same_dn_2 =
-         Botan::X509_Certificate(Test::data_file("x509/bsi/common_14/common_14_wrong_sub_ca.ca.pem.crt"));
+         Botan::X509_Certificate::parse_file(Test::data_file("x509/bsi/common_14/common_14_wrong_sub_ca.ca.pem.crt"));
 
       store.insert_cert(same_dn_1);
       store.insert_cert(same_dn_2);
@@ -330,9 +330,10 @@ Test::Result test_certstor_load_allcert() {
       // Certificate_Store_In_Memory constructor loads every cert of every files of the dir.
       const Botan::Certificate_Store_In_Memory store(test_dir_bundled);
 
-      // X509_Certificate constructor loads only the first certificate found in the file.
-      const Botan::X509_Certificate root_cert(Test::data_file("x509/x509test/root.pem"));
-      const Botan::X509_Certificate valid_cert(Test::data_file("x509/x509test/ValidCert.pem"));
+      const auto root_cert = Botan::X509_Certificate::parse_file(Test::data_file("x509/x509test/root.pem"));
+      // ValidCert.pem also holds its issuer, after it
+      const auto valid_cert =
+         Botan::X509_Certificate::parse_pem_bundle(Test::read_data_file("x509/x509test/ValidCert.pem")).front();
       const std::vector<uint8_t> key_id;
       result.test_is_true("Root cert found", store.find_cert(root_cert.subject_dn(), key_id) != std::nullopt);
       result.test_is_true("ValidCert found", store.find_cert(valid_cert.subject_dn(), key_id) != std::nullopt);
@@ -341,6 +342,27 @@ Test::Result test_certstor_load_allcert() {
       result.test_failure(e.what());
       return result;
    }
+}
+
+Test::Result test_certstor_load_mixed_dir() {
+   Test::Result result("Certificate Store - Load a dir holding malformed and other objects");
+
+   try {
+      // bundle.pem holds cert1 and cert2, with text, a private key, a truncated
+      // cert3 and a body with nonzero padding bits between them; pair.der
+      // holds cert3 and cert4 as DER
+      const Botan::Certificate_Store_In_Memory store(Test::data_dir("x509/misc/mixedcertdir"));
+
+      result.test_sz_eq("Certificates loaded", store.all_subjects().size(), 4);
+      for(const std::string name : {"cert1", "cert2", "cert3", "cert4"}) {
+         const auto cert = Botan::X509_Certificate::parse_file(Test::data_file("x509/certstor/" + name + ".crt"));
+         result.test_is_true(name + " found", store.contains(cert));
+      }
+   } catch(std::exception& e) {
+      result.test_failure(e.what());
+   }
+
+   return result;
 }
 
 class Certstor_Tests final : public Test {
@@ -362,7 +384,7 @@ class Certstor_Tests final : public Test {
 
          for(const auto& [certpath, keypath] : certsandkeys_filenames) {
             const auto test_cert = Test::data_file("x509/certstor/" + certpath);
-            const Botan::X509_Certificate certificate(test_cert);
+            const auto certificate = Botan::X509_Certificate::parse_file(test_cert);
 
             const auto test_key = Test::data_file("x509/certstor/" + keypath);
             Botan::DataSource_Stream key_stream(test_key);
@@ -381,6 +403,7 @@ class Certstor_Tests final : public Test {
 
          results.push_back(test_certstor_all_finders(certsandkeys));
          results.push_back(test_certstor_load_allcert());
+         results.push_back(test_certstor_load_mixed_dir());
    #if defined(BOTAN_HAS_CERTSTOR_SQLITE3)
          results.push_back(test_certstor_sqlite3_insert_find_remove_test(certsandkeys));
          results.push_back(test_certstor_sqlite3_crl_test(certsandkeys));

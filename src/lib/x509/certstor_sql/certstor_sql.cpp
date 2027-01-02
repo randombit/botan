@@ -83,7 +83,7 @@ std::optional<X509_Certificate> Certificate_Store_In_SQL::find_cert(const X509_D
    }
 
    while(stmt->step()) {
-      return X509_Certificate(stmt->get_blob(0));
+      return X509_Certificate::parse_der(stmt->get_blob(0));
    }
 
    return std::optional<X509_Certificate>();
@@ -107,7 +107,7 @@ std::vector<X509_Certificate> Certificate_Store_In_SQL::find_all_certs(const X50
    }
 
    while(stmt->step()) {
-      certs.push_back(X509_Certificate(stmt->get_blob(0)));
+      certs.push_back(X509_Certificate::parse_der(stmt->get_blob(0)));
    }
 
    return certs;
@@ -221,7 +221,7 @@ std::vector<X509_Certificate> Certificate_Store_In_SQL::find_certs_for_key(const
 
    std::vector<X509_Certificate> certs;
    while(stmt->step()) {
-      certs.push_back(X509_Certificate(stmt->get_blob(0)));
+      certs.push_back(X509_Certificate::parse_der(stmt->get_blob(0)));
    }
 
    return certs;
@@ -311,7 +311,7 @@ std::vector<X509_CRL> Certificate_Store_In_SQL::generate_crls() const {
 
    std::map<X509_DN, std::vector<CRL_Entry>> crls;
    while(stmt->step()) {
-      const auto cert = X509_Certificate(stmt->get_blob(0));
+      const auto cert = X509_Certificate::parse_der(stmt->get_blob(0));
       const auto code = static_cast<CRL_Code>(stmt->get_size_t(1));
       const auto ent = CRL_Entry(cert, code);
 

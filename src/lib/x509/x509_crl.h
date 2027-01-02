@@ -231,24 +231,58 @@ class BOTAN_PUBLIC_API(2, 0) X509_CRL final : public X509_Object {
       X509_CRL() = default;
 
       /**
-      * Construct a CRL from a data source.
+      * Parse a DER encoded CRL
+      *
+      * @param der exactly one CRL, with no trailing data
+      * @throws Decoding_Error if the input is malformed
+      */
+      static X509_CRL parse_der(std::span<const uint8_t> der);
+
+      /**
+      * Parse a PEM encoded CRL
+      *
+      * The input must contain exactly one "X509 CRL" (or "CRL")
+      * object. Text, and other kinds of PEM object, are ignored.
+      *
+      * @param pem the PEM encoded CRL
+      * @throws Decoding_Error if the input is malformed
+      */
+      static X509_CRL parse_pem(std::string_view pem);
+
+      /**
+      * Read a CRL from a file in either DER or PEM
+      *
+      * DER is read as by parse_der and PEM as by parse_pem. By default the
+      * file is DER if it starts with a SEQUENCE tag (0x30), and PEM otherwise.
+      *
+      * @param path the file to read
+      * @param format the encoding of the file
+      * @throws Stream_IO_Error if the file cannot be read
+      * @throws Not_Implemented if the system has no filesystem
+      * @throws Decoding_Error if the contents are malformed
+      */
+      static X509_CRL parse_file(std::string_view path, Encoding_Format format = Encoding_Format::DerOrPem);
+
+      /**
+      * Construct a CRL from a data source. The format is guessed.
       * @param source the data source providing the DER or PEM encoded CRL.
       */
-      BOTAN_FUTURE_EXPLICIT X509_CRL(DataSource& source);
+      BOTAN_DEPRECATED("Use X509_CRL::parse_der or parse_pem") BOTAN_FUTURE_EXPLICIT X509_CRL(DataSource& source);
 
 #if defined(BOTAN_TARGET_OS_HAS_FILESYSTEM)
       /**
       * Construct a CRL from a file containing the DER or PEM encoded CRL.
+      * Only the first CRL in the file is read.
       * @param filename the name of the CRL file
       */
-      BOTAN_FUTURE_EXPLICIT X509_CRL(std::string_view filename);
+      BOTAN_DEPRECATED("Use X509_CRL::parse_file") BOTAN_FUTURE_EXPLICIT X509_CRL(std::string_view filename);
 #endif
 
       /**
       * Construct a CRL from a binary vector
       * @param vec the binary (DER) representation of the CRL
       */
-      BOTAN_FUTURE_EXPLICIT X509_CRL(const std::vector<uint8_t>& vec);
+      BOTAN_DEPRECATED("Use X509_CRL::parse_der") BOTAN_FUTURE_EXPLICIT X509_CRL(const std::vector<uint8_t>& vec);
 
       /**
       * Construct a CRL

@@ -355,10 +355,10 @@ class TLS_Policy_Unit_Tests final : public Test {
          };
 
          // The CA has a P-256 key and signs with SHA-256
-         const Botan::X509_Certificate ca(Test::data_file("x509/crl_hash/ca.pem"));
-         const Botan::X509_Certificate leaf(Test::data_file("x509/crl_hash/leaf.pem"));
-         const Botan::X509_CRL crl_sha256(Test::data_file("x509/crl_hash/crl_sha256.pem"));
-         const Botan::X509_CRL crl_sha1(Test::data_file("x509/crl_hash/crl_sha1.pem"));
+         const auto ca = Botan::X509_Certificate::parse_file(Test::data_file("x509/crl_hash/ca.pem"));
+         const auto leaf = Botan::X509_Certificate::parse_file(Test::data_file("x509/crl_hash/leaf.pem"));
+         const auto crl_sha256 = Botan::X509_CRL::parse_file(Test::data_file("x509/crl_hash/crl_sha256.pem"));
+         const auto crl_sha1 = Botan::X509_CRL::parse_file(Test::data_file("x509/crl_hash/crl_sha1.pem"));
 
          using TP = Botan::TLS::Text_Policy;
 
@@ -410,8 +410,8 @@ class TLS_Policy_Unit_Tests final : public Test {
          // A root issuing an end entity certificate, with the root trusted
          const auto root_and_leaf_accepted =
             [&](const std::string& root_file, const std::string& leaf_file, const Botan::TLS::Policy& policy) {
-               const Botan::X509_Certificate root(Test::data_file(root_file));
-               const Botan::X509_Certificate end_entity(Test::data_file(leaf_file));
+               const auto root = Botan::X509_Certificate::parse_file(Test::data_file(root_file));
+               const auto end_entity = Botan::X509_Certificate::parse_file(Test::data_file(leaf_file));
 
                Botan::Certificate_Store_In_Memory trusted;
                trusted.add_certificate(root);
@@ -449,9 +449,9 @@ class TLS_Policy_Unit_Tests final : public Test {
 
       #if defined(BOTAN_HAS_RSA) && defined(BOTAN_HAS_EMSA_PKCS1)
          // Here both the intermediate and the root have 2048 bit RSA keys
-         const Botan::X509_Certificate rsa_leaf(Test::data_file("x509/ocsp/bdr.pem"));
-         const Botan::X509_Certificate rsa_int(Test::data_file("x509/ocsp/bdr-int.pem"));
-         const Botan::X509_Certificate rsa_root(Test::data_file("x509/ocsp/bdr-root.pem"));
+         const auto rsa_leaf = Botan::X509_Certificate::parse_file(Test::data_file("x509/ocsp/bdr.pem"));
+         const auto rsa_int = Botan::X509_Certificate::parse_file(Test::data_file("x509/ocsp/bdr-int.pem"));
+         const auto rsa_root = Botan::X509_Certificate::parse_file(Test::data_file("x509/ocsp/bdr-root.pem"));
 
          const auto rsa_chain_is_accepted = [&](const std::string& policy_text) {
             Botan::Certificate_Store_In_Memory trusted;

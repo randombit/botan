@@ -28,11 +28,11 @@ namespace {
 #if defined(BOTAN_HAS_X509_CERTIFICATES) && defined(BOTAN_TARGET_OS_HAS_FILESYSTEM)
 
 Botan::X509_Certificate load_cert(const std::string& name) {
-   return Botan::X509_Certificate(Test::data_file("x509/cdp_aia/" + name));
+   return Botan::X509_Certificate::parse_file(Test::data_file("x509/cdp_aia/" + name));
 }
 
 Botan::X509_CRL load_crl(const std::string& name) {
-   return Botan::X509_CRL(Test::data_file("x509/cdp_aia/" + name));
+   return Botan::X509_CRL::parse_file(Test::data_file("x509/cdp_aia/" + name));
 }
 
 const Botan::Cert_Extension::CRL_Issuing_Distribution_Point* require_idp(Test::Result& result,

@@ -1020,7 +1020,11 @@ CertificatePathStatusCodes PKIX::check_crl_online(const std::vector<X509_Certifi
 
                http.throw_unless_ok();
                // check the mime type?
-               return X509_CRL(http.body());
+
+               // RFC 5280 4.2.1.13
+               //    When the HTTP or FTP URI scheme is used, the URI MUST point to a
+               //    single DER encoded CRL as specified in [RFC2585].
+               return X509_CRL::parse_der(http.body());
             }));
          }
       }
